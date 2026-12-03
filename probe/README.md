@@ -1,0 +1,56 @@
+# 前提驗證的測試程式
+
+這裡的程式只用來確認 Desk Notifier 做不做得成，不是正式產品。
+
+## ConnectionProbe：連線測試
+
+測三件事：
+
+1. 電腦會不會擋下沒有簽章的程式和插件檔。
+2. 你的帳號能不能用 IMAP 收信，收信後信件是不是還保持未讀。
+3. 你的帳號能不能登入 Mattermost 並即時收到訊息，收到後是不是還保持未讀。
+
+密碼輸入時不會顯示，只用在這次測試，不會存檔。登入失敗只會試一次。報告不含帳號、密碼、網址，可以直接複製給別人看。
+
+### 在自己的電腦測（Windows）
+
+1. 打開 `artifacts/probe-win`，執行 `ConnectionProbe.exe`。
+2. 問到「要測信箱嗎？」時輸入 `y`，再填信箱網址、帳號、密碼。
+3. 出現「請從別的信箱寄一封信給自己」時照做，先不要打開信箱網頁。最多等 5 分鐘。
+4. 問到「要測 Mattermost 嗎？」時輸入 `y`，再填網址、帳號、密碼。
+5. 出現「請先關掉 Mattermost 網頁，再請同事私訊你」時照做。最多等 5 分鐘。
+6. 複製最後的測試報告。
+
+途中要停止，按 Ctrl+C。程式會先登出再結束。
+
+### 請同事測（Windows）
+
+只測第 1 項，不需要任何帳號密碼。
+
+1. 把 `ConnectionProbe.exe` 放到公司的雲端硬碟或用信件寄出，讓同事用瀏覽器下載。不要用隨身碟複製，因為 Windows 只檢查下載來的檔案，用隨身碟測不出真實情況。
+2. 同事執行後，如果出現「Windows 已保護您的電腦」，按「其他資訊」，再按「仍要執行」。沒有「仍要執行」可以按的話，記下來。
+3. 問到要不要測信箱和 Mattermost 時，都輸入 `n`。
+4. 複製測試報告，並記下過程中出現過哪些警告。
+
+### 在 Mac 上測（Apple 晶片）
+
+1. 把 `artifacts/probe-mac/ConnectionProbe` 複製到 Mac，例如放在「下載項目」。
+2. 打開「終端機」，執行：
+
+   ```bash
+   cd ~/Downloads
+   chmod +x ConnectionProbe
+   ./ConnectionProbe --machine-only
+   ```
+
+3. 如果系統擋下來，到「系統設定 > 隱私權與安全性」，在下方按「強制打開」，再執行一次。
+4. 複製測試報告，並記下系統擋了幾次、怎麼放行。
+
+## 重新打包
+
+在 `desk-notifier` 資料夾執行：
+
+```bash
+dotnet publish probe/ConnectionProbe -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -o artifacts/probe-win
+dotnet publish probe/ConnectionProbe -c Release -r osx-arm64 --self-contained -p:PublishSingleFile=true -o artifacts/probe-mac
+```

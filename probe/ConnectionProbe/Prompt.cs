@@ -11,17 +11,22 @@ public interface IPrompt
 
 public sealed class ConsolePrompt : IPrompt
 {
+    private const string NeedsTerminal = "請在終端機視窗執行";
+
     public string Ask(string label)
     {
         Console.Write($"{label}：");
-        return Console.ReadLine()?.Trim() ?? "";
+
+        // 讀不到輸入時要停下來，不然重複詢問的地方會無限迴圈
+        var answer = Console.ReadLine() ?? throw new InvalidOperationException(NeedsTerminal);
+        return answer.Trim();
     }
 
     public string AskSecret(string label)
     {
         if (Console.IsInputRedirected)
         {
-            throw new InvalidOperationException("請在終端機視窗執行");
+            throw new InvalidOperationException(NeedsTerminal);
         }
 
         Console.Write($"{label}（輸入時不會顯示）：");
