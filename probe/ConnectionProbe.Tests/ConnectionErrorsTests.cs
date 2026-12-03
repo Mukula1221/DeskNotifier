@@ -1,0 +1,34 @@
+using System.Net.Sockets;
+using System.Net.WebSockets;
+using MailKit.Net.Imap;
+using MailKit.Security;
+using TlsException = System.Security.Authentication.AuthenticationException;
+
+namespace DeskNotifier.Probe.Tests;
+
+public class ConnectionErrorsTests
+{
+    private const string Refused = "登入被拒絕：帳號或密碼錯誤，或管理員沒有開放";
+    private const string BadCertificate = "主機的憑證有問題";
+    private const string Unreachable = "連不到主機，請確認有沒有連上公司網路或 VPN";
+
+    public static TheoryData<Exception, string?> Cases => new()
+    {
+        { new AuthenticationException("x"), Refused },
+        { new SslHandshakeException("x"), BadCertificate },
+        { new TlsException("x"), BadCertificate },
+        { new HttpRequestException("x", new TlsException("x")), BadCertificate },
+        { new SocketException(), Unreachable },
+        { new IOException("x"), Unreachable },
+        { new TimeoutException("x"), Unreachable },
+        { new HttpRequestException("x"), Unreachable },
+        { new WebSocketException("x"), Unreachable },
+        { new ImapProtocolException("disconnected"), Unreachable },
+        { new InvalidOperationException("x"), null },
+    };
+
+    [Theory]
+    [MemberData(nameof(Cases), DisableDiscoveryEnumeration = true)]
+    public void Describe_ExplainsKnownErrorsOnly(Exception error, string? expected) =>
+        Assert.Equal(expected, ConnectionErrors.Describe(error));
+}
