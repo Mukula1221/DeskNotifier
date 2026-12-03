@@ -46,6 +46,33 @@
 3. 如果系統擋下來，到「系統設定 > 隱私權與安全性」，在下方按「強制打開」，再執行一次。
 4. 複製測試報告，並記下系統擋了幾次、怎麼放行。
 
+## ShellTrial：常駐圖示和系統通知
+
+### Windows
+
+打開 `artifacts/shell-win`，執行 `ShellTrial.exe`。它不會開視窗，只會在右下角多一個綠色鈴鐺，可能收在「^」裡面。在圖示上按右鍵，逐項確認：
+
+1. 「跳一則通知」會跳出通知，也會留在通知中心。
+2. 「更新同一則通知」會改掉原本那則，不會多一則。
+3. 「收回通知」後，通知中心裡也不見了。
+4. 再跳一則，點下去會打開瀏覽器。滑鼠移到圖示上，看得到「點到了」。
+5. 通知收進通知中心後再點，也會打開瀏覽器。
+6. 「切換成異常圖示」會變成橘色驚嘆號，看得出差別。
+
+### Mac（Apple 晶片）
+
+1. 把 `artifacts/shell-mac` 資料夾和 `probe/make-mac-app.sh` 複製到 Mac 的「下載項目」。
+2. 打開「終端機」，執行：
+
+   ```bash
+   cd ~/Downloads
+   bash make-mac-app.sh shell-mac
+   open "Desk Notifier Trial.app"
+   ```
+
+3. 圖示在上方選單列，按一下就出現選單。第一次跳通知時，系統會問允不允許，請按允許。
+4. 照 Windows 的項目逐項確認，並記下系統擋了幾次、怎麼放行。
+
 ## 重新打包
 
 在 `desk-notifier` 資料夾執行：
@@ -53,4 +80,6 @@
 ```bash
 dotnet publish probe/ConnectionProbe -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -o artifacts/probe-win
 dotnet publish probe/ConnectionProbe -c Release -r osx-arm64 --self-contained -p:PublishSingleFile=true -o artifacts/probe-mac
+dotnet publish probe/ShellTrial -c Release -r win-x64 --self-contained -o artifacts/shell-win
+dotnet publish probe/ShellTrial -c Release -r osx-arm64 --self-contained -o artifacts/shell-mac
 ```

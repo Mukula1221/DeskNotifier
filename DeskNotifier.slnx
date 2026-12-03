@@ -3,5 +3,6 @@
     <Project Path="probe/ConnectionProbe/ConnectionProbe.csproj" />
     <Project Path="probe/ConnectionProbe.Tests/ConnectionProbe.Tests.csproj" />
     <Project Path="probe/SamplePlugin/SamplePlugin.csproj" />
+    <Project Path="probe/ShellTrial/ShellTrial.csproj" />
   </Folder>
 </Solution>
