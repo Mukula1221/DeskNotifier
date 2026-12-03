@@ -29,6 +29,7 @@ Desk Notifier 是常駐在 Windows 右下角、macOS 上方選單列的小工具
 6. 同一套程式同時支援 Windows 和 macOS。【已決定】
 7. 可以匯出和匯入設定。【已決定】
 8. 介面要好看，而且有彈性。【已決定】
+9. 可以共用的部分抽成函式庫，以後其他專案也能用。【已決定】
 
 ### 第一版不做
 
@@ -321,7 +322,7 @@ Mattermost 的 `@channel`、`@all`、`@here` 和自訂關鍵字算不算 @自己
 
 ```
 GitHub（公開）
-  desk-notifier          主程式原始碼、安裝檔
+  desk-notifier          共用函式庫、主程式原始碼、安裝檔
   desk-notifier-plugins  插件原始碼、插件清單、插件檔
         |
         | 下載清單和插件檔，驗證簽章
@@ -336,6 +337,50 @@ GitHub（公開）
        ├─ Mail2000   ── IMAP，每分鐘查一次 ──> 信箱主機
        └─ Mattermost ── WebSocket ＋ REST ──> Mattermost
 ```
+
+### 共用函式庫 DeskKit
+
+使用者要求把可以抽出來的部分做成函式庫，以後其他專案也能用。【已決定】
+
+判斷標準只有一個：**另一個跟通知無關的桌面程式，會不會想直接拿去用。** 會的放進 DeskKit，不會的留在主程式。函式庫只做現在用得到的功能，不預先猜以後的需求。【提案】
+
+| 函式庫 | 負責什麼 | 別的專案可以拿來做什麼 |
+|---|---|---|
+| `DeskKit.Forms` | 用一份欄位清單描述「需要填哪些設定」，並檢查填得對不對 | 任何需要設定畫面的程式 |
+| `DeskKit.Core` | 安全存檔、加密存檔、log、背景工作的重試和停止、載入插件 | 任何要長時間在背景執行的程式，有沒有畫面都可以 |
+| `DeskKit.Platform` | 作業系統功能：存密碼、開機啟動、只開一個、電腦喚醒時通知 | 任何 Windows 桌面程式，以後加上 macOS |
+| `DeskKit.UI` | 三種風格和配色、依欄位清單自動產生設定表單、系統通知、常駐圖示 | 任何用 Avalonia 做的程式，外觀會跟 Desk Notifier 一致 |
+
+留在主程式的：合併通知和補漏的規則、還沒看的通知清單、匯出匯入、三個畫面的內容。這些都是 Desk Notifier 才有的做法。
+
+### 誰可以用誰
+
+箭頭是「會用到」。只能往下用，不能往上用。
+
+```
+DeskNotifier.App（畫面和啟動）
+  ├─> DeskNotifier.Core（通知的規則）
+  │     ├─> DeskNotifier.PluginSdk（插件的約定）
+  │     │     └─> DeskKit.Forms
+  │     └─> DeskKit.Core
+  ├─> DeskKit.Platform ──> DeskKit.Core
+  └─> DeskKit.UI ──> DeskKit.Core、DeskKit.Forms
+
+Mail2000、Mattermost 插件 ──> DeskNotifier.PluginSdk
+```
+
+- `DeskKit` 不能用到 `DeskNotifier` 的任何東西，也不能出現通知、信箱、Mattermost 這些概念。
+- `DeskKit.Forms` 和 `DeskKit.Core` 不裝任何第三方套件，這樣別的專案用起來沒有負擔。
+- `DeskNotifier.PluginSdk` 只用 `DeskKit.Forms`。插件和主程式會分開更新，約定越小越不容易互相卡住。
+- 這些規則要有自動測試，違反時測試會失敗，不靠人記得。
+
+### 函式庫放在哪裡
+
+先放在 `desk-notifier` 的 `libs` 資料夾，每個函式庫有自己的測試和說明，並且能打包成 NuGet 套件（.NET 專案安裝函式庫的標準方式）。【提案】
+
+不一開始就獨立成第三個 repo，因為主程式還在開發，兩邊常常要一起改。分開的話，每改一次都要先發布新版。函式庫不會用到主程式的東西，所以以後要搬出去，搬資料夾就好。第一個要用它的新專案出現時，再發布到 nuget.org 或搬成獨立 repo。
+
+第三階段的 Mattermost 連線和 IMAP 收信也照同樣的標準，做成 `desk-notifier-plugins` 裡的函式庫，別的專案可以單獨使用。
 
 ### 主程式和插件的分工
 
@@ -406,7 +451,7 @@ Avalonia 由使用者決定【已決定】，其他是【提案】：
 1. **先驗證前提。** 寫一支小程式，由使用者自己輸入密碼，確認帳號能登入 IMAP，也能登入 Mattermost 並收到訊息。IMAP 登不進去就停下來討論，不要繼續做 Mail2000 插件。同時拿一支沒有程式碼簽章的測試程式到一台同事的電腦執行。如果被公司的防護軟體擋下來，就要先請 IT 放行或購買憑證。
    同時做一支有常駐圖示和系統通知的小程式，在 Windows 和 macOS 各跑一次。通知跳不出來或點了沒反應，就換套件。
    再做一份介面樣張，讓使用者實際切換外觀，確認好不好看。
-2. 主程式的骨架、插件介面、通知中心、匯出匯入，先用假插件測。
+2. 先做共用函式庫 DeskKit，再做主程式的骨架、插件介面、通知中心、匯出匯入，用假插件測。
 3. Mattermost 插件。
 4. Mail2000 插件。
 5. 插件的安裝、更新、簽章。
