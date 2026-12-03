@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Sockets;
 using System.Net.WebSockets;
 using MailKit.Net.Imap;
@@ -24,6 +25,9 @@ public class ConnectionErrorsTests
         { new HttpRequestException("x"), Unreachable },
         { new WebSocketException("x"), Unreachable },
         { new ImapProtocolException("disconnected"), Unreachable },
+        { new TaskCanceledException("x", new TimeoutException("x")), Unreachable },
+        { new HttpRequestException("x", null, HttpStatusCode.Forbidden), "主機拒絕了要求（HTTP 403）" },
+        { new TaskCanceledException("使用者取消"), null },
         { new InvalidOperationException("x"), null },
     };
 

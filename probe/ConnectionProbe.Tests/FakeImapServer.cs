@@ -2,8 +2,6 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Security;
 using System.Net.Sockets;
-using System.Security.Cryptography;
-using System.Security.Cryptography.X509Certificates;
 using System.Text;
 
 namespace DeskNotifier.Probe.Tests;
@@ -36,7 +34,7 @@ internal sealed class FakeImapServer : IDisposable
     {
         using var tcp = await _listener.AcceptTcpClientAsync();
         await using var tls = new SslStream(tcp.GetStream());
-        await tls.AuthenticateAsServerAsync(CreateCertificate());
+        await tls.AuthenticateAsServerAsync(TestCertificate.Create());
         using var reader = new StreamReader(tls, Encoding.ASCII);
         await using var writer = new StreamWriter(tls, Encoding.ASCII) { NewLine = "\r\n", AutoFlush = true };
 
@@ -84,15 +82,5 @@ internal sealed class FakeImapServer : IDisposable
             "LOGOUT" => ["* BYE closing", $"{tag} OK done"],
             _ => [$"{tag} OK done"],
         };
-    }
-
-    private static X509Certificate2 CreateCertificate()
-    {
-        using var key = RSA.Create(2048);
-        var request = new CertificateRequest("CN=localhost", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
-        using var certificate = request.CreateSelfSigned(DateTimeOffset.Now.AddDays(-1), DateTimeOffset.Now.AddDays(1));
-
-        // Windows 的 TLS 不能直接用記憶體裡的私鑰，要匯出再匯入一次
-        return X509CertificateLoader.LoadPkcs12(certificate.Export(X509ContentType.Pfx), null);
     }
 }

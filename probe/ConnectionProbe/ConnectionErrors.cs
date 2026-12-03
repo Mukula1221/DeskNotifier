@@ -14,8 +14,10 @@ public static class ConnectionErrors
         AuthenticationException => "登入被拒絕：帳號或密碼錯誤，或管理員沒有開放",
         SslHandshakeException or TlsException or HttpRequestException { InnerException: TlsException }
             => "主機的憑證有問題",
+        HttpRequestException { StatusCode: { } status } => $"主機拒絕了要求（HTTP {(int)status}）",
         SocketException or IOException or TimeoutException or HttpRequestException or WebSocketException
-            or ProtocolException => "連不到主機，請確認有沒有連上公司網路或 VPN",
+            or ProtocolException or TaskCanceledException { InnerException: TimeoutException }
+            => "連不到主機，請確認有沒有連上公司網路或 VPN",
         _ => null,
     };
 }
