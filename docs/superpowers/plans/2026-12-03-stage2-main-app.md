@@ -1,16 +1,16 @@
-# 第二階段 B：主程式 Implementation Plan
+# 第二階段：主程式 Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** 做出可以每天開著的主程式：常駐圖示、系統通知、通知清單、插件設定、外觀設定、匯出匯入。先用一個「示範插件」產生假通知，確認整套流程能用。
 
-**Architecture:** 主程式分三層。`PluginSdk` 是主程式和插件之間的約定。`Core` 是不含畫面的規則：要不要跳、怎麼合併、怎麼補漏、怎麼匯入。`App` 是畫面和啟動。存檔、重試、存密碼、外觀、表單這些通用功能，都用第二階段 A 做好的 `DeskKit` 函式庫。
+**Architecture:** 主程式分三層。`PluginSdk` 是主程式和插件之間的約定。`Core` 是不含畫面的規則：要不要跳、怎麼合併、怎麼補漏、怎麼匯入。`App` 是畫面和啟動。存檔、重試、存密碼、外觀、表單這些通用功能，都用獨立 repo 的 `DeskKit` 函式庫。
 
-**Tech Stack:** C#、.NET 10、DeskKit 0.1.0（同一個 repo，用專案參考）、Avalonia 12.2.1、CommunityToolkit.Mvvm 8.4.2、xunit.v3 4.0.3、Avalonia.Headless 12.2.1、Microsoft.Extensions.TimeProvider.Testing 11.0.1
+**Tech Stack:** C#、.NET 10、DeskKit 0.1.0（`../deskkit`）、Avalonia 12.2.1、CommunityToolkit.Mvvm 8.4.2、xunit.v3 4.0.3、Avalonia.Headless 12.2.1、Microsoft.Extensions.TimeProvider.Testing 11.0.1
 
 **Spec:** `docs/superpowers/specs/2026-12-03-desk-notifier-design.md`（第 6 到 10 節、第 14 節第 2 步）
 
-**前提：** `docs/superpowers/plans/2026-12-03-stage2a-deskkit.md` 已經做完。
+**前提：** `../deskkit` 的第一版已經做完，說明在 `../deskkit/README.md`。
 
 ## 這一階段不做
 
@@ -27,10 +27,14 @@
 - 登入失敗不自動重試。
 - 不吞例外。認得的轉成白話，不認得的記到 log，並讓使用者看得到異常。
 - 時間一律透過 `TimeProvider`，規則才能測試。
-- 通用的功能放 `DeskKit`，只有 Desk Notifier 才有的放 `src/`。做到一半發現 `DeskKit` 少了東西，就改 `DeskKit` 並補它的測試，不要在 `src/` 重做一份。`Architecture.Tests` 要一直通過。
+- 通用的功能放 `DeskKit`，只有 Desk Notifier 才有的放 `src/`。做到一半發現 `DeskKit` 少了東西，就到 `../deskkit` 開分支修改並補測試，不要在 `src/` 重做一份。兩邊的 `Architecture.Tests` 要一直通過。
+- 存資料的單位是「連線」。設定、密碼、通知、checkpoint 都用 `connectionId`。這一階段一個插件只有一組連線，`connectionId` 等於插件的 `Id`，但程式不能假設兩者永遠相同。
+- 插件的 `Id` 和 `connectionId` 只能是 `^[a-z0-9][a-z0-9-]{0,63}$`，不符合就不載入、不匯入。這兩個值會變成檔名。
+- 外面來的文字（通知的標題和內文、插件的錯誤原因、匯入檔的名稱）顯示前都要經過 `DisplayText.Clean`。
+- 設計文件第 9 節「誰可能怎麼攻擊」那張表，和這一階段有關的每一列都要有測試。
 - `TargetFramework` 是 `net10.0`，`Nullable` 和 `TreatWarningsAsErrors` 已經在 `Directory.Build.props` 開啟。
 - 介面文字和註解用繁體中文。註解只寫「為什麼」，`PluginSdk` 的公開介面另外要有 XML 註解。
-- commit 只能在 `feature/stage2-main-app` 分支。一律列出檔名，不用 `git add -A`。不 push。
+- commit 只能在 `feature/stage2-main-app` 分支，從 `feature/stage1-feasibility` 開出來。一律列出檔名，不用 `git add -A`。不 push。
 - commit 前確認 `git var GIT_AUTHOR_IDENT` 是 `Mukula1221`。
 - commit 訊息結尾加上 `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`。
 
@@ -46,7 +50,8 @@
 
 ```
 src/
-  DeskNotifier.PluginSdk/       插件作者會用到的約定，沒有邏輯
+  DeskNotifier.PluginSdk/       插件作者會用到的約定和基底類別
+  DeskNotifier.PluginSdk.Testing/  檢查插件有沒有遵守約定的工具
   DeskNotifier.Core/
     AppSettings.cs              設定的內容
     Notifications/              還沒看的清單、跳通知和合併的規則
@@ -59,6 +64,7 @@ src/
     ViewModels/、Views/         通知、插件、設定三個畫面
 samples/DemoPlugin/             示範插件
 tests/
+  Architecture.Tests/
   DeskNotifier.Core.Tests/
   DeskNotifier.App.Tests/
 ```
@@ -68,11 +74,15 @@ tests/
 ### Task 1: 插件的約定
 
 **Files:**
-- Create: `src/DeskNotifier.PluginSdk/DeskNotifier.PluginSdk.csproj`、`INotifierPlugin.cs`、`PluginInfo.cs`、`NotificationItem.cs`、`IPluginContext.cs`、`PluginExceptions.cs`
+- Create: `README.md`、`SECURITY.md`、`LICENSE`（MIT）、`Directory.Build.targets`、`Directory.Packages.props`
+- Create: `src/DeskNotifier.PluginSdk/DeskNotifier.PluginSdk.csproj`、`INotifierPlugin.cs`、`PluginInfo.cs`、`NotificationItem.cs`、`IPluginContext.cs`、`PluginExceptions.cs`、`PollingNotifierPlugin.cs`
+- Create: `src/DeskNotifier.PluginSdk.Testing/DeskNotifier.PluginSdk.Testing.csproj`、`RecordingContext.cs`、`PluginContractChecks.cs`
+- Create: `docs/writing-plugins.md`
+- Create: `tests/Architecture.Tests/Architecture.Tests.csproj`、`DependencyTests.cs`
 - Create: `samples/DemoPlugin/DemoPlugin.csproj`、`DemoPlugin.cs`
 - Create: `tests/DeskNotifier.Core.Tests/DeskNotifier.Core.Tests.csproj`
 - Modify: `DeskNotifier.slnx`
-- Test: `tests/DeskNotifier.Core.Tests/DemoPluginTests.cs`
+- Test: `tests/DeskNotifier.Core.Tests/DemoPluginTests.cs`、`PollingNotifierPluginTests.cs`、`PluginContractChecksTests.cs`
 
 **Interfaces:**
 - Consumes: `DeskKit.Forms` 的 `SettingField`、`FieldValues`、`FieldChoice`
@@ -123,6 +133,38 @@ public interface IPluginContext
 
 public sealed class PluginUnreachableException(string reason, Exception? inner = null) : Exception(reason, inner);
 public sealed class PluginSignInException(string reason, Exception? inner = null) : Exception(reason, inner);
+
+// 大部分系統只能定時查詢。繼承這個類別，只要寫「從上次到現在有哪些新的」
+public abstract class PollingNotifierPlugin : INotifierPlugin
+{
+    protected abstract TimeSpan GetInterval(FieldValues values);
+
+    // checkpoint 是上次存的，第一次是 null。第一次只要回傳現在的位置，不要回傳舊的內容
+    protected abstract Task<PollResult> PollAsync(FieldValues values, string? checkpoint, CancellationToken ct);
+}
+
+// Items 的 IsCatchUp 由基底類別決定，這裡填什麼都會被蓋掉
+public sealed record PollResult(string Checkpoint, IReadOnlyList<NotificationItem> Items)
+{
+    public IReadOnlyList<string> ReadElsewhere { get; init; }    // 已經在別的地方讀過的 Id
+}
+
+namespace DeskNotifier.PluginSdk.Testing;
+
+// 測試用的 IPluginContext，把收到的呼叫依序記下來
+public sealed class RecordingContext : IPluginContext { public IReadOnlyList<string> Calls { get; } }
+
+// 每個插件的測試都呼叫一次。違反約定就丟 PluginContractException，訊息寫出違反哪一條
+public static class PluginContractChecks
+{
+    // Id 格式、欄位 Key 不重複、VisibleWhen 指到存在的欄位、代表色和圖示讀得懂
+    public static void CheckDescription(INotifierPlugin plugin);
+    public static Task CheckStopsQuicklyAsync(INotifierPlugin plugin, FieldValues values, TimeSpan limit);
+    public static Task CheckNeverLogsSecretsAsync(INotifierPlugin plugin, FieldValues values, IReadOnlyList<string> secrets);
+
+    // Publish 在 SaveCheckpoint 之前、每次連上都有 CatchUpFinished、沒有重複的 Id、OpenUri 是 https
+    public static void CheckCalls(RecordingContext context);
+}
 ```
 
 示範插件的 Id 是 `demo`，名稱是「示範插件」，不連任何主機。欄位涵蓋全部六種型別和有條件顯示的欄位：
@@ -149,9 +191,25 @@ public sealed class PluginSignInException(string reason, Exception? inner = null
 
 - [ ] **Step 1: 寫會失敗的測試**
 
-`RecordingContext` 是測試用的 `IPluginContext`，把收到的呼叫依序記下來。
+`Architecture.Tests` 的做法照 `../deskkit/tests/Architecture.Tests`，允許的依賴是：
+
+| 專案 | 可以用的專案 | 可以裝的套件 |
+|---|---|---|
+| `DeskNotifier.PluginSdk` | `DeskKit.Forms` | 無 |
+| `DeskNotifier.PluginSdk.Testing` | `DeskNotifier.PluginSdk` | 無 |
+| `DeskNotifier.Core` | `DeskNotifier.PluginSdk`、`DeskKit.Core` | 無 |
+| `DeskNotifier.App` | 全部，`PluginSdk.Testing` 除外 | `Avalonia.Desktop`、`CommunityToolkit.Mvvm` |
 
 ```csharp
+[Fact] public async Task Polling_FirstTime_OnlyRemembersThePosition();   // 沒有通知，有 SaveCheckpoint 和 CatchUpFinished
+[Fact] public async Task Polling_FirstRoundAfterStart_IsCatchUp();       // 第一輪的 IsCatchUp 是 true，之後是 false
+[Fact] public async Task Polling_SavesTheCheckpoint_AfterPublishing();
+[Fact] public async Task Polling_PassesOnWhatWasReadElsewhere();
+[Fact] public async Task Polling_WaitsTheInterval_AndStopsAtOnce();
+[Fact] public async Task Polling_LetsExceptionsThrough();                // PluginUnreachableException 直接往外丟，由主程式重試
+
+[Fact] public void ContractChecks_PassForTheDemoPlugin();
+[Theory] public void ContractChecks_FindEachViolation(string violation); // 每一條規則都有一個故意違反的假插件
 [Fact] public void Fields_CoverEveryKind();                       // 六種 FieldKind 都有
 [Fact] public void DefaultValues_PassTheRules_ExceptAccountAndPassword();
 [Fact] public async Task CatchUp_PublishesBeforeFinishing();      // 7 則 IsCatchUp 在 CatchUpFinished 之前
@@ -166,6 +224,11 @@ Run: `dotnet test --project tests/DeskNotifier.Core.Tests/DeskNotifier.Core.Test
 Expected: 編譯失敗，找不到 `DemoPlugin`。
 
 - [ ] **Step 3: 實作**，再執行 `dotnet test --solution DeskNotifier.slnx`，Expected: 全部通過，包含 `Architecture.Tests`。
+
+- `Directory.Build.targets`：`../deskkit/DeskKit.slnx` 存在時，把 `DeskKit.*` 的 `PackageReference` 換成原始碼的 `ProjectReference`。可以用 `-p:UseLocalDeskKit=false` 關掉。
+- 套件版本和漏洞檢查的設定照 `../deskkit`。
+- `docs/writing-plugins.md` 寫給第一次寫插件的人：一個插件要回答哪些問題、定時查詢和即時連線各怎麼做、欄位怎麼定義、怎麼用檢查工具、安全要注意什麼。附一個可以編譯的最小範例。
+- `SECURITY.md` 的內容照設計文件第 9 節，並說明怎麼私下回報漏洞。
 
 - [ ] **Step 4: Commit**，訊息：`feat: 定義插件的約定並加入示範插件`
 
@@ -182,27 +245,28 @@ Expected: 編譯失敗，找不到 `DemoPlugin`。
 - Produces:
 
 ```csharp
-public sealed record PluginSettings(bool IsEnabled, IReadOnlyDictionary<string, string> Values);
+public sealed record ConnectionSettings(
+    string ConnectionId, string PluginId, bool IsEnabled, IReadOnlyDictionary<string, string> Values);
 
 public sealed record AppSettings(
     Appearance Appearance, bool GroupBySource, bool StartWithSystem, bool AlertWhenDisconnected, bool HasSeenWelcome,
-    IReadOnlyDictionary<string, PluginSettings> Plugins)
+    IReadOnlyList<ConnectionSettings> Connections)
 {
     public static AppSettings Default { get; }  // 開機啟動和斷線通知是 true，GroupBySource 和 HasSeenWelcome 是 false
 }
 
-public static class SecretNames { public static string ForPlugin(string pluginId, string fieldKey); }   // "plugin/{pluginId}/{fieldKey}"
+public static class SecretNames { public static string ForConnection(string connectionId, string fieldKey); }   // "connection/{connectionId}/{fieldKey}"
 
-public sealed record UnseenItem(string PluginId, NotificationItem Item, DateTimeOffset VisibleAt);
+public sealed record UnseenItem(string ConnectionId, NotificationItem Item, DateTimeOffset VisibleAt);
 
 public sealed class NotificationStore(string path, ISecretStore secrets, TimeProvider time)
 {
     public bool WasBroken { get; }
     public IReadOnlyList<UnseenItem> Items { get; }             // 新的在前
-    public bool Add(string pluginId, NotificationItem item);    // 以前收過同一個 Id 就回傳 false
-    public bool Remove(string pluginId, string itemId);
+    public bool Add(string connectionId, NotificationItem item);    // 以前收過同一個 Id 就回傳 false
+    public bool Remove(string connectionId, string itemId);
     public void RemoveAll();
-    public void ForgetPlugin(string pluginId);                  // 換帳號或換主機時用
+    public void ForgetConnection(string connectionId);                  // 換帳號或換主機時用
 }
 ```
 
@@ -214,8 +278,8 @@ public sealed class NotificationStore(string path, ISecretStore secrets, TimePro
 [Fact] public void Items_AreKept_AfterRestart();
 [Fact] public void SameItem_IsAddedOnce();                       // 第二次 Add 回傳 false，清單只有一則
 [Fact] public void SeenItem_IsNotAddedAgain_AfterRestart();      // Add、Remove、重開、Add 同一個 Id，回傳 false
-[Fact] public void SameIdFromAnotherPlugin_IsDifferent();
-[Fact] public void ForgetPlugin_AllowsItsItemsAgain();
+[Fact] public void SameIdFromAnotherConnection_IsDifferent();
+[Fact] public void ForgetConnection_AllowsItsItemsAgain();
 [Fact] public void Items_OlderThan30Days_AreDropped();           // 用 FakeTimeProvider，第 30 天還在，第 31 天不在
 [Fact] public void VisibleAt_IncludesHoldFor();                  // HoldFor 3 秒，VisibleAt 是收到的時間加 3 秒
 [Fact] public void LostKey_StartsOver_AndKeepsTheOldFile();      // 換一個空的 MemorySecretStore，WasBroken 是 true，舊檔在 notifications.broken.dat
@@ -253,13 +317,13 @@ public sealed class NotificationCenter(NotificationStore store, IToastService to
     public event Action<Uri>? OpenRequested;
     public event Action? ListRequested;
     public IReadOnlyList<UnseenItem> Unseen { get; }          // 不含還在等待（HoldFor）的
-    public void SetEnabledPlugins(IReadOnlyCollection<string> pluginIds);
-    public void Publish(PluginInfo plugin, NotificationItem item);
-    public void MarkRead(string pluginId, string itemId);     // 在別的地方讀過
-    public void MarkSeen(string pluginId, string itemId);     // 在這裡按「看過了」
+    public void SetEnabledConnections(IReadOnlyCollection<string> connectionIds);
+    public void Publish(string connectionId, PluginInfo plugin, NotificationItem item);
+    public void MarkRead(string connectionId, string itemId);     // 在別的地方讀過
+    public void MarkSeen(string connectionId, string itemId);     // 在這裡按「看過了」
     public void MarkAllSeen();
-    public void Open(string pluginId, string itemId);         // 發出 OpenRequested，並標成看過
-    public void CatchUpFinished(string pluginId);
+    public void Open(string connectionId, string itemId);         // 發出 OpenRequested，並標成看過
+    public void CatchUpFinished(string connectionId);
     public void ShowStatus(string id, string title, string body);   // 斷線、需要登入這類通知，點了打開清單
 }
 
@@ -271,20 +335,21 @@ public static class RelativeTime
 }
 ```
 
-`Toast.Id` 的格式：單則 `item|{pluginId}|{itemId}`，短時間太多 `burst|{pluginId}`，補漏 `catch-up`，狀態 `status|{id}`。
+`Toast.Id` 的格式：單則 `item|{connectionId}|{itemId}`，短時間太多 `burst|{connectionId}`，補漏 `catch-up`，狀態 `status|{id}`。
 
 - [ ] **Step 1: 寫會失敗的測試**
 
 `FakeToastService` 記錄目前畫面上有哪些通知（`Visible`）和曾經跳過幾次（`ShownCount`）。`Mail(n)` 和 `Chat(n)` 建立通知，種類分別是 `new("封", "新信")` 和 `new("則", "私訊")`。時間用 `FakeTimeProvider`。
 
 ```csharp
+[Fact] public void StrangeCharactersInTheTitle_AreRemoved();      // 控制字元和改變文字方向的字元
 [Fact] public void LiveItem_ShowsAtOnce();                        // Visible 只有 item|mail|1，標題和內文與 item 相同
 [Fact] public void SameItemTwice_ShowsOnce();                     // ShownCount 是 1
 
 [Fact]
 public void HeldItem_ShowsAfterTheHold()
 {
-    center.Publish(ChatPlugin, Chat(1) with { HoldFor = TimeSpan.FromSeconds(3) });
+    center.Publish("chat", ChatPlugin, Chat(1) with { HoldFor = TimeSpan.FromSeconds(3) });
     Assert.Empty(toasts.Visible); Assert.Empty(center.Unseen);
     time.Advance(TimeSpan.FromSeconds(3));
     Assert.Single(toasts.Visible); Assert.Single(center.Unseen);
@@ -295,7 +360,7 @@ public void HeldItem_ShowsAfterTheHold()
 [Fact]
 public void FourthItemWithin10Seconds_ReplacesTheFirstThree()
 {
-    for (var i = 1; i <= 5; i++) center.Publish(MailPlugin, Mail(i));
+    for (var i = 1; i <= 5; i++) center.Publish("mail", MailPlugin, Mail(i));
     var toast = Assert.Single(toasts.Visible);
     Assert.Equal(("burst|mail", "有 5 則新通知"), (toast.Id, toast.Body));
     Assert.Equal(5, center.Unseen.Count);
@@ -308,7 +373,7 @@ public void FourthItemWithin10Seconds_ReplacesTheFirstThree()
 [Fact]
 public void CatchUp_FromAllPlugins_BecomesOneToast()
 {
-    center.SetEnabledPlugins(["mail", "chat"]);
+    center.SetEnabledConnections(["mail", "chat"]);
     Publish(MailPlugin, count: 5, isCatchUp: true); center.CatchUpFinished("mail");
     Assert.Empty(toasts.Visible);
     Publish(ChatPlugin, count: 2, isCatchUp: true); center.CatchUpFinished("chat");
@@ -379,17 +444,17 @@ public sealed class PluginRunner(INotifierPlugin plugin, PluginContext context, 
     public Task StopAsync();
 }
 
-// checkpoint 存成 {folder}/checkpoints/{pluginId}.txt，用 AtomicFile 寫
+// checkpoint 存成 {folder}/checkpoints/{connectionId}.txt，用 AtomicFile 寫
 public sealed class PluginContext(
-    PluginInfo info, FieldValues values, string folder, NotificationCenter center, FileLog log) : IPluginContext
+    string connectionId, PluginInfo info, FieldValues values, string folder, NotificationCenter center, FileLog log) : IPluginContext
 {
     public void Close();                  // 之後插件呼叫什麼都不理會
-    public static void ForgetCheckpoint(string folder, string pluginId);
+    public static void ForgetCheckpoint(string folder, string connectionId);
 }
 
 public sealed class StatusAlerts(NotificationCenter center, Func<bool> alertWhenDisconnected, TimeProvider time) : IDisposable
 {
-    public void Update(PluginInfo plugin, PluginState state);
+    public void Update(string connectionId, PluginInfo plugin, PluginState state);
 }
 ```
 
@@ -440,6 +505,7 @@ public sealed record BrokenPlugin(string FolderName, string Problem);
 
 public sealed class PluginEntry
 {
+    public string ConnectionId { get; }
     public INotifierPlugin Plugin { get; }
     public PluginState State { get; }
     public IReadOnlyDictionary<string, string> Values { get; }   // 沒設定過的用欄位的 Default
@@ -453,18 +519,18 @@ public sealed class PluginManager : IAsyncDisposable
     public event Action? Changed;
     public void LoadAll(string pluginsFolder);
     public void StartEnabled();
-    public Task SetEnabledAsync(string pluginId, bool isEnabled);
+    public Task SetEnabledAsync(string connectionId, bool isEnabled);
 
     // secrets 只放使用者這次有輸入的。回傳空清單代表存好了
     public Task<IReadOnlyList<FieldProblem>> SaveAsync(
-        string pluginId, IReadOnlyDictionary<string, string> values, IReadOnlyDictionary<string, string> secrets);
+        string connectionId, IReadOnlyDictionary<string, string> values, IReadOnlyDictionary<string, string> secrets);
 
     // 成功回傳 null，失敗回傳給使用者看的原因。用畫面上還沒存的值測
     public Task<string?> TestAsync(
-        string pluginId, IReadOnlyDictionary<string, string> values, IReadOnlyDictionary<string, string> secrets, CancellationToken ct);
+        string connectionId, IReadOnlyDictionary<string, string> values, IReadOnlyDictionary<string, string> secrets, CancellationToken ct);
 
     public Task<IReadOnlyList<FieldChoice>> LoadChoicesAsync(
-        string pluginId, string fieldKey, IReadOnlyDictionary<string, string> values, IReadOnlyDictionary<string, string> secrets, CancellationToken ct);
+        string connectionId, string fieldKey, IReadOnlyDictionary<string, string> values, IReadOnlyDictionary<string, string> secrets, CancellationToken ct);
 
     public void RetryAll();
     public Task ReloadAsync();            // 設定被匯入改掉之後，照新設定重新啟動
@@ -477,6 +543,8 @@ public sealed class PluginManager : IAsyncDisposable
 [Fact] public void LoadsTheDemoPlugin_FromItsFolder();
 [Fact] public void BrokenPlugin_IsListedWithAReason();
 [Fact] public void PluginForANewerHost_IsExplained();             // 「需要更新主程式」
+[Theory, InlineData("../evil"), InlineData("A"), InlineData("")]
+public void PluginWithABadId_IsNotLoaded(string id);              // 「插件的識別碼格式不對」
 [Fact] public void SameIdTwice_KeepsTheFirst();                   // 第二個在 Broken，原因是「和另一個插件重複」
 
 [Fact] public async Task Save_StoresSecretsOutsideTheSettingsFile();   // settings.json 裡找不到密碼，ISecretStore 裡有
@@ -531,7 +599,7 @@ public sealed class SettingsTransfer(JsonStore<AppSettings> settings, PluginMana
 
 ```json
 { "format": 1, "appearance": {}, "groupBySource": false, "startWithSystem": true, "alertWhenDisconnected": true,
-  "plugins": [ { "id": "demo", "name": "示範插件", "isEnabled": true, "values": { "server": "https://demo.example.com" } } ] }
+  "connections": [ { "id": "demo", "plugin": "demo", "name": "示範插件", "isEnabled": true, "values": { "server": "https://demo.example.com" } } ] }
 ```
 
 - [ ] **Step 1: 寫會失敗的測試**
@@ -554,6 +622,8 @@ public sealed class SettingsTransfer(JsonStore<AppSettings> settings, PluginMana
 public async Task BadFile_ChangesNothing(string json, string message); // Preview 和 ApplyAsync 都丟 ImportException，設定完全不變
 
 [Fact] public async Task HttpAddress_RejectsTheWholeFile();
+[Fact] public async Task ConnectionWithABadId_RejectsTheWholeFile();   // "../evil"
+[Fact] public async Task FileLargerThan1MB_IsRejected();
 [Fact] public async Task PluginsNotInTheFile_AreLeftAlone();
 [Fact] public async Task PluginNotInstalledHere_IsSkipped_AndShownInThePreview();
 [Fact] public async Task UnknownFields_AreIgnored();                   // 檔案裡多了插件沒有的欄位，不會存進設定
