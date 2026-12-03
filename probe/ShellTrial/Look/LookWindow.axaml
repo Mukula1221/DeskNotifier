@@ -1,0 +1,251 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:look="using:DeskNotifier.Trial.Look"
+        x:Class="DeskNotifier.Trial.Look.LookWindow"
+        Title="介面樣張" Width="940" Height="660" MinWidth="720" MinHeight="480"
+        WindowStartupLocation="CenterScreen"
+        FontFamily="Microsoft JhengHei UI, PingFang TC" FontSize="14"
+        TextOptions.TextRenderingMode="Antialias"
+        Background="{DynamicResource BackgroundBrush}" Foreground="{DynamicResource TextBrush}">
+
+  <Window.Resources>
+    <!-- 狀態圓點固定用綠色。跟著主題色的話，選橘色時會像警告 -->
+    <SolidColorBrush x:Key="OkBrush" Color="#1D9E75" />
+    <StreamGeometry x:Key="BellIcon">M6 17V11a6 6 0 0 1 12 0v6l2 2H4z M10 21.5h4</StreamGeometry>
+    <StreamGeometry x:Key="PluginIcon">M9 3v5 M15 3v5 M6 8h12v4a6 6 0 0 1-12 0z M12 18v3</StreamGeometry>
+    <StreamGeometry x:Key="SettingsIcon">M4 7h9 M17 7h3 M4 17h3 M11 17h9 M15 4.5a2.5 2.5 0 1 1 0 5a2.5 2.5 0 1 1 0-5z M9 14.5a2.5 2.5 0 1 1 0 5a2.5 2.5 0 1 1 0-5z</StreamGeometry>
+
+    <ControlTheme x:Key="FlatButton" TargetType="Button">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource SubtleBrush}" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="2" />
+      <Setter Property="CornerRadius" Value="9" />
+      <Setter Property="Padding" Value="10,7" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                  BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}">
+            <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                              Foreground="{TemplateBinding Foreground}" Padding="{TemplateBinding Padding}"
+                              HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}" />
+          </Border>
+        </ControlTemplate>
+      </Setter>
+      <Style Selector="^:pointerover">
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+      </Style>
+      <Style Selector="^:focus-visible">
+        <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+      </Style>
+    </ControlTheme>
+
+    <ControlTheme x:Key="Chip" TargetType="RadioButton">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource SubtleBrush}" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                  BorderThickness="2" CornerRadius="8">
+            <ContentPresenter Content="{TemplateBinding Content}" Foreground="{TemplateBinding Foreground}" Padding="9,4" />
+          </Border>
+        </ControlTemplate>
+      </Setter>
+      <Style Selector="^:pointerover">
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+      </Style>
+      <Style Selector="^:checked">
+        <Setter Property="Background" Value="{DynamicResource AccentBackgroundBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+      </Style>
+      <Style Selector="^:focus-visible">
+        <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+      </Style>
+    </ControlTheme>
+  </Window.Resources>
+
+  <Window.Styles>
+    <Style Selector="TextBlock.caption">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Foreground" Value="{DynamicResource SubtleBrush}" />
+    </Style>
+    <Style Selector="Path.icon">
+      <Setter Property="Stroke" Value="{DynamicResource SubtleBrush}" />
+      <Setter Property="StrokeThickness" Value="1.7" />
+      <Setter Property="StrokeLineCap" Value="Round" />
+      <Setter Property="StrokeJoin" Value="Round" />
+    </Style>
+    <Style Selector="Button.current">
+      <Setter Property="Background" Value="{DynamicResource AccentBackgroundBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Button.current Path.icon">
+      <Setter Property="Stroke" Value="{DynamicResource AccentBrush}" />
+    </Style>
+
+    <Style Selector="Button.item">
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+    </Style>
+    <Style Selector="Button.item TextBlock.title">
+      <Setter Property="DockPanel.Dock" Value="Top" />
+      <Setter Property="Margin" Value="0,0,0,2" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    </Style>
+    <Style Selector="Button.item TextBlock.preview">
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="Foreground" Value="{DynamicResource SubtleBrush}" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    </Style>
+
+    <Style Selector="Window.cards Button.item">
+      <Setter Property="Background" Value="{DynamicResource CardBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="Padding" Value="14,12" />
+      <Setter Property="Margin" Value="0,0,0,8" />
+    </Style>
+    <Style Selector="Window.cards Border.tile">
+      <Setter Property="Width" Value="38" />
+      <Setter Property="Height" Value="38" />
+      <Setter Property="Background" Value="{DynamicResource AccentBackgroundBrush}" />
+    </Style>
+    <Style Selector="Window.cards Border.tile Path.icon">
+      <Setter Property="Stroke" Value="{DynamicResource AccentBrush}" />
+    </Style>
+
+    <Style Selector="Window.lines Button.item">
+      <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
+      <Setter Property="BorderThickness" Value="0,0,0,1" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="Padding" Value="4,12" />
+    </Style>
+    <Style Selector="Window.lines Border.tile">
+      <Setter Property="Width" Value="24" />
+      <Setter Property="Height" Value="24" />
+    </Style>
+
+    <Style Selector="Window.compact Button.item">
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="4,3" />
+    </Style>
+    <Style Selector="Window.compact Border.tile">
+      <Setter Property="Width" Value="18" />
+      <Setter Property="Height" Value="18" />
+    </Style>
+    <Style Selector="Window.compact Button.item TextBlock.title">
+      <Setter Property="DockPanel.Dock" Value="Left" />
+      <Setter Property="Margin" Value="0,0,10,0" />
+      <Setter Property="FontSize" Value="13" />
+    </Style>
+
+    <!-- 放在最後，滑鼠和焦點的效果才不會被上面三種風格蓋掉 -->
+    <Style Selector="Window Button.item:pointerover">
+      <Setter Property="BorderBrush" Value="{DynamicResource SubtleBrush}" />
+    </Style>
+    <Style Selector="Window Button.item:focus-visible">
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="Background" Value="{DynamicResource AccentBackgroundBrush}" />
+    </Style>
+  </Window.Styles>
+
+  <DockPanel>
+    <Border DockPanel.Dock="Top" Padding="16,9" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1">
+      <WrapPanel ItemSpacing="22" LineSpacing="4">
+        <StackPanel x:Name="StyleChoices" Orientation="Horizontal" Spacing="2">
+          <TextBlock Classes="caption" Text="風格" VerticalAlignment="Center" Margin="0,0,6,0" />
+        </StackPanel>
+        <StackPanel x:Name="ModeChoices" Orientation="Horizontal" Spacing="2">
+          <TextBlock Classes="caption" Text="明暗" VerticalAlignment="Center" Margin="0,0,6,0" />
+        </StackPanel>
+        <StackPanel x:Name="AccentChoices" Orientation="Horizontal" Spacing="2">
+          <TextBlock Classes="caption" Text="主題色" VerticalAlignment="Center" Margin="0,0,6,0" />
+        </StackPanel>
+        <StackPanel x:Name="GroupChoices" Orientation="Horizontal" Spacing="2">
+          <TextBlock Classes="caption" Text="排列" VerticalAlignment="Center" Margin="0,0,6,0" />
+        </StackPanel>
+      </WrapPanel>
+    </Border>
+
+    <Border DockPanel.Dock="Left" Width="184" Padding="12,16" Background="{DynamicResource PanelBrush}">
+      <DockPanel LastChildFill="False">
+        <StackPanel DockPanel.Dock="Top" Spacing="3">
+          <Button Classes="current" Theme="{StaticResource FlatButton}" HorizontalAlignment="Stretch">
+            <StackPanel Orientation="Horizontal" Spacing="10">
+              <Viewbox Width="18" Height="18"><Canvas Width="24" Height="24"><Path Classes="icon" Data="{StaticResource BellIcon}" /></Canvas></Viewbox>
+              <TextBlock Text="通知" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+          <Button Theme="{StaticResource FlatButton}" HorizontalAlignment="Stretch" ToolTip.Tip="樣張只做了「通知」畫面">
+            <StackPanel Orientation="Horizontal" Spacing="10">
+              <Viewbox Width="18" Height="18"><Canvas Width="24" Height="24"><Path Classes="icon" Data="{StaticResource PluginIcon}" /></Canvas></Viewbox>
+              <TextBlock Text="插件" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+          <Button Theme="{StaticResource FlatButton}" HorizontalAlignment="Stretch" ToolTip.Tip="樣張只做了「通知」畫面">
+            <StackPanel Orientation="Horizontal" Spacing="10">
+              <Viewbox Width="18" Height="18"><Canvas Width="24" Height="24"><Path Classes="icon" Data="{StaticResource SettingsIcon}" /></Canvas></Viewbox>
+              <TextBlock Text="設定" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+        </StackPanel>
+        <StackPanel DockPanel.Dock="Bottom" Spacing="8" Margin="12,0,0,4">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Ellipse Width="7" Height="7" Fill="{StaticResource OkBrush}" VerticalAlignment="Center" />
+            <TextBlock Classes="caption" Text="Mail2000 正常" />
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Ellipse Width="7" Height="7" Fill="{StaticResource OkBrush}" VerticalAlignment="Center" />
+            <TextBlock Classes="caption" Text="Mattermost 正常" />
+          </StackPanel>
+        </StackPanel>
+      </DockPanel>
+    </Border>
+
+    <DockPanel Margin="26,18,26,0">
+      <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4">
+        <Button x:Name="SeenButton" DockPanel.Dock="Right" Theme="{StaticResource FlatButton}" FontSize="13"
+                VerticalAlignment="Center" Click="OnSeenButtonClick" />
+        <TextBlock x:Name="Heading" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center" />
+      </DockPanel>
+      <ScrollViewer>
+        <ItemsControl x:Name="GroupList" Margin="0,0,0,18">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="look:SampleGroup">
+              <StackPanel>
+                <TextBlock Classes="caption" Text="{Binding Name}" Margin="0,12,0,7" />
+                <ItemsControl ItemsSource="{Binding Items}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="look:SampleNotification">
+                      <Button Classes="item" Theme="{StaticResource FlatButton}" Click="OnItemClick">
+                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="13">
+                          <Border Classes="tile" CornerRadius="10" VerticalAlignment="Center">
+                            <Viewbox MaxWidth="20" MaxHeight="20"><Canvas Width="24" Height="24"><Path Classes="icon" Data="{Binding Icon}" /></Canvas></Viewbox>
+                          </Border>
+                          <DockPanel Grid.Column="1" VerticalAlignment="Center">
+                            <TextBlock Classes="title" Text="{Binding Title}" />
+                            <TextBlock Classes="preview" Text="{Binding Preview}" />
+                          </DockPanel>
+                          <TextBlock Classes="caption" Grid.Column="2" Text="{Binding Time}" VerticalAlignment="Center" />
+                        </Grid>
+                      </Button>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+    </DockPanel>
+  </DockPanel>
+</Window>

@@ -1,5 +1,4 @@
 using Avalonia;
-using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 
@@ -10,11 +9,11 @@ public static class TrayIconImages
     private const string Bell = "M6 17V11a6 6 0 0 1 12 0v6l2 2H4z M10 21.5h4";
     private const string Exclamation = "M12 4.5v9 M12 18.5v0.5";
 
-    public static WindowIcon Normal() => Draw(Color.Parse("#0F6E56"), Bell);
+    public static Bitmap Normal() => Draw(Color.Parse("#0F6E56"), Bell);
 
-    public static WindowIcon Alert() => Draw(Color.Parse("#C2410C"), Exclamation);
+    public static Bitmap Alert() => Draw(Color.Parse("#C2410C"), Exclamation);
 
-    private static WindowIcon Draw(Color background, string shape)
+    private static RenderTargetBitmap Draw(Color background, string shape)
     {
         var bitmap = new RenderTargetBitmap(new PixelSize(64, 64));
         using (var canvas = bitmap.CreateDrawingContext())
@@ -27,6 +26,6 @@ public static class TrayIconImages
             }
         }
 
-        return new WindowIcon(bitmap);
+        return bitmap;
     }
 }

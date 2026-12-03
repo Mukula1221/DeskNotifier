@@ -5,6 +5,7 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Labs.Notifications;
 using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
+using DeskNotifier.Trial.Look;
 
 namespace DeskNotifier.Trial;
 
@@ -18,7 +19,7 @@ public sealed class TrialApp : Application
 
     public override void OnFrameworkInitializationCompleted()
     {
-        _tray.Icon = TrayIconImages.Normal();
+        _tray.Icon = new WindowIcon(TrayIconImages.Normal());
         _tray.Menu = CreateMenu();
         TrayIcon.SetIcons(this, [_tray]);
 
@@ -42,6 +43,7 @@ public sealed class TrialApp : Application
         MenuItem("收回通知", () => _notification?.Close()),
         new NativeMenuItemSeparator(),
         MenuItem("切換成異常圖示", ToggleAlert),
+        MenuItem("打開介面樣張", () => new LookWindow().Show()),
         new NativeMenuItemSeparator(),
         MenuItem("結束", Quit),
     ];
@@ -95,7 +97,7 @@ public sealed class TrialApp : Application
     private void ToggleAlert()
     {
         _isAlert = !_isAlert;
-        _tray.Icon = _isAlert ? TrayIconImages.Alert() : TrayIconImages.Normal();
+        _tray.Icon = new WindowIcon(_isAlert ? TrayIconImages.Alert() : TrayIconImages.Normal());
     }
 
     private void Quit()
