@@ -15,6 +15,7 @@ public sealed class ConsolePrompt : IPrompt
 
     public string Ask(string label)
     {
+        DiscardTypedKeys();
         Console.Write($"{label}：");
 
         // 讀不到輸入時要停下來，不然重複詢問的地方會無限迴圈
@@ -29,6 +30,7 @@ public sealed class ConsolePrompt : IPrompt
             throw new InvalidOperationException(NeedsTerminal);
         }
 
+        DiscardTypedKeys();
         Console.Write($"{label}（輸入時不會顯示）：");
         var secret = new StringBuilder();
         while (true)
@@ -52,4 +54,27 @@ public sealed class ConsolePrompt : IPrompt
     }
 
     public void Say(string message) => Console.WriteLine(message);
+
+    public void WaitForEnter(string label)
+    {
+        if (Console.IsInputRedirected)
+        {
+            return;
+        }
+
+        DiscardTypedKeys();
+        Console.Write(label);
+        while (Console.ReadKey(intercept: true).Key != ConsoleKey.Enter)
+        {
+        }
+    }
+
+    // 等待期間按的鍵會留著，不清掉的話會變成下一題的答案
+    private static void DiscardTypedKeys()
+    {
+        while (!Console.IsInputRedirected && Console.KeyAvailable)
+        {
+            Console.ReadKey(intercept: true);
+        }
+    }
 }

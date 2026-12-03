@@ -23,7 +23,7 @@ public sealed class MattermostListenTests : IDisposable
     {
         _listener.Start();
         var port = ((IPEndPoint)_listener.LocalEndpoint).Port;
-        var server = ServeOneClientAsync();
+        var server = ServeOneClientAsync(staysSilent: false);
         await using var client = await CreateSignedInClientAsync(port);
 
         var events = await client.ListenAsync(Ct).ToListAsync(Ct);
@@ -37,6 +37,19 @@ public sealed class MattermostListenTests : IDisposable
         Assert.Equal(["""{"event":"hello"}"""], events);
     }
 
+    [Fact]
+    public async Task ServerThatStopsAnswering_IsALostConnection()
+    {
+        _listener.Start();
+        var port = ((IPEndPoint)_listener.LocalEndpoint).Port;
+        var server = ServeOneClientAsync(staysSilent: true);
+        await using var client = await CreateSignedInClientAsync(port);
+
+        await Assert.ThrowsAsync<WebSocketException>(async () => await client.ListenAsync(Ct).ToListAsync(Ct));
+
+        await server;
+    }
+
     private static async Task<MattermostClient> CreateSignedInClientAsync(int port)
     {
         var handler = new FakeHttpHandler()
@@ -46,6 +59,8 @@ public sealed class MattermostListenTests : IDisposable
         {
             var socket = new ClientWebSocket();
             socket.Options.RemoteCertificateValidationCallback = (_, _, _, _) => true;
+            socket.Options.KeepAliveInterval = TimeSpan.FromMilliseconds(200);
+            socket.Options.KeepAliveTimeout = TimeSpan.FromMilliseconds(200);
             return socket;
         });
         await client.FindServerAsync(new Uri($"https://127.0.0.1:{port}/mattermost"), Ct);
@@ -53,7 +68,7 @@ public sealed class MattermostListenTests : IDisposable
         return client;
     }
 
-    private async Task<(string RequestLine, string Challenge)> ServeOneClientAsync()
+    private async Task<(string RequestLine, string Challenge)> ServeOneClientAsync(bool staysSilent)
     {
         using var tcp = await _listener.AcceptTcpClientAsync(Ct);
         await using var tls = new SslStream(tcp.GetStream());
@@ -70,6 +85,13 @@ public sealed class MattermostListenTests : IDisposable
         var buffer = new byte[4096];
         var received = await socket.ReceiveAsync(buffer, Ct);
         await socket.SendAsync(Encoding.UTF8.GetBytes("""{"event":"hello"}"""), WebSocketMessageType.Text, true, Ct);
+        if (staysSilent)
+        {
+            // 不讀取就不會回應連線確認，跟 VPN 斷掉一樣
+            await Task.Delay(TimeSpan.FromSeconds(2), Ct);
+            return (headers[0], "");
+        }
+
         await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, Ct);
         return (headers[0], Encoding.UTF8.GetString(buffer, 0, received.Count));
     }

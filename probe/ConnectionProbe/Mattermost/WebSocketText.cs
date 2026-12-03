@@ -13,7 +13,7 @@ public static class WebSocketText
         using var message = new MemoryStream();
         while (true)
         {
-            var frame = await socket.ReceiveAsync(new ArraySegment<byte>(buffer), ct);
+            var frame = await ReceiveAsync(socket, buffer, ct);
             if (frame.MessageType == WebSocketMessageType.Close)
             {
                 yield break;
@@ -26,6 +26,19 @@ public static class WebSocketText
                 yield return Encoding.UTF8.GetString(message.GetBuffer(), 0, (int)message.Length);
                 message.SetLength(0);
             }
+        }
+    }
+
+    private static async Task<WebSocketReceiveResult> ReceiveAsync(WebSocket socket, byte[] buffer, CancellationToken ct)
+    {
+        try
+        {
+            return await socket.ReceiveAsync(new ArraySegment<byte>(buffer), ct);
+        }
+        catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
+        {
+            // 主機太久沒回應時，.NET 丟的是「取消」，但使用者並沒有取消
+            throw new WebSocketException("主機沒有回應", ex);
         }
     }
 }

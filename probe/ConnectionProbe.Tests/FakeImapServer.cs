@@ -13,8 +13,11 @@ internal sealed class FakeImapServer : IDisposable
 
     private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
 
-    public FakeImapServer()
+    private readonly bool _closesBeforeTls;
+
+    public FakeImapServer(bool closesBeforeTls = false)
     {
+        _closesBeforeTls = closesBeforeTls;
         _listener.Start();
         Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
         _ = ServeAsync();
@@ -26,6 +29,8 @@ internal sealed class FakeImapServer : IDisposable
     // 模擬 VPN 斷掉：連線還在，但主機不再回應
     public bool IsSilent { get; set; }
 
+    public bool RefusesInbox { get; set; }
+
     public int SignInAttempts => Commands.Count(c => c.StartsWith("LOGIN ") || c.StartsWith("AUTHENTICATE "));
 
     public void Dispose() => _listener.Stop();
@@ -33,6 +38,11 @@ internal sealed class FakeImapServer : IDisposable
     private async Task ServeAsync()
     {
         using var tcp = await _listener.AcceptTcpClientAsync();
+        if (_closesBeforeTls)
+        {
+            return;
+        }
+
         await using var tls = new SslStream(tcp.GetStream());
         await tls.AuthenticateAsServerAsync(TestCertificate.Create());
         using var reader = new StreamReader(tls, Encoding.ASCII);
@@ -55,7 +65,7 @@ internal sealed class FakeImapServer : IDisposable
         }
     }
 
-    private static async Task<string[]> ReplyAsync(string tag, string command, StreamReader reader, StreamWriter writer)
+    private async Task<string[]> ReplyAsync(string tag, string command, StreamReader reader, StreamWriter writer)
     {
         if (command.StartsWith("AUTHENTICATE "))
         {
@@ -72,6 +82,7 @@ internal sealed class FakeImapServer : IDisposable
             "CAPABILITY" => ["* CAPABILITY IMAP4rev1 AUTH=LOGIN LITERAL+ ID NAMESPACE", $"{tag} OK done"],
             "NAMESPACE" => ["* NAMESPACE ((\"\" \"/\")) NIL NIL", $"{tag} OK done"],
             "LIST" => ["""* LIST (\HasNoChildren) "/" INBOX""", $"{tag} OK done"],
+            "EXAMINE" when RefusesInbox => [$"{tag} NO not allowed"],
             "EXAMINE" or "SELECT" =>
             [
                 """* FLAGS (\Seen)""", "* 1 EXISTS", "* OK [UIDVALIDITY 1] ok", "* OK [UIDNEXT 100] ok",

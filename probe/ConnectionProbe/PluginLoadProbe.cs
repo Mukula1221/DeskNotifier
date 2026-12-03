@@ -12,16 +12,17 @@ public static class PluginLoadProbe
     {
         var folder = Path.Combine(baseFolder, Guid.NewGuid().ToString("N"));
         var file = Path.Combine(folder, FileName);
-        Directory.CreateDirectory(folder);
         try
         {
+            Directory.CreateDirectory(folder);
             WriteSamplePlugin(file);
             var reply = LoadAndCall(file);
             report.Add(Step, reply == "pong" ? CheckOutcome.Passed : CheckOutcome.Failed, $"插件回應 {reply}");
         }
-        catch (Exception ex) when (ex is FileLoadException or FileNotFoundException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            report.Add(Step, CheckOutcome.Failed, "電腦擋下了插件檔");
+            report.Add(Step, CheckOutcome.Failed,
+                $"插件檔寫不進去或載入不了，可能被電腦的防護軟體擋下（錯誤碼 0x{ex.HResult:X8}）");
         }
         finally
         {
@@ -54,6 +55,11 @@ public static class PluginLoadProbe
 
     private static void DeleteFolder(string folder, ProbeReport report)
     {
+        if (!Directory.Exists(folder))
+        {
+            return;
+        }
+
         // 卸載插件要等 GC 回收，通常要好幾次
         for (var i = 0; i < 10; i++)
         {

@@ -12,6 +12,7 @@ public static class Program
     public static void Main(string[] args) =>
         AppBuilder.Configure<TrialApp>()
             .UsePlatformDetect()
+            .With(new MacOSPlatformOptions { ShowInDock = false })
             .WithAppNotifications(CreateNotificationOptions())
             .StartWithClassicDesktopLifetime(args, ShutdownMode.OnExplicitShutdown);
 

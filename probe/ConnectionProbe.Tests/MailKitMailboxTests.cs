@@ -43,9 +43,37 @@ public sealed class MailKitMailboxTests : IDisposable
     {
         await using var mailbox = new MailKitMailbox(new ImapClient());
 
-        await Assert.ThrowsAsync<SslHandshakeException>(() => mailbox.SignInAsync(Settings("right"), Ct));
+        var error = await Assert.ThrowsAsync<SslHandshakeException>(() => mailbox.SignInAsync(Settings("right"), Ct));
 
+        Assert.Equal("主機的憑證有問題", ConnectionErrors.Describe(error));
         Assert.Equal(0, _server.SignInAttempts);
+    }
+
+    [Fact]
+    public async Task ConnectionCutBeforeEncryption_IsNotCalledACertificateProblem()
+    {
+        using var server = new FakeImapServer(closesBeforeTls: true);
+        await using var mailbox = CreateMailbox();
+
+        var error = await Assert.ThrowsAnyAsync<Exception>(
+            () => mailbox.SignInAsync(new MailSettings("127.0.0.1", server.Port, "amy", "right"), Ct));
+
+        Assert.Equal("連不到主機，請確認有沒有連上公司網路或 VPN", ConnectionErrors.Describe(error));
+    }
+
+    [Fact]
+    public async Task InboxThatCannotBeOpened_IsReportedSeparatelyFromSignIn()
+    {
+        _server.RefusesInbox = true;
+        var report = new ProbeReport();
+        await using var mailbox = CreateMailbox();
+        var wait = new WaitOptions(TimeSpan.FromMilliseconds(1), TimeSpan.FromMilliseconds(50));
+
+        await new MailProbe(mailbox, new FakePrompt(), report, wait).RunAsync(Settings("right"), Ct);
+
+        Assert.Equal(
+            [("信箱登入", CheckOutcome.Passed), ("讀取收件匣", CheckOutcome.Failed)],
+            report.Results.Select(r => (r.Name, r.Outcome)));
     }
 
     [Fact]

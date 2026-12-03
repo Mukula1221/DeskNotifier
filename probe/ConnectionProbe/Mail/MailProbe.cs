@@ -10,8 +10,11 @@ public sealed class MailProbe(IMailbox mailbox, IPrompt prompt, ProbeReport repo
         try
         {
             await mailbox.SignInAsync(settings, ct);
+            report.Add(step, CheckOutcome.Passed, "可以用 IMAP 登入");
+
+            step = "讀取收件匣";
             var before = await mailbox.ReadInboxAsync(ct);
-            report.Add(step, CheckOutcome.Passed, "可以用 IMAP 登入並讀取收件匣");
+            report.Add(step, CheckOutcome.Passed, "可以用唯讀方式打開收件匣");
             report.Add("信箱即時通知（IDLE）", CheckOutcome.Info, before.SupportsIdle ? "支援" : "不支援，要用定時查詢");
 
             step = "收到新信";
@@ -29,6 +32,10 @@ public sealed class MailProbe(IMailbox mailbox, IPrompt prompt, ProbeReport repo
             var readCount = await mailbox.ReadNewMessagesAsync(before.NextUid, ct);
             var after = await mailbox.ReadInboxAsync(ct);
             ReportUnreadState(step, readCount, arrived, after);
+        }
+        catch (NotSupportedException)
+        {
+            report.Add(step, CheckOutcome.Failed, "信箱主機缺少需要的功能，沒辦法判斷哪些是新信");
         }
         catch (Exception ex) when (ConnectionErrors.Describe(ex) is { } reason)
         {

@@ -14,6 +14,19 @@ public sealed class MattermostClient(HttpClient http, Func<ClientWebSocket> crea
 
     private Uri Server => _server ?? throw new InvalidOperationException("要先呼叫 FindServerAsync");
 
+    // 不跟著轉址，不然密碼會被送到使用者沒輸入過的網址
+    public static HttpClient CreateHttpClient() =>
+        new(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(30) };
+
+    public static ClientWebSocket CreateSocket()
+    {
+        // VPN 斷掉時連線不會馬上出錯，要靠定時確認才發現得了
+        var socket = new ClientWebSocket();
+        socket.Options.KeepAliveInterval = TimeSpan.FromSeconds(30);
+        socket.Options.KeepAliveTimeout = TimeSpan.FromSeconds(20);
+        return socket;
+    }
+
     public async Task<Uri> FindServerAsync(Uri address, CancellationToken ct)
     {
         if (address.Scheme != Uri.UriSchemeHttps)
@@ -22,19 +35,24 @@ public sealed class MattermostClient(HttpClient http, Func<ClientWebSocket> crea
         }
 
         // 使用者通常貼瀏覽器的網址，後面會多一段團隊名稱，所以從最長的路徑往回試
+        var isRedirected = false;
         var segments = address.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
         for (var count = segments.Length; count >= 0; count--)
         {
             var path = string.Concat(segments.Take(count).Select(s => s + "/"));
             var candidate = new Uri($"{address.GetLeftPart(UriPartial.Authority)}/{path}");
-            if (await IsMattermostAsync(candidate, ct))
+            using var response = await http.GetAsync(new Uri(candidate, "api/v4/system/ping"), ct);
+            isRedirected |= (int)response.StatusCode is >= 300 and < 400;
+            if (await IsMattermostAsync(response, ct))
             {
                 _server = candidate;
                 return candidate;
             }
         }
 
-        throw new InvalidDataException("這個網址找不到 Mattermost");
+        throw new InvalidDataException(isRedirected
+            ? "這個網址會轉到別的地方，請改貼瀏覽器最後停在的網址"
+            : "這個網址找不到 Mattermost");
     }
 
     public async Task<MattermostUser> SignInAsync(string account, string password, CancellationToken ct)
@@ -74,10 +92,6 @@ public sealed class MattermostClient(HttpClient http, Func<ClientWebSocket> crea
     {
         using var socket = createSocket();
 
-        // VPN 斷掉時連線不會馬上出錯，要靠定時確認才發現得了
-        socket.Options.KeepAliveInterval = TimeSpan.FromSeconds(30);
-        socket.Options.KeepAliveTimeout = TimeSpan.FromSeconds(20);
-
         var address = new UriBuilder(new Uri(Server, "api/v4/websocket")) { Scheme = Uri.UriSchemeWss }.Uri;
         await socket.ConnectAsync(address, ct);
 
@@ -105,10 +119,8 @@ public sealed class MattermostClient(HttpClient http, Func<ClientWebSocket> crea
         return ValueTask.CompletedTask;
     }
 
-    private async Task<bool> IsMattermostAsync(Uri candidate, CancellationToken ct)
+    private static async Task<bool> IsMattermostAsync(HttpResponseMessage response, CancellationToken ct)
     {
-        using var response = await http.GetAsync(new Uri(candidate, "api/v4/system/ping"), ct);
-
         // 路徑不對時，Mattermost 也會回 200，但內容是網頁
         if (!response.IsSuccessStatusCode || response.Content.Headers.ContentType?.MediaType != "application/json")
         {

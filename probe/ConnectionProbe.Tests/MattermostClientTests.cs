@@ -1,5 +1,7 @@
 using System.Net;
+using System.Net.Sockets;
 using System.Net.WebSockets;
+using System.Text;
 using DeskNotifier.Probe.Mattermost;
 
 namespace DeskNotifier.Probe.Tests;
@@ -35,6 +37,31 @@ public class MattermostClientTests
     [Fact]
     public async Task FindServer_NotMattermost_IsExplained() =>
         await Assert.ThrowsAsync<InvalidDataException>(() => _client.FindServerAsync(new Uri("https://example.com/a/b"), Ct));
+
+    [Fact]
+    public async Task FindServer_Redirect_AsksForTheFinalAddress()
+    {
+        _handler.Json("/api/v4/system/ping", "{}", HttpStatusCode.PermanentRedirect);
+
+        var error = await Assert.ThrowsAsync<InvalidDataException>(() => _client.FindServerAsync(new Uri("https://old.example.com"), Ct));
+
+        Assert.Contains("轉到別的地方", error.Message);
+    }
+
+    [Fact]
+    public async Task HttpClient_DoesNotFollowRedirects()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        var server = RedirectOnceAsync(listener);
+        using var http = MattermostClient.CreateHttpClient();
+
+        using var response = await http.PostAsync($"http://127.0.0.1:{port}/", new StringContent("password"), Ct);
+
+        Assert.Equal(HttpStatusCode.PermanentRedirect, response.StatusCode);
+        await server;
+    }
 
     [Fact]
     public async Task FindServer_RejectsHttp()
@@ -89,6 +116,15 @@ public class MattermostClientTests
         _handler.Json("/api/v4/users/me/channels/c1/unread", """{"msg_count":3,"mention_count":1}""");
 
         Assert.Equal(3, await _client.GetUnreadCountAsync("c1", Ct));
+    }
+
+    private static async Task RedirectOnceAsync(TcpListener listener)
+    {
+        using var tcp = await listener.AcceptTcpClientAsync(Ct);
+        var buffer = new byte[4096];
+        _ = await tcp.GetStream().ReadAsync(buffer, Ct);
+        await tcp.GetStream().WriteAsync(Encoding.ASCII.GetBytes(
+            "HTTP/1.1 308 Permanent Redirect\r\nLocation: https://elsewhere.invalid/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"), Ct);
     }
 
     private async Task FindServer()

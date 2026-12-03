@@ -16,7 +16,10 @@ public class ConnectionErrorsTests
     public static TheoryData<Exception, string?> Cases => new()
     {
         { new AuthenticationException("x"), Refused },
-        { new SslHandshakeException("x"), BadCertificate },
+        { new SslHandshakeException("x", new TlsException("x")), BadCertificate },
+        { new SslHandshakeException("x", new IOException("x")), Unreachable },
+        { new SslHandshakeException("x", new TimeoutException("x")), Unreachable },
+        { new ImapCommandException(ImapCommandResponse.No, "x"), "主機拒絕了這個要求" },
         { new TlsException("x"), BadCertificate },
         { new HttpRequestException("x", new TlsException("x")), BadCertificate },
         { new SocketException(), Unreachable },
