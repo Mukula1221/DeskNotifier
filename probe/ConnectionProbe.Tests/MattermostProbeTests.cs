@@ -28,6 +28,30 @@ public class MattermostProbeTests
     }
 
     [Fact]
+    public async Task TestingAlone_MyOwnMessage_ProvesDelivery()
+    {
+        var client = new FakeClient(Hello, ChannelChat, MyOwnDirect);
+
+        await Run(client, hasHelper: false);
+
+        Assert.Equal(CheckOutcome.Passed, Outcome("收到即時訊息"));
+        Assert.Equal(CheckOutcome.Info, Outcome("訊息仍是未讀"));
+        Assert.Null(client.UnreadAskedFor);
+        Assert.Equal(1, client.SignOutCalls);
+    }
+
+    [Fact]
+    public async Task TestingAlone_MessageFromSomeoneElse_IsStillCheckedFully()
+    {
+        var client = new FakeClient(Hello, DirectFromBob);
+
+        await Run(client, hasHelper: false);
+
+        Assert.Equal(CheckOutcome.Passed, Outcome("收到即時訊息"));
+        Assert.Equal(CheckOutcome.Passed, Outcome("訊息仍是未讀"));
+    }
+
+    [Fact]
     public async Task OnlineStatus_IsComparedBeforeAndAfterConnecting()
     {
         await Run(new FakeClient(Hello, DirectFromBob));
@@ -111,12 +135,12 @@ public class MattermostProbeTests
     private static string Posted(string channelId, string channelType, string sender) =>
         $$$"""{"event":"posted","data":{"channel_type":"{{{channelType}}}","post":"{\"user_id\":\"{{{sender}}}\",\"channel_id\":\"{{{channelId}}}\"}"}}""";
 
-    private Task Run(FakeClient client)
+    private Task Run(FakeClient client, bool hasHelper = true)
     {
         var wait = new WaitOptions(TimeSpan.FromMilliseconds(1), TimeSpan.FromMilliseconds(200));
         var settings = new MattermostSettings(new Uri("https://chat.example.com"), "amy", "pw");
         return new MattermostProbe(client, new FakePrompt(), _report, wait)
-            .RunAsync(settings, TestContext.Current.CancellationToken);
+            .RunAsync(settings, hasHelper, TestContext.Current.CancellationToken);
     }
 
     private CheckResult Result(string name) => Assert.Single(_report.Results, r => r.Name == name);

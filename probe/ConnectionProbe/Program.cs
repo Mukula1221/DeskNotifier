@@ -81,6 +81,7 @@ async Task TestMailAsync()
 
 async Task TestMattermostAsync()
 {
+    var hasHelper = questions.YesNo("現在有人可以私訊你嗎？沒有的話輸入 n，可以改成傳給自己");
     var address = questions.UntilValid("Mattermost 網址（例如 https://chat.example.com）", InputAddress.Web);
     var (account, password) = AskSignIn();
     report.Hide(address.AbsoluteUri);
@@ -90,7 +91,7 @@ async Task TestMattermostAsync()
     {
         await using var client = new MattermostClient(MattermostClient.CreateHttpClient(), MattermostClient.CreateSocket);
         await new MattermostProbe(client, prompt, report, wait)
-            .RunAsync(new MattermostSettings(address, account, password), cancel.Token);
+            .RunAsync(new MattermostSettings(address, account, password), hasHelper, cancel.Token);
     });
 }
 

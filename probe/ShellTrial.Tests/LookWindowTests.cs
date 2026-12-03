@@ -36,6 +36,30 @@ public class LookWindowTests
     });
 
     [Fact]
+    public Task Launching_ShowsAWindow_WithEverythingTheTrayMenuHas() => OnWindow(_ =>
+    {
+        var window = ((TrialApp)Application.Current!).StartWindow;
+
+        window.CaptureRenderedFrame()!.Save(ImageFile("start-window.png"), PngBitmapEncoderOptions.Default);
+        Assert.True(window.IsVisible);
+        Assert.Equal(
+            ["跳一則通知", "更新同一則通知", "收回通知", "切換成異常圖示", "打開介面樣張", "結束"],
+            window.GetVisualDescendants().OfType<Button>().Select(b => b.Content));
+    });
+
+    [Fact]
+    public Task ClosingTheStartWindow_KeepsItReadyToOpenAgain() => OnWindow(_ =>
+    {
+        var app = (TrialApp)Application.Current!;
+
+        app.StartWindow.Close();
+        Assert.False(app.StartWindow.IsVisible);
+
+        app.ShowStartWindow();
+        Assert.True(app.StartWindow.IsVisible);
+    });
+
+    [Fact]
     public Task Grouping_FollowsTheChoice() => OnWindow(window =>
     {
         window.Apply(window.Options with { GroupBySource = false });
