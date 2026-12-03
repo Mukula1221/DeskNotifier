@@ -1,0 +1,6 @@
+<Solution>
+  <Folder Name="/probe/">
+    <Project Path="probe/ConnectionProbe/ConnectionProbe.csproj" />
+    <Project Path="probe/ConnectionProbe.Tests/ConnectionProbe.Tests.csproj" />
+  </Folder>
+</Solution>
