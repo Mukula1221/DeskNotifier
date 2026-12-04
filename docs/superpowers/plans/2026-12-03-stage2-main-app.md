@@ -40,6 +40,7 @@
 - 外面來的文字（通知的標題和內文、插件的錯誤原因、匯入檔的名稱）顯示前都要經過 `DisplayText.Clean`。
 - 設計文件第 9 節「誰可能怎麼攻擊」那張表，和這一階段有關的每一列都要有測試。
 - `TargetFramework` 是 `net10.0`，`Nullable` 和 `TreatWarningsAsErrors` 已經在 `Directory.Build.props` 開啟。
+- 畫面上的文字要短，寫給一般使用者看。不加多餘的說明、標籤和提示圖示，真的需要細節才放 tooltip。同一個東西在每個畫面用同一個名稱。
 - 介面文字和註解用繁體中文。註解只寫「為什麼」，`PluginSdk` 的公開介面另外要有 XML 註解。
 - commit 只能在 `feature/stage2-main-app` 分支，從 `feature/stage1-feasibility` 開出來。一律列出檔名，不用 `git add -A`。不 push。
 - commit 前確認 `git var GIT_AUTHOR_IDENT` 是 `Mukula1221`。
@@ -273,10 +274,10 @@ public sealed record ConnectionSettings(
 }
 
 public sealed record AppSettings(
-    Appearance Appearance, bool GroupBySource, bool StartWithSystem, bool AlertWhenDisconnected, bool HasSeenWelcome,
+    Appearance Appearance, bool GroupBySource, bool StartWithSystem, bool AlertWhenDisconnected, bool HideToastContent, bool HasSeenWelcome,
     IReadOnlyList<ConnectionSettings> Connections)
 {
-    public static AppSettings Default { get; }  // 開機啟動和斷線通知是 true，GroupBySource 和 HasSeenWelcome 是 false
+    public static AppSettings Default { get; }  // 開機啟動和斷線通知是 true，其他的 bool 都是 false
 }
 
 public static class SecretNames
@@ -356,6 +357,7 @@ public sealed class NotificationCenter(NotificationStore store, IToastService to
     public event Action? Changed;
     public event Action<Uri>? OpenRequested;
     public event Action? ListRequested;
+    public bool HideContent { get; set; }                     // 通知不顯示內容。改成 true 時，把已經跳出來、有內容的通知收回
     public IReadOnlyList<UnseenItem> Unseen { get; }          // 不含還在等待（HoldFor）的
     public void SetEnabledConnections(IReadOnlyCollection<string> connectionIds);
     public void Publish(string connectionId, PluginInfo plugin, NotificationItem item);
@@ -434,6 +436,8 @@ public void ClickingAnOldToast_OpensTheList(string id);           // ListRequest
 [Fact] public void ItemWithAVeryLongId_CanBeClicked_AfterARestart();   // itemId 1000 個字，重開後點舊通知會打開那一則
 [Theory, InlineData("http://example.com/"), InlineData("file:///c:/x"), InlineData("https://chat.example.com@evil.example/")]
 public void ItemWithAnUnsafeAddress_OpensTheList_InsteadOfTheBrowser(string address);
+[Fact] public void HiddenContent_ShowsOnlyTheSourceAndTheKind();   // 標題是插件名稱，內文是「1 封新信」。點了一樣打開那一則，Unseen 裡仍然有標題和內文
+[Fact] public void TurningOnHiddenContent_WithdrawsWhatIsShown();  // 沒有重新跳一次，清單不變
 [Fact] public void MarkSeen_WithdrawsItsToast();
 [Fact] public void MarkAllSeen_WithdrawsEverything();
 
@@ -671,7 +675,7 @@ public sealed class SettingsTransfer(JsonStore<AppSettings> settings, PluginMana
 檔案格式（`Name` 只用來在預覽顯示沒安裝的插件）：
 
 ```json
-{ "format": 1, "appearance": {}, "groupBySource": false, "startWithSystem": true, "alertWhenDisconnected": true,
+{ "format": 1, "appearance": {}, "groupBySource": false, "startWithSystem": true, "alertWhenDisconnected": true, "hideToastContent": false,
   "connections": [ { "id": "demo", "plugin": "demo", "name": "示範插件", "isEnabled": true, "values": { "server": "https://demo.example.com" },
                      "choices": { "channels": [ { "value": "c1", "label": "一般" } ] } } ] }
 ```
@@ -796,6 +800,7 @@ Expected: 編譯失敗，找不到 `TrayPresenter`。
 - `Main` 的順序：先呼叫 `SingleInstance.TryStart`，再建立 `AppBuilder`。`UnauthorizedAccessException` 要接住並告訴使用者。做法照 `../deskkit/samples/DeskKitSample`。
 - 設定檔讀不到、金鑰存不進去時，用視窗說明原因再結束。不能用預設值繼續，不然會蓋掉原本的設定。
 - `NotificationStore.SaveFailed` 和設定存不進去都記到 log。
+- 啟動時和設定改變時，把 `AppSettings.HideToastContent` 交給 `NotificationCenter.HideContent`。
 - 通知的 `AppUserModelId` 是 `InstanceName`，`ClearOnAppClose` 設成 true，關閉程式時清掉還留著的通知，才不會留下點不動的通知。
 - 訂閱 `ToastService.Failed`，`IsAvailable` 是 false 時也當成有問題。使用者要看得出來通知跳不出來，不能以為沒有新訊息。
 - 常駐圖示用 `BadgeIcon`：正常是綠底鈴鐺，有異常是橘底驚嘆號。按左鍵打開視窗，選單有「打開」和「結束」。
@@ -926,6 +931,7 @@ Expected: 編譯失敗，找不到 `PluginsView`。
 [Fact] public Task StartWithSystem_RegistersAndUnregisters();
 [Fact] public Task StartWithSystem_ShowsTheRealState();           // 使用者在工作管理員關掉後，打開設定要顯示關閉
 [Fact] public Task DisconnectAlert_IsSaved();
+[Fact] public Task HideToastContent_IsSaved_AndWorksAtOnce();     // 「通知不顯示內容」，預設沒有勾
 [Fact] public Task Export_WarnsAboutCompanyAddresses();           // 匯出前看得到「檔案裡有公司網址，不要放到公開的地方」
 [Fact] public Task Export_IncludesMyAccount_ByDefault();
 [Fact] public Task Import_ShowsAPreview_BeforeChangingAnything();
@@ -989,5 +995,6 @@ Expected: 出現主視窗，「插件」畫面有「示範插件」。
 12. 讓電腦睡眠再喚醒，插件會重新連線。
 13. 跳出通知後，從工作管理員強制結束程式，再點那則通知。程式會重新啟動，並打開網頁或清單。
 14. 把示範插件的 Server 網址改掉，「已儲存」的提示消失，要重新輸入密碼才能存。
+15. 打開「通知不顯示內容」，跳出的通知只有插件名稱和「1 封新信」，點了一樣打開網頁。
 
 - [ ] **Step 5: Commit**，訊息：`docs: 第二階段驗收項目`
