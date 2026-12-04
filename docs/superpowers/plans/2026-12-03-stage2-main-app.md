@@ -361,13 +361,14 @@ public sealed class NotificationCenter(NotificationStore store, IToastService to
     public event Action? ListRequested;
     public bool HideContent { get; set; }                     // 通知不顯示內容。改成 true 時，把已經跳出來、有內容的通知收回
     public IReadOnlyList<UnseenItem> Unseen { get; }          // 不含還在等待（HoldFor）的
-    public void SetEnabledConnections(IReadOnlyCollection<string> connectionIds);
     public void Publish(string connectionId, PluginInfo plugin, NotificationItem item);
     public void MarkRead(string connectionId, string itemId);     // 在別的地方讀過
     public void MarkSeen(string connectionId, string itemId);     // 在這裡按「看過了」
     public void MarkAllSeen(IReadOnlyCollection<UnseenItem> shown);   // 只標畫面上看得到的。按下去的瞬間剛到的，以及還在等的，不能跟著不見
     public void Open(string connectionId, string itemId);         // 發出 OpenRequested，並標成看過
-    public void CatchUpFinished(string connectionId);
+    public void CatchUpStarted(string connectionId, PluginInfo plugin);   // 開始連線時呼叫。重開程式後，也從這裡知道插件名稱
+    public void CatchUpFinished(string connectionId);                     // 補完了，或不會再補了（停用、需要登入、出錯已停止）
+    public void ForgetConnection(string connectionId);                    // 換伺服器或帳號。清單、收過的 Id 和跳出來的通知一起清掉
     public void ShowStatus(string id, string title, string body);   // 斷線、需要登入這類通知，點了打開清單
 }
 
@@ -419,7 +420,7 @@ public void FourthItemWithin10Seconds_ReplacesTheFirstThree()
 [Fact]
 public void CatchUp_FromAllPlugins_BecomesOneToast()
 {
-    center.SetEnabledConnections(["mail", "chat"]);
+    center.CatchUpStarted("mail", MailPlugin); center.CatchUpStarted("chat", ChatPlugin);
     Publish(MailPlugin, count: 5, isCatchUp: true); center.CatchUpFinished("mail");
     Assert.Empty(toasts.Visible);
     Publish(ChatPlugin, count: 2, isCatchUp: true); center.CatchUpFinished("chat");
@@ -427,7 +428,10 @@ public void CatchUp_FromAllPlugins_BecomesOneToast()
 }
 
 [Fact] public void CatchUp_WaitsAtMost30Seconds_ForTheOthers();   // 只有 mail 完成，29 秒沒有，30 秒出現
-[Fact] public void CatchUp_DoesNotWaitForAConnection_ThatFinishedJustBefore();   // chat 先完成、沒有漏掉，5 秒後 mail 完成，馬上跳，不用再等 30 秒
+[Fact] public void CatchUp_OnlyWaitsForConnections_ThatAreCatchingUp();   // chat 早就完成了，mail 等 VPN 連上才開始，完成後馬上跳
+[Fact] public void CatchUp_DoesNotWaitForAConnection_ThatGaveUp();
+[Fact] public void HeldItem_AfterARestart_ShowsThePluginName();
+[Fact] public void ForgetConnection_WithdrawsItsToasts();          // 單則和合併的都收回，Changed 有通知，同一個 Id 可以再收
 [Fact] public void CatchUp_ReadElsewhereMeanwhile_IsNotCounted();
 [Fact] public void CatchUp_OfASingleItem_ShowsThatItem();         // Visible 是 item|mail|1，不是 catch-up
 [Fact] public void CatchUp_WithNothingMissed_ShowsNothing();
@@ -463,7 +467,7 @@ Expected: 編譯失敗，找不到 `NotificationCenter`。
 
 - [ ] **Step 3: 實作**
 
-- 補漏：收到第一個 `CatchUpFinished` 而且有漏掉的內容時開始計時。所有啟用中的連線都完成，或滿 30 秒，就跳一次並清空紀錄。30 秒內完成過的連線算完成，不用再等。合併文字依插件第一次出現的順序排，同一種類加總。
+- 補漏：收到第一個 `CatchUpFinished` 而且有漏掉的內容時開始計時。開始過、還沒完成的連線都完成了，或滿 30 秒，就跳一次並清空紀錄。早就完成的連線不用等。滿 30 秒才完成的連線另外跳一則，一樣只等還在補漏的。合併文字依插件第一次出現的順序排，同一種類加總。
 - 狀態用一個 lock 保護。事件和 `IToastService` 的呼叫都在 lock 外面，避免畫面執行緒互等。但是順序要和決定的順序一樣，不然「跳出」可能排到「收回」後面，留下一則收不掉的通知。
 - 是不是已經跳過，要自己記住，不能只拿 `VisibleAt` 和現在的時間比。使用者調過時鐘後，`VisibleAt` 可能又變成未來。
 - 合併通知的標題是插件名稱，補漏的標題是 `Desk Notifier`。
@@ -557,6 +561,7 @@ Expected: 編譯失敗，找不到 `PluginRunner`。
 
 - 插件送來的通知不合格時（空的 Id、有 null、太大），記到 log 並略過那一則，不丟給插件，也不記下內容。
 - checkpoint 存不進去時記到 log，不丟給插件。下次會多送幾則舊的，`NotificationStore` 會擋掉重複的。
+- 每次開始執行都呼叫 `NotificationCenter.CatchUpStarted`。停用、需要登入、出錯已停止時呼叫 `CatchUpFinished`，別的連線才不用白等。連不上、正在重試的不算完成。
 - `Supervisor` 的 `Classify`：`PluginUnreachableException` 是 `Retry`，`PluginSignInException` 是 `GiveUp`，其他是 `Crash`。`HandlerFailed` 記到 log。
 
 - [ ] **Step 4: 執行測試，確認通過**，再 **Commit**，訊息：`feat: 執行插件並提醒異常`
