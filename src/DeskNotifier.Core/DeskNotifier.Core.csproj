@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Desk Notifier 不含畫面的部分：設定的內容、還沒看的通知、通知和插件的規則。</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../deskkit/src/DeskKit.Core/DeskKit.Core.csproj" />
+    <ProjectReference Include="../DeskNotifier.PluginSdk/DeskNotifier.PluginSdk.csproj" />
+  </ItemGroup>
+</Project>

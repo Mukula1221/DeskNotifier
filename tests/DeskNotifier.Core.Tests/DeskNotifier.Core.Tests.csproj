@@ -11,6 +11,7 @@
   <ItemGroup>
     <Using Include="Xunit" />
     <ProjectReference Include="../../samples/DemoPlugin/DemoPlugin.csproj" />
+    <ProjectReference Include="../../src/DeskNotifier.Core/DeskNotifier.Core.csproj" />
     <ProjectReference Include="../../src/DeskNotifier.PluginSdk/DeskNotifier.PluginSdk.csproj" />
     <ProjectReference Include="../../src/DeskNotifier.PluginSdk.Testing/DeskNotifier.PluginSdk.Testing.csproj" />
   </ItemGroup>

@@ -1,0 +1,45 @@
+using DeskKit.Core.Look;
+using DeskKit.Forms;
+
+namespace DeskNotifier.Core;
+
+/// <summary>一組連線的設定，例如一台聊天伺服器和一個帳號。</summary>
+/// <remarks>
+/// 存在 <see cref="AppSettings.Connections"/> 清單裡，<c>JsonStore</c> 不會替清單裡的項目補預設值。
+/// 以後要加欄位，一定要像 <see cref="KnownChoices"/> 這樣寫預設值，不然舊的設定檔讀得進來，卻再也存不了。
+/// </remarks>
+/// <param name="ConnectionId">連線的識別碼。密碼、通知和「上次看到哪裡」都用它來分。現在和 <paramref name="PluginId"/> 一樣，以後一個插件可以有好幾組。</param>
+/// <param name="PluginId">用哪個插件。</param>
+/// <param name="IsEnabled">使用者有沒有啟用。</param>
+/// <param name="Values">欄位 key 對到使用者填的值。不含密碼，密碼在 <c>ISecretStore</c>，名稱看 <see cref="SecretNames"/>。</param>
+public sealed record ConnectionSettings(string ConnectionId, string PluginId, bool IsEnabled, IReadOnlyDictionary<string, string> Values)
+{
+    /// <summary>
+    /// 欄位 key 對到選過的選項。<see cref="Values"/> 裡只有代號，重開設定畫面時要靠這裡才看得到頻道的名稱。只存選到的。
+    /// </summary>
+    public IReadOnlyDictionary<string, IReadOnlyList<FieldChoice>> KnownChoices { get; init; } = new Dictionary<string, IReadOnlyList<FieldChoice>>();
+
+    /// <summary>刻意不列出填的值，不小心寫進 log 才不會洩漏網址和帳號。</summary>
+    public override string ToString() => $"ConnectionSettings（{ConnectionId}，{Values.Count} 個欄位）";
+}
+
+/// <summary>程式的設定，用 <c>JsonStore</c> 存成檔案。沒有密碼。</summary>
+/// <param name="Appearance">畫面的外觀。</param>
+/// <param name="GroupBySource">「通知」畫面依來源排列。false 是依時間。</param>
+/// <param name="StartWithSystem">開機時自動啟動。</param>
+/// <param name="AlertWhenDisconnected">斷線超過 10 分鐘時通知我。</param>
+/// <param name="HideToastContent">系統通知不顯示內容，只寫哪個插件有哪一種新內容。</param>
+/// <param name="HasSeenWelcome">第一次執行的說明看過了。</param>
+/// <param name="Connections">每一組連線的設定。</param>
+public sealed record AppSettings(
+    Appearance Appearance, bool GroupBySource, bool StartWithSystem, bool AlertWhenDisconnected, bool HideToastContent, bool HasSeenWelcome,
+    IReadOnlyList<ConnectionSettings> Connections)
+{
+    /// <summary>第一次執行時的設定。舊的設定檔缺少的欄位也用這裡的值。</summary>
+    public static AppSettings Default { get; } = new(
+        Appearance.Default, GroupBySource: false, StartWithSystem: true, AlertWhenDisconnected: true, HideToastContent: false, HasSeenWelcome: false,
+        Connections: []);
+
+    /// <summary>只有連線的數量，原因和 <see cref="ConnectionSettings.ToString"/> 一樣。</summary>
+    public override string ToString() => $"AppSettings（{Connections.Count} 組連線）";
+}

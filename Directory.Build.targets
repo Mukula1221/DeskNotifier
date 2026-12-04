@@ -8,6 +8,7 @@
 
   <!-- 用到的 DeskKit 函式庫。旁邊的 deskkit 停在舊的分支時，資料夾在，但是裡面沒有這些專案 -->
   <ItemGroup>
+    <NeededDeskKit Include="DeskKit.Core" />
     <NeededDeskKit Include="DeskKit.Forms" />
   </ItemGroup>
 

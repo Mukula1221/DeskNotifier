@@ -30,6 +30,7 @@ public sealed class MissingDeskKitTests : IDisposable
         Assert.NotEqual(0, exitCode);
         var error = Assert.Single(errors);
         Assert.Contains("https://github.com/Mukula1221/deskkit", error);
+        Assert.Contains("DeskKit.Core", error);
         Assert.Contains("DeskKit.Forms", error);
     }
 

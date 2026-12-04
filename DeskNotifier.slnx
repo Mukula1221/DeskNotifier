@@ -1,6 +1,7 @@
 <Solution>
   <!-- 不在這裡的專案，編譯 Release 時還是會用 Debug。用到新的 DeskKit 函式庫就要加進來 -->
   <Folder Name="/deskkit/">
+    <Project Path="../deskkit/src/DeskKit.Core/DeskKit.Core.csproj" />
     <Project Path="../deskkit/src/DeskKit.Forms/DeskKit.Forms.csproj" />
   </Folder>
   <Folder Name="/probe/">
@@ -14,6 +15,7 @@
     <Project Path="samples/DemoPlugin/DemoPlugin.csproj" />
   </Folder>
   <Folder Name="/src/">
+    <Project Path="src/DeskNotifier.Core/DeskNotifier.Core.csproj" />
     <Project Path="src/DeskNotifier.PluginSdk/DeskNotifier.PluginSdk.csproj" />
     <Project Path="src/DeskNotifier.PluginSdk.Testing/DeskNotifier.PluginSdk.Testing.csproj" />
   </Folder>

@@ -35,6 +35,7 @@ dotnet test --solution DeskNotifier.slnx
 
 | 資料夾 | 內容 |
 |---|---|
+| `src/DeskNotifier.Core` | 主程式不含畫面的部分：設定的內容，以及還沒看的通知 |
 | `src/DeskNotifier.PluginSdk` | 主程式和插件之間的約定，以及寫插件用的基底類別 |
 | `src/DeskNotifier.PluginSdk.Testing` | 檢查插件有沒有遵守約定的工具 |
 | `samples/DemoPlugin` | 示範插件，送假的通知，不連到任何主機 |
