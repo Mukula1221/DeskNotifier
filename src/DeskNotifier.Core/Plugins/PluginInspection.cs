@@ -65,7 +65,7 @@ internal static partial class PluginInspection
 
     // 用 \z 不用 $：$ 會接受結尾多一個換行
     [GeneratedRegex(@"^[a-z0-9][a-z0-9-]{0,63}\z")]
-    private static partial Regex IdFormat();
+    internal static partial Regex IdFormat();
 
     private static string? FindProblem(InspectedPlugin inspected, Version host, List<InspectedPlugin> usable)
     {

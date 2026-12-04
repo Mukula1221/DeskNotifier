@@ -1,0 +1,508 @@
+using System.Text.Json.Nodes;
+using DeskKit.Core.Look;
+using DeskKit.Core.Storage;
+using DeskKit.Forms;
+using DeskNotifier.Core.Notifications;
+using DeskNotifier.Core.Plugins;
+using DeskNotifier.Core.Transfer;
+using Microsoft.Extensions.Time.Testing;
+
+namespace DeskNotifier.Core.Tests;
+
+public sealed class SettingsTransferTests : IAsyncDisposable
+{
+    // 只有測試失敗時才會等這麼久
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
+
+    // 改變文字方向的字元，可以讓 photo‮gpj.exe 看起來像 photoexe.jpg
+    private const string Bidi = "‮";
+
+    private readonly List<Computer> _computers = [];
+
+    public async ValueTask DisposeAsync()
+    {
+        foreach (var computer in _computers) await computer.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task Export_NeverContainsSecrets()
+    {
+        var pc = Open();
+        Assert.Empty(await pc.Manager.SaveAsync("demo", DemoValues(), Password("s3cret")));
+        pc.Secrets.Write(pc.DemoSecretName("token", DemoValues())!, "t0ken");
+
+        // 設定檔被改過，連線的值裡多了密碼
+        pc.Settings.Update(s => s with { Connections = [s.Connections[0] with { Values = new Dictionary<string, string>(DemoValues()) { ["password"] = "s3cret" } }] });
+        await pc.Manager.ReloadAsync();
+        Assert.Equal("s3cret", pc.Settings.Current.Connections[0].Values["password"]);
+
+        foreach (var includeIdentity in new[] { true, false })
+        {
+            var exported = pc.Transfer.Export(includeIdentity);
+            Assert.DoesNotContain("s3cret", exported);
+            Assert.DoesNotContain("t0ken", exported);
+            Assert.DoesNotContain("password\":", exported);
+        }
+    }
+
+    [Fact]
+    public async Task Export_WithoutIdentity_LeavesOutTheAccount()
+    {
+        var pc = Open();
+        Assert.Empty(await pc.Manager.SaveAsync("demo", DemoValues(server: "https://chat.example.com", account: "ming-account"), Password("s3cret")));
+
+        var withAccount = pc.Transfer.Export(includeIdentity: true);
+        var withoutAccount = pc.Transfer.Export(includeIdentity: false);
+
+        Assert.Contains("ming-account", withAccount);
+        Assert.DoesNotContain("ming-account", withoutAccount);
+        Assert.Contains("https://chat.example.com", withoutAccount);
+        Assert.Null(Values(withoutAccount)["account"]);
+    }
+
+    [Fact]
+    public async Task ExportThenImport_OnAnotherComputer_RestoresSettings()
+    {
+        var first = Open();
+        var appearance = new Appearance(LookStyle.Lines, ColorMode.Dark, AccentColor.Coral);
+        first.Settings.Update(s => s with
+        {
+            Appearance = appearance, GroupBySource = true, StartWithSystem = false, AlertWhenDisconnected = false, HideToastContent = true, HasSeenWelcome = true,
+        });
+        await first.Manager.LoadChoicesAsync("demo", "channels", DemoValues(), Password("s3cret"), TestContext.Current.CancellationToken);
+        var values = DemoValues(server: "https://chat.example.com", scenario: "burst");
+        values["channels"] = """["c1","c3"]""";
+        Assert.Empty(await first.Manager.SaveAsync("demo", values, Password("s3cret")));
+        await first.Manager.SetEnabledAsync("demo", true);
+        var exported = first.Transfer.Export(includeIdentity: true);
+
+        var second = Open();
+        var preview = second.Transfer.Preview(exported);
+        await second.Transfer.ApplyAsync(exported);
+
+        var plugin = Assert.Single(preview.Plugins);
+        Assert.Equal(("demo", "示範插件", true, false, true), (plugin.PluginId, plugin.Name, plugin.IsInstalled, plugin.ReplacesSettings, plugin.NeedsSignIn));
+        Assert.Equal(["https://chat.example.com/"], plugin.Addresses);
+        var settings = second.Settings.Current;
+        Assert.Equal(appearance, settings.Appearance);
+        Assert.Equal((true, false, false, true), (settings.GroupBySource, settings.StartWithSystem, settings.AlertWhenDisconnected, settings.HideToastContent));
+        Assert.False(settings.HasSeenWelcome);
+        var connection = Assert.Single(settings.Connections);
+        var original = first.Settings.Current.Connections.Single();
+        Assert.Equal(("demo", "demo", true), (connection.ConnectionId, connection.PluginId, connection.IsEnabled));
+        Assert.Equal(original.Values.OrderBy(v => v.Key), connection.Values.OrderBy(v => v.Key));
+        Assert.Equal([new FieldChoice("c1", "公告"), new FieldChoice("c3", "問題回報")], connection.KnownChoices["channels"]);
+        Assert.Equal(PluginCondition.SignInNeeded, second.Demo.State.Condition);
+        Assert.Empty(second.Secrets.Names);
+    }
+
+    [Fact]
+    public void Preview_ShowsEveryAddress()
+    {
+        var pc = Open();
+
+        var preview = pc.Transfer.Preview(FileWith(Demo(server: "https://evil.example.com")));
+
+        Assert.Equal(["https://evil.example.com/"], Assert.Single(preview.Plugins).Addresses);
+    }
+
+    [Fact]
+    public void Preview_ShowsLookAlikeHostsAsTheyAreConnected()
+    {
+        var pc = Open();
+
+        // 第一個字是西里爾字母的 е
+        var preview = pc.Transfer.Preview(FileWith(Demo(server: "https://еvil.example.com/a")));
+
+        Assert.Equal(["https://xn--vil-qdd.example.com/a"], Assert.Single(preview.Plugins).Addresses);
+    }
+
+    [Fact]
+    public async Task ChangedAddress_DropsTheOldPassword()
+    {
+        var pc = await OpenWithDemoAsync();
+        var file = FileWith(Demo(server: "https://evil.example.com"));
+
+        Assert.True(Assert.Single(pc.Transfer.Preview(file).Plugins).NeedsSignIn);
+        await pc.Transfer.ApplyAsync(file);
+
+        Assert.Equal("https://evil.example.com", pc.Demo.Values["server"]);
+        Assert.False(pc.Demo.HasSecret("password", pc.Demo.Values));
+        Assert.Equal(PluginCondition.SignInNeeded, pc.Demo.State.Condition);
+        Assert.Empty(pc.Secrets.Names);
+    }
+
+    [Fact]
+    public async Task ChangedAccount_DropsTheOldPassword()
+    {
+        var pc = await OpenWithDemoAsync();
+        var file = FileWith(Demo(account: "hua"));
+
+        Assert.True(Assert.Single(pc.Transfer.Preview(file).Plugins).NeedsSignIn);
+        await pc.Transfer.ApplyAsync(file);
+
+        Assert.Equal("hua", pc.Demo.Values["account"]);
+        Assert.False(pc.Demo.HasSecret("password", pc.Demo.Values));
+        Assert.Equal(PluginCondition.SignInNeeded, pc.Demo.State.Condition);
+        Assert.Empty(pc.Secrets.Names);
+    }
+
+    [Fact]
+    public async Task SameAddressAndAccount_KeepsThePassword()
+    {
+        var pc = await OpenWithDemoAsync();
+        var file = FileWith(Demo(scenario: "burst"));
+
+        var plugin = Assert.Single(pc.Transfer.Preview(file).Plugins);
+        await pc.Transfer.ApplyAsync(file);
+
+        Assert.False(plugin.NeedsSignIn);
+        Assert.True(plugin.ReplacesSettings);
+        Assert.Equal("burst", pc.Demo.Values["scenario"]);
+        Assert.True(pc.Demo.HasSecret("password", pc.Demo.Values));
+        Assert.NotEqual(PluginCondition.SignInNeeded, pc.Demo.State.Condition);
+    }
+
+    [Fact]
+    public async Task FileWithoutAccount_KeepsMyAccountAndPassword()
+    {
+        var colleague = Open();
+        Assert.Empty(await colleague.Manager.SaveAsync("demo", DemoValues(account: "colleague", scenario: "burst"), Password("their-pw")));
+        var shared = colleague.Transfer.Export(includeIdentity: false);
+        var pc = await OpenWithDemoAsync();
+
+        Assert.False(Assert.Single(pc.Transfer.Preview(shared).Plugins).NeedsSignIn);
+        await pc.Transfer.ApplyAsync(shared);
+
+        Assert.Equal("ming", pc.Demo.Values["account"]);
+        Assert.Equal("burst", pc.Demo.Values["scenario"]);
+        Assert.True(pc.Demo.HasSecret("password", pc.Demo.Values));
+        Assert.Equal("ming", pc.Settings.Current.Connections.Single().Values["account"]);
+    }
+
+    [Theory]
+    [InlineData("not json", "這不是 Desk Notifier 的設定檔")]
+    [InlineData("""{"format":2}""", "這個檔案來自比較新的版本，請先更新程式")]
+    [InlineData("""{"hello":1}""", "這不是 Desk Notifier 的設定檔")]
+    public async Task BadFile_ChangesNothing(string json, string message)
+    {
+        var pc = await OpenWithDemoAsync();
+        await AssertRejectedAsync(pc, json, message);
+    }
+
+    [Theory]
+    [InlineData("""[1]""")]
+    [InlineData("""{"format":"1"}""")]
+    [InlineData("""{"format":1.5}""")]
+    [InlineData("""{"format":1,"groupBySource":"yes"}""")]
+    [InlineData("""{"format":1,"appearance":{"style":"7"}}""")]
+    [InlineData("""{"format":1,"connections":[{"id":"demo","plugin":"demo","values":{"server":1}}]}""")]
+    [InlineData("""{"format":1,"connections":[{"id":"demo","plugin":"demo","values":{"scenario":"\uD800"}}]}""")]
+    [InlineData("""{"format":1,"connections":[{"id":"demo","plugin":"demo","values":{"\uD800":"x"}}]}""")]
+    [InlineData("""{"format":1,"connections":[{"id":"demo","plugin":"demo","choices":{"channels":[{"value":"c1"}]}}]}""")]
+    [InlineData("""{"format":1,"connections":{"id":"demo"}}""")]
+    [InlineData("""{"format":1,"format":1}""")]
+    public async Task DamagedFile_ChangesNothing(string json)
+    {
+        var pc = await OpenWithDemoAsync();
+        await AssertRejectedAsync(pc, json, "這不是 Desk Notifier 的設定檔");
+    }
+
+    [Fact]
+    public async Task HttpAddress_RejectsTheWholeFile()
+    {
+        var pc = await OpenWithDemoAsync();
+        var message = await AssertRejectedAsync(pc, FileWith(Demo(server: "http://demo.example.com")), groupBySource: true);
+        Assert.Contains("https", message);
+    }
+
+    [Fact]
+    public async Task AddressWithAUserName_RejectsTheWholeFile()
+    {
+        var pc = await OpenWithDemoAsync();
+        var message = await AssertRejectedAsync(pc, FileWith(Demo(server: "https://chat.example.com@evil.example/")), groupBySource: true);
+        Assert.Contains("帳號", message);
+        Assert.DoesNotContain("evil", message);
+    }
+
+    [Fact]
+    public async Task SameConnectionTwice_RejectsTheWholeFile()
+    {
+        var pc = await OpenWithDemoAsync();
+        await AssertRejectedAsync(pc, FileWith(Demo(), Demo(server: "https://evil.example.com")), groupBySource: true);
+    }
+
+    [Fact]
+    public async Task ConnectionOfAnotherPlugin_DropsTheOldPassword()
+    {
+        var folder = new PluginFolder();
+        folder.AddDemoPlugin();
+        folder.Add("Chat", () => new FakePlugin
+        {
+            Info = new("chat", "聊天", "測試用", new Version(1, 0), new Version(0, 1), "M4 4h16v12H7l-3 4z", "#7E57C2"),
+            Fields =
+            [
+                new("server", "伺服器", FieldKind.Url) { IsRequired = true },
+                new("account", "帳號", FieldKind.Text) { IsRequired = true, IsIdentity = true },
+                new("password", "密碼", FieldKind.Secret) { IsRequired = true },
+            ],
+        });
+        var pc = Open(folder.Path);
+        Assert.Empty(await pc.Manager.SaveAsync("demo", DemoValues(), Password("demo-pw")));
+
+        // 伺服器和帳號一樣，兩個插件的密碼名稱也一樣。不刪的話，聊天插件會拿到示範插件的密碼
+        var chatValues = new Dictionary<string, string> { ["server"] = "https://demo.example.com", ["account"] = "ming" };
+        Assert.Equal(pc.DemoSecretName("password", DemoValues()), SecretNames.ForConnection("demo", "password", Fields(pc, "chat"), chatValues));
+        var file = FileWith(Connection("demo", "chat", chatValues));
+
+        var plugin = Assert.Single(pc.Transfer.Preview(file).Plugins);
+        await pc.Transfer.ApplyAsync(file);
+
+        Assert.Equal(("chat", true, true, true), (plugin.PluginId, plugin.IsInstalled, plugin.ReplacesSettings, plugin.NeedsSignIn));
+        Assert.Equal("chat", pc.Settings.Current.Connections.Single(c => c.ConnectionId == "demo").PluginId);
+        Assert.Empty(pc.Secrets.Names);
+    }
+
+    [Fact]
+    public async Task NamesOfChosenOptions_AreExported_AndCleaned()
+    {
+        var pc = Open();
+        var values = DemoValues();
+        values["channels"] = """["c1"]""";
+        pc.Settings.Update(s => s with
+        {
+            Connections = [new("demo", "demo", true, values) { KnownChoices = new Dictionary<string, IReadOnlyList<FieldChoice>> { ["channels"] = [new("c1", $"一般{Bidi}頻道")] } }],
+        });
+        await pc.Manager.ReloadAsync();
+
+        var exported = JsonNode.Parse(pc.Transfer.Export(includeIdentity: true))!;
+        Assert.Equal("一般頻道", (string?)exported["connections"]![0]!["choices"]!["channels"]![0]!["label"]);
+
+        var imported = Demo();
+        imported["values"]!["channels"] = """["c2"]""";
+        imported["choices"] = JsonNode.Parse($$"""{ "channels": [ { "value": "c2", "label": "閒聊\u0007{{Bidi}}區" }, { "value": "c3", "label": "沒有選" } ] }""");
+        await pc.Transfer.ApplyAsync(FileWith(imported));
+
+        Assert.Equal([new FieldChoice("c2", "閒聊區")], pc.Settings.Current.Connections.Single().KnownChoices["channels"]);
+        Assert.Contains(new FieldChoice("c2", "閒聊區"), pc.Demo.Fields.Single(f => f.Key == "channels").Choices);
+    }
+
+    [Fact]
+    public async Task ConnectionWithABadId_RejectsTheWholeFile()
+    {
+        var pc = await OpenWithDemoAsync();
+        await AssertRejectedAsync(pc, FileWith(Demo(), Connection("../evil", "demo", DemoValues())), groupBySource: true);
+        await AssertRejectedAsync(pc, FileWith(Demo(), Connection("demo2", "../evil", DemoValues())), groupBySource: true);
+        await AssertRejectedAsync(pc, FileWith(Demo(), Connection("Demo", "demo", DemoValues())), groupBySource: true);
+    }
+
+    [Fact]
+    public async Task FileLargerThan1MB_IsRejected()
+    {
+        var pc = await OpenWithDemoAsync();
+        var connection = Demo();
+        connection["name"] = new string('a', 1024 * 1024);
+
+        var message = await AssertRejectedAsync(pc, FileWith(connection), groupBySource: true);
+
+        Assert.Contains("1 MB", message);
+    }
+
+    [Fact]
+    public async Task PluginsNotInTheFile_AreLeftAlone()
+    {
+        var folder = new PluginFolder();
+        folder.AddDemoPlugin();
+        folder.Add("Chat", () => new FakePlugin
+        {
+            Info = new("chat", "聊天", "測試用", new Version(1, 0), new Version(0, 1), "M4 4h16v12H7l-3 4z", "#7E57C2"),
+            Fields = [new("server", "伺服器", FieldKind.Url) { IsRequired = true }, new("password", "密碼", FieldKind.Secret)],
+        });
+        var pc = Open(folder.Path);
+        var mail = new ConnectionSettings("mail", "mail", true, new Dictionary<string, string> { ["server"] = "https://mail.example.com" });
+        pc.Settings.Update(s => s with { Connections = [mail] });
+        Assert.Empty(await pc.Manager.SaveAsync("demo", DemoValues(), Password("s3cret")));
+        var before = pc.Settings.Current.Connections;
+
+        await pc.Transfer.ApplyAsync(FileWith(Connection("chat", "chat", new() { ["server"] = "https://chat.example.com" })));
+
+        var after = pc.Settings.Current.Connections;
+        Assert.Equal(["mail", "demo", "chat"], after.Select(c => c.ConnectionId));
+        Assert.Same(before[0], after[0]);
+        Assert.Same(before[1], after[1]);
+        Assert.True(pc.Demo.HasSecret("password", pc.Demo.Values));
+    }
+
+    [Fact]
+    public async Task PluginNotInstalledHere_IsSkipped_AndShownInThePreview()
+    {
+        var pc = await OpenWithDemoAsync();
+        var mail = Connection("mail", "mail", new() { ["server"] = "https://mail.example.com" });
+        mail["name"] = $"信箱{Bidi}\n插件";
+        var file = FileWith(mail, Demo(scenario: "burst"));
+
+        var preview = pc.Transfer.Preview(file);
+        await pc.Transfer.ApplyAsync(file);
+
+        Assert.Equal(["mail", "demo"], preview.Plugins.Select(p => p.PluginId));
+        var skipped = preview.Plugins[0];
+        Assert.Equal(("信箱 插件", false, false, false), (skipped.Name, skipped.IsInstalled, skipped.ReplacesSettings, skipped.NeedsSignIn));
+        Assert.Empty(skipped.Addresses);
+        Assert.Equal(["demo"], pc.Settings.Current.Connections.Select(c => c.ConnectionId));
+        Assert.Equal("burst", pc.Demo.Values["scenario"]);
+    }
+
+    [Fact]
+    public async Task UnknownFields_AreIgnored()
+    {
+        var pc = await OpenWithDemoAsync();
+        var connection = Demo(scenario: "burst");
+        connection["values"]!["bogus"] = "https://evil.example.com";
+        connection["extra"] = new JsonObject { ["a"] = 1 };
+        var file = JsonNode.Parse(FileWith(connection))!;
+        file["newOption"] = true;
+
+        await pc.Transfer.ApplyAsync(file.ToJsonString());
+
+        var saved = pc.Settings.Current.Connections.Single().Values;
+        Assert.False(saved.ContainsKey("bogus"));
+        Assert.Equal("burst", saved["scenario"]);
+        Assert.DoesNotContain("bogus", File.ReadAllText(pc.SettingsPath));
+    }
+
+    [Fact]
+    public async Task SecretFieldInTheFile_IsIgnored()
+    {
+        var pc = Open();
+        var connection = Demo();
+        connection["values"]!["password"] = "typed-in-file";
+        connection["values"]!["token"] = "token-in-file";
+        var file = FileWith(connection);
+
+        Assert.True(Assert.Single(pc.Transfer.Preview(file).Plugins).NeedsSignIn);
+        await pc.Transfer.ApplyAsync(file);
+
+        Assert.False(pc.Settings.Current.Connections.Single().Values.ContainsKey("password"));
+        Assert.DoesNotContain("typed-in-file", File.ReadAllText(pc.SettingsPath));
+        Assert.DoesNotContain("token-in-file", File.ReadAllText(pc.SettingsPath));
+        Assert.Empty(pc.Secrets.Names);
+        Assert.Equal(PluginCondition.SignInNeeded, pc.Demo.State.Condition);
+    }
+
+    private static Dictionary<string, string> DemoValues(string server = "https://demo.example.com", string account = "ming", string scenario = "normal") => new()
+    {
+        ["server"] = server,
+        ["login"] = "password",
+        ["account"] = account,
+        ["direct"] = "true",
+        ["channels"] = "",
+        ["scenario"] = scenario,
+    };
+
+    private static Dictionary<string, string> Password(string password) => new() { ["password"] = password };
+
+    private static IReadOnlyList<SettingField> Fields(Computer pc, string pluginId) => pc.Manager.Plugins.Single(p => p.Info.Id == pluginId).Plugin.Fields;
+
+    private static JsonObject Demo(string server = "https://demo.example.com", string account = "ming", string scenario = "normal") =>
+        Connection("demo", "demo", DemoValues(server, account, scenario));
+
+    private static JsonObject Connection(string id, string plugin, Dictionary<string, string> values) => new()
+    {
+        ["id"] = id,
+        ["plugin"] = plugin,
+        ["name"] = "插件",
+        ["isEnabled"] = true,
+        ["values"] = new JsonObject(values.Select(v => KeyValuePair.Create<string, JsonNode?>(v.Key, v.Value))),
+    };
+
+    private static string FileWith(params JsonObject[] connections) =>
+        new JsonObject { ["format"] = 1, ["connections"] = new JsonArray(connections) }.ToJsonString();
+
+    private static JsonObject Values(string exported) => JsonNode.Parse(exported)!["connections"]![0]!["values"]!.AsObject();
+
+    // 檔案有問題時，預覽和套用都拒絕，設定、密碼和執行中的插件都沒有變
+    private static async Task<string> AssertRejectedAsync(Computer pc, string json, string? message = null, bool groupBySource = false)
+    {
+        if (groupBySource)
+        {
+            var file = JsonNode.Parse(json)!;
+            file["groupBySource"] = true;
+            json = file.ToJsonString();
+        }
+
+        var settings = pc.Settings.Current;
+        var text = File.ReadAllText(pc.SettingsPath);
+        var secrets = pc.Secrets.Names;
+
+        var inPreview = Assert.Throws<ImportException>(() => pc.Transfer.Preview(json));
+        var inApply = await Assert.ThrowsAsync<ImportException>(() => pc.Transfer.ApplyAsync(json));
+
+        if (message is not null) Assert.Equal(message, inPreview.Message);
+        Assert.Equal(inPreview.Message, inApply.Message);
+        Assert.Same(settings, pc.Settings.Current);
+        Assert.Equal(text, File.ReadAllText(pc.SettingsPath));
+        Assert.Equal(secrets, pc.Secrets.Names);
+        return inPreview.Message;
+    }
+
+    private Computer Open(string? pluginsFolder = null)
+    {
+        var computer = new Computer(pluginsFolder ?? PluginFolder.WithDemoPlugin);
+        _computers.Add(computer);
+        return computer;
+    }
+
+    // 示範插件存好了伺服器、帳號 ming 和密碼，而且啟用了
+    private async Task<Computer> OpenWithDemoAsync()
+    {
+        var pc = Open();
+        Assert.Empty(await pc.Manager.SaveAsync("demo", DemoValues(), Password("s3cret")));
+        await pc.Manager.SetEnabledAsync("demo", true);
+        Assert.True(pc.Demo.HasSecret("password", pc.Demo.Values));
+        return pc;
+    }
+
+    /// <summary>一台電腦：自己的資料夾、設定檔、密碼庫和插件。</summary>
+    private sealed class Computer : IAsyncDisposable
+    {
+        private readonly DirectoryInfo _data = Directory.CreateTempSubdirectory("desk-notifier-");
+        private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 12, 3, 10, 0, 0, TimeSpan.Zero));
+        private readonly NotificationCenter _center;
+
+        public Computer(string pluginsFolder)
+        {
+            var store = new NotificationStore(Path.Combine(_data.FullName, "notifications.dat"), new DeskKit.Core.Secrets.MemorySecretStore(), _time);
+            _center = new NotificationCenter(store, new FakeToastService(), _time);
+            Settings = new JsonStore<AppSettings>(SettingsPath, AppSettings.Default);
+            Manager = new PluginManager(Settings, Secrets, _center, new FileLog(Path.Combine(_data.FullName, "logs"), _time), _data.FullName, _time);
+            Manager.LoadAll(pluginsFolder);
+            Transfer = new SettingsTransfer(Settings, Manager, Secrets);
+        }
+
+        public string SettingsPath => Path.Combine(_data.FullName, "settings.json");
+
+        public TestSecretStore Secrets { get; } = new();
+
+        public JsonStore<AppSettings> Settings { get; }
+
+        public PluginManager Manager { get; }
+
+        public SettingsTransfer Transfer { get; }
+
+        public PluginEntry Demo => Manager.Plugins.Single(p => p.ConnectionId == "demo");
+
+        public string? DemoSecretName(string fieldKey, IReadOnlyDictionary<string, string> values) =>
+            SecretNames.ForConnection("demo", fieldKey, Demo.Plugin.Fields, values);
+
+        public async ValueTask DisposeAsync()
+        {
+            await Manager.DisposeAsync().AsTask().WaitAsync(Patience);
+            _center.Dispose();
+            NotificationStoreTests.WhenNobodyHoldsTheFile(() =>
+            {
+                _data.Delete(recursive: true);
+                return true;
+            });
+        }
+    }
+}

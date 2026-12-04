@@ -564,7 +564,7 @@ public sealed class PluginManager : IAsyncDisposable
         return known;
     }
 
-    private static IReadOnlyList<string> Selected(SettingField field, IReadOnlyDictionary<string, string> values)
+    internal static IReadOnlyList<string> Selected(SettingField field, IReadOnlyDictionary<string, string> values)
     {
         var value = values.GetValueOrDefault(field.Key) ?? "";
         if (field.Kind == FieldKind.Choice) return value.Length > 0 ? [value] : [];
