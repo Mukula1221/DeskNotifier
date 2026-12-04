@@ -231,7 +231,7 @@ public sealed class PluginRunnerTests : IAsyncDisposable
         first.Context.SaveCheckpoint("7");
         await states.WaitForAsync(PluginCondition.Ok);
 
-        runner.Reconnect();
+        Assert.True(runner.Reconnect());
         var second = await plugin.NextRunAsync();
 
         Assert.True(first.Token.IsCancellationRequested);
@@ -239,6 +239,43 @@ public sealed class PluginRunnerTests : IAsyncDisposable
         Assert.Equal(1, plugin.MostAtOnce);
         second.Context.ReportConnected();
         await states.WaitForAsync(PluginCondition.Ok);
+    }
+
+    // 舊的那一次卡住不理會取消，被放棄之後才送通知。新的那一次開始時，舊的必須已經送不進來
+    [Fact]
+    public async Task Reconnect_OldRunCannotPublishAnymore()
+    {
+        var plugin = new FakePlugin { IgnoresCancellation = true };
+        var runner = Create(plugin);
+        var states = new StateLog(runner);
+        runner.Start();
+        var first = await plugin.NextRunAsync();
+        first.Context.ReportConnected();
+        await states.WaitForAsync(PluginCondition.Ok);
+
+        Assert.True(runner.Reconnect());
+        _time.Advance(StopTimeout);
+        await plugin.NextRunAsync();
+        first.Context.Publish(Mail(1));
+
+        Assert.Empty(_center.Unseen);
+    }
+
+    [Fact]
+    public async Task Reconnect_DoesNothing_WhenNotRunning()
+    {
+        var plugin = new FakePlugin();
+        var runner = Create(plugin);
+        Assert.False(runner.Reconnect());
+
+        runner.Start();
+        await plugin.NextRunAsync();
+        await runner.StopAsync().WaitAsync(Patience, TestToken);
+        Assert.False(runner.Reconnect());
+
+        await runner.DisposeAsync();
+        Assert.False(runner.Reconnect());
+        await plugin.ExpectNoNewRunAsync();
     }
 
     [Fact]
@@ -251,7 +288,7 @@ public sealed class PluginRunnerTests : IAsyncDisposable
         await plugin.NextRunAsync();
         await states.WaitForAsync(PluginCondition.Unreachable);
 
-        runner.Reconnect();
+        Assert.True(runner.Reconnect());
         var second = await plugin.NextRunAsync();
 
         Assert.Equal(2, second.Number);
@@ -267,7 +304,7 @@ public sealed class PluginRunnerTests : IAsyncDisposable
         await plugin.NextRunAsync();
         await states.WaitForAsync(PluginCondition.SignInNeeded);
 
-        runner.Reconnect();
+        Assert.False(runner.Reconnect());
         _time.Advance(TimeSpan.FromHours(24));
         await plugin.ExpectNoNewRunAsync();
 
@@ -288,7 +325,7 @@ public sealed class PluginRunnerTests : IAsyncDisposable
         first.Context.ReportConnected();
         await states.WaitForAsync(PluginCondition.Ok);
 
-        runner.Reconnect();
+        Assert.True(runner.Reconnect());
         first.Fail(new PluginSignInException("帳號或密碼錯誤"));
 
         var signIn = await states.WaitForAsync(PluginCondition.SignInNeeded);
@@ -308,8 +345,8 @@ public sealed class PluginRunnerTests : IAsyncDisposable
         (await plugin.NextRunAsync()).Context.ReportConnected();
         await states.WaitForAsync(PluginCondition.Ok);
 
-        runner.Reconnect();
-        runner.Reconnect();
+        Assert.True(runner.Reconnect());
+        Assert.True(runner.Reconnect());
         var second = await plugin.NextRunAsync();
         second.Context.ReportConnected();
         await states.WaitForAsync(PluginCondition.Ok);

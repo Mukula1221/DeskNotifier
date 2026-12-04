@@ -70,11 +70,12 @@ public sealed class StatusAlerts : IDisposable
             var isNew = connection.Condition != state.Condition;
             connection.Condition = state.Condition;
             connection.Name = name;
-            connection.Reason = state.Reason ?? "";
 
             switch (state.Condition)
             {
                 case PluginCondition.Unreachable:
+                    // 只在這裡記：重試時短暫的連線中沒有原因，時間剛好到的話，提醒的內文會是空的
+                    connection.Reason = state.Reason ?? "";
                     if (connection.Disconnection is null) started = connection.Disconnection = new Disconnection();
                     break;
                 case PluginCondition.Connecting:
@@ -139,7 +140,7 @@ public sealed class StatusAlerts : IDisposable
 
         public string Name { get; set; } = "";
 
-        // 最近一次的原因，跳通知時用
+        // 最近一次連不上的原因，跳斷線提醒時用
         public string Reason { get; set; } = "";
 
         // 連不上之後到恢復之前都是同一個，恢復時是 null

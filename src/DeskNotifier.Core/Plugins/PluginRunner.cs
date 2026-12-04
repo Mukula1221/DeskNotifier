@@ -98,22 +98,30 @@ public sealed class PluginRunner : IAsyncDisposable
     /// 電腦醒來或網路恢復時呼叫。在等重試的馬上重試，正在執行的停掉再開始，因為連線可能已經斷了但插件不知道。
     /// 需要重新登入、出錯已停止、已停用的不動。
     /// </summary>
-    public void Reconnect()
+    /// <returns>
+    /// 會開始新的一次執行就是 true：原本在等重試，或正在執行而被停掉再開始。
+    /// 需要重新登入、出錯已停止、已停用、還沒開始或已經 <see cref="DisposeAsync"/> 的，什麼都沒做，是 false。
+    /// 回傳 true 的連線會重新補漏。好幾組一起重新連線時，要替這些連線呼叫 <c>NotificationCenter.CatchUpStarted</c>，
+    /// 補漏才會合併成一則。
+    /// </returns>
+    public bool Reconnect()
     {
         lock (_gate)
         {
-            if (_isDisposed) return;
+            if (_isDisposed) return false;
 
             switch (_supervisor.State.Condition)
             {
                 case WorkCondition.Waiting:
                     _supervisor.RetryNow();
-                    break;
+                    return true;
                 case WorkCondition.Starting or WorkCondition.Running:
                     // Supervisor 會等舊的那一次結束或被放棄，才開始新的，所以同時只會有一次在執行
                     _ = StopRunsAsync();
                     _supervisor.Start();
-                    break;
+                    return true;
+                default:
+                    return false;
             }
         }
     }
@@ -207,6 +215,7 @@ public sealed class PluginRunner : IAsyncDisposable
         }
 
         var run = new Run(context, stopping);
+        List<PluginContext> abandoned;
         lock (_gate)
         {
             if (stopping.IsCancellationRequested)
@@ -222,8 +231,13 @@ public sealed class PluginRunner : IAsyncDisposable
                 problem.Throw();
             }
 
+            // Supervisor 等停止完成才開始新的一次，所以這時還沒結束、已經取消的都是被放棄的。
+            // CloseWhenStoppedAsync 也會關，但不保證在新的一次開始之前
+            abandoned = [.. _runs.Where(r => r.Stopping.IsCancellationRequested).Select(r => r.Context)];
             _runs.Add(run);
         }
+
+        foreach (var old in abandoned) old.Close();
 
         var source = $"{LogSource} {context.ConnectionId}";
         try

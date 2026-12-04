@@ -123,6 +123,18 @@ public sealed class StatusAlertsTests : IDisposable
     }
 
     [Fact]
+    public void RetryingAtThe10MinuteMark_StillShowsTheReason()
+    {
+        Update(PluginCondition.Unreachable, "連不到主機");
+        Advance(TimeSpan.FromMinutes(10) - TimeSpan.FromSeconds(1));
+        Update(PluginCondition.Connecting);
+
+        Advance(TimeSpan.FromSeconds(1));
+
+        Assert.Equal(new Toast("status|mail", "信箱 已經 10 分鐘連不上", "連不到主機"), Assert.Single(_toasts.Visible));
+    }
+
+    [Fact]
     public void Disabling_EndsTheDisconnection()
     {
         Update(PluginCondition.Unreachable, "連不到主機");
