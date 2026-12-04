@@ -105,10 +105,26 @@ public sealed class AppSettingsTests : IDisposable
     }
 
     // 名稱是密碼庫裡的 key。算法一改，所有人存過的密碼都找不到。
-    // 期望值是另外算的：「6:server16:chat.example.com3:4437:account4:ming」的 UTF-16（little-endian）的 SHA-256
+    // 期望值是用 PowerShell 另外算的：註解裡的文字，UTF-16（little-endian）的 SHA-256
     [Fact]
-    public void SecretName_NeverChangesBetweenVersions() =>
-        Assert.Equal("connection/chat/password@673b7ead376e169e", NameFor(Values("https://chat.example.com", "ming")));
+    public void SecretName_NeverChangesBetweenVersions()
+    {
+        // 7:account4:ming6:server16:chat.example.com3:443
+        Assert.Equal("connection/chat/password@dbd5d5dadd50eabbc0ed53f4aa5bb96b", NameFor(Values("https://chat.example.com", "ming")));
+
+        // 8:calendar15:dav.example.com4:84438:calendar21:/ming?view=week#today
+        Assert.Equal("connection/cal/password@2e9a0943f72872e79523cf2e25b8ab28", NameForCalendar("https://dav.example.com:8443/ming/?view=week#today"));
+    }
+
+    // 插件更新之後調換欄位的順序，使用者不用重新輸入密碼
+    [Fact]
+    public void SecretName_DoesNotDependOnTheOrderOfTheFields()
+    {
+        var values = Values("https://chat.example.com", "ming");
+        values["inbox"] = "https://imap.example.com";
+
+        Assert.Equal(NameFor(values), SecretNames.ForConnection("chat", "password", [.. Fields.Reverse()], values));
+    }
 
     [Fact]
     public void SecretName_ChangesWithServerPortAndAccount()
@@ -247,11 +263,17 @@ public sealed class AppSettingsTests : IDisposable
     [Fact]
     public void SecretName_ChangesWithThePath_OfAnIdentityAddress()
     {
-        SettingField[] fields = [new("calendar", "行事曆網址", FieldKind.Url) { IsRequired = true, IsIdentity = true }];
-        string? Name(string address) => SecretNames.ForConnection("cal", "password", fields, new Dictionary<string, string> { ["calendar"] = address });
+        string[] addresses =
+        [
+            "https://dav.example.com/ming", "https://dav.example.com/anna", "https://dav.example.com/Ming", "https://dav.example.com",
+            "https://dav.example.com/?user=ming", "https://dav.example.com/?user=anna", "https://dav.example.com/#ming", "https://dav.evil.example/ming",
+        ];
+        Assert.Equal(addresses.Length, addresses.Select(NameForCalendar).Distinct().Count());
 
-        Assert.NotEqual(Name("https://dav.example.com/ming"), Name("https://dav.example.com/anna"));
-        Assert.Equal(Name("https://dav.example.com/ming"), Name("https://DAV.example.com:443/ming/"));
+        // 一樣的地方，只是寫法不同
+        Assert.Equal(NameForCalendar("https://dav.example.com/ming"), NameForCalendar("https://DAV.example.com:443/ming/"));
+        Assert.Equal(NameForCalendar("https://BÜCHER.example/ming"), NameForCalendar("https://xn--bcher-kva.example/ming"));
+        Assert.Equal(NameForCalendar("https://dav.example.com"), NameForCalendar("https://dav.example.com/"));
     }
 
     [Theory]
@@ -265,6 +287,9 @@ public sealed class AppSettingsTests : IDisposable
     [InlineData("https://ming:1234@chat.example.com")]
     [InlineData("https://chat.example.com@evil.example/")]
     [InlineData("https://@chat.example.com")]
+    // .NET 的 Uri 讀這兩個，丟的是 IndexOutOfRangeException。別人給的設定檔可以放任何文字
+    [InlineData("//\u202E")]
+    [InlineData("file://\u202E")]
     // Uri 接受這一個，要算成 ASCII 的時候才發現不行
     [InlineData("https://ü-.example")]
     public void SecretName_IsNull_WithoutAValidAddress(string address) => Assert.Null(NameFor(Values(address, "ming")));
@@ -272,6 +297,10 @@ public sealed class AppSettingsTests : IDisposable
     private static Dictionary<string, string> Values(string server, string account) => new() { ["server"] = server, ["account"] = account };
 
     private static string? NameFor(Dictionary<string, string> values) => SecretNames.ForConnection("chat", "password", Fields, values);
+
+    private static string? NameForCalendar(string address) => SecretNames.ForConnection(
+        "cal", "password", [new("calendar", "行事曆網址", FieldKind.Url) { IsRequired = true, IsIdentity = true }],
+        new Dictionary<string, string> { ["calendar"] = address });
 
     private sealed class PrintedValues : Dictionary<string, string>
     {

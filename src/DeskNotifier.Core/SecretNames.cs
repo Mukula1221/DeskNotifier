@@ -18,7 +18,8 @@ public static class SecretNames
     /// </para>
     /// <para>
     /// 綁定包含看得到的 <see cref="FieldKind.Url"/> 欄位（主機和 port），以及看得到的 <see cref="SettingField.IsIdentity"/> 欄位（前後的空白不算）。
-    /// 沒有值的欄位用 <see cref="SettingField.Default"/>，空的不算在內。密碼欄位一律不算。
+    /// 網址欄位也是身分的話，再加上路徑和後面的部分，因為帳號在那裡。
+    /// 沒有值的欄位用 <see cref="SettingField.Default"/>，空的不算在內。密碼欄位一律不算。欄位的順序不影響。
     /// </para>
     /// <para><b>算法不能改，改了的話，所有人存過的密碼都找不到。</b></para>
     /// </remarks>
@@ -40,8 +41,9 @@ public static class SecretNames
         // 看不看得到也要照預設值判斷。不然檔案裡少了「登入方式」，帳號就算看不到，換了帳號還是拿得到舊密碼
         var complete = fields.ToDictionary(f => f.Key, f => values.GetValueOrDefault(f.Key) ?? f.Default);
 
+        // 排序過，插件更新之後只是調換欄位的順序，密碼還找得到
         var bound = new List<string>();
-        foreach (var field in fields.Where(f => f.Kind != FieldKind.Secret && f.IsVisible(complete)))
+        foreach (var field in fields.Where(f => f.Kind != FieldKind.Secret && f.IsVisible(complete)).OrderBy(f => f.Key, StringComparer.Ordinal))
         {
             var value = complete[field.Key].Trim();
             var isUrl = field.Kind == FieldKind.Url;
@@ -49,35 +51,34 @@ public static class SecretNames
 
             if (isUrl)
             {
-                if (!TryReadServer(complete, field.Key, out var host, out var port, out var address)) return null;
+                if (!TryReadServer(complete, field.Key, out var host, out var port, out value)) return null;
                 bound.AddRange([field.Key, host, port]);
-
-                // 網址也是身分的話，帳號在路徑裡。用整理過的網址，主機的大小寫和結尾的斜線才不算改變
-                value = address.TrimEnd('/');
             }
 
-            if (field.IsIdentity) bound.AddRange([field.Key, value]);
+            if (field.IsIdentity && value.Length > 0) bound.AddRange([field.Key, value]);
         }
 
         // 每一段前面寫長度，不然「x」「yz」和「xy」「z」接起來一樣
         var text = string.Concat(bound.Select(part => $"{part.Length}:{part}"));
         var hash = Convert.ToHexStringLower(SHA256.HashData(MemoryMarshal.AsBytes(text.AsSpan())));
-        return $"connection/{connectionId}/{fieldKey}@{hash[..16]}";
+        return $"connection/{connectionId}/{fieldKey}@{hash[..32]}";
     }
 
-    private static bool TryReadServer(IReadOnlyDictionary<string, string> values, string key, out string host, out string port, out string address)
+    // rest 是主機後面的部分。結尾有沒有斜線是同一個地方
+    private static bool TryReadServer(IReadOnlyDictionary<string, string> values, string key, out string host, out string port, out string rest)
     {
         try
         {
             var uri = new FieldValues(values, readSecret: _ => null).Url(key);
 
             // IdnHost 一定是小寫的 ASCII，也是真正拿去連線的。有些主機名稱到這一步才會丟 UriFormatException
-            (host, port, address) = (uri.IdnHost, uri.Port.ToString(CultureInfo.InvariantCulture), uri.AbsoluteUri);
+            (host, port, rest) = (uri.IdnHost, uri.Port.ToString(CultureInfo.InvariantCulture), uri.AbsolutePath.TrimEnd('/') + uri.Query + uri.Fragment);
             return true;
         }
-        catch (FormatException)
+        // .NET 的 Uri 讀某些文字的時候，丟的是 IndexOutOfRangeException，例如 // 後面接一個改變文字方向的字元
+        catch (Exception ex) when (ex is FormatException or IndexOutOfRangeException)
         {
-            host = port = address = "";
+            host = port = rest = "";
             return false;
         }
     }
