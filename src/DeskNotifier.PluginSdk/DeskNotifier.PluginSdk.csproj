@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Desk Notifier 的主程式和插件之間的約定，以及寫插件用的基底類別。</Description>
+    <!-- 沒有 XML 註解的公開成員會編譯失敗。寫插件的人看得到的說明只有這些 -->
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../deskkit/src/DeskKit.Forms/DeskKit.Forms.csproj" />
+  </ItemGroup>
+</Project>

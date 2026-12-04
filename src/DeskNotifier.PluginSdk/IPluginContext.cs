@@ -1,0 +1,67 @@
+using DeskKit.Forms;
+
+namespace DeskNotifier.PluginSdk;
+
+/// <summary>主程式給插件的東西：設定值、上次看到哪裡，以及把新內容送給主程式的方法。由主程式實作，插件只會用到。</summary>
+/// <remarks>
+/// <para>
+/// 所有成員都可以從任何執行緒呼叫，也可以同時呼叫，會馬上返回。
+/// 存檔失敗這類主程式自己的問題，由主程式記到 log，不會丟例外給插件。
+/// </para>
+/// <para>
+/// 只屬於一次 <see cref="INotifierPlugin.RunAsync"/>。那一次結束、被取消或被放棄之後，呼叫什麼都沒有作用，不會丟例外。
+/// </para>
+/// <para>
+/// 以後只會加上有預設實作的成員。要自己寫假的來測試，用 <c>DeskNotifier.PluginSdk.Testing</c> 的 <c>RecordingContext</c>。
+/// </para>
+/// </remarks>
+public interface IPluginContext
+{
+    /// <summary>
+    /// 使用者存好的設定，已經通過欄位的檢查。這一次執行中不會變，使用者改了設定，主程式會停掉這一次再重新執行。
+    /// </summary>
+    FieldValues Values { get; }
+
+    /// <summary>讀出上次存的「看到哪裡」。</summary>
+    /// <returns>
+    /// 最近一次 <see cref="SaveCheckpoint"/> 的內容，重開程式之後也還在。第一次執行，或使用者換了伺服器或帳號之後，是 null。
+    /// 可能是舊版插件存的，看不懂的話當成 null 處理。
+    /// </returns>
+    string? LoadCheckpoint();
+
+    /// <summary>
+    /// 記住看到哪裡，下次從這裡繼續。一定要在 <see cref="Publish"/> 之後呼叫：先存的話，程式剛好在中間當掉，那幾則就永遠不會通知。
+    /// 先送的話最多是再送一次，主程式會擋掉重複的。
+    /// </summary>
+    /// <param name="value">內容由插件決定，例如最後一則的編號。會存成沒有加密的檔案，所以不能有密碼、token 或信件的內容。</param>
+    void SaveCheckpoint(string value);
+
+    /// <summary>
+    /// 連線和登入都成功後呼叫，主程式會把狀態改成「正常」。在這之前顯示「連線中」。
+    /// 每次 <see cref="INotifierPlugin.RunAsync"/> 都要呼叫，呼叫過再呼叫沒有作用。
+    /// </summary>
+    void ReportConnected();
+
+    /// <summary>送出一則新內容。要不要跳通知、要不要和別的合併，由主程式決定。</summary>
+    /// <param name="item">新內容。<see cref="NotificationItem.Id"/> 以前收過的話，主程式不會再跳一次。</param>
+    void Publish(NotificationItem item);
+
+    /// <summary>
+    /// 某一則已經在別的地方讀過，例如手機或網頁。主程式還沒跳的話就不跳，跳過的就收回，並從清單拿掉。
+    /// </summary>
+    /// <param name="itemId"><see cref="NotificationItem.Id"/>。沒有送過的 Id 沒有作用，所以不用先記住送過哪些。</param>
+    void MarkRead(string itemId);
+
+    /// <summary>
+    /// 漏掉的都送完了。每次連上都要呼叫，沒有漏掉的也要。
+    /// 主程式會等所有插件都補完，再合併成一則通知，例如「你不在時有 5 封新信、2 則私訊」。
+    /// </summary>
+    void CatchUpFinished();
+
+    /// <summary>寫一行到主程式的 log，給找問題的人看，使用者平常看不到。</summary>
+    /// <param name="message">
+    /// 發生了什麼事，例如「斷線，伺服器回傳 503」。log 沒有加密，使用者也可能傳給別人，所以不能有密碼、token、信件主旨或訊息內容。
+    /// 換行和控制字元會換成看得見的符號，太長會截斷。
+    /// </param>
+    void Log(string message);
+}

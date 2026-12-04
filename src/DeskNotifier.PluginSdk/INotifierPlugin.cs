@@ -1,0 +1,108 @@
+using DeskKit.Forms;
+
+namespace DeskNotifier.PluginSdk;
+
+/// <summary>
+/// 一個服務的插件，例如信箱或團隊聊天。插件只負責連到服務、找出新內容。畫面、跳通知、合併、存設定和存密碼都由主程式做。
+/// 只能定時查詢的服務，繼承 <see cref="PollingNotifierPlugin"/> 比較簡單。
+/// </summary>
+/// <remarks>
+/// <para>
+/// 插件的 DLL 裡要剛好有一個實作這個介面的公開類別，而且要有沒有參數的公開建構式。參數有預設值的建構式不算。
+/// 主程式建立一個物件，用到程式結束。建構式可能在畫面的執行緒上執行，不要在裡面連線或等待。
+/// </para>
+/// <para>
+/// 所有成員都可能從任何執行緒呼叫，也可能同時呼叫。使用者可以在 <see cref="RunAsync"/> 執行時按「測試連線」。
+/// <see cref="RunAsync"/> 自己也可能同時有好幾個，例如上一個停不下來被放棄，或以後一個插件可以連兩台伺服器。
+/// 所以每次執行的狀態要放在區域變數，不要放在插件物件的欄位。
+/// </para>
+/// <para>
+/// 插件給的文字，包含標題、名稱、選項和例外訊息，主程式都當成陌生人寫的，顯示前會拿掉控制字元和看不見的字元，太長就截斷。
+/// 插件不用自己處理。
+/// </para>
+/// <para>
+/// 約定是這個套件加上 <c>DeskKit.Forms</c> 的型別。有插件之後只能增加，不能改：介面只會加上有預設實作的成員，
+/// record 只會加上有預設值的 init 屬性，舊的插件才不用重新編譯。
+/// </para>
+/// </remarks>
+public interface INotifierPlugin
+{
+    /// <summary>插件的名稱、版本和圖示。</summary>
+    /// <remarks>
+    /// 主程式會隨時讀取，包含在畫面的執行緒上，所以要馬上回傳，而且每次都一樣。
+    /// 不能丟例外，丟了的話主程式會把插件當成壞掉的，不會執行。
+    /// </remarks>
+    PluginInfo Info { get; }
+
+    /// <summary>使用者要填的設定，主程式照順序產生設定畫面。沒有設定就回傳空的清單。</summary>
+    /// <remarks>
+    /// <para>和 <see cref="Info"/> 一樣，要馬上回傳，每次都一樣，不能丟例外。</para>
+    /// <para>
+    /// <see cref="SettingField.Key"/> 會存進設定檔，發布之後不要改名，不然使用者要重新設定。
+    /// 密碼和 token 一定要用 <see cref="FieldKind.Secret"/>，其他種類的內容會寫進設定檔和匯出檔。
+    /// 帳號要標 <see cref="SettingField.IsIdentity"/>：換了帳號，主程式才會忘掉舊密碼，匯出設定時也才拿得掉。
+    /// </para>
+    /// </remarks>
+    IReadOnlyList<SettingField> Fields { get; }
+
+    /// <summary>試著連線和登入。正常結束代表成功。</summary>
+    /// <remarks>使用者按「測試連線」時呼叫。最多等 30 秒，時間到會取消 <paramref name="ct"/>，並告訴使用者等太久。</remarks>
+    /// <param name="values">
+    /// 畫面上的內容，可能還沒存，也可能還沒填完。內容不對時 <see cref="FieldValues.Url"/> 和 <see cref="FieldValues.List"/> 會丟例外，
+    /// 不用特別處理。
+    /// </param>
+    /// <param name="ct">使用者關掉畫面或時間到時取消。取消後丟 <see cref="OperationCanceledException"/> 或正常結束都可以。</param>
+    /// <returns>成功時完成的 task。</returns>
+    /// <exception cref="PluginUnreachableException">連不到。主程式把原因顯示給使用者。</exception>
+    /// <exception cref="PluginSignInException">登入失敗。主程式把原因顯示給使用者。</exception>
+    /// <exception cref="Exception">其他例外都算插件壞了。使用者只看到「插件發生錯誤」，內容寫進 log。</exception>
+    Task TestConnectionAsync(FieldValues values, CancellationToken ct);
+
+    /// <summary>從服務取得選項，例如列出所有頻道。</summary>
+    /// <remarks>
+    /// 只會用 <see cref="SettingField.LoadsChoices"/> 是 true 的欄位來呼叫，沒有這種欄位的插件不會被呼叫。
+    /// 時間限制和例外的處理與 <see cref="TestConnectionAsync"/> 相同。
+    /// </remarks>
+    /// <param name="fieldKey">哪一個欄位的選項，是 <see cref="Fields"/> 裡的 <see cref="SettingField.Key"/>。</param>
+    /// <param name="values">畫面上的內容，可能還沒存，也可能還沒填完。</param>
+    /// <param name="ct">使用者關掉畫面或時間到時取消。</param>
+    /// <returns>
+    /// 選項，順序就是畫面上的順序，最多 10,000 個。使用者選的 <see cref="FieldChoice.Value"/> 和
+    /// <see cref="FieldChoice.Label"/> 都會存進設定檔，所以不能有密碼。
+    /// </returns>
+    /// <exception cref="PluginUnreachableException">連不到。主程式把原因顯示給使用者。</exception>
+    /// <exception cref="PluginSignInException">登入失敗。主程式把原因顯示給使用者。</exception>
+    /// <exception cref="Exception">其他例外都算插件壞了。使用者只看到「插件發生錯誤」，內容寫進 log。</exception>
+    Task<IReadOnlyList<FieldChoice>> LoadChoicesAsync(string fieldKey, FieldValues values, CancellationToken ct);
+
+    /// <summary>連到服務，把新內容送給 <paramref name="context"/>，一直執行到 <paramref name="ct"/> 取消。</summary>
+    /// <remarks>
+    /// <para>每次執行要做的事，依照順序：</para>
+    /// <list type="number">
+    /// <item>連線和登入，成功後呼叫 <see cref="IPluginContext.ReportConnected"/>。</item>
+    /// <item>
+    /// 用 <see cref="IPluginContext.LoadCheckpoint"/> 找出上次看到哪裡，把之後漏掉的送出去，<see cref="NotificationItem.IsCatchUp"/> 填 true。
+    /// 第一次沒有 checkpoint，從現在開始算，舊的內容不要送。
+    /// </item>
+    /// <item>呼叫 <see cref="IPluginContext.CatchUpFinished"/>，沒有漏掉的也要。主程式等到這裡，才知道總共漏了幾則。</item>
+    /// <item>之後有新內容就送出去，<see cref="NotificationItem.IsCatchUp"/> 填 false。</item>
+    /// </list>
+    /// <para>每次送完都要存 checkpoint，而且是先 <see cref="IPluginContext.Publish"/> 再 <see cref="IPluginContext.SaveCheckpoint"/>。</para>
+    /// <para>
+    /// 主程式在 thread pool 上呼叫。斷線時不要自己重試，丟 <see cref="PluginUnreachableException"/> 就好，主程式會再呼叫一次。
+    /// 電腦從睡眠醒來時，主程式也會取消這一次，再重新呼叫。
+    /// </para>
+    /// </remarks>
+    /// <param name="context">設定值，以及和主程式溝通的方法。每次執行都是新的，執行結束後就沒有作用。</param>
+    /// <param name="ct">
+    /// 要停止時取消。要在 10 秒內結束，丟 <see cref="OperationCanceledException"/> 或正常結束都可以。
+    /// 超過 10 秒主程式就放棄這一次，之後送什麼都不理會。
+    /// </param>
+    /// <returns>停止後完成的 task。還沒取消就正常結束，算插件壞了。</returns>
+    /// <exception cref="PluginUnreachableException">
+    /// 連不到或斷線。主程式顯示原因並自動重試，從 5 秒開始，越等越久，最長 5 分鐘，不限次數。
+    /// </exception>
+    /// <exception cref="PluginSignInException">登入失敗。主程式顯示原因，不會自動重試，因為一直試可能讓帳號被鎖住。</exception>
+    /// <exception cref="Exception">其他例外都算插件壞了。內容寫進 log，再重試。連續 5 次就停止，等使用者處理。</exception>
+    Task RunAsync(IPluginContext context, CancellationToken ct);
+}
