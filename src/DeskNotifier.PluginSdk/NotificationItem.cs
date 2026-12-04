@@ -5,8 +5,8 @@ namespace DeskNotifier.PluginSdk;
 /// 兩個值都一樣才算同一種。
 /// </summary>
 /// <remarks>以後要增加內容，只會加上有預設值的 init 屬性，不會改這裡的參數。</remarks>
-/// <param name="Unit">量詞，例如 <c>封</c>、<c>則</c>。</param>
-/// <param name="Name">名稱，例如 <c>新信</c>、<c>私訊</c>。</param>
+/// <param name="Unit">量詞，例如 <c>封</c>、<c>則</c>。最多 10 字，超過就截斷。</param>
+/// <param name="Name">名稱，例如 <c>新信</c>、<c>私訊</c>。最多 30 字，超過就截斷。</param>
 public sealed record NotificationKind(string Unit, string Name);
 
 /// <summary>一則新內容，例如一封信或一則訊息。物件不可變，可以從多個執行緒讀取。</summary>
@@ -21,7 +21,7 @@ public sealed record NotificationKind(string Unit, string Name);
 /// 這則內容的識別碼，通常就是服務自己的編號。在同一個帳號裡不能重複，同一則內容每次都要一樣，重開程式之後也是。
 /// 主程式記得收過的 Id，同一則送兩次只會跳一次。空的 Id 沒辦法分辨，主程式不會收。
 /// </param>
-/// <param name="Title">標題，例如寄件人或頻道名稱。</param>
+/// <param name="Title">標題，例如寄件人或頻道名稱。沒有看得見的字的話，主程式會改用種類的名稱。</param>
 /// <param name="Body">內文，例如信的主旨或訊息的開頭。可以是空的。</param>
 /// <param name="Time">內容的時間，例如寄出的時間，不是收到通知的時間。</param>
 /// <param name="OpenUri">

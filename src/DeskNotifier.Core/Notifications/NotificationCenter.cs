@@ -1,0 +1,589 @@
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using DeskKit.Core.Text;
+using DeskKit.Core.Toasts;
+using DeskKit.Forms;
+using DeskNotifier.PluginSdk;
+
+namespace DeskNotifier.Core.Notifications;
+
+/// <summary>
+/// 決定系統通知什麼時候跳、怎麼合併、什麼時候收回，以及點了之後要做什麼。插件送來的內容都從這裡進清單。
+/// </summary>
+/// <remarks>
+/// <list type="bullet">
+/// <item>剛發生的馬上跳。有 <see cref="NotificationItem.HoldFor"/> 的先等，等的時候讀過就不跳，也不進清單。</item>
+/// <item>同一組連線 10 秒內超過 3 則，收回前面的，換成一則「有 5 則新通知」。之後每來一則就更新，直到 10 秒沒有新的。數字只算還沒看的。</item>
+/// <item>漏掉的（<see cref="NotificationItem.IsCatchUp"/>）馬上進清單，等所有啟用的連線都補完，或等滿 30 秒，再合併成一則。只漏掉一則就直接跳那一則。</item>
+/// <item>看過或讀過的，通知一起收回。合併的通知要裡面每一則都看過才收回，在那之前不改數字，因為改一次就會再跳一次。</item>
+/// </list>
+/// <para>
+/// 重開程式之後，已經看得到的不會再跳。還在等 <see cref="NotificationItem.HoldFor"/> 的接著等，最多 1 分鐘。
+/// 那時候插件可能還沒有送過東西，不知道它的名稱，所以標題前面沒有來源。
+/// </para>
+/// <para>
+/// 所有成員都可以從多個執行緒呼叫，也可以在事件的 handler 裡呼叫。
+/// 事件和 <see cref="IToastService"/> 的呼叫一個接一個，順序就是決定的順序，執行時沒有占住任何鎖。
+/// 在哪個執行緒上不一定：有人正在執行的時候，其他執行緒排進去就返回，由那個人一起做完。要更新畫面的話，自己切換到畫面執行緒。
+/// </para>
+/// <para>
+/// handler 和 <see cref="IToastService"/> 不應該丟例外。丟了的話，排在後面的還是會做完，清單和通知的紀錄也不會亂，
+/// 最後從正在執行的那個呼叫丟出來，兩個以上就包成 <see cref="AggregateException"/>。
+/// 那個呼叫可能是插件的 <see cref="Publish"/>，也可能是 timer。例外從 timer 丟出來的話，程式會當掉。
+/// </para>
+/// </remarks>
+public sealed class NotificationCenter : IDisposable
+{
+    private const string AppName = "Desk Notifier";
+    private const string CatchUpToastId = "catch-up";
+    private const int MaxToastIdLength = 200;
+    private const int MaxSeparateToasts = 3;
+
+    private static readonly TimeSpan BurstWindow = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan CatchUpWait = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan LongestHold = TimeSpan.FromMinutes(1);
+
+    private readonly NotificationStore _store;
+    private readonly IToastService _toasts;
+    private readonly TimeProvider _time;
+    private readonly ActionQueue _outputs = new();
+
+    // 鎖裡面不能改清單、不能執行外面的程式，也不能建立 timer：SaveFailed 的 handler 可能在等畫面執行緒，
+    // 時間到的 timer 可能當場執行別人的 callback
+    private readonly object _gate = new();
+
+    // 清單裡的每一則。用物件本身來找，不用 Id：忘記連線之後，同一個 Id 再送來是新的一則
+    private readonly Dictionary<NotificationItem, Entry> _entries = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<string, Connection> _connections = [];
+
+    // 跳出去還沒收回的，Id 對到內容。點過的也留著，點的瞬間可能剛好又跳了一次，之後要收得掉
+    private readonly Dictionary<string, ShownToast> _shown = [];
+
+    // 漏掉而且還沒跳的，照收到的順序
+    private readonly List<Entry> _missed = [];
+    private readonly Dictionary<string, long> _finishedAt = [];
+    private HashSet<string> _enabled = [];
+
+    // null 代表沒有在等別的連線補完
+    private CatchUp? _catchUp;
+
+    private IReadOnlyList<UnseenItem> _followed;
+    private List<Countdown> _newCountdowns = [];
+    private bool _hasChanged;
+    private bool _hideContent;
+    private volatile bool _isDisposed;
+
+    /// <summary>接上清單和系統通知。清單裡還在等的，從現在開始接著等。</summary>
+    /// <param name="store">還沒看的通知。之後加入和拿掉都要透過這裡，不然要到下一次呼叫才會收回通知。</param>
+    /// <param name="toasts">跳系統通知的地方。</param>
+    /// <param name="time">所有的等待都用這個時間。</param>
+    /// <exception cref="ArgumentNullException">任何參數是 null。</exception>
+    public NotificationCenter(NotificationStore store, IToastService toasts, TimeProvider time)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(toasts);
+        ArgumentNullException.ThrowIfNull(time);
+
+        _store = store;
+        _toasts = toasts;
+        _time = time;
+
+        _followed = store.Items;
+        foreach (var item in _followed) TryHold(Remember(item), item.VisibleAt);
+        Decide();
+        toasts.Clicked += OnClicked;
+    }
+
+    /// <summary><see cref="Unseen"/> 變了。</summary>
+    public event Action? Changed;
+
+    /// <summary>
+    /// 使用者要打開一則通知，參數是要用瀏覽器開的網址，一定是 <c>https</c>，而且沒有帳號或密碼。那一則已經標成看過了。
+    /// </summary>
+    public event Action<Uri>? OpenRequested;
+
+    /// <summary>使用者要看通知清單，例如點了合併的通知，或要打開的那一則網址不能用。</summary>
+    public event Action? ListRequested;
+
+    /// <summary>
+    /// 系統通知只寫哪個插件有哪一種新內容，例如「1 封新信」，不寫標題和內文。清單裡還是有。
+    /// 改成 true 時，把已經跳出來、有內容的通知收回，不會重新跳。合併的通知和狀態沒有內容，不受影響。
+    /// </summary>
+    public bool HideContent
+    {
+        get
+        {
+            lock (_gate) return _hideContent;
+        }
+        set => Decide(() =>
+        {
+            _hideContent = value;
+            if (!value) return;
+            foreach (var entry in _shown.Values.Where(t => t.HasContent).SelectMany(t => t.Entries).ToList()) TakeOffScreen(entry);
+        });
+    }
+
+    /// <summary>
+    /// 使用者看得到的清單，新的在前，不含還在等 <see cref="NotificationItem.HoldFor"/> 的。每次讀都是當下的一份，之後不會變。
+    /// </summary>
+    public IReadOnlyList<UnseenItem> Unseen
+    {
+        get
+        {
+            lock (_gate) return [.. _store.Items.Where(i => _entries.TryGetValue(i.Item, out var entry) && !entry.IsHeld)];
+        }
+    }
+
+    /// <summary>告訴這裡有哪些連線，補漏時才知道要等誰。啟動插件之前，以及使用者啟用或停用之後呼叫。</summary>
+    /// <param name="connectionIds">所有啟用中的連線，整組換掉。正在等的連線不在裡面的話，就不等了。</param>
+    /// <exception cref="ArgumentNullException"><paramref name="connectionIds"/> 是 null。</exception>
+    public void SetEnabledConnections(IReadOnlyCollection<string> connectionIds)
+    {
+        ArgumentNullException.ThrowIfNull(connectionIds);
+
+        var enabled = connectionIds.ToHashSet();
+        Decide(() =>
+        {
+            _enabled = enabled;
+            AnnounceWhenAllFinished();
+        });
+    }
+
+    /// <summary>收到一則新內容。先整理文字再存進清單，以前收過同一個 <see cref="NotificationItem.Id"/> 就不理會。</summary>
+    /// <remarks>
+    /// 標題最多 200 字，內文 1000 字，種類的量詞 10 字、名稱 30 字，插件名稱 50 字。
+    /// 標題沒有看得見的字，就用種類的名稱代替。清單和通知用同一份。
+    /// <see cref="Dispose"/> 之後還是會存，下次啟動時在清單裡。
+    /// </remarks>
+    /// <param name="connectionId">哪一組連線收到的。</param>
+    /// <param name="plugin">哪個插件，名稱會顯示在通知上。</param>
+    /// <param name="item">新內容。</param>
+    /// <exception cref="ArgumentNullException">任何參數是 null。</exception>
+    /// <exception cref="ArgumentException">
+    /// <see cref="NotificationStore.Add"/> 不收這一則，例如 Id 是空的、有 null 或太大。什麼都沒有變，例外裡沒有通知的內容。
+    /// </exception>
+    public void Publish(string connectionId, PluginInfo plugin, NotificationItem item)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(connectionId);
+        ArgumentNullException.ThrowIfNull(plugin);
+        ArgumentNullException.ThrowIfNull(item);
+
+        // 插件寫壞的話 Name 可能是 null，不能因此少一則通知
+        var name = DisplayText.Clean(plugin.Name ?? "", 50);
+        var cleaned = Clean(item);
+        lock (_gate) ConnectionOf(connectionId).Name = name;
+        ChangeList(() => _store.Add(connectionId, cleaned));
+    }
+
+    /// <summary>使用者在別的地方讀過了。還沒跳的不跳，跳過的收回，並從清單拿掉。沒有這一則就不做任何事。</summary>
+    /// <param name="connectionId">哪一組連線的。</param>
+    /// <param name="itemId"><see cref="NotificationItem.Id"/>。</param>
+    /// <exception cref="ArgumentNullException">任何參數是 null。</exception>
+    public void MarkRead(string connectionId, string itemId) => ChangeList(() => _store.Remove(connectionId, itemId));
+
+    /// <summary>使用者在這裡按了「看過了」。結果和 <see cref="MarkRead"/> 一樣。</summary>
+    /// <param name="connectionId">哪一組連線的。</param>
+    /// <param name="itemId"><see cref="NotificationItem.Id"/>。</param>
+    /// <exception cref="ArgumentNullException">任何參數是 null。</exception>
+    public void MarkSeen(string connectionId, string itemId) => ChangeList(() => _store.Remove(connectionId, itemId));
+
+    /// <summary>使用者按了「全部看過了」。只拿掉傳進來的，按下去的瞬間剛到的要留著。只寫一次檔案。</summary>
+    /// <param name="shown">畫面上看得到的，就是畫面上次讀到的 <see cref="Unseen"/>。</param>
+    /// <exception cref="ArgumentNullException"><paramref name="shown"/> 是 null。</exception>
+    public void MarkAllSeen(IReadOnlyCollection<UnseenItem> shown) => ChangeList(() => _store.Remove(shown));
+
+    /// <summary>
+    /// 打開一則，並標成看過。網址可以開就觸發 <see cref="OpenRequested"/>。不能開，或清單裡已經沒有這一則，就觸發 <see cref="ListRequested"/>，
+    /// 清單不變。<see cref="Dispose"/> 之後不做任何事，因為沒有打開就不能算看過。
+    /// </summary>
+    /// <param name="connectionId">哪一組連線的。</param>
+    /// <param name="itemId"><see cref="NotificationItem.Id"/>。</param>
+    /// <exception cref="ArgumentNullException">任何參數是 null。</exception>
+    public void Open(string connectionId, string itemId)
+    {
+        ArgumentNullException.ThrowIfNull(connectionId);
+        ArgumentNullException.ThrowIfNull(itemId);
+
+        Open(_store.Items.FirstOrDefault(i => i.ConnectionId == connectionId && i.Item.Id == itemId));
+    }
+
+    /// <summary>
+    /// 一組連線漏掉的都送完了。每次連上都要呼叫，沒有漏掉的也要，不然別的連線會等它 30 秒。
+    /// </summary>
+    /// <remarks>
+    /// 有漏掉的內容才開始等。在那之前 30 秒內補完的連線不用再等。更早以前的要等，因為電腦可能又睡過，它還在重新連線。
+    /// 通知跳了之後才補完的，另外跳一則。
+    /// </remarks>
+    /// <param name="connectionId">哪一組連線。</param>
+    /// <exception cref="ArgumentNullException"><paramref name="connectionId"/> 是 null。</exception>
+    public void CatchUpFinished(string connectionId)
+    {
+        ArgumentNullException.ThrowIfNull(connectionId);
+
+        Decide(() =>
+        {
+            _finishedAt[connectionId] = _time.GetTimestamp();
+            if (_catchUp is null && _missed.Count > 0)
+            {
+                // 現在就決定誰已經補完。等到一半才看的話，30 秒前補完的會變成沒有補完
+                var finished = _finishedAt.Where(f => IsWithin(f.Value, CatchUpWait)).Select(f => f.Key).ToHashSet();
+                var catchUp = new CatchUp(finished);
+                catchUp.Countdown = Later(CatchUpWait, () =>
+                {
+                    if (_catchUp == catchUp) Announce();
+                });
+                _catchUp = catchUp;
+            }
+
+            _catchUp?.Finished.Add(connectionId);
+            AnnounceWhenAllFinished();
+        });
+    }
+
+    /// <summary>
+    /// 跳一則和內容無關的通知，例如斷線或需要登入。不進清單，不受 <see cref="HideContent"/> 影響，點了會觸發 <see cref="ListRequested"/>。
+    /// </summary>
+    /// <param name="id">同一個 <paramref name="id"/> 再呼叫一次，會換掉原本那則。</param>
+    /// <param name="title">標題。可以放外面來的文字，<see cref="IToastService"/> 會整理。</param>
+    /// <param name="body">內文。可以放外面來的文字，<see cref="IToastService"/> 會整理。</param>
+    /// <exception cref="ArgumentNullException">任何參數是 null。</exception>
+    /// <exception cref="ArgumentException"><paramref name="id"/> 是空字串。</exception>
+    public void ShowStatus(string id, string title, string body)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(id);
+        ArgumentNullException.ThrowIfNull(title);
+        ArgumentNullException.ThrowIfNull(body);
+
+        var toast = new Toast($"status|{id}", title, body);
+        Decide(() => _outputs.Add(() => _toasts.Show(toast)));
+    }
+
+    /// <summary>
+    /// 不再跳通知，也不再觸發事件。還在等的，下次啟動時在清單裡。已經跳出來的不會收回。
+    /// 不等正在執行的 handler，所以可以在 handler 裡呼叫。可以重複呼叫。
+    /// </summary>
+    public void Dispose()
+    {
+        _toasts.Clicked -= OnClicked;
+        lock (_gate)
+        {
+            _isDisposed = true;
+            _outputs.Close();
+            _catchUp?.Countdown?.Stop();
+            foreach (var entry in _entries.Values) entry.Hold?.Stop();
+        }
+    }
+
+    private void OnClicked(string toastId) =>
+        Open(_store.Items.FirstOrDefault(i => ItemToastId(i.ConnectionId, i.Item.Id) == toastId));
+
+    private void Open(UnseenItem? item)
+    {
+        if (_isDisposed) return;
+
+        // 兩個執行緒同時打開同一則，只有拿掉的那一個要開網頁
+        if (item is not null && SafeAddress(item.Item.OpenUri) is { } address && _store.Remove(item.ConnectionId, item.Item.Id))
+            Decide(() => Raise(OpenRequested, handler => handler(address)));
+        else
+            Decide(() => Raise(ListRequested, handler => handler()));
+    }
+
+    // 和設定裡的網址用同一個檢查，所以 https://chat.example.com@evil.example/ 這種也擋得下來
+    private static Uri? SafeAddress(Uri address)
+    {
+        try
+        {
+            return new FieldValues(new Dictionary<string, string> { ["address"] = address.OriginalString }, readSecret: _ => null).Url("address");
+        }
+        catch (FormatException)
+        {
+            return null;
+        }
+    }
+
+    private static NotificationItem Clean(NotificationItem item)
+    {
+        // 有 null 的原樣交給 NotificationStore，由它說明為什麼不收
+        if (item is not { Title: not null, Body: not null, Kind: { Unit: not null, Name: not null } }) return item;
+
+        var kind = new NotificationKind(CleanOr(item.Kind.Unit, 10, "則"), CleanOr(item.Kind.Name, 30, "通知"));
+        return item with { Title = CleanOr(item.Title, 200, kind.Name), Body = DisplayText.Clean(item.Body, 1000), Kind = kind };
+    }
+
+    private static string CleanOr(string text, int maxLength, string fallback) =>
+        DisplayText.Clean(text, maxLength) is { Length: > 0 } cleaned ? cleaned : fallback;
+
+    // 太長的 Id，ToastService 重開之後就認不出來
+    private static string ItemToastId(string connectionId, string itemId)
+    {
+        var id = $"item|{connectionId}|{itemId}";
+
+        // # 開頭的一定是 SHA-256，所以沒有人能取一個 Id，剛好和另一個 Id 的 SHA-256 一樣
+        return id.Length <= MaxToastIdLength && !itemId.StartsWith('#')
+            ? id
+            : $"item|{connectionId}|#{Convert.ToHexStringLower(SHA256.HashData(MemoryMarshal.AsBytes(itemId.AsSpan())))}";
+    }
+
+    // SaveFailed 的 handler 丟例外的話，清單還是變了，所以不管怎樣都要照新的清單決定
+    private void ChangeList(Action change)
+    {
+        try
+        {
+            change();
+        }
+        finally
+        {
+            Decide();
+        }
+    }
+
+    // 所有的決定都經過這裡。下面其他的方法都只能在鎖裡面呼叫，要對外面做的事排進 _outputs，出了鎖才做
+    private void Decide(Action? decide = null)
+    {
+        List<Countdown> countdowns;
+        lock (_gate)
+        {
+            FollowTheList();
+            decide?.Invoke();
+            if (_hasChanged) Raise(Changed, handler => handler());
+            _hasChanged = false;
+            (countdowns, _newCountdowns) = (_newCountdowns, []);
+        }
+
+        foreach (var countdown in countdowns) countdown.Start(_time);
+        _outputs.Run();
+    }
+
+    // 每個 handler 各排一次，一個壞掉時其他的還是收得到
+    private void Raise<T>(T? handlers, Action<T> call) where T : Delegate
+    {
+        foreach (var handler in Delegate.EnumerateInvocationList(handlers)) _outputs.Add(() => call(handler));
+    }
+
+    // 比對清單，看多了哪些、少了哪些。不能用「我剛剛加了哪一則」來決定：清單是在鎖外面改的，
+    // 加入之後、決定之前，那一則可能已經被別的執行緒標成讀過
+    private void FollowTheList()
+    {
+        var items = _store.Items;
+        if (ReferenceEquals(items, _followed)) return;
+        _followed = items;
+
+        var inList = new HashSet<NotificationItem>(items.Select(i => i.Item), ReferenceEqualityComparer.Instance);
+        foreach (var entry in _entries.Values.Where(e => !inList.Contains(e.Item)).ToList()) Forget(entry);
+
+        // 清單是新的在前，先收到的要先跳
+        foreach (var item in items.Reverse())
+        {
+            if (!_entries.ContainsKey(item.Item)) Arrive(item);
+        }
+    }
+
+    private void Arrive(UnseenItem item)
+    {
+        var entry = Remember(item);
+        if (item.Item.IsCatchUp)
+        {
+            _hasChanged = true;
+            _missed.Add(entry);
+        }
+        else if (!TryHold(entry, item.VisibleAt))
+        {
+            Appear(entry);
+        }
+    }
+
+    private Entry Remember(UnseenItem item)
+    {
+        var entry = new Entry(item.ConnectionId, item.Item);
+        _entries.Add(item.Item, entry);
+        return entry;
+    }
+
+    // VisibleAt 只在這裡看一次，之後用倒數的。使用者把時鐘往回調，VisibleAt 又會變成未來
+    private bool TryHold(Entry entry, DateTimeOffset visibleAt)
+    {
+        var wait = visibleAt - _time.GetUtcNow();
+        if (wait <= TimeSpan.Zero) return false;
+
+        entry.IsHeld = true;
+        entry.Hold = Later(wait < LongestHold ? wait : LongestHold, () =>
+        {
+            if (!entry.IsHeld) return;
+            entry.IsHeld = false;
+            Appear(entry);
+        });
+        return true;
+    }
+
+    private void Appear(Entry entry)
+    {
+        _hasChanged = true;
+        var connection = ConnectionOf(entry.ConnectionId);
+        connection.Recent.RemoveAll(r => !IsWithin(r.ShownAt, BurstWindow));
+        if (connection.Recent.Count == 0) connection.IsMerging = false;
+        connection.Recent.Add((entry, _time.GetTimestamp()));
+
+        if (!connection.IsMerging && connection.Recent.Count <= MaxSeparateToasts)
+        {
+            ShowItem(entry);
+            return;
+        }
+
+        var toastId = $"burst|{entry.ConnectionId}";
+        HashSet<Entry> merged = connection.IsMerging
+            ? [.. _shown.GetValueOrDefault(toastId)?.Entries ?? []]
+            : [.. connection.Recent.Select(r => r.Entry).Where(e => _entries.ContainsKey(e.Item))];
+        merged.Add(entry);
+        connection.IsMerging = true;
+        Show(new Toast(toastId, connection.Title, $"有 {merged.Count} 則新通知"), hasContent: false, merged);
+    }
+
+    private void AnnounceWhenAllFinished()
+    {
+        if (_catchUp is { } catchUp && _enabled.All(catchUp.Finished.Contains)) Announce();
+    }
+
+    private void Announce()
+    {
+        _catchUp?.Countdown?.Stop();
+        _catchUp = null;
+        List<Entry> missed = [.. _missed];
+        _missed.Clear();
+
+        if (missed.Count == 1)
+        {
+            ShowItem(missed[0]);
+        }
+        else if (missed.Count > 1)
+        {
+            // 先照插件第一次出現的順序排，再把同一種加起來
+            var kinds = missed.GroupBy(e => e.ConnectionId).SelectMany(c => c).GroupBy(e => e.Item.Kind);
+            var text = string.Join('、', kinds.Select(k => Count(k.Count(), k.Key)));
+            Show(new Toast(CatchUpToastId, AppName, $"你不在時有 {text}"), hasContent: false, [.. missed]);
+        }
+    }
+
+    private static string Count(int count, NotificationKind kind) => $"{count} {kind.Unit}{kind.Name}";
+
+    private void ShowItem(Entry entry)
+    {
+        var (id, item, connection) = (ItemToastId(entry.ConnectionId, entry.Item.Id), entry.Item, ConnectionOf(entry.ConnectionId));
+        var toast = _hideContent
+            ? new Toast(id, connection.Title, Count(1, item.Kind))
+            : new Toast(id, connection.Name.Length > 0 ? $"{connection.Name}：{item.Title}" : item.Title, item.Body);
+        Show(toast, hasContent: !_hideContent, [entry]);
+    }
+
+    private void Show(Toast toast, bool hasContent, HashSet<Entry> entries)
+    {
+        // 同一個 Id 會直接換掉，不用先收回
+        if (_shown.Remove(toast.Id, out var replaced))
+        {
+            foreach (var entry in replaced.Entries) entry.Toast = null;
+        }
+
+        var shown = new ShownToast(toast.Id, hasContent, entries);
+        foreach (var entry in entries)
+        {
+            TakeOffScreen(entry);
+            entry.Toast = shown;
+        }
+
+        _shown.Add(toast.Id, shown);
+        _outputs.Add(() => _toasts.Show(toast));
+    }
+
+    // 通知裡還有別則沒看過的話留著
+    private void TakeOffScreen(Entry entry)
+    {
+        if (entry.Toast is not { } toast) return;
+
+        entry.Toast = null;
+        toast.Entries.Remove(entry);
+        if (toast.Entries.Count > 0) return;
+
+        _shown.Remove(toast.Id);
+        _outputs.Add(() => _toasts.Withdraw(toast.Id));
+    }
+
+    private void Forget(Entry entry)
+    {
+        if (!entry.IsHeld) _hasChanged = true;
+        entry.IsHeld = false;
+        entry.Hold?.Stop();
+        _entries.Remove(entry.Item);
+        _missed.Remove(entry);
+        TakeOffScreen(entry);
+    }
+
+    private Connection ConnectionOf(string connectionId)
+    {
+        if (!_connections.TryGetValue(connectionId, out var connection)) _connections[connectionId] = connection = new Connection();
+        return connection;
+    }
+
+    private Countdown Later(TimeSpan length, Action decide)
+    {
+        var countdown = new Countdown(length, () => Decide(decide));
+        _newCountdowns.Add(countdown);
+        return countdown;
+    }
+
+    // 往回跳的當成很久以前，不然會一直合併下去
+    private bool IsWithin(long timestamp, TimeSpan length) => _time.GetElapsedTime(timestamp) is var ago && ago >= TimeSpan.Zero && ago < length;
+
+    // 清單裡的一則
+    private sealed class Entry(string connectionId, NotificationItem item)
+    {
+        public string ConnectionId => connectionId;
+
+        public NotificationItem Item => item;
+
+        public bool IsHeld { get; set; }
+
+        public Countdown? Hold { get; set; }
+
+        // 畫面上哪一則通知包含這一則
+        public ShownToast? Toast { get; set; }
+    }
+
+    private sealed class Connection
+    {
+        // 空的代表還不知道，或插件沒有取名稱
+        public string Name { get; set; } = "";
+
+        public string Title => Name.Length > 0 ? Name : AppName;
+
+        // 10 秒內出現的，看過的也算，不然邊看邊來的話會一直跳
+        public List<(Entry Entry, long ShownAt)> Recent { get; } = [];
+
+        public bool IsMerging { get; set; }
+    }
+
+    // Entries 是裡面還沒看過的
+    private sealed class ShownToast(string id, bool hasContent, HashSet<Entry> entries)
+    {
+        public string Id => id;
+
+        public bool HasContent => hasContent;
+
+        public HashSet<Entry> Entries => entries;
+    }
+
+    private sealed class CatchUp(HashSet<string> finished)
+    {
+        public HashSet<string> Finished => finished;
+
+        public Countdown? Countdown { get; set; }
+    }
+
+    // 倒數一次。停掉的時候可能還沒開始，或剛好時間到，所以時間到了要自己檢查還算不算數
+    private sealed class Countdown(TimeSpan length, Action onEnd)
+    {
+        private ITimer? _timer;
+
+        public void Start(TimeProvider time) => _timer = time.CreateTimer(_ => onEnd(), null, length, Timeout.InfiniteTimeSpan);
+
+        public void Stop() => _timer?.Dispose();
+    }
+}

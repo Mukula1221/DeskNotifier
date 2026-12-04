@@ -34,7 +34,7 @@ public sealed class NotificationStoreTests : IDisposable
     private NotificationStore Open() => new(FilePath, _secrets, _time);
 
     // 防毒軟體還在掃剛寫好的檔案時，不能改名也不能刪，會丟例外。等掃完再做一次
-    private static T WhenNobodyHoldsTheFile<T>(Func<T> act)
+    internal static T WhenNobodyHoldsTheFile<T>(Func<T> act)
     {
         var giveUp = Environment.TickCount64 + (long)Patience.TotalMilliseconds;
         while (true)
