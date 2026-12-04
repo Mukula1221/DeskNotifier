@@ -15,6 +15,7 @@ public sealed class NotificationCenterTests : IDisposable
 
     private static readonly PluginInfo MailPlugin = Plugin("mail", "信箱");
     private static readonly PluginInfo ChatPlugin = Plugin("chat", "聊天室");
+    private static readonly PluginInfo WikiPlugin = Plugin("wiki", "文件");
 
     private readonly DirectoryInfo _folder = Directory.CreateTempSubdirectory("desk-notifier-");
     private readonly MemorySecretStore _secrets = new();
@@ -87,6 +88,11 @@ public sealed class NotificationCenterTests : IDisposable
             var item = plugin == MailPlugin ? Mail(++_published) : Chat(++_published);
             _center.Publish(plugin.Id, plugin, item with { IsCatchUp = isCatchUp });
         }
+    }
+
+    private void StartCatchUp(params PluginInfo[] plugins)
+    {
+        foreach (var plugin in plugins) _center.CatchUpStarted(plugin.Id, plugin);
     }
 
     private void Advance(double seconds) => _time.Advance(TimeSpan.FromSeconds(seconds));
@@ -259,7 +265,8 @@ public sealed class NotificationCenterTests : IDisposable
         var time = new UnstoppableTimeProvider();
         var store = new NotificationStore(Path.Combine(_folder.FullName, "other.dat"), _secrets, time);
         using var center = new NotificationCenter(store, _toasts, time);
-        center.SetEnabledConnections(["mail", "chat"]);
+        center.CatchUpStarted("mail", MailPlugin);
+        center.CatchUpStarted("chat", ChatPlugin);
 
         center.Publish("chat", ChatPlugin, Chat(1) with { HoldFor = TimeSpan.FromSeconds(3) });
         center.MarkRead("chat", "1");
@@ -272,7 +279,7 @@ public sealed class NotificationCenterTests : IDisposable
         time.Advance(TimeSpan.FromSeconds(20));
         center.CatchUpFinished("chat");
         Assert.Equal(1, _toasts.ShownCount);
-        center.SetEnabledConnections(["mail", "chat", "wiki"]);
+        center.CatchUpStarted("wiki", WikiPlugin);
         time.Advance(TimeSpan.FromSeconds(5));
         CatchUp(4, 5);
         time.Advance(TimeSpan.FromSeconds(29));
@@ -340,6 +347,22 @@ public sealed class NotificationCenterTests : IDisposable
         Assert.Equal([new Toast("item|chat|2", "同事 2", "訊息 2"), new Toast("item|chat|4", "同事 4", "訊息 4")], _toasts.Visible.OrderBy(t => t.Id));
         _time.Advance(TimeSpan.FromHours(1));
         Assert.Equal(2, _toasts.ShownCount);
+    }
+
+    [Theory]
+    [InlineData(false, "聊天室：同事 1", "訊息 1")]
+    [InlineData(true, "聊天室", "1 則私訊")]
+    public void HeldItem_AfterARestart_ShowsThePluginName(bool isHidden, string title, string body)
+    {
+        _center.Publish("chat", ChatPlugin, Chat(1) with { HoldFor = TimeSpan.FromSeconds(30) });
+        Restart();
+        _center.HideContent = isHidden;
+
+        _center.CatchUpStarted("chat", ChatPlugin with { Name = "聊\u200B天室\u202E" });
+        Assert.Empty(_toasts.Calls);
+        Advance(30);
+
+        Assert.Equal(new Toast("item|chat|1", title, body), Assert.Single(_toasts.Visible));
     }
 
     // 關掉程式之後過了很久，或關掉的時候已經看得到，都不用再跳
@@ -519,7 +542,7 @@ public sealed class NotificationCenterTests : IDisposable
     [Fact]
     public void CatchUp_FromAllPlugins_BecomesOneToast()
     {
-        _center.SetEnabledConnections(["mail", "chat"]);
+        StartCatchUp(MailPlugin, ChatPlugin);
         Publish(MailPlugin, count: 5, isCatchUp: true);
         _center.CatchUpFinished("mail");
         Assert.Empty(_toasts.Visible);
@@ -539,7 +562,7 @@ public sealed class NotificationCenterTests : IDisposable
     [Fact]
     public void CatchUp_WaitsAtMost30Seconds_ForTheOthers()
     {
-        _center.SetEnabledConnections(["mail", "chat"]);
+        StartCatchUp(MailPlugin, ChatPlugin);
         Publish(MailPlugin, count: 5, isCatchUp: true);
         _center.CatchUpFinished("mail");
 
@@ -553,10 +576,11 @@ public sealed class NotificationCenterTests : IDisposable
     [Fact]
     public void CatchUp_FinishingAgain_DoesNotRestartThe30Seconds()
     {
-        _center.SetEnabledConnections(["mail", "chat"]);
+        StartCatchUp(MailPlugin, ChatPlugin);
         Publish(MailPlugin, count: 2, isCatchUp: true);
         _center.CatchUpFinished("mail");
         Advance(20);
+        StartCatchUp(MailPlugin);
         Publish(MailPlugin, count: 1, isCatchUp: true);
         _center.CatchUpFinished("mail");
         Assert.Empty(_toasts.Visible);
@@ -565,10 +589,34 @@ public sealed class NotificationCenterTests : IDisposable
         Assert.Equal("你不在時有 3 封新信", Assert.Single(_toasts.Visible).Body);
     }
 
+    // 連不上的連線每次重試都會再開始一次
+    [Fact]
+    public void CatchUp_StartingAgainWhileCatchingUp_ChangesNothing()
+    {
+        StartCatchUp(MailPlugin, ChatPlugin, ChatPlugin);
+        Publish(MailPlugin, count: 2, isCatchUp: true);
+        _center.CatchUpFinished("mail");
+        Advance(20);
+        StartCatchUp(ChatPlugin);
+        Advance(9);
+        Assert.Empty(_toasts.Visible);
+        Advance(1);
+        Assert.Equal("你不在時有 2 封新信", Assert.Single(_toasts.Visible).Body);
+
+        // 開始過 3 次，完成一次就夠了
+        Publish(ChatPlugin, count: 2, isCatchUp: true);
+        _center.CatchUpFinished("chat");
+        Assert.Equal("你不在時有 2 則私訊", Assert.Single(_toasts.Visible).Body);
+        StartCatchUp(MailPlugin);
+        Publish(MailPlugin, count: 3, isCatchUp: true);
+        _center.CatchUpFinished("mail");
+        Assert.Equal("你不在時有 3 封新信", Assert.Single(_toasts.Visible).Body);
+    }
+
     [Fact]
     public void CatchUp_DoesNotWaitForAConnection_ThatFinishedJustBefore()
     {
-        _center.SetEnabledConnections(["mail", "chat"]);
+        StartCatchUp(MailPlugin, ChatPlugin);
         _center.CatchUpFinished("chat");
         Advance(5);
         Publish(MailPlugin, count: 2, isCatchUp: true);
@@ -577,13 +625,30 @@ public sealed class NotificationCenterTests : IDisposable
         Assert.Equal("你不在時有 2 封新信", Assert.Single(_toasts.Visible).Body);
     }
 
-    // 上一次喚醒時完成的不算，這一次可能還沒連上
+    // 聊天室早就連上了，信箱等 VPN 連上才開始
     [Fact]
-    public void CatchUp_WaitsForAConnection_ThatFinishedLongAgo()
+    public void CatchUp_OnlyWaitsForConnections_ThatAreCatchingUp()
     {
-        _center.SetEnabledConnections(["mail", "chat"]);
+        StartCatchUp(ChatPlugin);
         _center.CatchUpFinished("chat");
         _time.Advance(TimeSpan.FromHours(8));
+        StartCatchUp(MailPlugin);
+        Publish(MailPlugin, count: 2, isCatchUp: true);
+        Assert.Empty(_toasts.Visible);
+        _center.CatchUpFinished("mail");
+
+        Assert.Equal("你不在時有 2 封新信", Assert.Single(_toasts.Visible).Body);
+    }
+
+    // 電腦醒來之後每一組都重新連線，所以上一次完成的不算
+    [Fact]
+    public void CatchUp_WaitsForAConnection_ThatStartedAgain()
+    {
+        StartCatchUp(MailPlugin, ChatPlugin);
+        _center.CatchUpFinished("mail");
+        _center.CatchUpFinished("chat");
+        _time.Advance(TimeSpan.FromHours(8));
+        StartCatchUp(MailPlugin, ChatPlugin);
         Publish(MailPlugin, count: 2, isCatchUp: true);
         _center.CatchUpFinished("mail");
         Assert.Empty(_toasts.Visible);
@@ -594,11 +659,10 @@ public sealed class NotificationCenterTests : IDisposable
         Assert.Equal("你不在時有 2 封新信、1 則私訊", Assert.Single(_toasts.Visible).Body);
     }
 
-    // 開始等的時候算完成的，等到一半不能又變成沒有完成
     [Fact]
-    public void CatchUp_ConnectionThatFinishedBeforeTheWait_CountsUntilTheEnd()
+    public void CatchUp_WaitsUntilTheLastOneFinished()
     {
-        _center.SetEnabledConnections(["mail", "chat", "wiki"]);
+        StartCatchUp(MailPlugin, ChatPlugin, WikiPlugin);
         _center.CatchUpFinished("chat");
         Advance(20);
         Publish(MailPlugin, count: 2, isCatchUp: true);
@@ -610,23 +674,47 @@ public sealed class NotificationCenterTests : IDisposable
         Assert.Equal("你不在時有 2 封新信", Assert.Single(_toasts.Visible).Body);
     }
 
-    [Fact]
-    public void CatchUp_DoesNotWaitForADisabledConnection()
+    // 停用、需要登入、出錯已停止的，也是呼叫 CatchUpFinished。在別人補完之前或之後放棄都一樣
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CatchUp_DoesNotWaitForAConnection_ThatGaveUp(bool isFirst)
     {
-        _center.SetEnabledConnections(["mail", "chat"]);
+        StartCatchUp(MailPlugin, ChatPlugin);
         Publish(MailPlugin, count: 2, isCatchUp: true);
-        _center.CatchUpFinished("mail");
+
+        _center.CatchUpFinished(isFirst ? "chat" : "mail");
         Advance(5);
         Assert.Empty(_toasts.Visible);
+        _center.CatchUpFinished(isFirst ? "mail" : "chat");
 
-        _center.SetEnabledConnections(["mail"]);
         Assert.Equal("你不在時有 2 封新信", Assert.Single(_toasts.Visible).Body);
+        Advance(60);
+        Assert.Equal(1, _toasts.ShownCount);
+    }
+
+    [Fact]
+    public void CatchUp_FinishedWithoutAStart_StillShowsWhatWasMissed()
+    {
+        _center.CatchUpFinished("unknown");
+        Publish(MailPlugin, count: 2, isCatchUp: true);
+        _center.CatchUpFinished("mail");
+        Assert.Equal("你不在時有 2 封新信", Assert.Single(_toasts.Visible).Body);
+
+        // 別人還在補的話一樣要等
+        StartCatchUp(ChatPlugin);
+        Publish(MailPlugin, count: 3, isCatchUp: true);
+        _center.CatchUpFinished("mail");
+        Advance(29);
+        Assert.Equal(1, _toasts.ShownCount);
+        Advance(1);
+        Assert.Equal("你不在時有 3 封新信", Assert.Single(_toasts.Visible).Body);
     }
 
     [Fact]
     public void CatchUp_ReadElsewhereMeanwhile_IsNotCounted()
     {
-        _center.SetEnabledConnections(["mail", "chat"]);
+        StartCatchUp(MailPlugin, ChatPlugin);
         Publish(MailPlugin, count: 4, isCatchUp: true);
         _center.CatchUpFinished("mail");
         _center.MarkRead("mail", "1");
@@ -640,7 +728,7 @@ public sealed class NotificationCenterTests : IDisposable
     [Fact]
     public void CatchUp_LooksAtTheListBeforeDeciding()
     {
-        _center.SetEnabledConnections(["mail"]);
+        StartCatchUp(MailPlugin);
         Publish(MailPlugin, count: 2, isCatchUp: true);
         _store.Remove("mail", "1");
 
@@ -652,7 +740,7 @@ public sealed class NotificationCenterTests : IDisposable
     [Fact]
     public void CatchUp_AllReadMeanwhile_ShowsNothing()
     {
-        _center.SetEnabledConnections(["mail", "chat"]);
+        StartCatchUp(MailPlugin, ChatPlugin);
         Publish(MailPlugin, count: 2, isCatchUp: true);
         _center.CatchUpFinished("mail");
         _center.MarkRead("mail", "1");
@@ -665,7 +753,7 @@ public sealed class NotificationCenterTests : IDisposable
     [Fact]
     public void CatchUp_OfASingleItem_ShowsThatItem()
     {
-        _center.SetEnabledConnections(["mail"]);
+        StartCatchUp(MailPlugin);
         Publish(MailPlugin, count: 1, isCatchUp: true);
         Assert.Empty(_toasts.Visible);
         _center.CatchUpFinished("mail");
@@ -678,7 +766,7 @@ public sealed class NotificationCenterTests : IDisposable
     [Fact]
     public void CatchUp_WithNothingMissed_ShowsNothing()
     {
-        _center.SetEnabledConnections(["mail", "chat"]);
+        StartCatchUp(MailPlugin, ChatPlugin);
         _center.CatchUpFinished("mail");
         _center.CatchUpFinished("chat");
         _time.Advance(TimeSpan.FromHours(1));
@@ -690,17 +778,16 @@ public sealed class NotificationCenterTests : IDisposable
     [Fact]
     public void CatchUp_LateByMoreThan30Seconds_ShowsItsOwnToast()
     {
-        _center.SetEnabledConnections(["mail", "chat"]);
+        StartCatchUp(MailPlugin, ChatPlugin);
         Publish(MailPlugin, count: 5, isCatchUp: true);
         _center.CatchUpFinished("mail");
         Advance(30);
         Assert.Equal("你不在時有 5 封新信", Assert.Single(_toasts.Visible).Body);
 
-        // 信箱超過 30 秒前完成的，這次也可能是電腦又睡過，所以照樣最多等 30 秒
+        // 信箱已經補完了，不用再等它
         Advance(5);
         Publish(ChatPlugin, count: 2, isCatchUp: true);
         _center.CatchUpFinished("chat");
-        Advance(30);
 
         Assert.Equal("你不在時有 2 則私訊", Assert.Single(_toasts.Visible).Body);
         Assert.Equal(2, _toasts.ShownCount);
@@ -708,9 +795,28 @@ public sealed class NotificationCenterTests : IDisposable
     }
 
     [Fact]
+    public void CatchUp_LateConnection_WaitsForTheOthersStillCatchingUp()
+    {
+        StartCatchUp(MailPlugin, ChatPlugin, WikiPlugin);
+        Publish(MailPlugin, count: 5, isCatchUp: true);
+        _center.CatchUpFinished("mail");
+        Advance(35);
+        Assert.Equal(1, _toasts.ShownCount);
+
+        // 30 秒從這一次的第一個完成開始算
+        Publish(ChatPlugin, count: 2, isCatchUp: true);
+        _center.CatchUpFinished("chat");
+        Advance(29);
+        Assert.Equal(1, _toasts.ShownCount);
+        Advance(1);
+        Assert.Equal("你不在時有 2 則私訊", Assert.Single(_toasts.Visible).Body);
+    }
+
+    [Fact]
     public void CatchUp_AddsUpTheSameKind_InTheOrderThePluginsAppeared()
     {
-        _center.SetEnabledConnections(["mail", "chat", "mail2"]);
+        StartCatchUp(ChatPlugin, MailPlugin);
+        _center.CatchUpStarted("mail2", MailPlugin);
         var mention = new NotificationKind("則", "提到你的訊息");
         _center.Publish("chat", ChatPlugin, Chat(1) with { IsCatchUp = true });
         _center.Publish("mail", MailPlugin, Mail(2) with { IsCatchUp = true });
@@ -725,7 +831,7 @@ public sealed class NotificationCenterTests : IDisposable
     [Fact]
     public void CatchUpItems_DoNotCountForBursts()
     {
-        _center.SetEnabledConnections(["mail"]);
+        StartCatchUp(MailPlugin);
         Publish(MailPlugin, count: 5, isCatchUp: true);
         _center.CatchUpFinished("mail");
         Publish(MailPlugin, count: 3, isCatchUp: false);
@@ -736,7 +842,7 @@ public sealed class NotificationCenterTests : IDisposable
     [Fact]
     public void CatchUpToast_IsWithdrawn_WhenNothingInItIsUnseen()
     {
-        _center.SetEnabledConnections(["mail"]);
+        StartCatchUp(MailPlugin);
         Publish(MailPlugin, count: 3, isCatchUp: true);
         _center.CatchUpFinished("mail");
 
@@ -765,7 +871,7 @@ public sealed class NotificationCenterTests : IDisposable
     [Fact]
     public void ClickingAMergedToast_OpensTheList()
     {
-        _center.SetEnabledConnections(["chat"]);
+        StartCatchUp(ChatPlugin);
         Publish(MailPlugin, count: 4, isCatchUp: false);
         Publish(ChatPlugin, count: 2, isCatchUp: true);
         _center.CatchUpFinished("chat");
@@ -940,7 +1046,7 @@ public sealed class NotificationCenterTests : IDisposable
     [Fact]
     public void MarkAllSeen_WithdrawsWhatWasShown()
     {
-        _center.SetEnabledConnections(["mail2"]);
+        _center.CatchUpStarted("mail2", MailPlugin);
         Publish(MailPlugin, count: 4, isCatchUp: false);
         Publish(ChatPlugin, count: 2, isCatchUp: false);
         _center.Publish("mail2", MailPlugin, Mail(7) with { IsCatchUp = true });
@@ -993,20 +1099,118 @@ public sealed class NotificationCenterTests : IDisposable
         Assert.Equal(1, writes);
     }
 
-    // PluginManager 換帳號時直接清掉 NotificationStore 裡的。舊帳號的通知不能留在畫面上
+    [Fact]
+    public void ForgetConnection_WithdrawsItsToasts()
+    {
+        PublishMail(1, 2, 3, 4);
+        _center.Publish("chat", ChatPlugin, Chat(1));
+        _center.Publish("chat", ChatPlugin, Chat(2));
+        Assert.Equal(["burst|mail", "item|chat|1", "item|chat|2"], VisibleIds);
+        var changes = _changes;
+
+        _center.ForgetConnection("mail");
+        Assert.Equal(["item|chat|1", "item|chat|2"], VisibleIds);
+        Assert.Equal(["chat 2", "chat 1"], UnseenIds);
+        Assert.Equal(changes + 1, _changes);
+
+        _center.ForgetConnection("chat");
+        Assert.Empty(_toasts.Visible);
+        Assert.Empty(_center.Unseen);
+        Assert.Equal(changes + 2, _changes);
+
+        // 新帳號可能有一樣的 Id，而且和舊帳號的不是同一陣，所以單獨跳
+        PublishMail(1);
+        Assert.Equal([new Toast("item|mail|1", "信箱：寄件人 1", "主旨 1")], _toasts.Visible);
+        Assert.Equal(["mail 1"], UnseenIds);
+    }
+
+    [Fact]
+    public void ForgetConnection_DropsWhatIsStillWaiting()
+    {
+        StartCatchUp(MailPlugin, ChatPlugin, WikiPlugin);
+        _center.Publish("mail", MailPlugin, Mail(1) with { HoldFor = TimeSpan.FromSeconds(3) });
+        _center.Publish("mail", MailPlugin, Mail(2) with { IsCatchUp = true });
+        _center.Publish("mail", MailPlugin, Mail(3) with { IsCatchUp = true });
+        _center.Publish("chat", ChatPlugin, Chat(4) with { IsCatchUp = true });
+        _center.CatchUpFinished("mail");
+        _center.CatchUpFinished("chat");
+
+        _center.ForgetConnection("mail");
+        Assert.Equal(["chat 4"], UnseenIds);
+        Advance(10);
+        Assert.Empty(_toasts.Calls);
+
+        _center.CatchUpFinished("wiki");
+        Assert.Equal(["show item|chat|4"], _toasts.Calls);
+    }
+
+    // 忘記的連線補到一半就停了，不會再有完成的通知
+    [Fact]
+    public void ForgetConnection_EndsTheWaitForIt()
+    {
+        StartCatchUp(MailPlugin, ChatPlugin);
+        Publish(MailPlugin, count: 2, isCatchUp: true);
+        Publish(ChatPlugin, count: 2, isCatchUp: true);
+        _center.CatchUpFinished("mail");
+        Assert.Empty(_toasts.Visible);
+
+        _center.ForgetConnection("chat");
+        Assert.Equal("你不在時有 2 封新信", Assert.Single(_toasts.Visible).Body);
+
+        // 還沒有人補完的話，不能因為忘記一組就先跳
+        StartCatchUp(MailPlugin);
+        Publish(MailPlugin, count: 3, isCatchUp: true);
+        _center.CatchUpStarted("chat", ChatPlugin);
+        _center.ForgetConnection("chat");
+        Advance(60);
+        Assert.Equal(1, _toasts.ShownCount);
+        _center.CatchUpFinished("mail");
+        Assert.Equal("你不在時有 3 封新信", Assert.Single(_toasts.Visible).Body);
+    }
+
+    // 補漏的通知裡還有別的連線沒看過的，要留著
+    [Fact]
+    public void ForgetConnection_KeepsTheCatchUpToast_WhileOthersAreUnseen()
+    {
+        StartCatchUp(MailPlugin, ChatPlugin);
+        Publish(MailPlugin, count: 2, isCatchUp: true);
+        Publish(ChatPlugin, count: 2, isCatchUp: true);
+        _center.CatchUpFinished("mail");
+        _center.CatchUpFinished("chat");
+
+        _center.ForgetConnection("mail");
+        Assert.Equal(["show catch-up"], _toasts.Calls);
+        _center.ForgetConnection("chat");
+        Assert.Equal(["show catch-up", "withdraw catch-up"], _toasts.Calls);
+    }
+
+    [Fact]
+    public void ForgetConnection_WithNothingVisible_RaisesNothing()
+    {
+        _center.Publish("chat", ChatPlugin, Chat(1) with { HoldFor = TimeSpan.FromSeconds(3) });
+
+        _center.ForgetConnection("chat");
+        _center.ForgetConnection("unknown");
+        Advance(60);
+
+        Assert.Equal(0, _changes);
+        Assert.Empty(_toasts.Calls);
+    }
+
     [Fact]
     public void ItemsForgottenByTheStore_AreWithdrawnWithTheNextCall()
     {
-        _center.SetEnabledConnections(["mail", "chat"]);
+        StartCatchUp(MailPlugin, ChatPlugin);
         PublishMail(1);
         _center.Publish("mail", MailPlugin, Mail(2) with { HoldFor = TimeSpan.FromSeconds(3) });
         _center.Publish("mail", MailPlugin, Mail(3) with { IsCatchUp = true });
 
         _store.ForgetConnection("mail");
         Assert.Empty(_center.Unseen);
-        _center.SetEnabledConnections(["mail"]);
+        _center.CatchUpStarted("mail", MailPlugin);
         Assert.Empty(_toasts.Visible);
         _center.CatchUpFinished("mail");
+        _center.CatchUpFinished("chat");
         Advance(60);
         Assert.Equal(1, _toasts.ShownCount);
 
@@ -1038,7 +1242,9 @@ public sealed class NotificationCenterTests : IDisposable
         Assert.Throws<ArgumentNullException>(() => new NotificationCenter(null!, _toasts, _time));
         Assert.Throws<ArgumentNullException>(() => new NotificationCenter(_store, null!, _time));
         Assert.Throws<ArgumentNullException>(() => new NotificationCenter(_store, _toasts, null!));
-        Assert.Throws<ArgumentNullException>(() => _center.SetEnabledConnections(null!));
+        Assert.Throws<ArgumentNullException>(() => _center.CatchUpStarted(null!, MailPlugin));
+        Assert.Throws<ArgumentNullException>(() => _center.CatchUpStarted("mail", null!));
+        Assert.Throws<ArgumentNullException>(() => _center.ForgetConnection(null!));
         Assert.Throws<ArgumentNullException>(() => _center.CatchUpFinished(null!));
         Assert.Throws<ArgumentNullException>(() => _center.MarkRead("mail", null!));
         Assert.Throws<ArgumentNullException>(() => _center.MarkSeen(null!, "1"));
@@ -1132,6 +1338,55 @@ public sealed class NotificationCenterTests : IDisposable
     }
 
     [Fact]
+    public void ForgetConnection_FromInsideTheToastService_IsCarriedOutLater()
+    {
+        _toasts.BeforeCall = call =>
+        {
+            if (call == "show item|mail|1") _center.ForgetConnection("mail");
+        };
+
+        PublishMail(1);
+
+        Assert.Equal(["show item|mail|1", "withdraw item|mail|1"], _toasts.Calls);
+        Assert.Empty(_toasts.Visible);
+    }
+
+    // 每個執行緒有自己的連線，自己送完才忘記，和真的程式一樣。別的連線同時也在送
+    [Fact]
+    public async Task ForgetConnection_LeavesNothingBehind_WhileOthersPublish()
+    {
+        const int threads = 6;
+        _toasts.BeforeCall = call =>
+        {
+            if (call.StartsWith("show", StringComparison.Ordinal)) Thread.Sleep(2);
+        };
+
+        using var together = new Barrier(threads);
+        var token = TestContext.Current.CancellationToken;
+        await Task.WhenAll(Enumerable.Range(0, threads).Select(thread => Task.Factory.StartNew(
+            () =>
+            {
+                var connectionId = $"c-{thread}";
+                for (var round = 0; round < 8; round++)
+                {
+                    Assert.True(together.SignalAndWait(Patience, token));
+                    _center.CatchUpStarted(connectionId, MailPlugin);
+                    _center.Publish(connectionId, MailPlugin, Mail(1));
+                    _center.Publish(connectionId, MailPlugin, Mail(2) with { IsCatchUp = true });
+                    _center.Publish(connectionId, MailPlugin, Mail(3) with { IsCatchUp = true });
+                    if (thread % 2 == 0) _center.CatchUpFinished(connectionId);
+                    _center.ForgetConnection(connectionId);
+                }
+            },
+            token, TaskCreationOptions.LongRunning, TaskScheduler.Default)));
+
+        Assert.Empty(_toasts.Visible);
+        Assert.Empty(_center.Unseen);
+        _time.Advance(TimeSpan.FromHours(1));
+        Assert.Empty(_toasts.Visible);
+    }
+
+    [Fact]
     public void HandlerThatCallsBack_KeepsTheOrder()
     {
         var depth = 0;
@@ -1194,7 +1449,9 @@ public sealed class NotificationCenterTests : IDisposable
         Assert.NotNull(_center.Unseen);
         _center.HideContent = !_center.HideContent;
         _center.ShowStatus("mail", "標題", "內文");
-        _center.SetEnabledConnections(["mail"]);
+        StartCatchUp(MailPlugin, ChatPlugin);
+        _center.CatchUpFinished("mail");
+        _center.ForgetConnection("chat");
         _center.MarkRead("mail", "1");
         PublishMail(2);
         _center.MarkAllSeen(_center.Unseen);
@@ -1271,12 +1528,17 @@ public sealed class NotificationCenterTests : IDisposable
         Assert.Throws<InvalidOperationException>(() => _center.MarkRead("mail", "1"));
         Assert.Empty(_toasts.Visible);
         Assert.Empty(_center.Unseen);
+
+        Assert.Throws<InvalidOperationException>(() => PublishMail(2));
+        Assert.Throws<InvalidOperationException>(() => _center.ForgetConnection("mail"));
+        Assert.Empty(_toasts.Visible);
+        Assert.Empty(_center.Unseen);
     }
 
     [Fact]
     public void AfterDispose_NothingHappens()
     {
-        _center.SetEnabledConnections(["mail", "chat"]);
+        StartCatchUp(MailPlugin, ChatPlugin);
         PublishMail(1);
         _center.Publish("chat", ChatPlugin, Chat(2) with { HoldFor = TimeSpan.FromSeconds(3) });
         _center.Publish("mail", MailPlugin, Mail(3) with { IsCatchUp = true });

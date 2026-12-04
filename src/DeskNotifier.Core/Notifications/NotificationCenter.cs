@@ -14,12 +14,12 @@ namespace DeskNotifier.Core.Notifications;
 /// <list type="bullet">
 /// <item>剛發生的馬上跳。有 <see cref="NotificationItem.HoldFor"/> 的先等，等的時候讀過就不跳，也不進清單。</item>
 /// <item>同一組連線 10 秒內超過 3 則，收回前面的，換成一則「有 5 則新通知」。之後每來一則就更新，直到 10 秒沒有新的。數字只算還沒看的。</item>
-/// <item>漏掉的（<see cref="NotificationItem.IsCatchUp"/>）馬上進清單，等所有啟用的連線都補完，或等滿 30 秒，再合併成一則。只漏掉一則就直接跳那一則。</item>
+/// <item>漏掉的（<see cref="NotificationItem.IsCatchUp"/>）馬上進清單，等正在補的連線都補完，或等滿 30 秒，再合併成一則。只漏掉一則就直接跳那一則。</item>
 /// <item>看過或讀過的，通知一起收回。合併的通知要裡面每一則都看過才收回，在那之前不改數字，因為改一次就會再跳一次。</item>
 /// </list>
 /// <para>
 /// 重開程式之後，已經看得到的不會再跳。還在等 <see cref="NotificationItem.HoldFor"/> 的接著等，最多 1 分鐘。
-/// 那時候插件可能還沒有送過東西，不知道它的名稱，所以標題前面沒有來源。
+/// 插件的名稱要等 <see cref="CatchUpStarted"/> 才知道，在那之前跳出來的，標題前面沒有來源。
 /// </para>
 /// <para>
 /// 所有成員都可以從多個執行緒呼叫，也可以在事件的 handler 裡呼叫。
@@ -61,11 +61,12 @@ public sealed class NotificationCenter : IDisposable
 
     // 漏掉而且還沒跳的，照收到的順序
     private readonly List<Entry> _missed = [];
-    private readonly Dictionary<string, long> _finishedAt = [];
-    private HashSet<string> _enabled = [];
 
-    // null 代表沒有在等別的連線補完
-    private CatchUp? _catchUp;
+    // 開始補漏，還沒補完的連線
+    private readonly HashSet<string> _catchingUp = [];
+
+    // 有人補完了，正在等其他人。null 代表沒有在等
+    private Countdown? _catchUpWait;
 
     private IReadOnlyList<UnseenItem> _followed;
     private List<Countdown> _newCountdowns = [];
@@ -134,21 +135,6 @@ public sealed class NotificationCenter : IDisposable
         }
     }
 
-    /// <summary>告訴這裡有哪些連線，補漏時才知道要等誰。啟動插件之前，以及使用者啟用或停用之後呼叫。</summary>
-    /// <param name="connectionIds">所有啟用中的連線，整組換掉。正在等的連線不在裡面的話，就不等了。</param>
-    /// <exception cref="ArgumentNullException"><paramref name="connectionIds"/> 是 null。</exception>
-    public void SetEnabledConnections(IReadOnlyCollection<string> connectionIds)
-    {
-        ArgumentNullException.ThrowIfNull(connectionIds);
-
-        var enabled = connectionIds.ToHashSet();
-        Decide(() =>
-        {
-            _enabled = enabled;
-            AnnounceWhenAllFinished();
-        });
-    }
-
     /// <summary>收到一則新內容。先整理文字再存進清單，以前收過同一個 <see cref="NotificationItem.Id"/> 就不理會。</summary>
     /// <remarks>
     /// 標題最多 200 字，內文 1000 字，種類的量詞 10 字、名稱 30 字，插件名稱 50 字。
@@ -168,8 +154,7 @@ public sealed class NotificationCenter : IDisposable
         ArgumentNullException.ThrowIfNull(plugin);
         ArgumentNullException.ThrowIfNull(item);
 
-        // 插件寫壞的話 Name 可能是 null，不能因此少一則通知
-        var name = DisplayText.Clean(plugin.Name ?? "", 50);
+        var name = NameOf(plugin);
         var cleaned = Clean(item);
         lock (_gate) ConnectionOf(connectionId).Name = name;
         ChangeList(() => _store.Add(connectionId, cleaned));
@@ -207,12 +192,33 @@ public sealed class NotificationCenter : IDisposable
         Open(_store.Items.FirstOrDefault(i => i.ConnectionId == connectionId && i.Item.Id == itemId));
     }
 
+    /// <summary>一組連線開始連線，接著會補上漏掉的。每次連線都要呼叫，重試也要。已經在補的話，只會更新插件的名稱。</summary>
+    /// <remarks>
+    /// 好幾組一起開始的話，例如程式啟動或電腦醒來，<b>先全部呼叫一遍，再真的開始連線</b>。
+    /// 不然最快的那一組補完時，這裡還不知道有別人要等，就會各跳一則。
+    /// </remarks>
+    /// <param name="connectionId">哪一組連線。</param>
+    /// <param name="plugin">哪個插件，名稱會顯示在通知上。</param>
+    /// <exception cref="ArgumentNullException">任何參數是 null。</exception>
+    public void CatchUpStarted(string connectionId, PluginInfo plugin)
+    {
+        ArgumentNullException.ThrowIfNull(connectionId);
+        ArgumentNullException.ThrowIfNull(plugin);
+
+        var name = NameOf(plugin);
+        Decide(() =>
+        {
+            ConnectionOf(connectionId).Name = name;
+            _catchingUp.Add(connectionId);
+        });
+    }
+
     /// <summary>
-    /// 一組連線漏掉的都送完了。每次連上都要呼叫，沒有漏掉的也要，不然別的連線會等它 30 秒。
+    /// 一組連線漏掉的都送完了，沒有漏掉的也要呼叫。不會再送的時候也要，例如停用、需要登入、出錯已停止，不然別的連線要等滿 30 秒。
     /// </summary>
     /// <remarks>
-    /// 有漏掉的內容才開始等。在那之前 30 秒內補完的連線不用再等。更早以前的要等，因為電腦可能又睡過，它還在重新連線。
-    /// 通知跳了之後才補完的，另外跳一則。
+    /// 還有別的連線在補就等，從有漏掉的內容之後第一個補完的開始算，最多 30 秒。通知跳了之後才補完的，另外跳一則。
+    /// 沒有呼叫過 <see cref="CatchUpStarted"/> 也可以呼叫，一樣會處理到目前為止漏掉的。
     /// </remarks>
     /// <param name="connectionId">哪一組連線。</param>
     /// <exception cref="ArgumentNullException"><paramref name="connectionId"/> 是 null。</exception>
@@ -222,21 +228,43 @@ public sealed class NotificationCenter : IDisposable
 
         Decide(() =>
         {
-            _finishedAt[connectionId] = _time.GetTimestamp();
-            if (_catchUp is null && _missed.Count > 0)
+            _catchingUp.Remove(connectionId);
+            if (_catchingUp.Count == 0)
             {
-                // 現在就決定誰已經補完。等到一半才看的話，30 秒前補完的會變成沒有補完
-                var finished = _finishedAt.Where(f => IsWithin(f.Value, CatchUpWait)).Select(f => f.Key).ToHashSet();
-                var catchUp = new CatchUp(finished);
-                catchUp.Countdown = Later(CatchUpWait, () =>
-                {
-                    if (_catchUp == catchUp) Announce();
-                });
-                _catchUp = catchUp;
+                Announce();
             }
+            else if (_catchUpWait is null && _missed.Count > 0)
+            {
+                Countdown? wait = null;
+                wait = Later(CatchUpWait, () =>
+                {
+                    if (_catchUpWait == wait) Announce();
+                });
+                _catchUpWait = wait;
+            }
+        });
+    }
 
-            _catchUp?.Finished.Add(connectionId);
-            AnnounceWhenAllFinished();
+    /// <summary>
+    /// 忘記一組連線的所有內容：清單、收過的 Id、跳出來的通知，以及還在等的。換了伺服器或帳號時用，因為新的那一邊可能有一樣的 Id。
+    /// </summary>
+    /// <remarks>
+    /// <b>要先停掉那組連線的插件，等到它真的停下來。</b>還在執行的話，接著送來的是舊帳號的內容，會留在清單裡，
+    /// 收過的 Id 也會擋掉新帳號一樣的 Id。
+    /// 補漏的通知裡還有別的連線沒看過的，就留著，數字不變。
+    /// </remarks>
+    /// <param name="connectionId">哪一組連線。</param>
+    /// <exception cref="ArgumentNullException"><paramref name="connectionId"/> 是 null。</exception>
+    public void ForgetConnection(string connectionId)
+    {
+        ArgumentNullException.ThrowIfNull(connectionId);
+
+        ChangeList(() => _store.ForgetConnection(connectionId), () =>
+        {
+            // 不然新帳號的第一則會被當成和舊帳號的同一陣
+            _connections.Remove(connectionId);
+            _catchingUp.Remove(connectionId);
+            if (_catchUpWait is not null && _catchingUp.Count == 0) Announce();
         });
     }
 
@@ -269,7 +297,7 @@ public sealed class NotificationCenter : IDisposable
         {
             _isDisposed = true;
             _outputs.Close();
-            _catchUp?.Countdown?.Stop();
+            _catchUpWait?.Stop();
             foreach (var entry in _entries.Values) entry.Hold?.Stop();
         }
     }
@@ -301,6 +329,9 @@ public sealed class NotificationCenter : IDisposable
         }
     }
 
+    // 插件寫壞的話 Name 可能是 null，不能因此少一則通知
+    private static string NameOf(PluginInfo plugin) => DisplayText.Clean(plugin.Name ?? "", 50);
+
     private static NotificationItem Clean(NotificationItem item)
     {
         // 有 null 的原樣交給 NotificationStore，由它說明為什麼不收
@@ -325,7 +356,7 @@ public sealed class NotificationCenter : IDisposable
     }
 
     // SaveFailed 的 handler 丟例外的話，清單還是變了，所以不管怎樣都要照新的清單決定
-    private void ChangeList(Action change)
+    private void ChangeList(Action change, Action? decide = null)
     {
         try
         {
@@ -333,7 +364,7 @@ public sealed class NotificationCenter : IDisposable
         }
         finally
         {
-            Decide();
+            Decide(decide);
         }
     }
 
@@ -438,15 +469,10 @@ public sealed class NotificationCenter : IDisposable
         Show(new Toast(toastId, connection.Title, $"有 {merged.Count} 則新通知"), hasContent: false, merged);
     }
 
-    private void AnnounceWhenAllFinished()
-    {
-        if (_catchUp is { } catchUp && _enabled.All(catchUp.Finished.Contains)) Announce();
-    }
-
     private void Announce()
     {
-        _catchUp?.Countdown?.Stop();
-        _catchUp = null;
+        _catchUpWait?.Stop();
+        _catchUpWait = null;
         List<Entry> missed = [.. _missed];
         _missed.Clear();
 
@@ -568,13 +594,6 @@ public sealed class NotificationCenter : IDisposable
         public bool HasContent => hasContent;
 
         public HashSet<Entry> Entries => entries;
-    }
-
-    private sealed class CatchUp(HashSet<string> finished)
-    {
-        public HashSet<string> Finished => finished;
-
-        public Countdown? Countdown { get; set; }
     }
 
     // 倒數一次。停掉的時候可能還沒開始，或剛好時間到，所以時間到了要自己檢查還算不算數

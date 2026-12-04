@@ -175,6 +175,7 @@ public sealed class NotificationStore
 
     /// <summary>
     /// 拿掉一組連線的所有通知，也忘記收過哪些 Id。換了伺服器或帳號時用，因為新的那一邊可能有一樣的 Id。
+    /// 有 <see cref="NotificationCenter"/> 的話，呼叫 <see cref="NotificationCenter.ForgetConnection"/>，跳出來的通知才會一起收回。
     /// </summary>
     /// <remarks>
     /// <b>要先停掉那組連線的插件，等到它真的停下來。</b>還在執行的話，接著送來的是舊帳號的通知，會留在清單裡，
