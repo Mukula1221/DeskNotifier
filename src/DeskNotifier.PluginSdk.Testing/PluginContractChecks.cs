@@ -23,6 +23,9 @@ public static class PluginContractChecks
     // 借用 DeskKit 檢查網址的規則，主程式檢查設定時也是用那一份
     private static readonly SettingField AddressField = new("address", "", FieldKind.Url) { IsRequired = true };
 
+    private static readonly string TooManyCalls =
+        $"插件呼叫了主程式 {RecordingContext.MaxCallsText} 次以上，後面的沒有記下來，所以檢查不了。通常是迴圈裡忘了等待。";
+
     private enum Ending
     {
         ByItself,
@@ -30,7 +33,9 @@ public static class PluginContractChecks
         Never,
     }
 
-    /// <summary>檢查插件的介紹和欄位：Id 的格式、代表色和圖示讀得懂、欄位的 Key 不重複、顯示條件指到存在的欄位。</summary>
+    /// <summary>
+    /// 檢查插件的介紹和欄位：主程式建立得了、Id 的格式、代表色和圖示讀得懂、欄位的 Key 不重複、顯示條件可能成立。
+    /// </summary>
     /// <param name="plugin">要檢查的插件，不會執行它。</param>
     /// <exception cref="PluginContractException">違反約定。所有問題一次列出來，一個一行。</exception>
     public static void CheckDescription(INotifierPlugin plugin)
@@ -39,6 +44,8 @@ public static class PluginContractChecks
         var (info, fields) = (plugin.Info, plugin.Fields);
         var problems = new List<string>();
 
+        if (plugin.GetType().GetConstructor(Type.EmptyTypes) is null)
+            problems.Add($"{plugin.GetType().Name} 沒有不帶參數的公開建構式，主程式建立不了。加上一個，參數有預設值的不算。");
         if (!ValidId.IsMatch(info.Id ?? ""))
             problems.Add($"Info.Id 是「{OneLine(info.Id)}」，主程式不會載入，因為會變成檔名。改成只有小寫英文、數字和 -，開頭不能是 -，最長 64 個字。");
         if (!ValidColor.IsMatch(info.AccentColor ?? ""))
@@ -48,21 +55,24 @@ public static class PluginContractChecks
 
         foreach (var key in fields.GroupBy(f => f.Key).Where(same => same.Count() > 1).Select(same => same.Key))
             problems.Add($"Fields 有好幾個欄位的 Key 都是「{OneLine(key)}」，存的值會互相蓋掉。每個欄位要用不一樣的 Key。");
-        foreach (var field in fields.Where(f => f.VisibleWhen is { } condition && fields.All(other => other.Key != condition.Key)))
-            problems.Add($"欄位「{OneLine(field.Key)}」的 VisibleWhen 指到「{OneLine(field.VisibleWhen!.Key)}」，但是沒有這個欄位，所以永遠不會顯示。改成另一個欄位的 Key。");
+        foreach (var field in fields)
+        {
+            if (field.VisibleWhen is { } condition && FindConditionProblem(condition, fields) is { } reason)
+                problems.Add($"欄位「{OneLine(field.Key)}」的 VisibleWhen {OneLine(reason)}，所以永遠不會顯示。");
+        }
 
         ThrowIfAny(problems);
     }
 
     /// <summary>
-    /// 檢查插件送給主程式的東西：有回報已連上和補漏完成、先 Publish 再 SaveCheckpoint、Id 不是空的也沒有重複，
-    /// OpenUri 是 https 而且沒有帳號密碼。
+    /// 檢查一次執行送給主程式的東西：有回報已連上和補漏完成、第一次連上有記住位置、先 Publish 再 SaveCheckpoint、
+    /// Id 不是空的也沒有重複、OpenUri 是 https 而且沒有帳號密碼。
     /// </summary>
     /// <remarks>
     /// 至少要等到補漏完成才檢查，而且要停在存完 checkpoint 之後，不要停在送到一半的時候。
     /// 送過通知的紀錄比較有用，最後一輪沒有新內容的話，看不出 Publish 和 SaveCheckpoint 的順序對不對。
     /// </remarks>
-    /// <param name="context">插件執行時用的 <see cref="RecordingContext"/>。</param>
+    /// <param name="context">插件執行時用的 <see cref="RecordingContext"/>，只能給一次執行用。</param>
     /// <exception cref="PluginContractException">違反約定。所有問題一次列出來，一個一行。</exception>
     public static void CheckCalls(RecordingContext context)
     {
@@ -71,10 +81,15 @@ public static class PluginContractChecks
         var items = context.Items;
         var problems = new List<string>();
 
+        if (context.IsFull)
+            throw new PluginContractException(TooManyCalls);
+
         if (calls.All(c => c.Name != nameof(IPluginContext.ReportConnected)))
             problems.Add("沒有呼叫 ReportConnected，畫面會一直顯示「連線中」。連線和登入成功後要呼叫一次。");
         else if (!AlwaysFinishesCatchingUp(calls))
             problems.Add("連上或補漏之後沒有呼叫 CatchUpFinished，主程式不知道漏掉的送完了沒有。每次連上，把漏掉的都送完後要呼叫一次，沒有漏掉的也要。");
+        else if (context.IsFirstConnection && !SavesBeforeFinishing(calls))
+            problems.Add("第一次連上（沒有 checkpoint）時，CatchUpFinished 之前沒有 SaveCheckpoint。要把現在的位置存起來，不然還沒有新內容就關機的話，關機期間的內容會漏掉。");
 
         if (LastIndexOf(calls, nameof(IPluginContext.Publish)) > LastIndexOf(calls, nameof(IPluginContext.SaveCheckpoint)))
             problems.Add("最後一次 Publish 之後沒有 SaveCheckpoint。每次送完都要存，而且要先 Publish 再 SaveCheckpoint，反過來的話，中間當掉就會漏掉通知。");
@@ -94,21 +109,30 @@ public static class PluginContractChecks
     /// 檢查停止的時候會不會馬上停：執行插件，等它補完漏，再取消。
     /// 插件不理會取消、卡住執行緒，或根本不返回，也會在時間到時丟例外，不會跟著卡住。
     /// </summary>
-    /// <remarks>停不下來的插件會留在背景繼續跑，到測試程式結束為止。插件一直沒有補完漏的話，等 10 秒就取消。</remarks>
+    /// <remarks>
+    /// <para>
+    /// 要呼叫兩次：一次用正常的假伺服器，確認等待下一次的時候停得下來。一次用永遠不回應的假伺服器，確認等回應的時候也停得下來，
+    /// 忘了把 CancellationToken 傳給連線的呼叫只有這樣才找得到。第二次永遠補不完，所以把 <paramref name="patience"/> 設短一點，例如 1 秒，
+    /// 而且要比插件自己的逾時短。
+    /// </para>
+    /// <para>停不下來的插件會留在背景繼續跑，到測試程式結束為止。</para>
+    /// </remarks>
     /// <param name="plugin">要檢查的插件，連到假的伺服器。</param>
     /// <param name="values">可以連上假伺服器的設定。</param>
     /// <param name="limit">取消後最多等多久，用真正的時間。主程式最多等 10 秒。</param>
+    /// <param name="patience">最多等插件補完漏多久，時間到就取消，用真正的時間。沒有給就是 10 秒。</param>
     /// <returns>檢查完成的 task。</returns>
-    /// <exception cref="PluginContractException">取消後沒有在時間內結束，或還沒取消就自己結束或丟例外。</exception>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="limit"/> 不是正的。</exception>
-    public static async Task CheckStopsQuicklyAsync(INotifierPlugin plugin, FieldValues values, TimeSpan limit)
+    /// <exception cref="PluginContractException">取消後沒有在時間內結束或丟了別的例外，或還沒取消就自己結束或丟例外。</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="limit"/> 或 <paramref name="patience"/> 不是正的。</exception>
+    public static async Task CheckStopsQuicklyAsync(INotifierPlugin plugin, FieldValues values, TimeSpan limit, TimeSpan? patience = null)
     {
         ArgumentNullException.ThrowIfNull(plugin);
         ArgumentNullException.ThrowIfNull(values);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(limit, TimeSpan.Zero);
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(patience ?? Patience, TimeSpan.Zero, nameof(patience));
 
         var context = new RecordingContext(values);
-        var (ending, error) = await RunAsync(ct => plugin.RunAsync(context, ct), HasCaughtUpAsync(context, times: 1), limit).ConfigureAwait(false);
+        var (ending, error) = await RunAsync(plugin, context, patience ?? Patience, limit).ConfigureAwait(false);
 
         if (ending == Ending.Never)
             throw new PluginContractException(
@@ -116,7 +140,11 @@ public static class PluginContractChecks
         if (ending == Ending.ByItself && error is null)
             throw new PluginContractException("還沒有取消，RunAsync 就自己結束了，主程式會當成插件壞掉。要一直執行到取消，斷線的話丟 PluginUnreachableException。");
         if (ending == Ending.ByItself)
-            throw new PluginContractException("還沒有取消，RunAsync 就丟出例外，所以檢查不了停不停得下來。換成可以連上假伺服器的設定，或看內層例外修好插件。", error);
+            throw new PluginContractException(
+                "還沒有取消，RunAsync 就丟出例外，所以檢查不了停不停得下來。換成可以連上假伺服器的設定，或看內層例外修好插件。用不回應的假伺服器時，patience 要比插件自己的逾時短。", error);
+        if (error is not null and not OperationCanceledException)
+            throw new PluginContractException(
+                $"取消之後，RunAsync 丟的是 {error.GetType().Name}，不是 OperationCanceledException。通常是 catch 把取消當成連線失敗，讓取消的例外直接往外丟，或正常結束。", error);
     }
 
     /// <summary>
@@ -148,33 +176,45 @@ public static class PluginContractChecks
             throw new ArgumentException("要給至少一個不能出現的文字，而且不能是空的，不然檢查不出東西。", nameof(secrets));
 
         var texts = new List<(string Place, string? Text)>();
+        var problems = new List<string>();
 
         var (_, testError) = await RunAsync(ct => plugin.TestConnectionAsync(values, ct), Task.Delay(Patience), Patience).ConfigureAwait(false);
         texts.Add(("TestConnectionAsync 丟的例外", testError?.ToString()));
 
         foreach (var field in plugin.Fields.Where(f => f.LoadsChoices))
         {
-            IReadOnlyList<FieldChoice> choices = [];
+            IReadOnlyList<FieldChoice>? choices = [];
             var (_, loadError) = await RunAsync(
                 async ct => choices = await plugin.LoadChoicesAsync(field.Key, values, ct).ConfigureAwait(false), Task.Delay(Patience), Patience).ConfigureAwait(false);
             texts.Add(("LoadChoicesAsync 丟的例外", loadError?.ToString()));
-            texts.AddRange(choices.SelectMany(c => new[] { c.Value, c.Label }).Select(text => ("LoadChoicesAsync 回傳的選項", (string?)text)));
+            if (choices is null || choices.Any(c => c?.Value is null || c.Label is null))
+                problems.Add($"LoadChoicesAsync 替欄位「{OneLine(field.Key)}」回傳的選項有 null。沒有選項就回傳空的清單，每個選項的 Value 和 Label 都要有。");
+            texts.AddRange((choices ?? []).SelectMany(c => new[] { c?.Value, c?.Label }).Select(text => ("LoadChoicesAsync 回傳的選項", text)));
         }
 
-        var context = new RecordingContext(values);
+        string? checkpoint = null;
         for (var time = 1; time <= 2; time++)
         {
-            var (ending, runError) = await RunAsync(ct => plugin.RunAsync(context, ct), HasCaughtUpAsync(context, time), Patience).ConfigureAwait(false);
+            var context = new RecordingContext(values, checkpoint);
+            var (ending, runError) = await RunAsync(plugin, context, Patience, Patience).ConfigureAwait(false);
             texts.Add(("RunAsync 丟的例外", runError?.ToString()));
-            if (ending != Ending.AfterCancelling) break;
+            texts.AddRange(context.Recorded.SelectMany(TextsOf));
+            if (context.IsFull) problems.Add(TooManyCalls);
+            if (ending != Ending.AfterCancelling || context.IsFull) break;
+            checkpoint = context.Checkpoint;
         }
 
-        texts.AddRange(context.Recorded.SelectMany(TextsOf));
+        problems.AddRange(texts.Where(t => secrets.Any(secret => Contains(t.Text, secret))).Select(t => t.Place).Distinct()
+            .Select(place => $"{place}裡有密碼或 token。這些文字會存進檔案、寫進 log 或顯示在畫面上，要拿掉。密碼只能用在連線。"));
+        ThrowIfAny(problems);
+    }
 
-        ThrowIfAny([
-            .. texts.Where(t => secrets.Any(secret => Contains(t.Text, secret))).Select(t => t.Place).Distinct()
-                .Select(place => $"{place}裡有密碼或 token。這些文字會存進檔案、寫進 log 或顯示在畫面上，要拿掉。密碼只能用在連線。"),
-        ]);
+    // 執行到補完漏，或等了 patience，然後取消
+    private static async Task<(Ending Ending, Exception? Error)> RunAsync(INotifierPlugin plugin, RecordingContext context, TimeSpan patience, TimeSpan limit)
+    {
+        var result = await RunAsync(ct => plugin.RunAsync(context, ct), HasCaughtUpAsync(context, patience), limit).ConfigureAwait(false);
+        context.Close();
+        return result;
     }
 
     // 執行到 enough 完成或自己結束，然後取消，最多再等 limit。
@@ -207,24 +247,42 @@ public static class PluginContractChecks
         }
     }
 
-    // 最多等 Patience，因為插件可能永遠補不完
-    private static async Task HasCaughtUpAsync(RecordingContext context, int times)
+    // 最多等 patience，因為插件可能永遠補不完
+    private static async Task HasCaughtUpAsync(RecordingContext context, TimeSpan patience)
     {
-        if (await context.WaitForAsync(calls => calls.Count(c => c == nameof(IPluginContext.CatchUpFinished)) >= times, giveUp: Task.Delay(Patience)).ConfigureAwait(false))
+        if (await context.WaitForAsync(calls => calls.Contains(nameof(IPluginContext.CatchUpFinished)), giveUp: Task.Delay(patience)).ConfigureAwait(false))
             await Task.Delay(SettlingTime).ConfigureAwait(false);
     }
 
-    // 每次連上，以及每一則補的，後面都要有 CatchUpFinished，而且要在下一次連上之前
+    // 只說一定不會成立的條件。文字和載入的選項，要執行時才知道有哪些值
+    private static string? FindConditionProblem(FieldCondition condition, IReadOnlyList<SettingField> fields)
+    {
+        if (fields.FirstOrDefault(f => f.Key == condition.Key) is not { } other)
+            return $"指到「{condition.Key}」，但是沒有這個欄位";
+
+        return other.Kind switch
+        {
+            FieldKind.Toggle when condition.Value is not ("true" or "false") => $"要「{condition.Key}」等於「{condition.Value}」，但是勾選欄位只有 true 和 false",
+            FieldKind.Choice when !other.LoadsChoices && !CanBeChosen(other, condition.Value) => $"要「{condition.Key}」等於「{condition.Value}」，但是沒有這個選項",
+            _ => null,
+        };
+    }
+
+    // 沒有必填的單選可以選空的，沒有預設值的單選一開始是空的
+    private static bool CanBeChosen(SettingField field, string value) =>
+        field.Choices.Any(c => c.Value == value) || (value == "" && (!field.IsRequired || field.Default == ""));
+
+    // 連上之後，以及每一則補的，後面都要有 CatchUpFinished。再次回報已連上沒有作用，所以只看第一次
     private static bool AlwaysFinishesCatchingUp(IReadOnlyList<RecordingContext.Call> calls)
     {
-        var isCatchingUp = false;
+        var (hasConnected, isCatchingUp) = (false, false);
         foreach (var call in calls)
         {
             switch (call.Name)
             {
-                case nameof(IPluginContext.ReportConnected) when isCatchingUp:
-                    return false;
-                case nameof(IPluginContext.ReportConnected):
+                case nameof(IPluginContext.ReportConnected) when !hasConnected:
+                    (hasConnected, isCatchingUp) = (true, true);
+                    break;
                 case nameof(IPluginContext.Publish) when call.Item!.IsCatchUp:
                     isCatchingUp = true;
                     break;
@@ -236,6 +294,9 @@ public static class PluginContractChecks
 
         return !isCatchingUp;
     }
+
+    private static bool SavesBeforeFinishing(IReadOnlyList<RecordingContext.Call> calls) =>
+        calls.TakeWhile(c => c.Name != nameof(IPluginContext.CatchUpFinished)).Any(c => c.Name == nameof(IPluginContext.SaveCheckpoint));
 
     private static int LastIndexOf(IReadOnlyList<RecordingContext.Call> calls, string name) =>
         calls.Select((call, index) => call.Name == name ? index : -1).DefaultIfEmpty(-1).Max();

@@ -23,6 +23,17 @@ public class AnnouncementPluginTests
     }
 
     [Fact]
+    public async Task SilentServer_DoesNotHoldUpStopping()
+    {
+        // 忘了把 CancellationToken 傳給連線的呼叫，只有這個測試找得到。
+        // 伺服器一直不回應，等 1 秒就取消
+        var plugin = new AnnouncementPlugin(new FakeServer { IsSilent = true }, new FakeTimeProvider());
+
+        await PluginContractChecks.CheckStopsQuicklyAsync(
+            plugin, Values, limit: TimeSpan.FromSeconds(10), patience: TimeSpan.FromSeconds(1));
+    }
+
+    [Fact]
     public async Task MissedAnnouncement_IsSent()
     {
         var plugin = new AnnouncementPlugin(new FakeServer(), new FakeTimeProvider());
@@ -41,7 +52,10 @@ public class AnnouncementPluginTests
 
     [Theory]
     [InlineData(HttpStatusCode.Unauthorized, typeof(PluginSignInException))]
+    [InlineData(HttpStatusCode.NotFound, typeof(PluginUnreachableException))]
+    [InlineData(HttpStatusCode.TooManyRequests, typeof(PluginUnreachableException))]
     [InlineData(HttpStatusCode.ServiceUnavailable, typeof(PluginUnreachableException))]
+    [InlineData(HttpStatusCode.BadRequest, typeof(HttpRequestException))]
     public async Task Problems_AreExplained_WithoutTheToken(HttpStatusCode status, Type expected)
     {
         var plugin = new AnnouncementPlugin(new FakeServer { Status = status }, new FakeTimeProvider());
@@ -57,14 +71,18 @@ public class AnnouncementPluginTests
     {
         public HttpStatusCode Status { get; init; } = HttpStatusCode.OK;
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        public bool IsSilent { get; init; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
+            if (IsSilent) await Task.Delay(Timeout.Infinite, ct);
+
             var query = request.RequestUri!.Query;
             var newest = query == "" ? 41 : int.Parse(query["?after=".Length..]) + 1;
             var items = query == ""
                 ? "[]"
                 : $$"""[{ "id": {{newest}}, "title": "停電通知", "text": "週五下午停電", "time": "2026-12-03T10:00:00+08:00" }]""";
-            return Task.FromResult(new HttpResponseMessage(Status) { Content = new StringContent($$"""{ "newest": {{newest}}, "items": {{items}} }""") });
+            return new HttpResponseMessage(Status) { Content = new StringContent($$"""{ "newest": {{newest}}, "items": {{items}} }""") };
         }
     }
 }

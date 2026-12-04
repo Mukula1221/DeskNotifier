@@ -92,7 +92,7 @@ public sealed class DemoPlugin(TimeProvider time) : INotifierPlugin
         var scenario = context.Values.Text("scenario");
 
         // checkpoint 是送到第幾則。主程式記得收過的 Id，所以重開之後要接著編號，從頭編的話會被當成送過的
-        _ = int.TryParse(context.LoadCheckpoint(), NumberStyles.None, CultureInfo.InvariantCulture, out var sent);
+        var isFirst = !int.TryParse(context.LoadCheckpoint(), NumberStyles.None, CultureInfo.InvariantCulture, out var sent);
         context.ReportConnected();
 
         if (scenario == "catch-up")
@@ -101,6 +101,8 @@ public sealed class DemoPlugin(TimeProvider time) : INotifierPlugin
             Send(Chat, Chats, 2, isCatchUp: true);
         }
 
+        // 第一次連上要記住位置，不然還沒送過東西就關機的話，重開之後不知道從哪裡開始補
+        if (isFirst) SavePosition();
         context.CatchUpFinished();
 
         if (scenario == "burst")
@@ -127,8 +129,10 @@ public sealed class DemoPlugin(TimeProvider time) : INotifierPlugin
                 context.Publish(new NotificationItem($"demo-{sent}", title, body, written, new Uri(server, $"/messages/{sent}"), kind, isCatchUp));
             }
 
-            context.SaveCheckpoint(sent.ToString(CultureInfo.InvariantCulture));
+            SavePosition();
         }
+
+        void SavePosition() => context.SaveCheckpoint(sent.ToString(CultureInfo.InvariantCulture));
     }
 
     private static Exception? FindFailure(FieldValues values) => values.Text("scenario") switch

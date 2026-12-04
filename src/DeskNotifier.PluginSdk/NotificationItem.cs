@@ -39,6 +39,7 @@ public sealed record NotificationItem(
     /// 先等這麼久再跳，預設是 0，馬上跳。這段時間內呼叫 <see cref="IPluginContext.MarkRead"/>，就不會跳，也不會放進清單。
     /// 給知道使用者讀到哪裡的服務用：使用者正在網頁上聊天的話，訊息很快就會變成已讀，不需要通知。
     /// </summary>
+    /// <remarks>負的當作 0，超過 1 分鐘當作 1 分鐘。<see cref="IsCatchUp"/> 是 true 的不會等，因為本來就要等補漏完成才跳。</remarks>
     public TimeSpan HoldFor { get; init; }
 
     /// <summary>只有 <see cref="Id"/>。刻意不列出標題、內文和網址，不小心寫進 log 才不會洩漏信件和訊息。</summary>

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using DeskKit.Forms;
 using DeskNotifier.PluginSdk;
 using DeskNotifier.PluginSdk.Testing;
@@ -39,14 +40,15 @@ public sealed class PollingNotifierPluginTests : IDisposable
             new PollResult("12", [Item("12") with { IsCatchUp = true }]),
             new PollResult("13", [Item("13") with { IsCatchUp = false }]));
         var context = new RecordingContext(Values, checkpoint: "10");
-
         await RunUntilWaitingAsync(plugin, context, rounds: 2);
-        await RunUntilWaitingAsync(plugin, context);
+        var next = new RecordingContext(Values, context.Checkpoint);
+        await RunUntilWaitingAsync(plugin, next);
 
-        Assert.Equal([("11", true), ("12", false), ("13", true)], context.Items.Select(i => (i.Id, i.IsCatchUp)));
+        Assert.Equal([("11", true), ("12", false)], context.Items.Select(i => (i.Id, i.IsCatchUp)));
+        Assert.Equal([("13", true)], next.Items.Select(i => (i.Id, i.IsCatchUp)));
         Assert.Equal(["10", "11", "12"], plugin.Checkpoints);
-        Assert.Equal(2, context.Calls.Count(c => c == "ReportConnected"));
-        Assert.Equal(2, context.Calls.Count(c => c == "CatchUpFinished"));
+        Assert.All([context, next], c => Assert.Single(c.Calls, "ReportConnected"));
+        Assert.All([context, next], c => Assert.Single(c.Calls, "CatchUpFinished"));
     }
 
     [Fact]
@@ -125,6 +127,19 @@ public sealed class PollingNotifierPluginTests : IDisposable
         Assert.Equal([TimeSpan.FromSeconds(10)], _time.Waits);
     }
 
+    [Theory]
+    [InlineData(24)]
+    [InlineData(25)]
+    [InlineData(60 * 24)] // 超過 49.7 天，Task.Delay 會丟例外
+    public async Task Polling_IntervalAbove1Day_CountsAs1Day(int hours)
+    {
+        var plugin = new FakePolling(_time, new PollResult("10", [])) { Interval = TimeSpan.FromHours(hours) };
+
+        await RunUntilWaitingAsync(plugin, new RecordingContext(Values));
+
+        Assert.Equal([TimeSpan.FromDays(1)], _time.Waits);
+    }
+
     [Fact]
     public async Task Polling_AnAnswerThatComesAfterStopping_IsIgnored()
     {
@@ -158,6 +173,209 @@ public sealed class PollingNotifierPluginTests : IDisposable
             _time.Advance(later.Interval);
             Assert.Same(error, await Record.ExceptionAsync(() => run.WaitAsync(Patience, TestContext.Current.CancellationToken)));
         }
+    }
+
+    // 少了 checkpoint 的話，插件看起來正常，但是永遠不會有通知
+    [Theory]
+    [InlineData("PollResult 不能是 null")]
+    [InlineData("Checkpoint 不能是 null")]
+    [InlineData("Items 不能是 null")]
+    [InlineData("Items 裡不能有 null")]
+    [InlineData("ReadElsewhere 不能是 null")]
+    [InlineData("ReadElsewhere 裡不能有 null")]
+    public async Task Polling_ResultWithNull_SaysWhichPart(string problem)
+    {
+        var result = problem switch
+        {
+            "PollResult 不能是 null" => null!,
+            "Checkpoint 不能是 null" => new PollResult(null!, []),
+            "Items 不能是 null" => new PollResult("11", null!),
+            "Items 裡不能有 null" => new PollResult("11", [Item("11"), null!]),
+            "ReadElsewhere 不能是 null" => new PollResult("11", []) { ReadElsewhere = null! },
+            _ => new PollResult("11", []) { ReadElsewhere = [null!] },
+        };
+        var context = new RecordingContext(Values, checkpoint: "10");
+
+        var errors = new[]
+        {
+            await Assert.ThrowsAsync<InvalidOperationException>(() => new FakePolling(_time, result).RunAsync(context, _stop.Token)),
+            await Assert.ThrowsAsync<InvalidOperationException>(() => new FakePolling(_time, result).TestConnectionAsync(Values, _stop.Token)),
+        };
+
+        Assert.All(errors, e => Assert.Contains(problem, e.Message));
+        Assert.Equal(["LoadCheckpoint"], context.Calls);
+    }
+
+    [Fact]
+    public async Task Polling_Session_IsKeptDuringTheRun_AndDisposedAtTheEnd()
+    {
+        var created = new List<FakeSession>();
+        var seen = new List<IDisposable?>();
+        var plugin = new FakePolling(_time)
+        {
+            Poll = (_, request) =>
+            {
+                seen.Add(request.Session);
+                if (request.Session is not FakeSession)
+                {
+                    var session = new FakeSession();
+                    created.Add(session);
+                    request.Session = session;
+                }
+
+                Assert.Equal(0, created[^1].DisposeCount);
+                return Task.FromResult(new PollResult("10", []));
+            },
+        };
+
+        await RunUntilWaitingAsync(plugin, new RecordingContext(Values), rounds: 3);
+        Assert.Equal([null, created[0], created[0]], seen);
+        Assert.Equal(1, created[0].DisposeCount);
+
+        // 下一次執行和測試連線都要自己重新連線
+        await RunUntilWaitingAsync(plugin, new RecordingContext(Values));
+        await plugin.TestConnectionAsync(Values, _stop.Token);
+        Assert.Equal([null, created[0], created[0], null, null], seen);
+        Assert.Equal([1, 1, 1], created.Select(s => s.DisposeCount));
+    }
+
+    [Fact]
+    public async Task Polling_Session_IsDisposed_WhenTheRunFails()
+    {
+        var session = new FakeSession();
+        var error = new PluginUnreachableException("斷線");
+        var plugin = new FakePolling(_time)
+        {
+            Poll = (_, request) =>
+            {
+                request.Session = session;
+                return Task.FromException<PollResult>(error);
+            },
+        };
+
+        Assert.Same(error, await Record.ExceptionAsync(() => plugin.RunAsync(new RecordingContext(Values), _stop.Token)));
+        Assert.Equal(1, session.DisposeCount);
+
+        Assert.Same(error, await Record.ExceptionAsync(() => plugin.TestConnectionAsync(Values, _stop.Token)));
+        Assert.Equal(2, session.DisposeCount);
+    }
+
+    [Fact]
+    public async Task Polling_ReplacedSession_IsDisposedAtOnce()
+    {
+        var (first, second) = (new FakeSession(), new FakeSession());
+        var plugin = new FakePolling(_time)
+        {
+            Poll = (_, request) =>
+            {
+                request.Session = first;
+                request.Session = first;
+                Assert.Equal(0, first.DisposeCount);
+
+                request.Session = second;
+                Assert.Equal((1, 0), (first.DisposeCount, second.DisposeCount));
+
+                request.Session = null;
+                Assert.Equal((1, 1), (first.DisposeCount, second.DisposeCount));
+                return Task.FromResult(new PollResult("10", []));
+            },
+        };
+
+        await RunUntilWaitingAsync(plugin, new RecordingContext(Values));
+
+        Assert.Equal((1, 1), (first.DisposeCount, second.DisposeCount));
+    }
+
+    [Fact]
+    public async Task Polling_SessionThatComesAfterTheRun_IsDisposedToo()
+    {
+        PollRequest? kept = null;
+        var plugin = new FakePolling(_time)
+        {
+            Poll = (_, request) =>
+            {
+                kept = request;
+                return Task.FromResult(new PollResult("10", []));
+            },
+        };
+        await RunUntilWaitingAsync(plugin, new RecordingContext(Values));
+
+        // 插件留在背景的連線，到執行結束之後才連上
+        var late = new FakeSession();
+        kept!.Session = late;
+
+        Assert.Equal(1, late.DisposeCount);
+        Assert.Null(kept.Session);
+    }
+
+    [Fact]
+    public async Task Polling_DisposeThatFails_IsLogged_AndDoesNotHideTheError()
+    {
+        var error = new PluginUnreachableException("斷線");
+        var plugin = new FakePolling(_time)
+        {
+            Poll = (_, request) =>
+            {
+                request.Session = new FakeSession { Error = new IOException("換掉時失敗") };
+                request.Session = new FakeSession { Error = new UnreadableException() };
+                return Task.FromException<PollResult>(error);
+            },
+        };
+        var context = new RecordingContext(Values);
+
+        Assert.Same(error, await Record.ExceptionAsync(() => plugin.RunAsync(context, _stop.Token)));
+
+        Assert.Equal(3, context.Calls.Count);
+        Assert.Contains("換掉時失敗", context.Calls[1]);
+        Assert.Contains(nameof(UnreadableException), context.Calls[2]);
+    }
+
+    [Fact]
+    public async Task Polling_DisposeThatFailsAfterTestConnection_IsTraced_AndDoesNotHideTheError()
+    {
+        // Trace 是整個程式共用的，所以只找這次測試的文字
+        var marker = $"{Guid.NewGuid()}";
+        using var trace = new StringWriter();
+        using var listener = new TextWriterTraceListener(TextWriter.Synchronized(trace));
+        Trace.Listeners.Add(listener);
+        try
+        {
+            var plugin = new FakePolling(_time)
+            {
+                Poll = (_, request) =>
+                {
+                    request.Session = new FakeSession { Error = new IOException(marker) };
+                    return Task.FromResult(new PollResult("10", []));
+                },
+            };
+
+            await plugin.TestConnectionAsync(Values, _stop.Token);
+        }
+        finally
+        {
+            Trace.Listeners.Remove(listener);
+        }
+
+        Assert.Contains(marker, trace.ToString());
+    }
+
+    [Fact]
+    public async Task Polling_Log_GoesToTheContext()
+    {
+        var plugin = new FakePolling(_time)
+        {
+            Poll = (_, request) =>
+            {
+                Assert.Same(Values, request.Values);
+                request.Log("查了一次");
+                return Task.FromResult(new PollResult("10", []));
+            },
+        };
+        var context = new RecordingContext(Values, checkpoint: "10");
+
+        await RunUntilWaitingAsync(plugin, context);
+
+        Assert.Equal(["LoadCheckpoint", "Log 查了一次", "ReportConnected", "CatchUpFinished"], context.Calls);
     }
 
     [Fact]
@@ -212,6 +430,25 @@ public sealed class PollingNotifierPluginTests : IDisposable
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(Patience, TestContext.Current.CancellationToken));
     }
 
+    private sealed class FakeSession : IDisposable
+    {
+        public int DisposeCount { get; private set; }
+
+        public Exception? Error { get; init; }
+
+        public void Dispose()
+        {
+            DisposeCount++;
+            if (Error is not null) throw Error;
+        }
+    }
+
+    // 插件自己的例外型別，連讀訊息都會失敗
+    private sealed class UnreadableException : Exception
+    {
+        public override string Message => throw new InvalidOperationException("讀不出來");
+    }
+
     private class PluginWithoutConstructor : PollingNotifierPlugin
     {
         public override PluginInfo Info { get; } = new("fake", "假插件", "測試用", new Version(1, 0), new Version(0, 1), "M4 4h16v16H4z", "#336699");
@@ -220,7 +457,7 @@ public sealed class PollingNotifierPluginTests : IDisposable
 
         protected override TimeSpan GetInterval(FieldValues values) => TimeSpan.FromMinutes(1);
 
-        protected override Task<PollResult> PollAsync(FieldValues values, string? checkpoint, CancellationToken ct) => Task.FromResult(new PollResult("1", []));
+        protected override Task<PollResult> PollAsync(PollRequest request, CancellationToken ct) => Task.FromResult(new PollResult("1", []));
     }
 
     private sealed class FakePolling(TimeProvider time, params PollResult[] answers) : PollingNotifierPlugin(time)
@@ -228,7 +465,7 @@ public sealed class PollingNotifierPluginTests : IDisposable
         public TimeSpan Interval { get; init; } = TimeSpan.FromMinutes(1);
 
         // 第幾次查詢（從 1 開始），回傳什麼
-        public Func<int, CancellationToken, Task<PollResult>> Poll { get; init; } = (round, _) => Task.FromResult(answers[round - 1]);
+        public Func<int, PollRequest, Task<PollResult>> Poll { get; init; } = (round, _) => Task.FromResult(answers[round - 1]);
 
         public List<string?> Checkpoints { get; } = [];
 
@@ -238,10 +475,10 @@ public sealed class PollingNotifierPluginTests : IDisposable
 
         protected override TimeSpan GetInterval(FieldValues values) => Interval;
 
-        protected override Task<PollResult> PollAsync(FieldValues values, string? checkpoint, CancellationToken ct)
+        protected override Task<PollResult> PollAsync(PollRequest request, CancellationToken ct)
         {
-            Checkpoints.Add(checkpoint);
-            return Poll(Checkpoints.Count, ct);
+            Checkpoints.Add(request.Checkpoint);
+            return Poll(Checkpoints.Count, request);
         }
     }
 }

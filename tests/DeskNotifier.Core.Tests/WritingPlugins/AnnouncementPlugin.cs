@@ -11,8 +11,9 @@ public sealed class AnnouncementPlugin : PollingNotifierPlugin
     private readonly HttpClient _http;
 
     // 主程式用這一個建立插件，一定要是公開的，而且沒有參數。
-    // 不跟著轉址，token 才不會被送到別的伺服器
-    public AnnouncementPlugin() : this(new HttpClientHandler { AllowAutoRedirect = false }, TimeProvider.System)
+    // 不跟著轉址，token 才不會被送到別的伺服器。
+    // 不留 cookie，不然兩個帳號會共用同一份登入狀態
+    public AnnouncementPlugin() : this(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false }, TimeProvider.System)
     {
     }
 
@@ -33,12 +34,12 @@ public sealed class AnnouncementPlugin : PollingNotifierPlugin
 
     protected override TimeSpan GetInterval(FieldValues values) => TimeSpan.FromMinutes(1);
 
-    protected override async Task<PollResult> PollAsync(FieldValues values, string? checkpoint, CancellationToken ct)
+    protected override async Task<PollResult> PollAsync(PollRequest request, CancellationToken ct)
     {
         // checkpoint 是上次看到第幾則。第一次沒有，伺服器只會說現在是第幾則
-        var server = values.Url("server");
-        var query = checkpoint is null ? "" : $"?after={Uri.EscapeDataString(checkpoint)}";
-        var reply = await AskAsync(new Uri(server, $"/api/announcements{query}"), values.Secret("token"), ct);
+        var server = request.Values.Url("server");
+        var query = request.Checkpoint is null ? "" : $"?after={Uri.EscapeDataString(request.Checkpoint)}";
+        var reply = await AskAsync(new Uri(server, $"/api/announcements{query}"), request.Values.Secret("token"), ct);
 
         return new PollResult($"{reply.Newest}",
         [
@@ -57,11 +58,14 @@ public sealed class AnnouncementPlugin : PollingNotifierPlugin
             using var response = await _http.SendAsync(request, ct);
             if (response.StatusCode == HttpStatusCode.Unauthorized)
                 throw new PluginSignInException("Token 不對或已經過期，請重新輸入");
+            if (response.StatusCode == HttpStatusCode.NotFound)
+                throw new PluginUnreachableException("這個網址找不到公告，請確認網址對不對");
             response.EnsureSuccessStatusCode();
             return await response.Content.ReadFromJsonAsync<Reply>(ct) ?? throw new InvalidDataException("公告網站的回應是空的");
         }
-        catch (HttpRequestException e)
+        catch (HttpRequestException e) when (e.StatusCode is null or HttpStatusCode.TooManyRequests or >= HttpStatusCode.InternalServerError)
         {
+            // 沒連上、太忙（429）或伺服器壞了（5xx）。其他的例如 400，是插件送錯東西，不要接
             throw new PluginUnreachableException("連不到公告網站", e);
         }
         catch (OperationCanceledException e) when (!ct.IsCancellationRequested)

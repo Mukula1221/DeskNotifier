@@ -15,13 +15,14 @@ Desk Notifier 每支援一個服務（信箱、團隊聊天、公告網站），
 | 問題 | 寫在哪裡 |
 |---|---|
 | 使用者要填什麼才連得上？ | `Fields` |
+| 密碼或 token 會送到哪幾台伺服器？ | 每一台都是 `Fields` 裡的 `Url` 欄位，看[欄位怎麼定義](#欄位怎麼定義) |
 | 服務會主動通知你，還是只能定時去問？ | 決定用哪一種寫法，看[定時查詢和即時連線](#定時查詢和即時連線) |
 | 怎麼問「上次之後有哪些新的」？ | `PollAsync` 或 `RunAsync` |
 | 用什麼記住看到哪裡？例如最後一則的編號 | checkpoint |
 | 每則內容有沒有不會變的編號？ | `NotificationItem.Id` |
 | 使用者點了通知，要開哪個網址？ | `NotificationItem.OpenUri` |
-| 密碼錯誤的時候，服務會回傳什麼？ | 丟 `PluginSignInException` |
-| 服務會不會告訴你，哪些已經在手機或網頁讀過？ | `PollResult.ReadElsewhere` 或 `MarkRead` |
+| 密碼錯誤的時候，服務會回傳什麼？登入過期的時候呢？ | 看[出錯的時候](#出錯的時候) |
+| 服務會不會告訴你，哪些已經在手機或網頁讀過？ | 看[在別的地方讀過的](#在別的地方讀過的) |
 
 checkpoint 是插件自己決定的一段文字，主程式幫你存起來，下次原樣還給你。電腦關機一個晚上，隔天就是靠 checkpoint 補上漏掉的。
 
@@ -44,7 +45,7 @@ dotnet sln DeskNotifier.slnx add samples/Announcements
 
 ### 2. 寫插件
 
-`AnnouncementPlugin.cs`：
+`samples/Announcements/AnnouncementPlugin.cs`：
 
 ```csharp
 using System.Net;
@@ -60,8 +61,9 @@ public sealed class AnnouncementPlugin : PollingNotifierPlugin
     private readonly HttpClient _http;
 
     // 主程式用這一個建立插件，一定要是公開的，而且沒有參數。
-    // 不跟著轉址，token 才不會被送到別的伺服器
-    public AnnouncementPlugin() : this(new HttpClientHandler { AllowAutoRedirect = false }, TimeProvider.System)
+    // 不跟著轉址，token 才不會被送到別的伺服器。
+    // 不留 cookie，不然兩個帳號會共用同一份登入狀態
+    public AnnouncementPlugin() : this(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false }, TimeProvider.System)
     {
     }
 
@@ -82,12 +84,12 @@ public sealed class AnnouncementPlugin : PollingNotifierPlugin
 
     protected override TimeSpan GetInterval(FieldValues values) => TimeSpan.FromMinutes(1);
 
-    protected override async Task<PollResult> PollAsync(FieldValues values, string? checkpoint, CancellationToken ct)
+    protected override async Task<PollResult> PollAsync(PollRequest request, CancellationToken ct)
     {
         // checkpoint 是上次看到第幾則。第一次沒有，伺服器只會說現在是第幾則
-        var server = values.Url("server");
-        var query = checkpoint is null ? "" : $"?after={Uri.EscapeDataString(checkpoint)}";
-        var reply = await AskAsync(new Uri(server, $"/api/announcements{query}"), values.Secret("token"), ct);
+        var server = request.Values.Url("server");
+        var query = request.Checkpoint is null ? "" : $"?after={Uri.EscapeDataString(request.Checkpoint)}";
+        var reply = await AskAsync(new Uri(server, $"/api/announcements{query}"), request.Values.Secret("token"), ct);
 
         return new PollResult($"{reply.Newest}",
         [
@@ -106,11 +108,14 @@ public sealed class AnnouncementPlugin : PollingNotifierPlugin
             using var response = await _http.SendAsync(request, ct);
             if (response.StatusCode == HttpStatusCode.Unauthorized)
                 throw new PluginSignInException("Token 不對或已經過期，請重新輸入");
+            if (response.StatusCode == HttpStatusCode.NotFound)
+                throw new PluginUnreachableException("這個網址找不到公告，請確認網址對不對");
             response.EnsureSuccessStatusCode();
             return await response.Content.ReadFromJsonAsync<Reply>(ct) ?? throw new InvalidDataException("公告網站的回應是空的");
         }
-        catch (HttpRequestException e)
+        catch (HttpRequestException e) when (e.StatusCode is null or HttpStatusCode.TooManyRequests or >= HttpStatusCode.InternalServerError)
         {
+            // 沒連上、太忙（429）或伺服器壞了（5xx）。其他的例如 400，是插件送錯東西，不要接
             throw new PluginUnreachableException("連不到公告網站", e);
         }
         catch (OperationCanceledException e) when (!ct.IsCancellationRequested)
@@ -132,17 +137,37 @@ public sealed class AnnouncementPlugin : PollingNotifierPlugin
 2. 查詢成功，回報已經連上。
 3. 送出新內容，再存 checkpoint。
 4. 第一輪結束時回報「漏掉的都補完了」，主程式才能合併成一則，例如「你不在時有 5 則公告」。
-5. 等 `GetInterval` 的時間，再查一次。小於 10 秒會當成 10 秒。
+5. 等 `GetInterval` 的時間，再查一次。小於 10 秒會當成 10 秒，超過 1 天當成 1 天。
 
 使用者剛設定好的時候沒有 checkpoint，這一輪只記住位置，不會送通知。不然以前沒讀的舊公告會一次全部跳出來。
+
+`PollResult` 的每個部分都不能是 null。還沒有任何公告的時候，checkpoint 也要回傳一個位置，例如 `0`。
 
 「測試連線」也不用寫，預設是呼叫一次 `PollAsync`。
 
 ### 3. 寫測試
 
-測試專案要參考插件和 `src/DeskNotifier.PluginSdk.Testing`，寫法看 [`DeskNotifier.Core.Tests.csproj`](../tests/DeskNotifier.Core.Tests/DeskNotifier.Core.Tests.csproj)。這裡用 xUnit，換成別的測試框架也可以。
+測試放在另一個專案，`tests/Announcements.Tests/Announcements.Tests.csproj`。這裡用 xUnit，換成別的測試框架也可以。套件的版本寫在最上層的 `Directory.Packages.props`，這裡不用寫。
 
-`AnnouncementPluginTests.cs`：
+```xml
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../samples/Announcements/Announcements.csproj" />
+    <ProjectReference Include="../../src/DeskNotifier.PluginSdk.Testing/DeskNotifier.PluginSdk.Testing.csproj" />
+  </ItemGroup>
+</Project>
+```
+
+`tests/Announcements.Tests/AnnouncementPluginTests.cs`：
 
 ```csharp
 using System.Net;
@@ -170,6 +195,17 @@ public class AnnouncementPluginTests
     }
 
     [Fact]
+    public async Task SilentServer_DoesNotHoldUpStopping()
+    {
+        // 忘了把 CancellationToken 傳給連線的呼叫，只有這個測試找得到。
+        // 伺服器一直不回應，等 1 秒就取消
+        var plugin = new AnnouncementPlugin(new FakeServer { IsSilent = true }, new FakeTimeProvider());
+
+        await PluginContractChecks.CheckStopsQuicklyAsync(
+            plugin, Values, limit: TimeSpan.FromSeconds(10), patience: TimeSpan.FromSeconds(1));
+    }
+
+    [Fact]
     public async Task MissedAnnouncement_IsSent()
     {
         var plugin = new AnnouncementPlugin(new FakeServer(), new FakeTimeProvider());
@@ -188,7 +224,10 @@ public class AnnouncementPluginTests
 
     [Theory]
     [InlineData(HttpStatusCode.Unauthorized, typeof(PluginSignInException))]
+    [InlineData(HttpStatusCode.NotFound, typeof(PluginUnreachableException))]
+    [InlineData(HttpStatusCode.TooManyRequests, typeof(PluginUnreachableException))]
     [InlineData(HttpStatusCode.ServiceUnavailable, typeof(PluginUnreachableException))]
+    [InlineData(HttpStatusCode.BadRequest, typeof(HttpRequestException))]
     public async Task Problems_AreExplained_WithoutTheToken(HttpStatusCode status, Type expected)
     {
         var plugin = new AnnouncementPlugin(new FakeServer { Status = status }, new FakeTimeProvider());
@@ -204,17 +243,28 @@ public class AnnouncementPluginTests
     {
         public HttpStatusCode Status { get; init; } = HttpStatusCode.OK;
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        public bool IsSilent { get; init; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
+            if (IsSilent) await Task.Delay(Timeout.Infinite, ct);
+
             var query = request.RequestUri!.Query;
             var newest = query == "" ? 41 : int.Parse(query["?after=".Length..]) + 1;
             var items = query == ""
                 ? "[]"
                 : $$"""[{ "id": {{newest}}, "title": "停電通知", "text": "週五下午停電", "time": "2026-12-03T10:00:00+08:00" }]""";
-            return Task.FromResult(new HttpResponseMessage(Status) { Content = new StringContent($$"""{ "newest": {{newest}}, "items": {{items}} }""") });
+            return new HttpResponseMessage(Status) { Content = new StringContent($$"""{ "newest": {{newest}}, "items": {{items}} }""") };
         }
     }
 }
+```
+
+加進 solution，再執行：
+
+```bash
+dotnet sln DeskNotifier.slnx add tests/Announcements.Tests
+dotnet test --project tests/Announcements.Tests
 ```
 
 假的伺服器和假的時間，讓測試不用連線，也不用真的等一分鐘。**不要用真的帳號寫測試。**
@@ -225,20 +275,24 @@ public class AnnouncementPluginTests
 
 | 檢查 | 確認什麼 |
 |---|---|
-| `CheckDescription` | `Id` 的格式、圖示和代表色讀得懂、欄位的 `Key` 不重複、`VisibleWhen` 指到存在的欄位 |
-| `CheckStopsQuicklyAsync` | 取消之後，在時間內結束 |
-| `CheckNeverLogsSecretsAsync` | 密碼沒有出現在 log、通知、checkpoint、選項和例外訊息 |
-| `CheckCalls` | 回報過已連上和補漏完成、先送再存 checkpoint、通知的 `Id` 不是空的也沒有重複、網址是 `https` |
+| `CheckDescription` | 主程式建立得了插件、`Id` 的格式、圖示和代表色讀得懂、欄位的 `Key` 不重複、`VisibleWhen` 的條件可能成立 |
+| `CheckStopsQuicklyAsync` | 取消之後，在時間內結束，而且沒有把取消說成斷線 |
+| `CheckNeverLogsSecretsAsync` | 密碼沒有出現在 log、通知、checkpoint、選項和例外訊息。選項沒有 null |
+| `CheckCalls` | 回報過已連上和補漏完成、第一次連上有存位置、先送再存 checkpoint、通知的 `Id` 不是空的也沒有重複、網址是 `https` |
 
-`CheckNeverLogsSecretsAsync` 要呼叫兩次：一次用正常的假伺服器，一次用會說密碼錯誤的。錯誤訊息最容易不小心寫出密碼。
+**有兩個檢查要用不同的假伺服器各呼叫兩次：**
 
-`CheckCalls` 要給一個 `RecordingContext`。`RecordingContext` 扮演主程式，把插件的呼叫依照順序記在 `Calls`，所以也可以像上面的 `MissedAnnouncement_IsSent` 那樣，直接比對順序。
+- `CheckStopsQuicklyAsync`：一次用正常的，一次用一直不回應的。忘了把 `CancellationToken` 傳給連線的呼叫，只有第二次找得到。第二次永遠補不完漏，所以把 `patience` 設成 1 秒，不然每次要等 10 秒。
+- `CheckNeverLogsSecretsAsync`：一次用正常的，一次用會說密碼錯誤的。錯誤訊息最容易不小心寫出密碼。
+
+`CheckCalls` 要給一個 `RecordingContext`。`RecordingContext` 扮演主程式，把插件的呼叫依照順序記在 `Calls`，所以也可以像上面的 `MissedAnnouncement_IsSent` 那樣，直接比對順序。一個 `RecordingContext` 只給一次 `RunAsync` 用。要測重開程式之後的情況，就用第一次的 `Checkpoint` 再建立一個。
 
 檢查工具看不出這些，要自己測：
 
 - 「上次之後」算得對不對，有沒有漏掉或多送。
 - 補漏完成之後才收到的內容，有沒有寫出密碼。
 - 密碼換成 base64 之後有沒有寫出去。
+- `RunAsync` 結束之後，有沒有留在背景繼續跑的迴圈。主程式不會理會它送的東西，但是它還是一直在用舊的帳號連伺服器。不要用 `Task.Run` 丟著不管，`RunAsync` 結束前要等它停下來。
 
 ## 定時查詢和即時連線
 
@@ -247,8 +301,8 @@ public class AnnouncementPluginTests
 **即時連線**：服務會主動把新內容送過來，例如 WebSocket。直接實作 `INotifierPlugin`，在 `RunAsync` 裡照這個順序做：
 
 1. 連線和登入，成功後呼叫 `ReportConnected`。
-2. `LoadCheckpoint` 是 null 的話，從現在開始算。不是的話，查出之後漏掉的，用 `Publish` 送出去，`IsCatchUp` 填 true。
-3. 呼叫 `SaveCheckpoint`。
+2. `LoadCheckpoint` 是 null 的話，從現在開始算，不要送舊的。不是的話，查出之後漏掉的，用 `Publish` 送出去，`IsCatchUp` 填 true。
+3. 呼叫 `SaveCheckpoint`。**第一次沒有送任何東西，也要存現在的位置。** 不存的話，早上 9 點設定好、中午關機，12 點半的訊息就永遠不會通知，因為重開之後又從那時候開始算。
 4. 呼叫 `CatchUpFinished`。**沒有漏掉的也要呼叫**，不然主程式不知道漏掉的送完了沒有，通知會比較晚才跳。
 5. 收到新內容就 `Publish`，`IsCatchUp` 填 false，再 `SaveCheckpoint`。
 6. 斷線就丟 `PluginUnreachableException`。不要自己重試，主程式會再呼叫一次 `RunAsync`，你的插件就會從第 1 步重新開始並補漏。
@@ -259,11 +313,79 @@ public class AnnouncementPluginTests
 
 兩種寫法都要注意：
 
-- **每次執行的狀態放在區域變數，不要放在插件物件的欄位。** 同一個物件可能同時有好幾個方法在執行，例如使用者在插件執行時按「測試連線」。
+- **每次執行的狀態放在區域變數，不要放在插件物件的欄位。** 同一個物件可能同時有好幾個方法在執行，例如使用者在插件執行時按「測試連線」。定時查詢要留到下一輪的東西，放在 `request.Session`。
 - **先 `Publish` 再 `SaveCheckpoint`。** 反過來的話，程式剛好在中間當掉，那幾則就永遠不會通知。
 - **把 `CancellationToken` 傳給每一個連線和等待的呼叫。** 主程式最多等 10 秒，之後就放棄那一次。
 - **舊版插件存的 checkpoint 可能看不懂。** 看不懂就當成第一次，不要丟例外。
-- **使用者可能正在網頁上看。** 服務會告訴你哪些已讀的話，把 `HoldFor` 設成幾秒，這段時間內呼叫 `MarkRead` 就不會跳。
+
+### 定時查詢時重複使用連線
+
+信箱用的 IMAP 每次查詢都重新登入的話，一天要登入 1,440 次，有的伺服器會擋。把連線放在 `request.Session`，同一次執行的下一輪就拿得到：
+
+```csharp
+using DeskKit.Forms;
+using DeskNotifier.PluginSdk;
+
+namespace Mail;
+
+// 換成真正的 IMAP 函式庫
+public interface IMailbox : IDisposable
+{
+    Task SignInAsync(string host, int port, string account, string? password, CancellationToken ct);
+
+    Task<PollResult> FindNewMailAsync(string? checkpoint, CancellationToken ct);
+}
+
+public sealed class MailPlugin(Func<IMailbox> createMailbox, TimeProvider time) : PollingNotifierPlugin(time)
+{
+    public override PluginInfo Info { get; } = new(
+        "mail", "信箱", "收到新信時通知",
+        Version: new(1, 0, 0), MinimumHostVersion: new(0, 1, 0), Icon: "M3 5h18v14H3z", AccentColor: "#1565C0");
+
+    public override IReadOnlyList<SettingField> Fields { get; } =
+    [
+        // IMAP 不是網址，還是要用 Url 欄位，換了主機才不會把舊密碼送過去
+        new("server", "信箱主機", FieldKind.Url) { IsRequired = true, Help = "例如 https://mail.example.com" },
+        new("account", "帳號", FieldKind.Text) { IsRequired = true, IsIdentity = true },
+        new("password", "密碼", FieldKind.Secret) { IsRequired = true },
+    ];
+
+    protected override TimeSpan GetInterval(FieldValues values) => TimeSpan.FromMinutes(1);
+
+    protected override async Task<PollResult> PollAsync(PollRequest request, CancellationToken ct)
+    {
+        // 第一輪才連線和登入，同一次執行的下一輪會拿到同一個 Session
+        if (request.Session is not IMailbox mailbox)
+        {
+            mailbox = createMailbox();
+            request.Session = mailbox; // 先放進去再登入，登入失敗也會關掉
+
+            var server = request.Values.Url("server");
+            var port = server.IsDefaultPort ? 993 : server.Port;
+            await mailbox.SignInAsync(server.Host, port, request.Values.Text("account"), request.Values.Secret("password"), ct);
+        }
+
+        return await mailbox.FindNewMailAsync(request.Checkpoint, ct);
+    }
+}
+```
+
+為了讓例子短一點，`MailPlugin` 少了主程式需要的、沒有參數的建構式。
+
+- 每次執行和每次測試連線，`Session` 都從 null 開始。
+- 不用自己關。執行結束時會呼叫 `Dispose`，不管是停止還是斷線。換成別的或設成 null，舊的會馬上 `Dispose`。
+- 斷線就丟 `PluginUnreachableException`。那一次執行會結束，下一次執行的 `Session` 是 null，自然會重新登入。
+- `Dispose` 要馬上返回，不要在裡面等伺服器說再見。
+
+### 在別的地方讀過的
+
+使用者在手機或網頁讀過的，通知應該跟著消失。做法看服務怎麼告訴你：
+
+- **服務會主動說哪一則讀過了**（即時連線）：收到就呼叫 `MarkRead`。使用者可能正在網頁上看，所以把 `HoldFor` 設成幾秒，這段時間內呼叫 `MarkRead` 就不會跳。`HoldFor` 最長 1 分鐘，補漏的不會等。
+- **只能問「這幾則讀過了沒有」**（定時查詢）：把送過、還沒讀的 `Id` 一起記在 checkpoint，例如 `{"newest":42,"unread":["40","42"]}`。每一輪除了問新的，也問 `unread` 裡的那幾則，變成已讀的放進 `ReadElsewhere`，並從 `unread` 拿掉。`unread` 要有上限，例如最新的 100 則，不然永遠不讀的會越積越多。
+- **服務沒有這種資訊**：不用做。使用者可以在主程式按「看過了」。
+
+送過哪些 `Id` 不用記在物件裡，重開程式就不見了。checkpoint 才會留著。
 
 ## 欄位怎麼定義
 
@@ -278,12 +400,16 @@ public class AnnouncementPluginTests
 | `Toggle` | 勾選框 | `values.Toggle("key")` |
 | `MultiChoice` | 勾選清單 | `values.List("key")` |
 
+**收到密碼或 token 的每一台伺服器，都要是 `Url` 欄位，不能用 `Text`。** 主程式把密碼綁在 `Url` 欄位（主機和 port）和帳號上，其中一個變了，就不會拿出舊密碼。用 `Text` 填主機的話，主程式不知道那是伺服器。別人給你的設定檔把主機換成他的，你匯入之後，存過的密碼就會送到他那裡。
+
+不是 HTTP 的服務也一樣。請使用者填 `https://mail.example.com` 或 `https://imap.example.com:993`，插件只用裡面的 `Host` 和 `Port`，上面的 `MailPlugin` 就是這樣。位址固定寫在程式裡的服務，不需要這種欄位。
+
 可以加的設定：
 
 - `IsRequired`：必填。`Choice` 沒有設的話，使用者可以選空的。
 - `Default`：預設值。勾選框要寫 `"true"`。
 - `Help`：欄位下面的說明，例如去哪裡產生 token。
-- `VisibleWhen`：別的欄位等於某個值才顯示。例如登入方式選「個人 token」，才顯示 token 欄位。
+- `VisibleWhen`：別的欄位等於某個值才顯示。例如登入方式選「個人 token」，才顯示 token 欄位。要寫選項的 `Value`，不是畫面上的名稱。勾選框是 `"true"` 或 `"false"`。
 - `IsIdentity`：帳號一定要設。換了帳號，主程式才會忘掉舊密碼。匯出設定時，使用者也才能選擇不包含帳號。
 - `LoadsChoices`：選項要從服務取得，例如頻道。另外要寫 `LoadChoicesAsync`。
 
@@ -295,14 +421,17 @@ public class AnnouncementPluginTests
 
 | 發生什麼事 | 丟什麼 | 主程式怎麼做 |
 |---|---|---|
-| 連不到、逾時、斷線、伺服器回傳 5xx | `PluginUnreachableException` | 顯示原因，自動重試，越等越久，最長 5 分鐘 |
-| 服務明確說帳號、密碼或 token 不對 | `PluginSignInException` | 顯示原因，停下來請使用者重新輸入，**不會重試** |
-| 其他 | 不用處理，讓例外丟出去 | 寫進 log，重試。連續 5 次就停止 |
+| 連不到、逾時、斷線，伺服器太忙（429）或壞了（5xx） | `PluginUnreachableException` | 顯示原因，自動重試，越等越久，最長 5 分鐘 |
+| 使用者填的網址不對，例如 404 | `PluginUnreachableException`，原因寫「請確認網址」 | 同上 |
+| 登入之後過了一陣子，session 過期 | `PluginUnreachableException` | 同上。重試時會重新登入，通常就好了 |
+| 用使用者填的帳號密碼或 token 登入，服務說不對 | `PluginSignInException` | 顯示原因，停下來請使用者重新輸入，**不會重試** |
+| 其他，例如 400 或看不懂的回應 | 不用處理，讓例外丟出去 | 寫進 log，重試。連續 5 次就停止 |
 
+- **登入過期不是登入失敗。** 用帳號密碼登入、換到一個 session 的服務，session 過期時會回傳 401，這時丟 `PluginUnreachableException` 結束這一次執行。下一次執行會從登入開始，那時候帳號密碼還是被拒絕，才丟 `PluginSignInException`。分不清楚的話，使用者每隔幾天就會被要求重新輸入沒有錯的密碼。上面的公告網站每次都直接用使用者填的 token，沒有 session，所以 401 就是 token 不對。
 - 兩種例外的訊息是給使用者看的。用白話寫，不要直接放英文的錯誤訊息，原本的例外放在第二個參數。
 - 不確定是不是密碼的問題，就用 `PluginUnreachableException`。
-- 不要在插件裡重試登入。很多公司的系統，密碼錯幾次就會鎖住帳號。
-- `HttpClient` 逾時丟的是 `OperationCanceledException`，看起來很像主程式要停止。例子裡的 `when (!ct.IsCancellationRequested)` 就是在分辨這兩種。
+- 不要在同一次執行裡重試登入。很多公司的系統，密碼錯幾次就會鎖住帳號。
+- `HttpClient` 逾時丟的是 `OperationCanceledException`，看起來很像主程式要停止。例子裡的 `when (!ct.IsCancellationRequested)` 就是在分辨這兩種。反過來，主程式要停止時，不要把取消的例外換成 `PluginUnreachableException`。
 - 不要用空的 `catch` 把例外吞掉。看不懂伺服器的回應就讓例外丟出去，使用者才知道插件有問題。
 
 ## 安全要注意什麼
@@ -310,6 +439,8 @@ public class AnnouncementPluginTests
 插件拿得到使用者的密碼，也會收到陌生人寫的內容。
 
 - **密碼和 token 只能用在連線。** 不要寫進 log、例外訊息、通知、checkpoint 或選項，這些都沒有加密。也不要放在網址的參數，網址會出現在很多地方的 log。
+- **密碼只送到 `Url` 欄位填的伺服器。** 原因在[欄位怎麼定義](#欄位怎麼定義)。
+- **兩個帳號之間不能共用任何狀態，包含 `HttpClient` 裡的。** 同一個插件物件可能同時連兩個帳號，`HttpClient` 預設會記住 cookie，第二個帳號就會用到第一個帳號的登入狀態。設 `UseCookies = false`，也不要把 token 放進 `DefaultRequestHeaders`，每個要求自己帶。
 - **信件主旨和訊息內容不要寫進 log。** 使用者可能會把 log 傳給別人。
 - **只用加密的連線，不要關掉憑證檢查。** 沒有「忽略憑證錯誤」的選項，也不要自己做一個。
 - **不要跟著轉址。** 轉到別的伺服器的話，密碼可能會一起送過去。`HttpClientHandler` 要設 `AllowAutoRedirect = false`。
@@ -328,7 +459,12 @@ public class AnnouncementPluginTests
 
 - 介面只會加上有預設實作的成員。
 - `PluginInfo`、`NotificationItem`、`NotificationKind` 和 `PollResult` 只會加上有預設值的屬性。
+- `PollRequest` 只會加上成員。
 
-用到新版才有的功能，就調高 `MinimumHostVersion`。使用者的主程式太舊時，會看到「需要更新主程式」。
+用到新版才有的功能，就調高 `MinimumHostVersion`。使用者的主程式太舊時：
+
+- 新的功能只用在 `RunAsync` 這類方法裡：主程式讀得到 `MinimumHostVersion`，會說「需要更新主程式」，不會執行插件。
+- 建構式、`Info` 或 `Fields` 就用到新的型別或成員：舊的主程式連插件都載入不了，讀不到版本，只能說「可能要更新主程式」。
+- 以後從插件清單安裝時，清單會另外寫需要的版本，載入之前就會檢查。這個現在還沒有。
 
 每個成員會從哪個執行緒呼叫、可以丟什麼例外，都寫在 XML 註解裡，編輯器會顯示。

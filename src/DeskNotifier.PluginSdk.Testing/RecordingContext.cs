@@ -1,3 +1,4 @@
+using System.Globalization;
 using DeskKit.Forms;
 
 namespace DeskNotifier.PluginSdk.Testing;
@@ -7,34 +8,69 @@ namespace DeskNotifier.PluginSdk.Testing;
 /// 可以從多個執行緒呼叫。
 /// </summary>
 /// <remarks>
-/// 存過的 checkpoint 會留著。同一個 <see cref="RecordingContext"/> 拿去執行第二次，就像重開程式之後再連上。
+/// <para>
+/// 一個 <see cref="RecordingContext"/> 只代表一次 <see cref="INotifierPlugin.RunAsync"/>，和主程式一樣，每次執行都要建立新的。
+/// 要測「重開程式之後再連上」，就把第一次的 <see cref="Checkpoint"/> 給第二個：<c>new RecordingContext(values, first.Checkpoint)</c>。
+/// </para>
+/// <para>最多記 100,000 次呼叫，之後的不記，插件寫成無窮迴圈時才不會用光記憶體。</para>
 /// </remarks>
 /// <param name="values">插件讀到的設定。</param>
 /// <param name="checkpoint">上次看到哪裡。null 代表使用者剛設定好。</param>
 public sealed class RecordingContext(FieldValues values, string? checkpoint = null) : IPluginContext
 {
+    internal const int MaxCalls = 100_000;
+
+    // 訊息的寫法不要跟著電腦的語言設定變
+    internal static readonly string MaxCallsText = MaxCalls.ToString("N0", CultureInfo.InvariantCulture);
+
     private static readonly TimeSpan DefaultPatience = TimeSpan.FromSeconds(10);
 
     private readonly object _gate = new();
     private readonly List<Call> _calls = [];
     private TaskCompletionSource _nextCall = NewSignal();
     private string? _checkpoint = checkpoint;
+    private bool _isClosed;
 
     /// <summary>一次呼叫。<paramref name="Item"/> 只有 Publish 才有。</summary>
-    internal sealed record Call(string Name, string? Argument = null, NotificationItem? Item = null);
+    internal sealed record Call(string Name, string? Argument = null, NotificationItem? Item = null)
+    {
+        // 等待的時候會一直讀，所以先組好
+        public string Text { get; } = Argument is null ? Name : $"{Name} {Argument}";
+    }
 
     /// <inheritdoc />
     public FieldValues Values { get; } = values;
+
+    /// <summary>最近一次 <see cref="SaveCheckpoint"/> 的內容，還沒存過就是建立時給的。讀這個屬性不算插件的呼叫。</summary>
+    public string? Checkpoint
+    {
+        get
+        {
+            lock (_gate) return _checkpoint;
+        }
+    }
 
     /// <summary>
     /// 到目前為止的呼叫，依照順序。寫法是方法名稱，有參數的話空一格再接參數，例如
     /// <c>LoadCheckpoint</c>、<c>ReportConnected</c>、<c>Publish mail-1</c>（通知的 Id）、<c>MarkRead mail-1</c>、
     /// <c>SaveCheckpoint 42</c>、<c>CatchUpFinished</c>、<c>Log 斷線</c>。每次讀取都是新的一份。
     /// </summary>
-    public IReadOnlyList<string> Calls => [.. Recorded.Select(c => c.Argument is null ? c.Name : $"{c.Name} {c.Argument}")];
+    public IReadOnlyList<string> Calls => [.. Recorded.Select(c => c.Text)];
 
     /// <summary>到目前為止送出的通知，依照順序。每次讀取都是新的一份。</summary>
     public IReadOnlyList<NotificationItem> Items => [.. Recorded.Select(c => c.Item).OfType<NotificationItem>()];
+
+    // 這次執行開始時有沒有 checkpoint
+    internal bool IsFirstConnection { get; } = checkpoint is null;
+
+    // 記滿了，後面可能還有沒記下來的
+    internal bool IsFull
+    {
+        get
+        {
+            lock (_gate) return _calls.Count >= MaxCalls;
+        }
+    }
 
     internal IReadOnlyList<Call> Recorded
     {
@@ -47,44 +83,62 @@ public sealed class RecordingContext(FieldValues values, string? checkpoint = nu
     /// <summary>
     /// 等到插件做到某件事，例如 <c>WaitForAsync(calls => calls.Contains("CatchUpFinished"))</c>。插件先做完了也沒關係，會馬上返回。
     /// </summary>
-    /// <param name="isEnough">看 <see cref="Calls"/> 決定夠了沒有。每次有新的呼叫就會再問一次。</param>
+    /// <param name="isEnough">看 <see cref="Calls"/> 決定夠了沒有。有新的呼叫就會再問，插件連續呼叫好幾次時可能只問一次。</param>
     /// <param name="patience">最多等多久，用的是真正的時間。沒有給就是 10 秒。</param>
     /// <returns>夠了就完成的 task。</returns>
-    /// <exception cref="TimeoutException">時間到了還不夠。訊息會列出目前的呼叫。</exception>
+    /// <exception cref="TimeoutException">時間到了還不夠，或已經記滿了。訊息會列出最後幾個呼叫。</exception>
     public async Task WaitForAsync(Func<IReadOnlyList<string>, bool> isEnough, TimeSpan? patience = null)
     {
         ArgumentNullException.ThrowIfNull(isEnough);
 
         var limit = patience ?? DefaultPatience;
-        if (!await WaitForAsync(isEnough, Task.Delay(limit)).ConfigureAwait(false))
-            throw new TimeoutException($"等了 {limit.TotalSeconds:0.#} 秒，插件還沒有做到。目前的呼叫：{string.Join("、", Calls)}");
+        if (await WaitForAsync(isEnough, Task.Delay(limit)).ConfigureAwait(false)) return;
+
+        var calls = Calls;
+        var reason = calls.Count >= MaxCalls ? $"插件呼叫了 {MaxCallsText} 次" : $"等了 {limit.TotalSeconds:0.#} 秒";
+        throw new TimeoutException($"{reason}，還沒有等到。共 {calls.Count} 次呼叫，最後幾次是：{string.Join("、", calls.TakeLast(10).Select(Shorten))}");
     }
 
-    // giveUp 先完成就回傳 false
+    // giveUp 先完成，或已經記滿了，就回傳 false
     internal async Task<bool> WaitForAsync(Func<IReadOnlyList<string>, bool> isEnough, Task giveUp)
     {
         while (true)
         {
             // 先拿訊號再看呼叫，中間來的呼叫才不會漏掉
             Task nextCall;
-            lock (_gate) nextCall = _nextCall.Task;
+            bool isFull;
+            lock (_gate) (nextCall, isFull) = (_nextCall.Task, _calls.Count >= MaxCalls);
             if (isEnough(Calls)) return true;
-            if (await Task.WhenAny(nextCall, giveUp).ConfigureAwait(false) == giveUp) return false;
+            if (isFull) return false;
+
+            // 不能看 WhenAny 回傳哪一個：插件一直呼叫的話，每次都是 nextCall 先完成，就永遠不會放棄
+            await Task.WhenAny(nextCall, giveUp).ConfigureAwait(false);
+            if (giveUp.IsCompleted) return isEnough(Calls);
         }
+    }
+
+    // 那一次執行結束或被放棄了。和主程式一樣，之後的呼叫都不理會
+    internal void Close()
+    {
+        lock (_gate) _isClosed = true;
     }
 
     /// <inheritdoc />
     public string? LoadCheckpoint()
     {
         Record(new Call(nameof(LoadCheckpoint)));
-        lock (_gate) return _checkpoint;
+        return Checkpoint;
     }
 
     /// <inheritdoc />
     public void SaveCheckpoint(string value)
     {
         ArgumentNullException.ThrowIfNull(value);
-        lock (_gate) _checkpoint = value;
+        lock (_gate)
+        {
+            if (!_isClosed) _checkpoint = value;
+        }
+
         Record(new Call(nameof(SaveCheckpoint), value));
     }
 
@@ -120,12 +174,15 @@ public sealed class RecordingContext(FieldValues values, string? checkpoint = nu
         TaskCompletionSource signal;
         lock (_gate)
         {
+            if (_isClosed || _calls.Count >= MaxCalls) return;
             _calls.Add(call);
             (signal, _nextCall) = (_nextCall, NewSignal());
         }
 
         signal.SetResult();
     }
+
+    private static string Shorten(string text) => text.Length <= 80 ? text : $"{text[..80]}…";
 
     // 等的人在別的執行緒繼續，測試裡的程式才不會跑到插件的呼叫堆疊裡
     private static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);

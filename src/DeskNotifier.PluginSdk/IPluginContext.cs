@@ -9,7 +9,8 @@ namespace DeskNotifier.PluginSdk;
 /// 存檔失敗這類主程式自己的問題，由主程式記到 log，不會丟例外給插件。
 /// </para>
 /// <para>
-/// 只屬於一次 <see cref="INotifierPlugin.RunAsync"/>。那一次結束、被取消或被放棄之後，呼叫什麼都沒有作用，不會丟例外。
+/// 只屬於一次 <see cref="INotifierPlugin.RunAsync"/>。取消之後送的東西，主程式可能不理會，只有 <see cref="Log"/> 到執行結束前都有作用。
+/// 那一次結束或被放棄之後，呼叫什麼都沒有作用，不會丟例外。
 /// </para>
 /// <para>
 /// 以後只會加上有預設實作的成員。要自己寫假的來測試，用 <c>DeskNotifier.PluginSdk.Testing</c> 的 <c>RecordingContext</c>。

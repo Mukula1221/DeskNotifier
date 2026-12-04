@@ -95,12 +95,13 @@ public class DemoPluginTests
     [Fact]
     public async Task CatchUp_ComesWithEveryConnection_AndNewIds()
     {
-        var context = await RunAsync("catch-up");
-        await RunAsync("catch-up", context: context);
+        var first = await RunAsync("catch-up");
+        var second = await RunAsync("catch-up", context: new RecordingContext(Values("catch-up"), first.Checkpoint));
 
         // 主程式記得收過的 Id。再用一樣的 Id，第二次就什麼都不會跳
-        Assert.Equal(14, context.Items.Select(i => i.Id).Distinct().Count());
-        PluginContractChecks.CheckCalls(context);
+        Assert.Equal(14, first.Items.Concat(second.Items).Select(i => i.Id).Distinct().Count());
+        PluginContractChecks.CheckCalls(first);
+        PluginContractChecks.CheckCalls(second);
     }
 
     [Theory]
@@ -108,9 +109,21 @@ public class DemoPluginTests
     [InlineData("burst")]
     public async Task CatchUpFinished_IsCalled_EvenWithNothingMissed(string scenario)
     {
-        var context = await RunAsync(scenario);
+        var context = await RunAsync(scenario, context: new RecordingContext(Values(scenario), checkpoint: "3"));
 
         Assert.Equal(["LoadCheckpoint", "ReportConnected", "CatchUpFinished"], context.Calls.Take(3));
+    }
+
+    // 剛設定好就關機的話，重開之後才知道從哪裡開始補
+    [Theory]
+    [InlineData("normal", null)]
+    [InlineData("burst", null)]
+    [InlineData("normal", "看不懂")]
+    public async Task Position_IsSaved_OnTheFirstConnection(string scenario, string? checkpoint)
+    {
+        var context = await RunAsync(scenario, context: new RecordingContext(Values(scenario), checkpoint));
+
+        Assert.Equal(["LoadCheckpoint", "ReportConnected", "SaveCheckpoint 0", "CatchUpFinished"], context.Calls.Take(4));
     }
 
     [Theory]
@@ -119,7 +132,8 @@ public class DemoPluginTests
     [InlineData("catch-up")]
     public async Task Checkpoint_IsSavedAfterPublishing(string scenario)
     {
-        var context = await RunAsync(scenario, liveRounds: scenario == "burst" ? 0 : 1);
+        var context = await RunAsync(
+            scenario, liveRounds: scenario == "burst" ? 0 : 1, context: new RecordingContext(Values(scenario), checkpoint: "3"));
 
         var calls = Names(context).ToList();
         Assert.True(calls.LastIndexOf("Publish") < calls.LastIndexOf("SaveCheckpoint"));

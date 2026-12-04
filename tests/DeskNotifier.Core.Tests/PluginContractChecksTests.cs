@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using DeskKit.Forms;
 using DeskNotifier.PluginSdk;
 using DeskNotifier.PluginSdk.Testing;
@@ -59,6 +60,9 @@ public sealed class PluginContractChecksTests : IDisposable
     [InlineData("Id 有 65 個字")]
     [InlineData("欄位 Key 重複")]
     [InlineData("顯示條件指到不存在的欄位")]
+    [InlineData("顯示條件的值不是選項")]
+    [InlineData("顯示條件的值不是 true 或 false")]
+    [InlineData("建構式一定要參數")]
     [InlineData("代表色是名稱")]
     [InlineData("代表色只有 3 碼")]
     [InlineData("圖示是空的")]
@@ -68,7 +72,9 @@ public sealed class PluginContractChecksTests : IDisposable
     [InlineData("送了通知但沒有存 checkpoint")]
     [InlineData("沒有回報已連上")]
     [InlineData("沒有回報補漏完成")]
-    [InlineData("第二次連上沒有回報補漏完成")]
+    [InlineData("先回報補漏完成才回報已連上")]
+    [InlineData("第一次連上沒有存位置")]
+    [InlineData("一直呼叫，多到記不下來")]
     [InlineData("補漏完成之後又補了一則")]
     [InlineData("通知的 Id 是空的")]
     [InlineData("通知的 Id 重複")]
@@ -83,6 +89,7 @@ public sealed class PluginContractChecksTests : IDisposable
     [InlineData("取消時卡住")]
     [InlineData("自己結束")]
     [InlineData("還沒取消就丟例外")]
+    [InlineData("取消時說成斷線")]
     [InlineData("log 有密碼")]
     [InlineData("標題有密碼")]
     [InlineData("內文有密碼")]
@@ -97,6 +104,10 @@ public sealed class PluginContractChecksTests : IDisposable
     [InlineData("測試連線的例外有密碼")]
     [InlineData("載入選項的例外有密碼")]
     [InlineData("選項有密碼")]
+    [InlineData("一直呼叫，檢查不完有沒有密碼")]
+    [InlineData("選項清單是 null")]
+    [InlineData("選項裡有 null")]
+    [InlineData("選項沒有名稱")]
     public async Task ContractChecks_FindEachViolation(string violation)
     {
         var (check, rule) = Violations[violation];
@@ -183,7 +194,134 @@ public sealed class PluginContractChecksTests : IDisposable
         context.SaveCheckpoint("2");
 
         Assert.Equal("2", context.LoadCheckpoint());
+        Assert.Equal("2", context.Checkpoint);
         Assert.Equal(["LoadCheckpoint", "SaveCheckpoint 2", "LoadCheckpoint"], context.Calls);
+    }
+
+    [Fact]
+    public void RecordingContext_StopsRecording_After100000Calls()
+    {
+        var context = new RecordingContext(Values);
+
+        for (var i = 0; i < 100_001; i++) context.Log("又查了一次");
+
+        Assert.Equal(100_000, context.Calls.Count);
+    }
+
+    [Fact]
+    public async Task RecordingContext_GivesUpInTime_WhenTheCallsNeverStop()
+    {
+        var context = new RecordingContext(Values);
+        var watch = Stopwatch.StartNew();
+
+        // 每次問夠了沒有的時候都剛好又有新的呼叫。5 秒是給壞掉的版本停下來用的，不然會一直問下去
+        var error = await Assert.ThrowsAsync<TimeoutException>(() => context.WaitForAsync(
+            _ =>
+            {
+                context.Log("又查了一次");
+                return watch.Elapsed > TimeSpan.FromSeconds(5);
+            },
+            ShortLimit));
+
+        // 訊息只列最後幾個呼叫，不然有好幾 MB
+        Assert.True(error.Message.Length < 1_000, $"訊息有 {error.Message.Length} 個字");
+    }
+
+    [Fact]
+    public void ReportingTheConnectionTwice_IsAllowed()
+    {
+        var context = new RecordingContext(Values, checkpoint: "1");
+        context.ReportConnected();
+        context.CatchUpFinished();
+        context.ReportConnected();
+
+        PluginContractChecks.CheckCalls(context);
+    }
+
+    [Fact]
+    public async Task StopCheck_IsNotHeldUp_ByAPluginThatNeverStopsCalling()
+    {
+        RecordingContext? recording = null;
+        var calls = 0L;
+        var plugin = new FakePlugin
+        {
+            Run = (context, _) =>
+            {
+                recording = (RecordingContext)context;
+                while (!_release.IsSet)
+                {
+                    context.Log("又查了一次");
+                    Interlocked.Increment(ref calls);
+                }
+
+                return Task.CompletedTask;
+            },
+        };
+
+        await Assert.ThrowsAsync<PluginContractException>(() => CheckStopAsync(plugin).WaitAsync(Limit, TestContext.Current.CancellationToken));
+
+        // 插件還在背景跑，但是檢查已經放棄了，不能一直記下去
+        var (recorded, called) = (recording!.Calls.Count, Interlocked.Read(ref calls));
+        await Task.Delay(ShortLimit, TestContext.Current.CancellationToken);
+        Assert.True(Interlocked.Read(ref calls) > called);
+        Assert.Equal(recorded, recording.Calls.Count);
+    }
+
+    [Fact]
+    public async Task StopCheck_IgnoresCalls_ThatComeAfterItGaveUp()
+    {
+        // 只呼叫幾次，遠遠不到記不下來的數量
+        RecordingContext? recording = null;
+        var plugin = new FakePlugin
+        {
+            Run = async (context, _) =>
+            {
+                recording = (RecordingContext)context;
+                FakePlugin.Connect(context);
+                await new TaskCompletionSource().Task;
+            },
+        };
+        await Assert.ThrowsAsync<PluginContractException>(() => CheckStopAsync(plugin));
+        var recorded = recording!.Calls.Count;
+
+        recording.Log("太晚了");
+
+        Assert.Equal(recorded, recording.Calls.Count);
+    }
+
+    [Fact]
+    public async Task StopCheck_WaitsForTheCatchUp_AsLongAsItIsTold()
+    {
+        // 伺服器一直不回應，所以永遠補不完
+        var watch = Stopwatch.StartNew();
+        var stops = new FakePlugin { Run = (_, ct) => Task.Delay(Timeout.Infinite, ct) };
+        await PluginContractChecks.CheckStopsQuicklyAsync(stops, Values, Limit, patience: ShortLimit);
+
+        var ignores = new FakePlugin { Run = (_, _) => new TaskCompletionSource().Task };
+        await Assert.ThrowsAsync<PluginContractException>(() => PluginContractChecks.CheckStopsQuicklyAsync(ignores, Values, ShortLimit, patience: ShortLimit));
+
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), $"花了 {watch.Elapsed}");
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => PluginContractChecks.CheckStopsQuicklyAsync(stops, Values, Limit, patience: Timeout.InfiniteTimeSpan));
+    }
+
+    // 這些條件都可能成立，不能說是錯的
+    [Theory]
+    [InlineData("password")]
+    [InlineData("")] // 沒有必填，使用者可以選空的
+    public void Conditions_ThatCanBeTrue_AreAccepted(string value)
+    {
+        SettingField[] fields =
+        [
+            new("login", "登入方式", FieldKind.Choice) { Choices = [new("password", "帳號密碼")] },
+            new("account", "帳號", FieldKind.Text) { VisibleWhen = new("login", value) },
+            new("room", "聊天室", FieldKind.Choice) { LoadsChoices = true },
+            new("topic", "主題", FieldKind.Text) { VisibleWhen = new("room", "伺服器才知道有哪些") },
+            new("direct", "私訊", FieldKind.Toggle),
+            new("sound", "音效", FieldKind.Text) { VisibleWhen = new("direct", "true") },
+            new("silent", "靜音", FieldKind.Text) { VisibleWhen = new("direct", "false") },
+        ];
+
+        PluginContractChecks.CheckDescription(new FakePlugin { Fields = fields });
     }
 
     private static readonly Dictionary<string, (Func<PluginContractChecksTests, Task> Check, string Rule)> Violations = new()
@@ -201,6 +339,17 @@ public sealed class PluginContractChecksTests : IDisposable
         ["圖示超出 24x24"] = (Description(i => i with { Icon = "M0 0h512v512H0z" }), "24"),
         ["欄位 Key 重複"] = (Fields(new("server", "網址", FieldKind.Url), new("server", "伺服器", FieldKind.Text)), "server"),
         ["顯示條件指到不存在的欄位"] = (Fields(new SettingField("token", "Token", FieldKind.Secret) { VisibleWhen = new("login", "token") }), "login"),
+        ["顯示條件的值不是選項"] = (Fields(
+            new SettingField("login", "登入方式", FieldKind.Choice) { IsRequired = true, Default = "password", Choices = [new("password", "帳號密碼"), new("token", "Token")] },
+            new SettingField("token", "Token", FieldKind.Secret) { VisibleWhen = new("login", "Token") }), "「Token」"),
+        ["顯示條件的值不是 true 或 false"] = (Fields(
+            new SettingField("direct", "私訊", FieldKind.Toggle),
+            new SettingField("sound", "音效", FieldKind.Text) { VisibleWhen = new("direct", "True") }), "「True」"),
+        ["建構式一定要參數"] = (_ =>
+        {
+            PluginContractChecks.CheckDescription(new PluginWithAnOptionalArgument());
+            return Task.CompletedTask;
+        }, "建構式"),
 
         ["先存 checkpoint 再送通知"] = (Calls(c =>
         {
@@ -219,11 +368,25 @@ public sealed class PluginContractChecksTests : IDisposable
             return Task.CompletedTask;
         }), "ReportConnected"),
         ["沒有回報補漏完成"] = (Calls(_ => { }), "CatchUpFinished"),
-        ["第二次連上沒有回報補漏完成"] = (Calls(c =>
+        ["先回報補漏完成才回報已連上"] = (Run(CheckCallsAsync, (context, _) =>
+        {
+            context.CatchUpFinished();
+            context.ReportConnected();
+            return Task.CompletedTask;
+        }), "CatchUpFinished"),
+        ["第一次連上沒有存位置"] = (Run(CheckFirstCallsAsync, (context, _) =>
+        {
+            context.ReportConnected();
+            context.CatchUpFinished();
+            context.Publish(FakePlugin.Item("1"));
+            context.SaveCheckpoint("1");
+            return Task.CompletedTask;
+        }), "第一次"),
+        ["一直呼叫，多到記不下來"] = (Calls(c =>
         {
             c.CatchUpFinished();
-            c.ReportConnected();
-        }), "CatchUpFinished"),
+            for (var i = 0; i < 100_000; i++) c.Log("又查了一次");
+        }), "100,000"),
         ["補漏完成之後又補了一則"] = (Calls(c =>
         {
             c.CatchUpFinished();
@@ -284,6 +447,18 @@ public sealed class PluginContractChecksTests : IDisposable
             return Task.CompletedTask;
         }), "自己結束"),
         ["還沒取消就丟例外"] = (Run(CheckStopAsync, (_, _) => throw new PluginUnreachableException("連不到")), "例外"),
+        ["取消時說成斷線"] = (Run(CheckStopAsync, async (context, ct) =>
+        {
+            FakePlugin.Connect(context);
+            try
+            {
+                await Task.Delay(Timeout.Infinite, ct);
+            }
+            catch (Exception e)
+            {
+                throw new PluginUnreachableException("斷線了", e);
+            }
+        }), "PluginUnreachableException"),
 
         ["log 有密碼"] = (Leak(c => c.Log($"登入 {Secret}")), "Log"),
         ["標題有密碼"] = (LeakingItem(i => i with { Title = $"標題 {Secret}" }), "標題"),
@@ -304,6 +479,14 @@ public sealed class PluginContractChecksTests : IDisposable
         ["測試連線的例外有密碼"] = (_ => CheckSecretsAsync(new FakePlugin { Test = () => throw new PluginSignInException(Secret) }), "TestConnectionAsync"),
         ["載入選項的例外有密碼"] = (_ => CheckSecretsAsync(new FakePlugin { Load = () => throw new PluginSignInException(Secret) }), "LoadChoicesAsync"),
         ["選項有密碼"] = (_ => CheckSecretsAsync(new FakePlugin { Load = () => [new("a", Secret)] }), "LoadChoicesAsync"),
+        ["一直呼叫，檢查不完有沒有密碼"] = (Run(CheckSecretsAsync, async (context, ct) =>
+        {
+            await Task.Yield();
+            while (!ct.IsCancellationRequested) context.Log("又查了一次");
+        }), "100,000"),
+        ["選項清單是 null"] = (_ => CheckSecretsAsync(new FakePlugin { Load = () => null! }), "LoadChoicesAsync"),
+        ["選項裡有 null"] = (_ => CheckSecretsAsync(new FakePlugin { Load = () => [new("a", "聊天室 A"), null!] }), "LoadChoicesAsync"),
+        ["選項沒有名稱"] = (_ => CheckSecretsAsync(new FakePlugin { Load = () => [new("a", null!)] }), "LoadChoicesAsync"),
     };
 
     private static Func<PluginContractChecksTests, Task> Description(Func<PluginInfo, PluginInfo> change) => _ =>
@@ -346,9 +529,14 @@ public sealed class PluginContractChecksTests : IDisposable
     private static Func<PluginContractChecksTests, Task> LeakingItem(Func<NotificationItem, NotificationItem> change) =>
         Leak(c => c.Publish(change(FakePlugin.Item("1"))));
 
-    private static async Task CheckCallsAsync(FakePlugin plugin)
+    // 以前連上過
+    private static Task CheckCallsAsync(FakePlugin plugin) => CheckCallsAsync(plugin, checkpoint: "0");
+
+    private static Task CheckFirstCallsAsync(FakePlugin plugin) => CheckCallsAsync(plugin, checkpoint: null);
+
+    private static async Task CheckCallsAsync(FakePlugin plugin, string? checkpoint)
     {
-        var context = new RecordingContext(Values);
+        var context = new RecordingContext(Values, checkpoint);
         await plugin.RunAsync(context, CancellationToken.None);
         PluginContractChecks.CheckCalls(context);
     }
@@ -369,7 +557,7 @@ public sealed class PluginContractChecksTests : IDisposable
     }
 
     // 完全遵守約定的插件，測試再改壞一個地方
-    private sealed class FakePlugin : INotifierPlugin
+    private class FakePlugin : INotifierPlugin
     {
         public static readonly PluginInfo GoodInfo = new(
             "fake", "假插件", "測試用", new Version(1, 0), new Version(0, 1), "M4 4h16v16H4z", "#336699");
@@ -415,5 +603,13 @@ public sealed class PluginContractChecksTests : IDisposable
 
         public static NotificationItem Item(string id) =>
             new(id, "標題", "內文", DateTimeOffset.UnixEpoch, new Uri("https://example.com/"), new NotificationKind("封", "新信"), IsCatchUp: false);
+    }
+
+    // 參數有預設值，所以寫 new() 沒有問題，但是主程式建立不了
+    private sealed class PluginWithAnOptionalArgument : FakePlugin
+    {
+        public PluginWithAnOptionalArgument(TimeProvider? time = null) => Time = time;
+
+        public TimeProvider? Time { get; }
     }
 }

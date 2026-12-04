@@ -14,7 +14,7 @@ namespace DeskNotifier.PluginSdk;
 /// <para>
 /// 所有成員都可能從任何執行緒呼叫，也可能同時呼叫。使用者可以在 <see cref="RunAsync"/> 執行時按「測試連線」。
 /// <see cref="RunAsync"/> 自己也可能同時有好幾個，例如上一個停不下來被放棄，或以後一個插件可以連兩台伺服器。
-/// 所以每次執行的狀態要放在區域變數，不要放在插件物件的欄位。
+/// 所以每次執行的狀態要放在區域變數，不要放在插件物件的欄位。<c>HttpClient</c> 預設會記住的 cookie 也算，不關掉的話，兩個帳號會用到同一份登入狀態。
 /// </para>
 /// <para>
 /// 插件給的文字，包含標題、名稱、選項和例外訊息，主程式都當成陌生人寫的，顯示前會拿掉控制字元和看不見的字元，太長就截斷。
@@ -42,6 +42,15 @@ public interface INotifierPlugin
     /// 密碼和 token 一定要用 <see cref="FieldKind.Secret"/>，其他種類的內容會寫進設定檔和匯出檔。
     /// 帳號要標 <see cref="SettingField.IsIdentity"/>：換了帳號，主程式才會忘掉舊密碼，匯出設定時也才拿得掉。
     /// </para>
+    /// <para>
+    /// <b>收到密碼或 token 的每一台伺服器，都要是 <see cref="FieldKind.Url"/> 欄位，不能用文字欄位。</b>
+    /// 主程式把密碼綁在看得到的網址欄位（主機和 port）和帳號欄位上，其中一個變了就不會再拿出舊密碼。
+    /// 用文字欄位填主機的話，別人改過的設定檔可以換掉主機，使用者匯入之後，舊密碼就會送到別人的伺服器。
+    /// 不是 HTTP 的服務也一樣，請使用者填 <c>https://mail.example.com</c> 或 <c>https://imap.example.com:993</c>，
+    /// 插件只用 <see cref="FieldValues.Url"/> 的 <see cref="Uri.Host"/> 和 <see cref="Uri.Port"/>。
+    /// 使用者沒有寫 port 的時候 <see cref="Uri.IsDefaultPort"/> 是 true，要改用服務自己的 port，例如 IMAP 的 993。
+    /// 位址固定寫在程式裡的服務，不需要這種欄位。
+    /// </para>
     /// </remarks>
     IReadOnlyList<SettingField> Fields { get; }
 
@@ -67,7 +76,8 @@ public interface INotifierPlugin
     /// <param name="values">畫面上的內容，可能還沒存，也可能還沒填完。</param>
     /// <param name="ct">使用者關掉畫面或時間到時取消。</param>
     /// <returns>
-    /// 選項，順序就是畫面上的順序，最多 10,000 個。使用者選的 <see cref="FieldChoice.Value"/> 和
+    /// 選項，順序就是畫面上的順序，最多 10,000 個。沒有選項就回傳空的清單，清單、選項和選項的內容都不能是 null。
+    /// 使用者選的 <see cref="FieldChoice.Value"/> 和
     /// <see cref="FieldChoice.Label"/> 都會存進設定檔，所以不能有密碼。
     /// </returns>
     /// <exception cref="PluginUnreachableException">連不到。主程式把原因顯示給使用者。</exception>
@@ -83,6 +93,10 @@ public interface INotifierPlugin
     /// <item>
     /// 用 <see cref="IPluginContext.LoadCheckpoint"/> 找出上次看到哪裡，把之後漏掉的送出去，<see cref="NotificationItem.IsCatchUp"/> 填 true。
     /// 第一次沒有 checkpoint，從現在開始算，舊的內容不要送。
+    /// </item>
+    /// <item>
+    /// 用 <see cref="IPluginContext.SaveCheckpoint"/> 記住看到哪裡。第一次沒有 checkpoint 時，沒有送任何東西也要存現在的位置。
+    /// 不存的話，早上設定好、中午關機，關機期間的訊息就永遠不會通知，因為重開之後又是從那時候開始算。
     /// </item>
     /// <item>呼叫 <see cref="IPluginContext.CatchUpFinished"/>，沒有漏掉的也要。主程式等到這裡，才知道總共漏了幾則。</item>
     /// <item>之後有新內容就送出去，<see cref="NotificationItem.IsCatchUp"/> 填 false。</item>
@@ -100,9 +114,12 @@ public interface INotifierPlugin
     /// </param>
     /// <returns>停止後完成的 task。還沒取消就正常結束，算插件壞了。</returns>
     /// <exception cref="PluginUnreachableException">
-    /// 連不到或斷線。主程式顯示原因並自動重試，從 5 秒開始，越等越久，最長 5 分鐘，不限次數。
+    /// 連不到、斷線，或執行到一半登入過期。主程式顯示原因並自動重試，從 5 秒開始，越等越久，最長 5 分鐘，不限次數。
+    /// 重試就是再呼叫一次這個方法，所以會重新登入。
     /// </exception>
-    /// <exception cref="PluginSignInException">登入失敗。主程式顯示原因，不會自動重試，因為一直試可能讓帳號被鎖住。</exception>
+    /// <exception cref="PluginSignInException">
+    /// 用使用者填的帳號密碼或 token 登入時，服務說不對。主程式顯示原因，不會自動重試，因為一直試可能讓帳號被鎖住。
+    /// </exception>
     /// <exception cref="Exception">其他例外都算插件壞了。內容寫進 log，再重試。連續 5 次就停止，等使用者處理。</exception>
     Task RunAsync(IPluginContext context, CancellationToken ct);
 }
