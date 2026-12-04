@@ -14,6 +14,9 @@ public sealed class PluginManagerTests : IAsyncDisposable
     // 只有測試失敗時才會等這麼久
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
 
+    // 改變文字方向的字元，可以讓 photo‮gpj.exe 看起來像 photoexe.jpg
+    private const string Bidi = "‮";
+
     private static readonly SettingField[] NoteFields = [new("note", "備註", FieldKind.Text)];
 
     private readonly DirectoryInfo _data = Directory.CreateTempSubdirectory("desk-notifier-");
@@ -69,6 +72,7 @@ public sealed class PluginManagerTests : IAsyncDisposable
         Assert.Empty(manager.Broken);
         Assert.Equal("demo", demo.ConnectionId);
         Assert.Equal("示範插件", demo.Plugin.Info.Name);
+        Assert.Equal("示範插件", demo.Info.Name);
         Assert.NotEqual(typeof(Samples.DemoPlugin), demo.Plugin.GetType());
         Assert.Equal(new PluginState(PluginCondition.Disabled), demo.State);
 
@@ -404,6 +408,170 @@ public sealed class PluginManagerTests : IAsyncDisposable
         Assert.Equal("等太久沒有回應", await testing.WaitAsync(Patience, TestToken));
     }
 
+    // 例如插件用了同步的 HttpClient.Send。設定畫面在畫面執行緒上呼叫，卡住的話整個視窗都不會動
+    [Theory]
+    [InlineData("test")]
+    [InlineData("choices")]
+    public async Task PluginThatBlocks_EndsAfter30Seconds_WithoutBlockingTheCaller(string call)
+    {
+        var released = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var called = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void Block()
+        {
+            called.TrySetResult();
+            released.Task.Wait(TimeSpan.FromSeconds(10));
+        }
+
+        var plugin = new FakePlugin
+        {
+            Info = Info("blocks"),
+            Fields = [new("room", "聊天室", FieldKind.Choice) { LoadsChoices = true }],
+            Test = (_, _) =>
+            {
+                Block();
+                return Task.CompletedTask;
+            },
+            Choices = (_, _, _) =>
+            {
+                Block();
+                return Task.FromResult<IReadOnlyList<FieldChoice>>([]);
+            },
+        };
+        var folder = new PluginFolder();
+        folder.Add("Blocks", () => plugin);
+        var manager = Create();
+        manager.LoadAll(folder.Path);
+
+        var noValues = new Dictionary<string, string>();
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var calling = call == "test"
+            ? manager.TestAsync("blocks", noValues, noValues, TestToken)
+            : ProblemOf(manager.LoadChoicesAsync("blocks", "room", noValues, noValues, TestToken));
+        var returnedAfter = watch.Elapsed;
+        try
+        {
+            Assert.True(returnedAfter < TimeSpan.FromSeconds(5), $"呼叫的執行緒被插件卡住 {returnedAfter}。");
+            await called.Task.WaitAsync(Patience, TestToken);
+            _time.Advance(TimeSpan.FromSeconds(29));
+            await Task.Delay(TimeSpan.FromMilliseconds(100), TestToken);
+            Assert.False(calling.IsCompleted);
+            _time.Advance(TimeSpan.FromSeconds(1));
+
+            Assert.Equal("等太久沒有回應", await calling.WaitAsync(Patience, TestToken));
+        }
+        finally
+        {
+            released.TrySetResult();
+        }
+    }
+
+    [Fact]
+    public async Task TextsFromAPlugin_AreCleaned()
+    {
+        var plugin = new FakePlugin
+        {
+            Info = Info("tricky", name: $"假{Bidi}插件\n") with { Description = $"說{Bidi}明\r\n第二行" },
+            Fields =
+            [
+                new("note", $"備{Bidi}註\n", FieldKind.Text) { Help = $"說\u0007明{Bidi}" },
+                new("color", "顏色", FieldKind.Choice) { Choices = [new("red", $"紅{Bidi}色\t")] },
+                new("room", "聊天室", FieldKind.Choice) { LoadsChoices = true },
+            ],
+            Test = (_, _) => throw new PluginSignInException($"帳號{Bidi}錯誤\n請重試"),
+        };
+        var folder = new PluginFolder();
+        folder.Add("Tricky", () => plugin);
+        var manager = Create();
+        manager.LoadAll(folder.Path);
+        var entry = Assert.Single(manager.Plugins);
+        var values = new Dictionary<string, string> { ["note"] = "x", ["color"] = "red", ["room"] = "r1" };
+
+        Assert.Equal("假插件", entry.Info.Name);
+        Assert.Equal("說明 第二行", entry.Info.Description);
+        Assert.Equal("tricky", entry.Info.Id);
+        Assert.Equal(["備註", "顏色", "聊天室"], entry.Fields.Select(f => f.Label));
+        Assert.Equal("說明", entry.Fields[0].Help);
+        Assert.Equal([new FieldChoice("red", "紅色")], entry.Fields[1].Choices);
+
+        Assert.Equal("帳號錯誤 請重試", await manager.TestAsync("tricky", values, Password("pw"), TestToken));
+
+        plugin.Choices = (_, _, _) => throw new PluginUnreachableException($"連{Bidi}不到\n伺服器");
+        var failed = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => manager.LoadChoicesAsync("tricky", "room", values, Password("pw"), TestToken));
+        Assert.Equal("連不到 伺服器", failed.Message);
+
+        plugin.Choices = (_, _, _) => Task.FromResult<IReadOnlyList<FieldChoice>>([new("r1", $"大{Bidi}廳\n")]);
+        var loaded = await manager.LoadChoicesAsync("tricky", "room", values, Password("pw"), TestToken);
+        Assert.Equal([new FieldChoice("r1", "大廳")], loaded);
+
+        Assert.Empty(await manager.SaveAsync("tricky", values, Password("pw")));
+        Assert.Equal([new FieldChoice("r1", "大廳")], _settings.Current.Connections.Single().KnownChoices["room"]);
+    }
+
+    // 設定檔可能被手改或被匯入的檔案換掉
+    [Fact]
+    public async Task NamesOfChosenOptions_FromTheSettingsFile_AreCleaned()
+    {
+        var stored = new ConnectionSettings("tricky", "tricky", false, new Dictionary<string, string> { ["room"] = "r9" })
+        {
+            KnownChoices = new Dictionary<string, IReadOnlyList<FieldChoice>> { ["room"] = [new("r9", $"假{Bidi}名\n")] },
+        };
+        _settings.Update(s => s with { Connections = [stored] });
+        var folder = new PluginFolder();
+        folder.Add("Tricky", () => new FakePlugin { Info = Info("tricky"), Fields = [new("room", "聊天室", FieldKind.Choice) { LoadsChoices = true }] });
+        var manager = Create();
+        manager.LoadAll(folder.Path);
+
+        Assert.Equal([new FieldChoice("r9", "假名")], Assert.Single(manager.Plugins).Fields.Single().Choices);
+
+        Assert.Empty(await manager.SaveAsync("tricky", new Dictionary<string, string> { ["room"] = "r9" }, new Dictionary<string, string>()));
+        Assert.Equal([new FieldChoice("r9", "假名")], _settings.Current.Connections.Single().KnownChoices["room"]);
+    }
+
+    [Fact]
+    public void ReasonsForBrokenPlugins_AreCleaned()
+    {
+        var folder = new PluginFolder();
+        folder.Add("BadId", () => new FakePlugin { Info = Info($"x{Bidi}\nid") });
+        folder.Add("Constructor", () => throw new InvalidOperationException($"建構{Bidi}失敗\n第二行"));
+        var odd = Directory.CreateDirectory(Path.Combine(folder.Path, $"怪{Bidi}名"));
+        File.WriteAllText(Path.Combine(odd.FullName, $"怪{Bidi}名.dll"), "這不是 DLL");
+
+        var manager = Create();
+        manager.LoadAll(folder.Path);
+
+        Assert.Equal(["BadId", "Constructor", "怪名"], manager.Broken.Select(b => b.FolderName).Order(StringComparer.Ordinal));
+        Assert.Contains("「x id」", Problem(manager, "BadId"));
+        Assert.Contains("建構失敗 第二行", Problem(manager, "Constructor"));
+        Assert.All(manager.Broken, b => Assert.DoesNotMatch(@"[\p{Cc}‪-‮⁦-⁩]", b.FolderName + b.Problem));
+    }
+
+    // 寫成 null 的話，JsonStore 會把設定檔當成壞掉。整個欄位不見才會讀成 null
+    [Fact]
+    public async Task ConnectionWithoutValues_InTheSettingsFile_UsesTheDefaults()
+    {
+        _settings.Update(s => s with { Connections = [new("demo", "demo", true, new Dictionary<string, string>())] });
+        var file = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(SettingsPath))!.AsObject();
+        var connection = Property(file, "Connections").AsArray().Single()!.AsObject();
+        connection.Remove(Name(connection, "Values"));
+        File.WriteAllText(SettingsPath, file.ToJsonString());
+        _settings = OpenSettings();
+        Assert.Null(_settings.Current.Connections.Single().Values);
+
+        var manager = LoadDemo();
+        manager.StartEnabled();
+
+        Assert.Equal("https://demo.example.com", Demo(manager).Values["server"]);
+        Assert.Equal(new PluginState(PluginCondition.Stopped, "設定還沒填好"), Demo(manager).State);
+        Assert.Empty(await manager.SaveAsync("demo", DemoValues(), Password("s3cret-pw")));
+        Assert.Equal("ming", _settings.Current.Connections.Single().Values["account"]);
+
+        static string Name(System.Text.Json.Nodes.JsonObject json, string name) =>
+            json.Select(p => p.Key).Single(key => key.Equals(name, StringComparison.OrdinalIgnoreCase));
+
+        static System.Text.Json.Nodes.JsonNode Property(System.Text.Json.Nodes.JsonObject json, string name) => json[Name(json, name)]!;
+    }
+
     [Fact]
     public async Task UnsavedServer_NeverGetsTheOldPassword()
     {
@@ -567,6 +735,19 @@ public sealed class PluginManagerTests : IAsyncDisposable
     private static string? DemoSecretName(PluginManager manager, IReadOnlyDictionary<string, string> values) =>
         SecretNames.ForConnection("demo", "password", Demo(manager).Plugin.Fields, values);
 
+    private static async Task<string?> ProblemOf(Task<IReadOnlyList<FieldChoice>> loading)
+    {
+        try
+        {
+            await loading;
+            return null;
+        }
+        catch (InvalidOperationException ex)
+        {
+            return ex.Message;
+        }
+    }
+
     private static string Problem(PluginManager manager, string folderName) => manager.Broken.Single(b => b.FolderName == folderName).Problem;
 
     private static async Task WaitUntilAsync(Func<bool> condition)
@@ -598,12 +779,13 @@ public sealed class PluginManagerTests : IAsyncDisposable
 
     private JsonStore<AppSettings> OpenSettings() => new(SettingsPath, AppSettings.Default);
 
-    // 插件可能正在換掉檔案，這時候讀不到
+    // 插件可能正在換掉檔案，這時候讀不到。開檔時允許別人換掉，插件才不會因為測試在讀而存不進去
     private string? DemoCheckpointText()
     {
         try
         {
-            return File.ReadAllText(DemoCheckpoint);
+            using var reader = new StreamReader(new FileStream(DemoCheckpoint, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+            return reader.ReadToEnd();
         }
         catch (IOException)
         {

@@ -51,8 +51,12 @@ public sealed class PluginEntry
     /// <summary>存好的設定，不含密碼。沒有設定過的用欄位的 <see cref="SettingField.Default"/>。</summary>
     public IReadOnlyDictionary<string, string> Values => _saved.Values;
 
-    /// <summary>載入時讀的介紹，之後不再讀插件的。</summary>
-    internal PluginInfo Info { get; }
+    /// <summary>
+    /// 插件的介紹，畫面要顯示名稱時用這一份，不要讀 <see cref="Plugin"/> 的。載入時讀一次，之後不再執行插件的程式。
+    /// <see cref="PluginInfo.Name"/> 和 <see cref="PluginInfo.Description"/> 整理過，可以直接顯示。名稱整理完是空的話，用識別碼代替。
+    /// <see cref="PluginInfo.Icon"/> 和 <see cref="PluginInfo.AccentColor"/> 是要解讀的值，維持插件給的樣子，讀不懂時用一般的圖示和顏色。
+    /// </summary>
+    public PluginInfo Info { get; }
 
     /// <summary>插件給的欄位，沒有整理過。算密碼的名稱和檢查表單都用這一份。</summary>
     internal IReadOnlyList<SettingField> PluginFields { get; }
@@ -114,8 +118,9 @@ public sealed class PluginEntry
     /// <summary>換成存在設定檔裡的這組連線，null 代表還沒存過。</summary>
     internal void Apply(ConnectionSettings? connection)
     {
+        // 設定檔裡的連線少了 Values 時，JsonStore 讀出來是 null
         var values = PluginFields.Where(f => f.Kind != FieldKind.Secret)
-            .ToDictionary(f => f.Key, f => connection?.Values.GetValueOrDefault(f.Key) ?? f.Default);
+            .ToDictionary(f => f.Key, f => connection?.Values?.GetValueOrDefault(f.Key) ?? f.Default);
         var fields = PluginFields.Select(f => ForDisplay(f, connection?.KnownChoices.GetValueOrDefault(f.Key) ?? [])).ToList();
         _saved = new Saved(connection, values, fields);
     }

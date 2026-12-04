@@ -21,7 +21,8 @@ internal static class PluginCall
         using var both = CancellationTokenSource.CreateLinkedTokenSource(cancelled, timeout.Token);
         try
         {
-            var task = call(both.Token) ?? throw new InvalidOperationException("插件回傳的 Task 是 null。");
+            // 插件在第一個 await 之前就同步卡住的話，直接呼叫會連 WaitAsync 都走不到，呼叫的畫面執行緒也跟著卡住
+            var task = Task.Run(() => call(both.Token) ?? throw new InvalidOperationException("插件回傳的 Task 是 null。"), CancellationToken.None);
             IgnoreLateError(task);
 
             // 時間到就不等了，插件不理會取消也一樣

@@ -544,7 +544,7 @@ public sealed class PluginManager : IAsyncDisposable
         }
     }
 
-    // 只存現在選的。名稱從最近一次載入的清單找，沒有的話用以前存的
+    // 只存現在選的。名稱從最近一次載入的清單找，沒有的話用畫面上已經有的。兩邊都整理過，設定檔被改過也不會原樣存回去
     private Dictionary<string, IReadOnlyList<FieldChoice>> KnownChoices(PluginEntry entry, IReadOnlyDictionary<string, string> values)
     {
         var known = new Dictionary<string, IReadOnlyList<FieldChoice>>();
@@ -552,10 +552,10 @@ public sealed class PluginManager : IAsyncDisposable
         {
             IReadOnlyList<FieldChoice> loaded;
             lock (_choicesGate) loaded = _loadedChoices.GetValueOrDefault((entry.ConnectionId, field.Key)) ?? [];
-            var saved = entry.Connection?.KnownChoices.GetValueOrDefault(field.Key) ?? [];
+            var shown = entry.Fields.Single(f => f.Key == field.Key).Choices;
 
             var names = Selected(field, values)
-                .Select(value => loaded.FirstOrDefault(c => c.Value == value) ?? saved.FirstOrDefault(c => c?.Value == value))
+                .Select(value => loaded.FirstOrDefault(c => c.Value == value) ?? shown.FirstOrDefault(c => c.Value == value))
                 .OfType<FieldChoice>()
                 .ToList();
             if (names.Count > 0) known[field.Key] = names;

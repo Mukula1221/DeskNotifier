@@ -8,7 +8,10 @@ using DeskNotifier.PluginSdk;
 
 namespace DeskNotifier.Core.Plugins;
 
-/// <summary>載入好、檢查過的插件。<see cref="Info"/> 和 <see cref="Fields"/> 是載入時讀的那一份，之後不再讀插件的。</summary>
+/// <summary>
+/// 載入好、檢查過的插件。<see cref="Info"/> 和 <see cref="Fields"/> 是載入時讀的那一份，之後不再讀插件的。
+/// 檢查通過的 <see cref="Info"/> 名稱和說明整理過。
+/// </summary>
 internal sealed record InspectedPlugin(INotifierPlugin Plugin, PluginInfo Info, IReadOnlyList<SettingField> Fields);
 
 /// <summary>檢查 <see cref="PluginLoader{T}"/> 載入的插件能不能用，不能用的寫出給使用者看的原因。</summary>
@@ -17,6 +20,10 @@ internal static partial class PluginInspection
     private const string LogSource = "插件管理";
     private const int MaxNameLength = 100;
     private const int MaxProblemLength = 500;
+
+    // 和通知上的插件名稱一樣長
+    private const int MaxPluginNameLength = 50;
+    private const int MaxDescriptionLength = 300;
 
     /// <summary>依載入的順序檢查，識別碼一樣的留第一個。</summary>
     public static (List<InspectedPlugin> Usable, List<BrokenPlugin> Broken) Inspect(
@@ -50,7 +57,7 @@ internal static partial class PluginInspection
             }
 
             if (FindProblem(inspected, host, usable) is { } problem) broken.Add(new(folder, Problem(problem)));
-            else usable.Add(inspected);
+            else usable.Add(inspected with { Info = ForDisplay(inspected.Info) });
         }
 
         return (usable, broken);
@@ -104,6 +111,13 @@ internal static partial class PluginInspection
     };
 
     private static string Problem(string text) => DisplayText.Clean(text, MaxProblemLength);
+
+    // Icon 和 AccentColor 是要解讀的值，整理會改掉內容，所以不動
+    private static PluginInfo ForDisplay(PluginInfo info) => info with
+    {
+        Name = DisplayText.Clean(info.Name ?? "", MaxPluginNameLength) is { Length: > 0 } name ? name : info.Id,
+        Description = DisplayText.Clean(info.Description ?? "", MaxDescriptionLength),
+    };
 
     // 1.0 和 1.0.0.0 要算一樣
     private static Version Full(Version version) =>
