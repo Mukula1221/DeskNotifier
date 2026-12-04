@@ -572,6 +572,42 @@ public sealed class NotificationCenterTests : IDisposable
         Assert.Equal("你不在時有 5 封新信", Assert.Single(_toasts.Visible).Body);
     }
 
+    // 規格寫的是從第一個插件恢復開始等，不是從第一個補完的開始
+    [Fact]
+    public void CatchUp_30Seconds_CountFromTheFirstMissedItem()
+    {
+        StartCatchUp(MailPlugin, ChatPlugin);
+        Publish(MailPlugin, count: 2, isCatchUp: true);
+        Advance(20);
+        Publish(MailPlugin, count: 1, isCatchUp: true);
+        _center.CatchUpFinished("mail");
+
+        Advance(9);
+        Assert.Empty(_toasts.Visible);
+        Advance(1);
+        Assert.Equal("你不在時有 3 封新信", Assert.Single(_toasts.Visible).Body);
+    }
+
+    // 信箱補到一半就斷線，可能很久才會再連上，已經送來的不能一直不跳
+    [Fact]
+    public void CatchUp_ThatStopsHalfway_ShowsWhatArrived_After30Seconds()
+    {
+        StartCatchUp(MailPlugin, ChatPlugin);
+        Publish(MailPlugin, count: 3, isCatchUp: true);
+
+        Advance(29);
+        Assert.Empty(_toasts.Visible);
+        Advance(1);
+        Assert.Equal(new Toast("catch-up", "Desk Notifier", "你不在時有 3 封新信"), Assert.Single(_toasts.Visible));
+
+        // 重新連上之後沒有新的，不用再跳
+        StartCatchUp(MailPlugin);
+        _center.CatchUpFinished("mail");
+        _center.CatchUpFinished("chat");
+        Advance(60);
+        Assert.Equal(1, _toasts.ShownCount);
+    }
+
     // 又斷線又連上的連線，不能讓等待一直重新開始
     [Fact]
     public void CatchUp_FinishingAgain_DoesNotRestartThe30Seconds()
@@ -803,7 +839,7 @@ public sealed class NotificationCenterTests : IDisposable
         Advance(35);
         Assert.Equal(1, _toasts.ShownCount);
 
-        // 30 秒從這一次的第一個完成開始算
+        // 30 秒從這一次第一則漏掉的送來開始算
         Publish(ChatPlugin, count: 2, isCatchUp: true);
         _center.CatchUpFinished("chat");
         Advance(29);
@@ -1162,7 +1198,7 @@ public sealed class NotificationCenterTests : IDisposable
         Publish(MailPlugin, count: 3, isCatchUp: true);
         _center.CatchUpStarted("chat", ChatPlugin);
         _center.ForgetConnection("chat");
-        Advance(60);
+        Advance(29);
         Assert.Equal(1, _toasts.ShownCount);
         _center.CatchUpFinished("mail");
         Assert.Equal("你不在時有 3 封新信", Assert.Single(_toasts.Visible).Body);
@@ -1458,8 +1494,10 @@ public sealed class NotificationCenterTests : IDisposable
     }
 
     [Fact]
-    public void ThrowingHandler_DoesNotStopTheRest()
+    public void ThrowingHandler_IsReported_AndDoesNotStopTheRest()
     {
+        var errors = new List<Exception>();
+        _center.Failed += errors.Add;
         var other = 0;
         var isBroken = true;
         _center.Changed += () =>
@@ -1468,31 +1506,52 @@ public sealed class NotificationCenterTests : IDisposable
         };
         _center.Changed += () => other++;
 
-        Assert.Equal("broken handler", Assert.Throws<InvalidOperationException>(() => PublishMail(1)).Message);
+        PublishMail(1);
+        Assert.Equal("broken handler", Assert.Single(errors).Message);
         Assert.Equal((1, 1), (_changes, other));
         Assert.Equal(["item|mail|1"], VisibleIds);
         Assert.Equal(["mail 1"], UnseenIds);
 
         // 點了也一樣：開得了，也從清單拿掉
-        Assert.Throws<InvalidOperationException>(() => _toasts.Click("item|mail|1"));
+        _toasts.Click("item|mail|1");
+        Assert.Equal(2, errors.Count);
         Assert.Single(_opened);
         Assert.Empty(_center.Unseen);
 
         isBroken = false;
         PublishMail(2);
-        Assert.Equal(3, other);
+        Assert.Equal((3, 2), (other, errors.Count));
+    }
+
+    // 點擊是在畫面執行緒上觸發，例外丟出去的話程式會結束
+    [Fact]
+    public void ThrowingClickHandlers_AreReported()
+    {
+        var errors = new List<Exception>();
+        _center.Failed += errors.Add;
+        _center.OpenRequested += _ => throw new InvalidOperationException("open");
+        _center.ListRequested += () => throw new InvalidOperationException("list");
+        PublishMail(1);
+
+        _toasts.Click("item|mail|1");
+        _toasts.Click("nonsense");
+
+        Assert.Equal(["open", "list"], errors.Select(e => e.Message));
+        Assert.Equal(["https://mail.example.com/1"], _opened);
+        Assert.Equal(1, _listRequests);
     }
 
     [Fact]
-    public void ThrowingToastService_DoesNotStopTheRest()
+    public void ThrowingToastService_IsReported_AndDoesNotStopTheRest()
     {
+        var errors = new List<Exception>();
+        _center.Failed += errors.Add;
         PublishMail(1, 2, 3);
         _toasts.BeforeCall = call => throw new InvalidOperationException(call);
 
         // 收回三則，再跳出合併的一則，四個都失敗
-        var error = Assert.Throws<AggregateException>(() => PublishMail(4));
-        Assert.Equal(
-            ["withdraw item|mail|1", "withdraw item|mail|2", "withdraw item|mail|3", "show burst|mail"], error.InnerExceptions.Select(e => e.Message));
+        PublishMail(4);
+        Assert.Equal(["withdraw item|mail|1", "withdraw item|mail|2", "withdraw item|mail|3", "show burst|mail"], errors.Select(e => e.Message));
         Assert.Equal(4, _center.Unseen.Count);
         Assert.Equal(4, _changes);
 
@@ -1501,17 +1560,72 @@ public sealed class NotificationCenterTests : IDisposable
         Assert.Equal("有 5 則新通知", _toasts.Visible[^1].Body);
     }
 
-    // 沒有人在呼叫的時候，例外從 timer 丟出去
+    // 等待結束時是 timer 在執行，沒有呼叫的人可以接住例外
     [Fact]
-    public void HandlerThatThrowsAfterTheHold_IsNotSwallowed()
+    public void FailuresWhenAWaitEnds_AreReported()
     {
+        var errors = new List<Exception>();
+        _center.Failed += errors.Add;
         _center.Publish("chat", ChatPlugin, Chat(1) with { HoldFor = TimeSpan.FromSeconds(3) });
+        StartCatchUp(MailPlugin, WikiPlugin);
+        Publish(MailPlugin, count: 2, isCatchUp: true);
+        _center.CatchUpFinished("mail");
+        _center.Changed += () => throw new InvalidOperationException("broken handler");
+        _toasts.BeforeCall = call =>
+        {
+            if (call == "show catch-up") throw new InvalidOperationException("broken toast");
+        };
+
+        Advance(3);
+        Assert.Equal(["broken handler"], errors.Select(e => e.Message));
+        Assert.Equal(["item|chat|1"], VisibleIds);
+        Assert.Equal(3, _center.Unseen.Count);
+
+        Advance(27);
+        Assert.Equal(["broken handler", "broken toast"], errors.Select(e => e.Message));
+    }
+
+    // 沒有人訂閱 Failed 的話寫到 Trace。Trace 是共用的，這裡只檢查例外沒有丟出去
+    [Fact]
+    public void ThrowingHandler_WithoutAFailedHandler_DoesNotThrow()
+    {
         _center.Changed += () => throw new InvalidOperationException("broken handler");
 
-        Assert.Throws<InvalidOperationException>(() => Advance(3));
+        PublishMail(1);
+        _center.Publish("chat", ChatPlugin, Chat(2) with { HoldFor = TimeSpan.FromSeconds(3) });
+        Advance(3);
 
-        Assert.Single(_toasts.Visible);
-        Assert.Single(_center.Unseen);
+        Assert.Equal(["item|mail|1", "item|chat|2"], VisibleIds);
+    }
+
+    // Failed 的 handler 丟的例外不能再交給 Failed，不然會一直繞下去
+    [Fact]
+    public void ThrowingFailedHandler_IsNotReportedAgain_AndDoesNotStopTheRest()
+    {
+        var errors = new List<Exception>();
+        _center.Failed += _ => throw new InvalidOperationException("broken failed handler");
+        _center.Failed += errors.Add;
+        _center.Changed += () => throw new InvalidOperationException("broken handler");
+
+        PublishMail(1);
+        _center.Publish("chat", ChatPlugin, Chat(2) with { HoldFor = TimeSpan.FromSeconds(3) });
+        Advance(3);
+        PublishMail(3);
+
+        Assert.Equal(["broken handler", "broken handler", "broken handler"], errors.Select(e => e.Message));
+        Assert.Equal(["item|mail|1", "item|chat|2", "item|mail|3"], VisibleIds);
+    }
+
+    // 收到 Failed 的人可能會跳一則狀態通知，告訴使用者出了問題
+    [Fact]
+    public void FailedHandler_CanCallBack()
+    {
+        _center.Failed += _ => _center.ShowStatus("error", "Desk Notifier 出了問題", "詳細內容在 log");
+        _center.Changed += () => throw new InvalidOperationException("broken handler");
+
+        PublishMail(1);
+
+        Assert.Equal(["show item|mail|1", "show status|error"], _toasts.Calls);
     }
 
     // SaveFailed 的 handler 不應該丟例外，但是丟了也不能少跳一則

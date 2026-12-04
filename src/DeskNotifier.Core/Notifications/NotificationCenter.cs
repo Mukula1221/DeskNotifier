@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using DeskKit.Core.Text;
@@ -14,7 +15,7 @@ namespace DeskNotifier.Core.Notifications;
 /// <list type="bullet">
 /// <item>剛發生的馬上跳。有 <see cref="NotificationItem.HoldFor"/> 的先等，等的時候讀過就不跳，也不進清單。</item>
 /// <item>同一組連線 10 秒內超過 3 則，收回前面的，換成一則「有 5 則新通知」。之後每來一則就更新，直到 10 秒沒有新的。數字只算還沒看的。</item>
-/// <item>漏掉的（<see cref="NotificationItem.IsCatchUp"/>）馬上進清單，等正在補的連線都補完，或等滿 30 秒，再合併成一則。只漏掉一則就直接跳那一則。</item>
+/// <item>漏掉的（<see cref="NotificationItem.IsCatchUp"/>）馬上進清單，等正在補的連線都補完，或從第一則送來等滿 30 秒，再合併成一則。只漏掉一則就直接跳那一則。</item>
 /// <item>看過或讀過的，通知一起收回。合併的通知要裡面每一則都看過才收回，在那之前不改數字，因為改一次就會再跳一次。</item>
 /// </list>
 /// <para>
@@ -27,9 +28,10 @@ namespace DeskNotifier.Core.Notifications;
 /// 在哪個執行緒上不一定：有人正在執行的時候，其他執行緒排進去就返回，由那個人一起做完。要更新畫面的話，自己切換到畫面執行緒。
 /// </para>
 /// <para>
-/// handler 和 <see cref="IToastService"/> 不應該丟例外。丟了的話，排在後面的還是會做完，清單和通知的紀錄也不會亂，
-/// 最後從正在執行的那個呼叫丟出來，兩個以上就包成 <see cref="AggregateException"/>。
-/// 那個呼叫可能是插件的 <see cref="Publish"/>，也可能是 timer。例外從 timer 丟出來的話，程式會當掉。
+/// handler 和 <see cref="IToastService"/> 不應該丟例外。丟了的話交給 <see cref="Failed"/>，不會從任何呼叫丟出來，
+/// 排在後面的還是會做完，清單和通知的紀錄也不會亂。
+/// 因為執行的不一定是排進去的人，可能是別的插件的 <see cref="Publish"/>、timer 或點通知的畫面執行緒，丟出去的話記錯對象，或讓程式當掉。
+/// 參數不對的例外還是從呼叫的地方丟出來。
 /// </para>
 /// </remarks>
 public sealed class NotificationCenter : IDisposable
@@ -46,7 +48,7 @@ public sealed class NotificationCenter : IDisposable
     private readonly NotificationStore _store;
     private readonly IToastService _toasts;
     private readonly TimeProvider _time;
-    private readonly ActionQueue _outputs = new();
+    private readonly ActionQueue _outputs;
 
     // 鎖裡面不能改清單、不能執行外面的程式，也不能建立 timer：SaveFailed 的 handler 可能在等畫面執行緒，
     // 時間到的 timer 可能當場執行別人的 callback
@@ -65,7 +67,7 @@ public sealed class NotificationCenter : IDisposable
     // 開始補漏，還沒補完的連線
     private readonly HashSet<string> _catchingUp = [];
 
-    // 有人補完了，正在等其他人。null 代表沒有在等
+    // 收到漏掉的內容，正在等其他人補完。null 代表沒有在等
     private Countdown? _catchUpWait;
 
     private IReadOnlyList<UnseenItem> _followed;
@@ -88,6 +90,7 @@ public sealed class NotificationCenter : IDisposable
         _store = store;
         _toasts = toasts;
         _time = time;
+        _outputs = new ActionQueue(Report);
 
         _followed = store.Items;
         foreach (var item in _followed) TryHold(Remember(item), item.VisibleAt);
@@ -105,6 +108,16 @@ public sealed class NotificationCenter : IDisposable
 
     /// <summary>使用者要看通知清單，例如點了合併的通知，或要打開的那一則網址不能用。</summary>
     public event Action? ListRequested;
+
+    /// <summary>
+    /// 事件的 handler 或 <see cref="IToastService"/> 丟了例外。參數就是那個例外，排在後面的動作還是照樣做完。
+    /// 使用者可能因此漏掉通知，所以要記到 log，並讓使用者看得到。
+    /// </summary>
+    /// <remarks>
+    /// 在正在執行事件的那個執行緒上觸發，可能是 timer 或畫面執行緒。沒有人訂閱的話，寫到 <see cref="Trace"/>。
+    /// 這裡的 handler 可以呼叫這個物件的成員。handler 自己丟的例外寫到 <see cref="Trace"/>，不會再觸發一次，其他 handler 照樣收得到。
+    /// </remarks>
+    public event Action<Exception>? Failed;
 
     /// <summary>
     /// 系統通知只寫哪個插件有哪一種新內容，例如「1 封新信」，不寫標題和內文。清單裡還是有。
@@ -217,7 +230,8 @@ public sealed class NotificationCenter : IDisposable
     /// 一組連線漏掉的都送完了，沒有漏掉的也要呼叫。不會再送的時候也要，例如停用、需要登入、出錯已停止，不然別的連線要等滿 30 秒。
     /// </summary>
     /// <remarks>
-    /// 還有別的連線在補就等，從有漏掉的內容之後第一個補完的開始算，最多 30 秒。通知跳了之後才補完的，另外跳一則。
+    /// 還有別的連線在補就等，從第一則漏掉的內容送進來開始算，最多 30 秒。沒有人補完也一樣，所以補到一半就斷線的，已經送來的也會跳。
+    /// 通知跳了之後才補完的，另外跳一則。
     /// 沒有呼叫過 <see cref="CatchUpStarted"/> 也可以呼叫，一樣會處理到目前為止漏掉的。
     /// </remarks>
     /// <param name="connectionId">哪一組連線。</param>
@@ -229,19 +243,7 @@ public sealed class NotificationCenter : IDisposable
         Decide(() =>
         {
             _catchingUp.Remove(connectionId);
-            if (_catchingUp.Count == 0)
-            {
-                Announce();
-            }
-            else if (_catchUpWait is null && _missed.Count > 0)
-            {
-                Countdown? wait = null;
-                wait = Later(CatchUpWait, () =>
-                {
-                    if (_catchUpWait == wait) Announce();
-                });
-                _catchUpWait = wait;
-            }
+            if (_catchingUp.Count == 0) Announce();
         });
     }
 
@@ -385,6 +387,28 @@ public sealed class NotificationCenter : IDisposable
         _outputs.Run();
     }
 
+    // 不能丟例外，不然 _outputs 會停住。Failed 的 handler 丟的不再交給 Failed，不然可能一直繞下去
+    private void Report(Exception error)
+    {
+        if (Failed is not { } failed)
+        {
+            Trace.TraceError($"通知中心的 handler 或系統通知失敗：{error}");
+            return;
+        }
+
+        foreach (var handler in Delegate.EnumerateInvocationList(failed))
+        {
+            try
+            {
+                handler(error);
+            }
+            catch (Exception ex)
+            {
+                Trace.TraceError($"通知中心的 Failed handler 失敗：{ex}{Environment.NewLine}原本的例外：{error}");
+            }
+        }
+    }
+
     // 每個 handler 各排一次，一個壞掉時其他的還是收得到
     private void Raise<T>(T? handlers, Action<T> call) where T : Delegate
     {
@@ -416,6 +440,17 @@ public sealed class NotificationCenter : IDisposable
         {
             _hasChanged = true;
             _missed.Add(entry);
+
+            // 從第一則漏掉的開始算，不等第一個補完的：補到一半就斷線的連線不會說它補完了
+            if (_catchUpWait is null)
+            {
+                Countdown? wait = null;
+                wait = Later(CatchUpWait, () =>
+                {
+                    if (_catchUpWait == wait) Announce();
+                });
+                _catchUpWait = wait;
+            }
         }
         else if (!TryHold(entry, item.VisibleAt))
         {
