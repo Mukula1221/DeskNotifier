@@ -430,7 +430,7 @@ public void ItemWithAnUnsafeAddress_OpensTheList_InsteadOfTheBrowser(string addr
 
 [Theory]
 [InlineData("2026-12-03T10:00:30", "剛剛")]
-[InlineData("2026-12-03T09:55:00", "5 分鐘前")]
+[InlineData("2026-12-03T09:56:00", "5 分鐘前")]
 [InlineData("2026-12-03T07:00:00", "3 小時前")]
 [InlineData("2026-12-02T17:20:00", "昨天 17:20")]
 [InlineData("2026-12-01T09:05:00", "12/1 09:05")]
