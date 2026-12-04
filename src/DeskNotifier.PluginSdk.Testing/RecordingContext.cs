@@ -63,15 +63,6 @@ public sealed class RecordingContext(FieldValues values, string? checkpoint = nu
     // 這次執行開始時有沒有 checkpoint
     internal bool IsFirstConnection { get; } = checkpoint is null;
 
-    // 記滿了，後面可能還有沒記下來的
-    internal bool IsFull
-    {
-        get
-        {
-            lock (_gate) return _calls.Count >= MaxCalls;
-        }
-    }
-
     internal IReadOnlyList<Call> Recorded
     {
         get
@@ -126,20 +117,24 @@ public sealed class RecordingContext(FieldValues values, string? checkpoint = nu
     /// <inheritdoc />
     public string? LoadCheckpoint()
     {
-        Record(new Call(nameof(LoadCheckpoint)));
-        return Checkpoint;
+        lock (_gate)
+        {
+            Record(new Call(nameof(LoadCheckpoint)));
+            return _checkpoint;
+        }
     }
 
     /// <inheritdoc />
     public void SaveCheckpoint(string value)
     {
         ArgumentNullException.ThrowIfNull(value);
+
+        // 在同一個鎖裡面改值和記錄，好幾個執行緒同時存的時候，留下的才會是最後記下來的那一個
         lock (_gate)
         {
             if (!_isClosed) _checkpoint = value;
+            Record(new Call(nameof(SaveCheckpoint), value));
         }
-
-        Record(new Call(nameof(SaveCheckpoint), value));
     }
 
     /// <inheritdoc />

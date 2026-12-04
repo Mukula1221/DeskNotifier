@@ -62,6 +62,8 @@ public sealed class PluginContractChecksTests : IDisposable
     [InlineData("顯示條件指到不存在的欄位")]
     [InlineData("顯示條件的值不是選項")]
     [InlineData("顯示條件的值不是 true 或 false")]
+    [InlineData("顯示條件指到密碼欄位")]
+    [InlineData("顯示條件是密碼欄位沒有值")]
     [InlineData("建構式一定要參數")]
     [InlineData("代表色是名稱")]
     [InlineData("代表色只有 3 碼")]
@@ -75,6 +77,7 @@ public sealed class PluginContractChecksTests : IDisposable
     [InlineData("先回報補漏完成才回報已連上")]
     [InlineData("第一次連上沒有存位置")]
     [InlineData("一直呼叫，多到記不下來")]
+    [InlineData("記滿了也沒有存過 checkpoint")]
     [InlineData("補漏完成之後又補了一則")]
     [InlineData("通知的 Id 是空的")]
     [InlineData("通知的 Id 重複")]
@@ -90,6 +93,7 @@ public sealed class PluginContractChecksTests : IDisposable
     [InlineData("自己結束")]
     [InlineData("還沒取消就丟例外")]
     [InlineData("取消時說成斷線")]
+    [InlineData("關掉連線造成的例外直接往外丟")]
     [InlineData("log 有密碼")]
     [InlineData("標題有密碼")]
     [InlineData("內文有密碼")]
@@ -304,6 +308,109 @@ public sealed class PluginContractChecksTests : IDisposable
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => PluginContractChecks.CheckStopsQuicklyAsync(stops, Values, Limit, patience: Timeout.InfiniteTimeSpan));
     }
 
+    // 假的伺服器一被問就有新內容的話，補完漏之後也會一直送，寫得對的插件也會記滿。
+    // 剛好停在 Publish 和 SaveCheckpoint 中間，不能說是沒有存
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void FullRecording_OfACorrectPlugin_IsAccepted(int extraCalls)
+    {
+        var context = new RecordingContext(Values, checkpoint: "0");
+        context.ReportConnected();
+        context.CatchUpFinished();
+        for (var i = 0; i < extraCalls; i++) context.Log("連上了");
+        for (var i = 1; i <= 60_000; i++)
+        {
+            context.Publish(FakePlugin.Item($"{i}"));
+            context.SaveCheckpoint($"{i}");
+        }
+
+        Assert.StartsWith(extraCalls == 0 ? "SaveCheckpoint" : "Publish", context.Calls[^1]);
+        Assert.Equal(100_000, context.Calls.Count);
+        PluginContractChecks.CheckCalls(context);
+    }
+
+    [Fact]
+    public async Task SecretCheck_AcceptsAServer_ThatAlwaysHasSomethingNew()
+    {
+        var runs = 0;
+        var plugin = new FakePlugin
+        {
+            Run = async (context, ct) =>
+            {
+                Interlocked.Increment(ref runs);
+                FakePlugin.Connect(context);
+                _ = int.TryParse(context.LoadCheckpoint(), out var last);
+                for (var i = last + 1; i <= last + 60_000; i++)
+                {
+                    context.Publish(FakePlugin.Item($"{i}"));
+                    context.SaveCheckpoint($"{i}");
+                }
+
+                await Task.Delay(Timeout.Infinite, ct);
+            },
+        };
+
+        await CheckSecretsAsync(plugin);
+
+        // 記滿了也要執行第二次，接著 checkpoint 的那一次才會補漏
+        Assert.Equal(2, runs);
+    }
+
+    // Task.Delay 最長只能等 49.7 天，超過的話檢查會變成什麼都沒做
+    [Fact]
+    public async Task StopCheck_RejectsTimes_ThatAreTooLongToWait()
+    {
+        var longest = TimeSpan.FromMilliseconds(uint.MaxValue - 1);
+        var ignores = new FakePlugin { Run = (_, _) => new TaskCompletionSource().Task };
+
+        foreach (var tooLong in new[] { longest + TimeSpan.FromMilliseconds(1), TimeSpan.MaxValue })
+        {
+            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
+                "patience", () => PluginContractChecks.CheckStopsQuicklyAsync(ignores, Values, ShortLimit, patience: tooLong));
+            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
+                "limit", () => PluginContractChecks.CheckStopsQuicklyAsync(ignores, Values, tooLong, patience: ShortLimit));
+        }
+
+        await PluginContractChecks.CheckStopsQuicklyAsync(new FakePlugin(), Values, longest, patience: longest);
+    }
+
+    // 錯誤訊息教人這樣寫，所以這樣寫要過
+    [Fact]
+    public async Task StopCheck_AcceptsALibraryWithoutATokenThatIsClosed_WhenTheAdviceIsFollowed()
+    {
+        var plugin = new FakePlugin
+        {
+            Run = async (context, ct) =>
+            {
+                FakePlugin.Connect(context);
+                try
+                {
+                    await ReceiveUntilClosedAsync(ct);
+                }
+                catch (IOException e)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    throw new PluginUnreachableException("斷線了", e);
+                }
+            },
+        };
+
+        await CheckStopAsync(plugin);
+    }
+
+    [Fact]
+    public void RecordingContext_WithParallelSaves_KeepsTheLastRecordedCheckpoint()
+    {
+        for (var round = 0; round < 3_000; round++)
+        {
+            var context = new RecordingContext(Values);
+            Parallel.For(0, 64, i => context.SaveCheckpoint($"{i}"));
+
+            Assert.Equal(context.Calls[^1], $"SaveCheckpoint {context.Checkpoint}");
+        }
+    }
+
     // 這些條件都可能成立，不能說是錯的
     [Theory]
     [InlineData("password")]
@@ -345,6 +452,12 @@ public sealed class PluginContractChecksTests : IDisposable
         ["顯示條件的值不是 true 或 false"] = (Fields(
             new SettingField("direct", "私訊", FieldKind.Toggle),
             new SettingField("sound", "音效", FieldKind.Text) { VisibleWhen = new("direct", "True") }), "「True」"),
+        ["顯示條件指到密碼欄位"] = (Fields(
+            new SettingField("password", "密碼", FieldKind.Secret),
+            new SettingField("hint", "提示", FieldKind.Text) { VisibleWhen = new("password", "x") }), "密碼欄位「password」"),
+        ["顯示條件是密碼欄位沒有值"] = (Fields(
+            new SettingField("password", "密碼", FieldKind.Secret),
+            new SettingField("hint", "提示", FieldKind.Text) { VisibleWhen = new("password", "") }), "密碼欄位「password」"),
         ["建構式一定要參數"] = (_ =>
         {
             PluginContractChecks.CheckDescription(new PluginWithAnOptionalArgument());
@@ -384,9 +497,14 @@ public sealed class PluginContractChecksTests : IDisposable
         }), "第一次"),
         ["一直呼叫，多到記不下來"] = (Calls(c =>
         {
-            c.CatchUpFinished();
             for (var i = 0; i < 100_000; i++) c.Log("又查了一次");
         }), "100,000"),
+        ["記滿了也沒有存過 checkpoint"] = (Calls(c =>
+        {
+            c.SaveCheckpoint("1");
+            c.CatchUpFinished();
+            for (var i = 0; i < 100_000; i++) c.Publish(FakePlugin.Item($"{i}"));
+        }), "SaveCheckpoint"),
         ["補漏完成之後又補了一則"] = (Calls(c =>
         {
             c.CatchUpFinished();
@@ -459,6 +577,12 @@ public sealed class PluginContractChecksTests : IDisposable
                 throw new PluginUnreachableException("斷線了", e);
             }
         }), "PluginUnreachableException"),
+
+        ["關掉連線造成的例外直接往外丟"] = (Run(CheckStopAsync, async (context, ct) =>
+        {
+            FakePlugin.Connect(context);
+            await ReceiveUntilClosedAsync(ct);
+        }), "ThrowIfCancellationRequested"),
 
         ["log 有密碼"] = (Leak(c => c.Log($"登入 {Secret}")), "Log"),
         ["標題有密碼"] = (LeakingItem(i => i with { Title = $"標題 {Secret}" }), "標題"),
@@ -554,6 +678,14 @@ public sealed class PluginContractChecksTests : IDisposable
         await stop.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
         return context;
+    }
+
+    // 不收 token 的函式庫只能從外面關掉連線，正在收的那一個呼叫會丟 IOException
+    private static async Task ReceiveUntilClosedAsync(CancellationToken ct)
+    {
+        var received = new TaskCompletionSource();
+        await using var closing = ct.Register(() => received.TrySetException(new IOException("連線關掉了")));
+        await received.Task;
     }
 
     // 完全遵守約定的插件，測試再改壞一個地方

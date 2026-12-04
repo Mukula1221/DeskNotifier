@@ -23,8 +23,11 @@ public static class PluginContractChecks
     // 借用 DeskKit 檢查網址的規則，主程式檢查設定時也是用那一份
     private static readonly SettingField AddressField = new("address", "", FieldKind.Url) { IsRequired = true };
 
+    // Task.Delay 最長只能等這麼久，再長會丟例外
+    private static readonly TimeSpan LongestWait = TimeSpan.FromMilliseconds(uint.MaxValue - 1);
+
     private static readonly string TooManyCalls =
-        $"插件呼叫了主程式 {RecordingContext.MaxCallsText} 次以上，後面的沒有記下來，所以檢查不了。通常是迴圈裡忘了等待。";
+        $"插件呼叫了主程式 {RecordingContext.MaxCallsText} 次以上，還沒有呼叫 CatchUpFinished，後面的沒有記下來，所以檢查不了。通常是迴圈裡忘了等待。";
 
     private enum Ending
     {
@@ -58,7 +61,7 @@ public static class PluginContractChecks
         foreach (var field in fields)
         {
             if (field.VisibleWhen is { } condition && FindConditionProblem(condition, fields) is { } reason)
-                problems.Add($"欄位「{OneLine(field.Key)}」的 VisibleWhen {OneLine(reason)}，所以永遠不會顯示。");
+                problems.Add($"欄位「{OneLine(field.Key)}」的 VisibleWhen {OneLine(reason)}。");
         }
 
         ThrowIfAny(problems);
@@ -71,6 +74,7 @@ public static class PluginContractChecks
     /// <remarks>
     /// 至少要等到補漏完成才檢查，而且要停在存完 checkpoint 之後，不要停在送到一半的時候。
     /// 送過通知的紀錄比較有用，最後一輪沒有新內容的話，看不出 Publish 和 SaveCheckpoint 的順序對不對。
+    /// 超過 100,000 次呼叫的紀錄只檢查前面記下來的。
     /// </remarks>
     /// <param name="context">插件執行時用的 <see cref="RecordingContext"/>，只能給一次執行用。</param>
     /// <exception cref="PluginContractException">違反約定。所有問題一次列出來，一個一行。</exception>
@@ -78,10 +82,10 @@ public static class PluginContractChecks
     {
         ArgumentNullException.ThrowIfNull(context);
         var calls = context.Recorded;
-        var items = context.Items;
+        var items = calls.Select(c => c.Item).OfType<NotificationItem>().ToList();
         var problems = new List<string>();
 
-        if (context.IsFull)
+        if (NeverCatchesUp(calls))
             throw new PluginContractException(TooManyCalls);
 
         if (calls.All(c => c.Name != nameof(IPluginContext.ReportConnected)))
@@ -91,7 +95,7 @@ public static class PluginContractChecks
         else if (context.IsFirstConnection && !SavesBeforeFinishing(calls))
             problems.Add("第一次連上（沒有 checkpoint）時，CatchUpFinished 之前沒有 SaveCheckpoint。要把現在的位置存起來，不然還沒有新內容就關機的話，關機期間的內容會漏掉。");
 
-        if (LastIndexOf(calls, nameof(IPluginContext.Publish)) > LastIndexOf(calls, nameof(IPluginContext.SaveCheckpoint)))
+        if (!SavesAfterPublishing(calls))
             problems.Add("最後一次 Publish 之後沒有 SaveCheckpoint。每次送完都要存，而且要先 Publish 再 SaveCheckpoint，反過來的話，中間當掉就會漏掉通知。");
 
         if (items.Any(i => string.IsNullOrWhiteSpace(i.Id)))
@@ -123,13 +127,13 @@ public static class PluginContractChecks
     /// <param name="patience">最多等插件補完漏多久，時間到就取消，用真正的時間。沒有給就是 10 秒。</param>
     /// <returns>檢查完成的 task。</returns>
     /// <exception cref="PluginContractException">取消後沒有在時間內結束或丟了別的例外，或還沒取消就自己結束或丟例外。</exception>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="limit"/> 或 <paramref name="patience"/> 不是正的。</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="limit"/> 或 <paramref name="patience"/> 不是正的，或超過 4294967294 毫秒（約 49.7 天）。</exception>
     public static async Task CheckStopsQuicklyAsync(INotifierPlugin plugin, FieldValues values, TimeSpan limit, TimeSpan? patience = null)
     {
         ArgumentNullException.ThrowIfNull(plugin);
         ArgumentNullException.ThrowIfNull(values);
-        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(limit, TimeSpan.Zero);
-        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(patience ?? Patience, TimeSpan.Zero, nameof(patience));
+        ThrowIfNotWaitable(limit, nameof(limit));
+        ThrowIfNotWaitable(patience ?? Patience, nameof(patience));
 
         var context = new RecordingContext(values);
         var (ending, error) = await RunAsync(plugin, context, patience ?? Patience, limit).ConfigureAwait(false);
@@ -144,7 +148,8 @@ public static class PluginContractChecks
                 "還沒有取消，RunAsync 就丟出例外，所以檢查不了停不停得下來。換成可以連上假伺服器的設定，或看內層例外修好插件。用不回應的假伺服器時，patience 要比插件自己的逾時短。", error);
         if (error is not null and not OperationCanceledException)
             throw new PluginContractException(
-                $"取消之後，RunAsync 丟的是 {error.GetType().Name}，不是 OperationCanceledException。通常是 catch 把取消當成連線失敗，讓取消的例外直接往外丟，或正常結束。", error);
+                $"取消之後，RunAsync 丟的是 {error.GetType().Name}，不是 OperationCanceledException。通常是 catch 把取消當成連線失敗，讓取消的例外直接往外丟，或正常結束。"
+                + "函式庫不收 token，只能在 ct.Register 裡關掉連線的話，接住關掉造成的例外，先呼叫 ct.ThrowIfCancellationRequested()，再當成斷線處理。", error);
     }
 
     /// <summary>
@@ -199,8 +204,9 @@ public static class PluginContractChecks
             var (ending, runError) = await RunAsync(plugin, context, Patience, Patience).ConfigureAwait(false);
             texts.Add(("RunAsync 丟的例外", runError?.ToString()));
             texts.AddRange(context.Recorded.SelectMany(TextsOf));
-            if (context.IsFull) problems.Add(TooManyCalls);
-            if (ending != Ending.AfterCancelling || context.IsFull) break;
+            var neverCatchesUp = NeverCatchesUp(context.Recorded);
+            if (neverCatchesUp) problems.Add(TooManyCalls);
+            if (ending != Ending.AfterCancelling || neverCatchesUp) break;
             checkpoint = context.Checkpoint;
         }
 
@@ -258,12 +264,13 @@ public static class PluginContractChecks
     private static string? FindConditionProblem(FieldCondition condition, IReadOnlyList<SettingField> fields)
     {
         if (fields.FirstOrDefault(f => f.Key == condition.Key) is not { } other)
-            return $"指到「{condition.Key}」，但是沒有這個欄位";
+            return $"指到「{condition.Key}」，但是沒有這個欄位，所以永遠不會顯示";
 
         return other.Kind switch
         {
-            FieldKind.Toggle when condition.Value is not ("true" or "false") => $"要「{condition.Key}」等於「{condition.Value}」，但是勾選欄位只有 true 和 false",
-            FieldKind.Choice when !other.LoadsChoices && !CanBeChosen(other, condition.Value) => $"要「{condition.Key}」等於「{condition.Value}」，但是沒有這個選項",
+            FieldKind.Toggle when condition.Value is not ("true" or "false") => $"要「{condition.Key}」等於「{condition.Value}」，但是勾選欄位只有 true 和 false，所以永遠不會顯示",
+            FieldKind.Choice when !other.LoadsChoices && !CanBeChosen(other, condition.Value) => $"要「{condition.Key}」等於「{condition.Value}」，但是沒有這個選項，所以永遠不會顯示",
+            FieldKind.Secret => $"指到密碼欄位「{condition.Key}」。密碼不放在欄位的值裡，比對時一律是空的，所以看不出使用者填了什麼，要改成別的欄位",
             _ => null,
         };
     }
@@ -298,8 +305,25 @@ public static class PluginContractChecks
     private static bool SavesBeforeFinishing(IReadOnlyList<RecordingContext.Call> calls) =>
         calls.TakeWhile(c => c.Name != nameof(IPluginContext.CatchUpFinished)).Any(c => c.Name == nameof(IPluginContext.SaveCheckpoint));
 
-    private static int LastIndexOf(IReadOnlyList<RecordingContext.Call> calls, string name) =>
-        calls.Select((call, index) => call.Name == name ? index : -1).DefaultIfEmpty(-1).Max();
+    // 記滿了還沒補完漏。補完之後才記滿是正常的：假的伺服器一被問就有新內容，插件就會一直送
+    private static bool NeverCatchesUp(IReadOnlyList<RecordingContext.Call> calls) =>
+        calls.Count >= RecordingContext.MaxCalls && calls.All(c => c.Name != nameof(IPluginContext.CatchUpFinished));
+
+    // 記滿的紀錄可能剛好停在 Publish 和 SaveCheckpoint 中間，所以只看開始送之後有沒有存過
+    private static bool SavesAfterPublishing(IReadOnlyList<RecordingContext.Call> calls)
+    {
+        var published = calls.Select((call, index) => (call.Name, index)).Where(c => c.Name == nameof(IPluginContext.Publish)).Select(c => c.index).ToList();
+        if (published.Count == 0) return true;
+
+        var from = calls.Count >= RecordingContext.MaxCalls ? published[0] : published[^1];
+        return calls.Skip(from).Any(c => c.Name == nameof(IPluginContext.SaveCheckpoint));
+    }
+
+    private static void ThrowIfNotWaitable(TimeSpan time, string name)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(time, TimeSpan.Zero, name);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(time, LongestWait, name);
+    }
 
     private static string? FindAddressProblem(Uri? address) =>
         FormRules.Check([AddressField], new Dictionary<string, string> { [AddressField.Key] = address?.OriginalString ?? "" }, _ => false)

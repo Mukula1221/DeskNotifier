@@ -409,7 +409,7 @@ public sealed class MailPlugin(Func<IMailbox> createMailbox, TimeProvider time) 
 - `IsRequired`：必填。`Choice` 沒有設的話，使用者可以選空的。
 - `Default`：預設值。勾選框要寫 `"true"`。
 - `Help`：欄位下面的說明，例如去哪裡產生 token。
-- `VisibleWhen`：別的欄位等於某個值才顯示。例如登入方式選「個人 token」，才顯示 token 欄位。要寫選項的 `Value`，不是畫面上的名稱。勾選框是 `"true"` 或 `"false"`。
+- `VisibleWhen`：別的欄位等於某個值才顯示。例如登入方式選「個人 token」，才顯示 token 欄位。要寫選項的 `Value`，不是畫面上的名稱。勾選框是 `"true"` 或 `"false"`。不能指到密碼欄位，因為密碼不放在欄位的值裡。
 - `IsIdentity`：帳號一定要設。換了帳號，主程式才會忘掉舊密碼。匯出設定時，使用者也才能選擇不包含帳號。
 - `LoadsChoices`：選項要從服務取得，例如頻道。另外要寫 `LoadChoicesAsync`。
 
@@ -431,7 +431,8 @@ public sealed class MailPlugin(Func<IMailbox> createMailbox, TimeProvider time) 
 - 兩種例外的訊息是給使用者看的。用白話寫，不要直接放英文的錯誤訊息，原本的例外放在第二個參數。
 - 不確定是不是密碼的問題，就用 `PluginUnreachableException`。
 - 不要在同一次執行裡重試登入。很多公司的系統，密碼錯幾次就會鎖住帳號。
-- `HttpClient` 逾時丟的是 `OperationCanceledException`，看起來很像主程式要停止。例子裡的 `when (!ct.IsCancellationRequested)` 就是在分辨這兩種。反過來，主程式要停止時，不要把取消的例外換成 `PluginUnreachableException`。
+- `HttpClient` 逾時丟的是 `OperationCanceledException`，看起來很像主程式要停止。例子裡的 `when (!ct.IsCancellationRequested)` 就是在分辨這兩種。
+- 反過來，主程式要停止時，不要把取消的例外換成 `PluginUnreachableException`。函式庫不收 `CancellationToken` 的話，在 `ct.Register` 裡關掉連線，正在等的呼叫通常會丟 `IOException`。接住之後先呼叫 `ct.ThrowIfCancellationRequested()`，沒有取消才是真的斷線，再丟 `PluginUnreachableException`。
 - 不要用空的 `catch` 把例外吞掉。看不懂伺服器的回應就讓例外丟出去，使用者才知道插件有問題。
 
 ## 安全要注意什麼
