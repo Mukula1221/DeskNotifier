@@ -635,6 +635,7 @@ public void PluginWithABadId_IsNotLoaded(string id);              // 「插件�
 [Fact] public async Task ChangingServerOrAccount_StartsFromNow();      // checkpoint 不見了，NotificationStore 也忘了它的 Id
 [Fact] public async Task ChangingOtherFields_KeepsTheCheckpoint();
 [Fact] public async Task Save_RestartsARunningPlugin();
+[Fact] public async Task StartingSeveralConnections_GivesOneCatchUpToast();    // StartEnabled 和 ReconnectAll 都是。一個連得很快，一個慢 5 秒，只有一則合併通知
 [Fact] public async Task EnabledPluginWithoutItsPassword_AsksToSignIn_WithoutRunning();  // SignInNeeded，Reason 是「還沒輸入密碼」
 [Fact] public async Task DisabledPlugin_IsNotStarted_AfterRestart();
 [Fact] public async Task Test_UsesUnsavedValues_AndSavesNothing();     // scenario 是 sign-in 時回傳「帳號或密碼錯誤」
@@ -654,6 +655,8 @@ Expected: 編譯失敗，找不到 `PluginManager`。
 - [ ] **Step 3: 實作**
 
 - 載入時共用的約定是 `DeskNotifier.PluginSdk` 和 `DeskKit.Forms` 兩個 assembly。
+- `StartEnabled` 和 `ReconnectAll` 要先替所有會啟動的連線呼叫 `NotificationCenter.CatchUpStarted`，再開始連線。不然最快的那一個補完時，通知中心還不知道有別的連線，電腦醒來就會跳好幾則，不是合併成一則。
+- 換伺服器或帳號時，停掉插件之後呼叫 `NotificationCenter.ForgetConnection`，不要直接呼叫 `NotificationStore`。
 - 存檔的順序：先存密碼，再存設定，最後刪掉舊伺服器或舊帳號的密碼。原因在 `../deskkit/src/DeskKit.UI/README.md` 的「設定表單」。
 - 選項名稱從最近一次 `LoadChoicesAsync` 的結果和原本存的 `KnownChoices` 找，只存現在選的。
 - 插件不在時（`plugins` 資料夾被移走），它的連線設定要留在設定檔，不能因為沒載入就刪掉。
