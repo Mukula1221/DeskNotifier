@@ -10,7 +10,9 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-03-desk-notifier-design.md`（第 6 到 10 節、第 14 節第 2 步）
 
-**前提：** `../deskkit` 的第一版已經做完，說明在 `../deskkit/README.md`。
+**前提：** `../deskkit` 的第一版已經做完，說明在 `../deskkit/README.md` 和四個套件各自的 `src/*/README.md`。用之前先讀，範例都編譯過。
+
+**2026-12-04 調整：** DeskKit 完成後，介面和檢查結果和寫這份計畫時不同，所以改了這些：密碼綁著伺服器和帳號、電腦醒來時重新連線、太長的通知識別碼、選過的選項名稱、存檔失敗和通知跳不出來的處理、DeskKit 只從旁邊的資料夾使用。
 
 ## 這一階段不做
 
@@ -30,6 +32,11 @@
 - 通用的功能放 `DeskKit`，只有 Desk Notifier 才有的放 `src/`。做到一半發現 `DeskKit` 少了東西，就到 `../deskkit` 開分支修改並補測試，不要在 `src/` 重做一份。兩邊的 `Architecture.Tests` 要一直通過。
 - 存資料的單位是「連線」。設定、密碼、通知、checkpoint 都用 `connectionId`。這一階段一個插件只有一組連線，`connectionId` 等於插件的 `Id`，但程式不能假設兩者永遠相同。
 - 插件的 `Id` 和 `connectionId` 只能是 `^[a-z0-9][a-z0-9-]{0,63}$`，不符合就不載入、不匯入。這兩個值會變成檔名。
+- 密碼綁著伺服器和帳號。網址欄位的主機和 port、身分欄位的值，有一個變了就找不到舊密碼，要重新輸入。測試連線和載入清單也一樣，不能把舊密碼送到還沒存的新網址。
+- 插件和伺服器給的文字（標題、內文、名稱、選項、例外訊息）都當成陌生人寫的。存起來或顯示之前先經過 `DisplayText.Clean`。
+- 會存進檔案的 record 以後要加欄位時，一定要有預設值，並且用舊檔測試。清單裡的項目，`JsonStore` 不會補預設值。
+- `DeskKit` 只用 `../deskkit` 的原始碼。資料夾不在時，編譯要失敗並說明要先下載 deskkit。nuget.org 上還沒有 DeskKit，用套件的話可能裝到別人搶先註冊的。DeskKit 發布後再加上套件的做法。
+- `global.json` 固定 .NET 10 的 SDK。編譯時不送 Avalonia 的匿名統計。Avalonia 的 log 不能開到 `Verbose`，那個等級會記下輸入的密碼。做法都照 `../deskkit`。
 - 外面來的文字（通知的標題和內文、插件的錯誤原因、匯入檔的名稱）顯示前都要經過 `DisplayText.Clean`。
 - 設計文件第 9 節「誰可能怎麼攻擊」那張表，和這一階段有關的每一列都要有測試。
 - `TargetFramework` 是 `net10.0`，`Nullable` 和 `TreatWarningsAsErrors` 已經在 `Directory.Build.props` 開啟。
@@ -45,6 +52,7 @@
 3. 插件在停止之後還送通知進來。不能出現在清單裡。（Task 4）
 4. 匯入檔被人改過，網址換成假的主機。預覽要看得到新網址，舊密碼不能送過去。（Task 6）
 5. 插件卡住時按「結束」。程式要在 10 秒左右關掉，不能一直掛著。（Task 7）
+6. 電腦睡了一晚，連線其實已經斷了，插件自己不知道。醒來後要重新連線並補漏，不能一直顯示「正常」。（Task 4、Task 7）
 
 ## 檔案結構
 
@@ -74,11 +82,12 @@ tests/
 ### Task 1: 插件的約定
 
 **Files:**
-- Create: `README.md`、`SECURITY.md`、`LICENSE`（MIT）、`Directory.Build.targets`、`Directory.Packages.props`
+- Create: `README.md`、`SECURITY.md`、`LICENSE`（MIT）、`Directory.Build.targets`、`Directory.Packages.props`、`probe/Directory.Packages.props`
+- Modify: `global.json`、`nuget.config`、`Directory.Build.props`
 - Create: `src/DeskNotifier.PluginSdk/DeskNotifier.PluginSdk.csproj`、`INotifierPlugin.cs`、`PluginInfo.cs`、`NotificationItem.cs`、`IPluginContext.cs`、`PluginExceptions.cs`、`PollingNotifierPlugin.cs`
 - Create: `src/DeskNotifier.PluginSdk.Testing/DeskNotifier.PluginSdk.Testing.csproj`、`RecordingContext.cs`、`PluginContractChecks.cs`
 - Create: `docs/writing-plugins.md`
-- Create: `tests/Architecture.Tests/Architecture.Tests.csproj`、`DependencyTests.cs`
+- Create: `tests/Architecture.Tests/Architecture.Tests.csproj`、`DependencyTests.cs`、`BuildSettingsTests.cs`
 - Create: `samples/DemoPlugin/DemoPlugin.csproj`、`DemoPlugin.cs`
 - Create: `tests/DeskNotifier.Core.Tests/DeskNotifier.Core.Tests.csproj`
 - Modify: `DeskNotifier.slnx`
@@ -162,7 +171,7 @@ public static class PluginContractChecks
     public static Task CheckStopsQuicklyAsync(INotifierPlugin plugin, FieldValues values, TimeSpan limit);
     public static Task CheckNeverLogsSecretsAsync(INotifierPlugin plugin, FieldValues values, IReadOnlyList<string> secrets);
 
-    // Publish 在 SaveCheckpoint 之前、每次連上都有 CatchUpFinished、沒有重複的 Id、OpenUri 是 https
+    // Publish 在 SaveCheckpoint 之前、每次連上都有 CatchUpFinished、Id 不是空的也沒有重複、OpenUri 是 https 而且沒有帳號密碼
     public static void CheckCalls(RecordingContext context);
 }
 ```
@@ -225,8 +234,10 @@ Expected: 編譯失敗，找不到 `DemoPlugin`。
 
 - [ ] **Step 3: 實作**，再執行 `dotnet test --solution DeskNotifier.slnx`，Expected: 全部通過，包含 `Architecture.Tests`。
 
-- `Directory.Build.targets`：`../deskkit/DeskKit.slnx` 存在時，把 `DeskKit.*` 的 `PackageReference` 換成原始碼的 `ProjectReference`。可以用 `-p:UseLocalDeskKit=false` 關掉。
-- 套件版本和漏洞檢查的設定照 `../deskkit`。
+- `DeskKit.*` 用 `ProjectReference` 指到 `../deskkit/src`。`../deskkit/DeskKit.slnx` 不存在時，編譯失敗，訊息說明要把 deskkit 下載到 desk-notifier 旁邊。
+- 套件版本、漏洞檢查、套件來源對應、SDK 版本、關掉 Avalonia 匿名統計，都照 `../deskkit`，並有測試守住（`BuildSettingsTests`，以及 `../deskkit` 的 `BuildStatisticsTests` 那種檢查）。
+- `probe` 是第一階段的試驗程式，套件版本寫在各自的 csproj。加一個 `probe/Directory.Packages.props` 關掉集中管理，其他不動，原本的測試要照樣通過。
+- `DeskKit.Forms` 和 `PluginSdk` 一起構成插件的約定。`PluginInfo` 和 `NotificationItem` 以後只能用有預設值的屬性增加，XML 註解要寫。
 - `docs/writing-plugins.md` 寫給第一次寫插件的人：一個插件要回答哪些問題、定時查詢和即時連線各怎麼做、欄位怎麼定義、怎麼用檢查工具、安全要注意什麼。附一個可以編譯的最小範例。
 - `SECURITY.md` 的內容照設計文件第 9 節，並說明怎麼私下回報漏洞。
 
@@ -246,7 +257,11 @@ Expected: 編譯失敗，找不到 `DemoPlugin`。
 
 ```csharp
 public sealed record ConnectionSettings(
-    string ConnectionId, string PluginId, bool IsEnabled, IReadOnlyDictionary<string, string> Values);
+    string ConnectionId, string PluginId, bool IsEnabled, IReadOnlyDictionary<string, string> Values)
+{
+    // 欄位 key -> 選過的選項。只存選到的，重開設定畫面時才看得到頻道名稱，不會只看到代號
+    public IReadOnlyDictionary<string, IReadOnlyList<FieldChoice>> KnownChoices { get; init; }   // 預設是空的
+}
 
 public sealed record AppSettings(
     Appearance Appearance, bool GroupBySource, bool StartWithSystem, bool AlertWhenDisconnected, bool HasSeenWelcome,
@@ -255,14 +270,21 @@ public sealed record AppSettings(
     public static AppSettings Default { get; }  // 開機啟動和斷線通知是 true，GroupBySource 和 HasSeenWelcome 是 false
 }
 
-public static class SecretNames { public static string ForConnection(string connectionId, string fieldKey); }   // "connection/{connectionId}/{fieldKey}"
+public static class SecretNames
+{
+    // "connection/{connectionId}/{fieldKey}@{綁定}"。綁定是看得到的網址欄位（主機和 port）和身分欄位的值，算 SHA-256 取前 16 個十六進位字。
+    // 看得到的網址欄位有一個不是合法的 https 網址時回傳 null，代表沒有密碼可以用
+    public static string? ForConnection(
+        string connectionId, string fieldKey, IReadOnlyList<SettingField> fields, IReadOnlyDictionary<string, string> values);
+}
 
 public sealed record UnseenItem(string ConnectionId, NotificationItem Item, DateTimeOffset VisibleAt);
 
 public sealed class NotificationStore(string path, ISecretStore secrets, TimeProvider time)
 {
     public bool WasBroken { get; }
-    public IReadOnlyList<UnseenItem> Items { get; }             // 新的在前
+    public event Action<Exception>? SaveFailed;                 // 寫檔失敗。清單在記憶體裡照樣更新，下次寫成功時一起存
+    public IReadOnlyList<UnseenItem> Items { get; }             // 新的在前，最多 1000 則
     public bool Add(string connectionId, NotificationItem item);    // 以前收過同一個 Id 就回傳 false
     public bool Remove(string connectionId, string itemId);
     public void RemoveAll();
@@ -284,6 +306,13 @@ public sealed class NotificationStore(string path, ISecretStore secrets, TimePro
 [Fact] public void VisibleAt_IncludesHoldFor();                  // HoldFor 3 秒，VisibleAt 是收到的時間加 3 秒
 [Fact] public void LostKey_StartsOver_AndKeepsTheOldFile();      // 換一個空的 MemorySecretStore，WasBroken 是 true，舊檔在 notifications.broken.dat
 [Fact] public async Task ManyThreads_CanAddAtOnce();
+[Fact] public void MoreThan1000Items_DropTheOldest();
+[Fact] public void SaveThatFails_KeepsTheItem_AndReportsIt();    // 檔案被鎖住時 Add 不丟例外，SaveFailed 有通知，解鎖後下一次 Add 兩則都存進去
+
+[Fact] public void SettingsFromAnOlderVersion_StillLoadAndSave(); // 檔案裡的連線沒有 KnownChoices，讀得進來，Update 也不會丟例外
+[Fact] public void SecretName_ChangesWithServerPortAndAccount();  // 大小寫、預設 port、結尾的斜線不算改變
+[Fact] public void SecretName_IgnoresHiddenAndOtherFields();
+[Theory] public void SecretName_IsNull_WithoutAValidAddress(string address);
 ```
 
 - [ ] **Step 2: 執行測試，確認失敗**
@@ -293,8 +322,10 @@ Expected: 編譯失敗，找不到 `AppSettings`。
 
 - [ ] **Step 3: 實作**
 
-- 金鑰的名稱是 `store-key`。`Add` 回傳前就要寫進磁碟。
-- 每個插件記住最近 2000 個收過的 Id，存在同一個檔案。
+- 金鑰的名稱是 `store-key`，`EncryptedFile` 的 `purpose` 是 `notifications`。`Add` 回傳前就要試著寫進磁碟。
+- 寫檔失敗不能丟給插件，不然會被當成插件壞掉，插件會被停掉。
+- 每個連線記住最近 2000 個收過的 Id，存在同一個檔案。
+- `SecretKey.GetOrCreate` 丟例外代表金鑰存不進去，往外丟，由 Task 7 告訴使用者。
 
 - [ ] **Step 4: 執行測試，確認通過**，再 **Commit**，訊息：`feat: 設定內容與還沒看的通知清單`
 
@@ -336,6 +367,8 @@ public static class RelativeTime
 ```
 
 `Toast.Id` 的格式：單則 `item|{connectionId}|{itemId}`，短時間太多 `burst|{connectionId}`，補漏 `catch-up`，狀態 `status|{id}`。
+
+單則的 Id 超過 200 個字時，`itemId` 換成 `#` 加上 SHA-256。太長的 Id 在程式重開後點了不會有反應（看 `ToastService` 的說明）。收到點擊時，用同一個規則算出清單裡每一則的 Id 來比對，不要拆字串。
 
 - [ ] **Step 1: 寫會失敗的測試**
 
@@ -389,6 +422,9 @@ public void CatchUp_FromAllPlugins_BecomesOneToast()
 [Fact] public void ClickingAMergedToast_OpensTheList();           // burst 和 catch-up 都是
 [Theory, InlineData("item|mail|gone"), InlineData("nonsense"), InlineData("")]
 public void ClickingAnOldToast_OpensTheList(string id);           // ListRequested 一次，不丟例外
+[Fact] public void ItemWithAVeryLongId_CanBeClicked_AfterARestart();   // itemId 1000 個字，重開後點舊通知會打開那一則
+[Theory, InlineData("http://example.com/"), InlineData("file:///c:/x"), InlineData("https://chat.example.com@evil.example/")]
+public void ItemWithAnUnsafeAddress_OpensTheList_InsteadOfTheBrowser(string address);
 [Fact] public void MarkSeen_WithdrawsItsToast();
 [Fact] public void MarkAllSeen_WithdrawsEverything();
 
@@ -411,6 +447,8 @@ Expected: 編譯失敗，找不到 `NotificationCenter`。
 - 補漏：收到第一個 `CatchUpFinished` 而且有漏掉的內容時開始計時。所有啟用中的插件都完成，或滿 30 秒，就跳一次並清空紀錄。合併文字依插件第一次出現的順序排，同一種類加總。
 - 狀態用一個 lock 保護。事件和 `IToastService` 的呼叫都在 lock 外面，避免畫面執行緒互等。
 - 程式重開時，清單裡還沒到 `VisibleAt` 的項目要重新計時。
+- 標題和內文先經過 `DisplayText.Clean` 再存進清單，標題最多 200 字，內文最多 1000 字。畫面和通知用同一份。
+- 使用者在別的地方看過、按「看過了」、合併通知被取代時，都要呼叫 `Withdraw`，不然 `ToastService` 會一直記著內容。
 
 - [ ] **Step 4: 執行測試，確認通過**，再 **Commit**，訊息：`feat: 決定何時跳通知與如何合併`
 
@@ -435,18 +473,24 @@ public sealed record PluginState(PluginCondition Condition, string? Reason = nul
 }
 
 // 把 Supervisor 的狀態翻成插件的狀態。重試、當掉次數、停止逾時都由 Supervisor 負責
-public sealed class PluginRunner(INotifierPlugin plugin, PluginContext context, FileLog log, TimeProvider time) : IAsyncDisposable
+// 每次執行都呼叫 createContext 拿新的 PluginContext，那一次結束或被放棄時關掉。
+// 共用一個的話，不理會停止的舊連線之後還能送通知進來
+public sealed class PluginRunner(
+    INotifierPlugin plugin, Func<IWorkSignal, PluginContext> createContext, FileLog log, TimeProvider time) : IAsyncDisposable
 {
     public PluginState State { get; }
     public event Action<PluginRunner>? StateChanged;
     public void Start();
-    public void RetryNow();
+
+    // 電腦醒來或網路恢復時呼叫。在等重試的馬上重試，正在執行的停掉再開始，因為連線可能已經斷了但插件不知道。
+    // 需要登入、出錯已停止、已停用的不動
+    public void Reconnect();
     public Task StopAsync();
 }
 
-// checkpoint 存成 {folder}/checkpoints/{connectionId}.txt，用 AtomicFile 寫
+// checkpoint 存成 {folder}/checkpoints/{connectionId}.txt，用 AtomicFile 寫。ReportConnected 轉給 signal
 public sealed class PluginContext(
-    string connectionId, PluginInfo info, FieldValues values, string folder, NotificationCenter center, FileLog log) : IPluginContext
+    string connectionId, PluginInfo info, FieldValues values, string folder, NotificationCenter center, FileLog log, IWorkSignal signal) : IPluginContext
 {
     public void Close();                  // 之後插件呼叫什麼都不理會
     public static void ForgetCheckpoint(string folder, string connectionId);
@@ -469,7 +513,11 @@ public sealed class StatusAlerts(NotificationCenter center, Func<bool> alertWhen
 [Fact] public async Task OtherExceptions_EndAsStopped_WithAGeneralReason();
 // Reason 是「插件發生錯誤，已經試了 5 次」，不含例外訊息。例外的內容在 log
 [Fact] public async Task StoppedPlugin_CannotPublishAnymore();
+[Fact] public async Task AbandonedRun_CannotPublishAnymore();          // 不理會停止的那一次，被放棄之後送的通知不會出現
 [Fact] public async Task Checkpoint_IsKept_AfterRestart();
+[Fact] public async Task Reconnect_RestartsARunningPlugin();           // 正在執行的會停掉再開始，從 checkpoint 補漏
+[Fact] public async Task Reconnect_DoesNotRetryASignInProblem();       // 不能因為電腦醒來就再試一次錯的密碼
+[Fact] public async Task Reconnect_Twice_RunsOnlyOnce();               // 同時只會有一個在執行
 
 [Fact] public void DisconnectedFor10Minutes_AlertsOnce();         // 9 分 59 秒沒有，10 分鐘跳一次，再過 1 小時還是一次
 [Fact] public void ReconnectedBefore10Minutes_DoesNotAlert();
@@ -485,6 +533,9 @@ Run: `dotnet test --project tests/DeskNotifier.Core.Tests/DeskNotifier.Core.Test
 Expected: 編譯失敗，找不到 `PluginRunner`。
 
 - [ ] **Step 3: 實作**，通知的文字：斷線「{名稱} 已經 10 分鐘連不上」，內文是 `Reason`。需要登入「{名稱} 需要重新登入」。停止「{名稱} 出錯，已經停止」。
+
+- checkpoint 存不進去時記到 log，不丟給插件。下次會多送幾則舊的，`NotificationStore` 會擋掉重複的。
+- `Supervisor` 的 `Classify`：`PluginUnreachableException` 是 `Retry`，`PluginSignInException` 是 `GiveUp`，其他是 `Crash`。`HandlerFailed` 記到 log。
 
 - [ ] **Step 4: 執行測試，確認通過**，再 **Commit**，訊息：`feat: 執行插件並提醒異常`
 
@@ -508,8 +559,11 @@ public sealed class PluginEntry
     public string ConnectionId { get; }
     public INotifierPlugin Plugin { get; }
     public PluginState State { get; }
+    public IReadOnlyList<SettingField> Fields { get; }           // 插件的欄位，LoadsChoices 的加上存過的選項名稱
     public IReadOnlyDictionary<string, string> Values { get; }   // 沒設定過的用欄位的 Default
-    public bool HasSecret(string fieldKey);
+
+    // 在這些內容下（畫面上還沒存的也可以）有沒有存過密碼。換了伺服器或帳號就沒有。可以直接給 FormModel 的 hasSavedSecret
+    public bool HasSecret(string fieldKey, IReadOnlyDictionary<string, string> values);
 }
 
 public sealed class PluginManager : IAsyncDisposable
@@ -521,7 +575,7 @@ public sealed class PluginManager : IAsyncDisposable
     public void StartEnabled();
     public Task SetEnabledAsync(string connectionId, bool isEnabled);
 
-    // secrets 只放使用者這次有輸入的。回傳空清單代表存好了
+    // secrets 只放使用者這次有輸入的。回傳空清單代表存好了。存檔失敗也回傳問題，FieldKey 是空字串，FormModel 會顯示在最上面
     public Task<IReadOnlyList<FieldProblem>> SaveAsync(
         string connectionId, IReadOnlyDictionary<string, string> values, IReadOnlyDictionary<string, string> secrets);
 
@@ -532,7 +586,7 @@ public sealed class PluginManager : IAsyncDisposable
     public Task<IReadOnlyList<FieldChoice>> LoadChoicesAsync(
         string connectionId, string fieldKey, IReadOnlyDictionary<string, string> values, IReadOnlyDictionary<string, string> secrets, CancellationToken ct);
 
-    public void RetryAll();
+    public void ReconnectAll();           // 電腦醒來或網路恢復
     public Task ReloadAsync();            // 設定被匯入改掉之後，照新設定重新啟動
 }
 ```
@@ -557,7 +611,11 @@ public void PluginWithABadId_IsNotLoaded(string id);              // 「插件�
 [Fact] public async Task DisabledPlugin_IsNotStarted_AfterRestart();
 [Fact] public async Task Test_UsesUnsavedValues_AndSavesNothing();     // scenario 是 sign-in 時回傳「帳號或密碼錯誤」
 [Fact] public async Task Test_ThatCrashes_ShowsAGeneralMessage();      // 「插件發生錯誤，詳細內容在 log」
-[Fact] public async Task Test_ThatHangs_EndsAfter30Seconds();          // 「等太久沒有回應」
+[Fact] public async Task Test_ThatHangs_EndsAfter30Seconds();          // 「等太久沒有回應」，插件不理會取消也一樣
+[Fact] public async Task UnsavedServer_NeverGetsTheOldPassword();      // 網址改成別的還沒存，Test 和 LoadChoices 都拿不到舊密碼
+[Fact] public async Task ChangingTheServer_DeletesTheOldPassword();    // 存好之後，舊的那一筆從 ISecretStore 消失
+[Fact] public async Task SaveThatFails_IsExplained_AndKeepsTheOldSettings();   // 設定檔被鎖住、密碼太長。說明裡沒有密碼
+[Fact] public async Task NamesOfChosenOptions_SurviveARestart();       // 載入清單、選兩個頻道、存檔、重開，Fields 裡有那兩個的名稱
 ```
 
 - [ ] **Step 2: 執行測試，確認失敗**
@@ -565,7 +623,12 @@ public void PluginWithABadId_IsNotLoaded(string id);              // 「插件�
 Run: `dotnet test --project tests/DeskNotifier.Core.Tests/DeskNotifier.Core.Tests.csproj`
 Expected: 編譯失敗，找不到 `PluginManager`。
 
-- [ ] **Step 3: 實作**，載入時共用的約定是 `DeskNotifier.PluginSdk` 和 `DeskKit.Forms` 兩個 assembly。
+- [ ] **Step 3: 實作**
+
+- 載入時共用的約定是 `DeskNotifier.PluginSdk` 和 `DeskKit.Forms` 兩個 assembly。
+- 存檔的順序：先存密碼，再存設定，最後刪掉舊伺服器或舊帳號的密碼。原因在 `../deskkit/src/DeskKit.UI/README.md` 的「設定表單」。
+- 選項名稱從最近一次 `LoadChoicesAsync` 的結果和原本存的 `KnownChoices` 找，只存現在選的。
+- 插件不在時（`plugins` 資料夾被移走），它的連線設定要留在設定檔，不能因為沒載入就刪掉。
 
 - [ ] **Step 4: 執行測試，確認通過**，再 **Commit**，訊息：`feat: 管理插件的設定與啟用`
 
@@ -599,7 +662,8 @@ public sealed class SettingsTransfer(JsonStore<AppSettings> settings, PluginMana
 
 ```json
 { "format": 1, "appearance": {}, "groupBySource": false, "startWithSystem": true, "alertWhenDisconnected": true,
-  "connections": [ { "id": "demo", "plugin": "demo", "name": "示範插件", "isEnabled": true, "values": { "server": "https://demo.example.com" } } ] }
+  "connections": [ { "id": "demo", "plugin": "demo", "name": "示範插件", "isEnabled": true, "values": { "server": "https://demo.example.com" },
+                     "choices": { "channels": [ { "value": "c1", "label": "一般" } ] } } ] }
 ```
 
 - [ ] **Step 1: 寫會失敗的測試**
@@ -622,6 +686,10 @@ public sealed class SettingsTransfer(JsonStore<AppSettings> settings, PluginMana
 public async Task BadFile_ChangesNothing(string json, string message); // Preview 和 ApplyAsync 都丟 ImportException，設定完全不變
 
 [Fact] public async Task HttpAddress_RejectsTheWholeFile();
+[Fact] public async Task AddressWithAUserName_RejectsTheWholeFile();   // https://chat.example.com@evil.example/
+[Fact] public async Task SameConnectionTwice_RejectsTheWholeFile();
+[Fact] public async Task ConnectionOfAnotherPlugin_DropsTheOldPassword();   // 同一個 id 換成別的插件
+[Fact] public async Task NamesOfChosenOptions_AreExported_AndCleaned();
 [Fact] public async Task ConnectionWithABadId_RejectsTheWholeFile();   // "../evil"
 [Fact] public async Task FileLargerThan1MB_IsRejected();
 [Fact] public async Task PluginsNotInTheFile_AreLeftAlone();
@@ -659,12 +727,16 @@ public sealed record AppFolders(string Data, string Plugins)
 {
     // 參數 --data-folder 和 --plugin-folder 可以換位置。預設是 LocalApplicationData/DeskNotifier 和它底下的 plugins
     public static AppFolders FromArguments(string[] args);
+
+    // 預設位置是 "DeskNotifier"，換了位置就加上路徑的 SHA-256 前 8 個字。用在只開一個、認證管理員、開機啟動、通知的名稱，
+    // 這樣試用的那一份不會動到平常用的密碼和設定
+    public string InstanceName { get; }
 }
 
 public sealed record TrayAppearance(string? Badge, bool HasProblem, string ToolTip);
 public static class TrayPresenter
 {
-    public static TrayAppearance Describe(int unseenCount, IReadOnlyList<(string Name, PluginState State)> plugins);
+    public static TrayAppearance Describe(int unseenCount, IReadOnlyList<(string Name, PluginState State)> plugins, string? toastProblem);
 }
 
 // 系統功能從外面傳進來，測試用假的，以後 macOS 換一組就好
@@ -677,6 +749,9 @@ public sealed class AppServices(AppFolders folders, PlatformServices platform, T
     public PluginManager Plugins { get; }
     public SettingsTransfer Transfer { get; }
     public FileLog Log { get; }
+    public string? ToastProblem { get; }          // 系統通知不能用或跳不出來時的說明，圖示和視窗都要顯示
+    public event Action? ToastProblemChanged;
+    public void ReportToastProblem(Exception error);   // 接 ToastService.Failed
     public void Start();
 }
 ```
@@ -690,7 +765,12 @@ public sealed class AppServices(AppFolders folders, PlatformServices platform, T
 [Fact] public void Tray_ToolTip_IsNeverLongerThan127();           // Windows 的上限
 
 [Fact] public async Task WholeFlow_FromPluginToToastToBrowser();  // 真的載入 DemoPlugin，假的系統功能，從 Publish 到點通知
-[Fact] public async Task ComingBack_RetriesAllPlugins();
+[Fact] public void Tray_SaysWhenToastsDoNotWork();                // toastProblem 有值時 HasProblem 是 true，文字在 ToolTip
+[Fact] public async Task ComingBack_ReconnectsAllPlugins();       // 正在執行的也會重新連線，並補上漏掉的
+[Fact] public void AnotherDataFolder_HasItsOwnInstanceName();
+[Theory, InlineData("--background"), InlineData("-Embedding")]
+public void SomeStarts_DoNotOpenTheWindow(string argument);
+[Fact] public void UnreadableSettings_AreExplained_AndNotOverwritten();   // settings.json 被鎖住：說明原因後結束，檔案內容不變
 [Fact] public async Task Closing_TakesAtMost10Seconds_EvenIfAPluginHangs();
 ```
 
@@ -701,8 +781,13 @@ Expected: 編譯失敗，找不到 `TrayPresenter`。
 
 - [ ] **Step 3: 實作**
 
-- 開機啟動的參數是 `--background`，有這個參數時不開視窗，只常駐。
-- 通知的 `AppUserModelId` 是 `DeskNotifier`，關閉程式時清掉還留著的通知，才不會留下點不動的通知。
+- 開機啟動的參數是 `--background`，有這個參數時不開視窗，只常駐。換過資料夾的話，開機啟動也要帶上那些參數。
+- 程式當掉後，使用者點舊的通知，Windows 會用 `-Embedding` 啟動程式，接著觸發點擊。這時也不開視窗，由點擊決定要開網頁還是清單。
+- `Main` 的順序：先呼叫 `SingleInstance.TryStart`，再建立 `AppBuilder`。`UnauthorizedAccessException` 要接住並告訴使用者。做法照 `../deskkit/samples/DeskKitSample`。
+- 設定檔讀不到、金鑰存不進去時，用視窗說明原因再結束。不能用預設值繼續，不然會蓋掉原本的設定。
+- `NotificationStore.SaveFailed` 和設定存不進去都記到 log。
+- 通知的 `AppUserModelId` 是 `InstanceName`，`ClearOnAppClose` 設成 true，關閉程式時清掉還留著的通知，才不會留下點不動的通知。
+- 訂閱 `ToastService.Failed`，`IsAvailable` 是 false 時也當成有問題。使用者要看得出來通知跳不出來，不能以為沒有新訊息。
 - 常駐圖示用 `BadgeIcon`：正常是綠底鈴鐺，有異常是橘底驚嘆號。按左鍵打開視窗，選單有「打開」和「結束」。
 - `OpenRequested` 用預設瀏覽器打開。只打開 `https` 網址，其他的記到 log。
 - 畫面執行緒沒有處理的例外要記到 log，再顯示「發生沒有預期的錯誤」，不能安靜關閉。
@@ -750,6 +835,7 @@ public partial class MainViewModel : ObservableObject { public Page CurrentPage 
 [Fact] public Task Keyboard_CanMarkAnItemAsSeen();                // 只用 Tab 和 Enter
 [Fact] public Task FirstStart_ExplainsWhereTheIconIs();           // HasSeenWelcome 是 false 時出現說明，按「知道了」後不再出現
 [Fact] public Task BrokenFiles_AreExplained();                    // 「上次的設定讀不出來，已經用預設值重新開始」
+[Fact] public Task ToastProblem_IsExplainedInTheWindow();          // 「跳不出系統通知」和原因，新通知仍然在清單裡
 [Fact] public Task EveryLook_IsDrawn();                           // 3 種風格 x 2 種明暗，存到 artifacts/looks/main-{style}-{mode}.png
 ```
 
@@ -793,6 +879,9 @@ Expected: 編譯失敗，找不到 `MainWindow`。
 [Fact] public Task StoppedPlugin_CanBeRestarted();                // 「出錯已停止」時出現「重新啟動」按鈕
 [Fact] public Task BrokenPlugin_IsListedWithTheReason();
 [Fact] public Task Keyboard_CanFillInAndSave();
+[Fact] public Task ChangingTheServer_AsksForThePasswordAgain();   // 「已儲存」的提示消失，直接存會顯示「必填」
+[Fact] public Task TypedPassword_IsForgotten_WhenTheWindowIsHidden();   // 關視窗只是收起來，輸入到一半的密碼不能留著。放棄修改時也一樣
+[Fact] public Task ChosenChannels_ShowTheirNames_AfterReopening();
 ```
 
 - [ ] **Step 2: 執行測試，確認失敗**
@@ -804,6 +893,7 @@ Expected: 編譯失敗，找不到 `PluginsView`。
 
 - 左欄是插件清單，右欄是選到的插件，配置照設計文件第 6 節的圖。「可以安裝」和「移除」第四階段才做，這一階段不放按鈕。
 - 一個插件都沒有時顯示「還沒有插件」。
+- `FormModel` 的欄位用 `PluginEntry.Fields`，`hasSavedSecret` 用 `PluginEntry.HasSecret`。存好之後照 `../deskkit/src/DeskKit.UI/README.md` 建立新的 `FormModel`。
 
 - [ ] **Step 4: 執行測試，確認通過**，再 **Commit**，訊息：`feat: 插件設定畫面`
 
@@ -869,7 +959,7 @@ dotnet publish samples/DemoPlugin -c Release -o artifacts/app-win/plugins/DemoPl
 
 Expected: 出現主視窗，「插件」畫面有「示範插件」。
 
-- [ ] **Step 2: 掃描打包結果**，確認沒有 Windows 帳號、開發電腦的路徑、公司資訊（UTF-8 和 UTF-16 都要找）。
+- [ ] **Step 2: 掃描打包結果**，確認沒有 Windows 帳號、開發電腦的路徑、公司資訊（UTF-8 和 UTF-16 都要找，短檔名和各種斜線寫法照 `../deskkit/tests/Architecture.Tests/PackageCheck.cs`）。第三方的檔案可能有別人電腦的 `/Users/` 路徑，所以只找這台電腦的帳號和路徑。
 
 - [ ] **Step 3: 量常駐時的記憶體**，只剩圖示、示範插件啟用中，記在 `docs/stage2-acceptance.md`。
 
@@ -887,5 +977,7 @@ Expected: 出現主視窗，「插件」畫面有「示範插件」。
 10. 登出 Windows 再登入，程式自動在背景啟動。
 11. 匯出設定，改掉一些設定，再匯入，恢復原樣。
 12. 讓電腦睡眠再喚醒，插件會重新連線。
+13. 跳出通知後，從工作管理員強制結束程式，再點那則通知。程式會重新啟動，並打開網頁或清單。
+14. 把示範插件的 Server 網址改掉，「已儲存」的提示消失，要重新輸入密碼才能存。
 
 - [ ] **Step 5: Commit**，訊息：`docs: 第二階段驗收項目`
