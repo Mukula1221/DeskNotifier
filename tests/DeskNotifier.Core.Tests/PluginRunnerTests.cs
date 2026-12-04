@@ -1,0 +1,502 @@
+using System.Threading.Channels;
+using DeskKit.Core.Secrets;
+using DeskKit.Core.Storage;
+using DeskKit.Forms;
+using DeskNotifier.Core.Notifications;
+using DeskNotifier.Core.Plugins;
+using DeskNotifier.PluginSdk;
+using Microsoft.Extensions.Time.Testing;
+
+namespace DeskNotifier.Core.Tests;
+
+public sealed class PluginRunnerTests : IAsyncDisposable
+{
+    // 只有測試失敗時才會等這麼久
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
+
+    // Supervisor 預設的停止時限和第一次重試的間隔
+    private static readonly TimeSpan StopTimeout = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan FirstRetry = TimeSpan.FromSeconds(5);
+
+    private static readonly DateTimeOffset Start = new(2026, 12, 3, 10, 0, 0, TimeSpan.Zero);
+    private static readonly FieldValues Values = new(new Dictionary<string, string>(), _ => null);
+    private static readonly PluginInfo ChatPlugin = new("chat", "聊天室", "說明", new Version(1, 0), new Version(1, 0), "M4 4h16v12H7l-3 4z", "#7E57C2");
+
+    private readonly DirectoryInfo _folder = Directory.CreateTempSubdirectory("desk-notifier-");
+    private readonly FakeTimeProvider _time = new(Start);
+    private readonly FakeToastService _toasts = new();
+    private readonly List<PluginRunner> _runners = [];
+    private readonly FileLog _log;
+    private readonly NotificationCenter _center;
+
+    public PluginRunnerTests()
+    {
+        _log = new FileLog(LogFolder, _time);
+        var store = new NotificationStore(Path.Combine(_folder.FullName, "notifications.dat"), new MemorySecretStore(), _time);
+        _center = new NotificationCenter(store, _toasts, _time);
+    }
+
+    private static CancellationToken TestToken => TestContext.Current.CancellationToken;
+
+    private string LogFolder => Path.Combine(_folder.FullName, "logs");
+
+    private string CheckpointFile => Path.Combine(_folder.FullName, "checkpoints", "fake.txt");
+
+    // 讀的時候 FileLog 可能正在寫，所以要允許別人同時寫
+    private string LogText => !Directory.Exists(LogFolder) ? "" : string.Join('\n', Directory.GetFiles(LogFolder, "*.log").Select(file =>
+    {
+        using var reader = new StreamReader(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+        return reader.ReadToEnd();
+    }));
+
+    public async ValueTask DisposeAsync()
+    {
+        foreach (var runner in _runners) await StopOrAbandonAsync(runner);
+        _center.Dispose();
+        NotificationStoreTests.WhenNobodyHoldsTheFile(() =>
+        {
+            _folder.Delete(recursive: true);
+            return true;
+        });
+    }
+
+    [Fact]
+    public async Task Connected_IsOk()
+    {
+        var plugin = new FakePlugin();
+        var runner = Create(plugin);
+        var states = new StateLog(runner);
+        Assert.Equal(new PluginState(PluginCondition.Disabled), runner.State);
+        Assert.Equal(("已停用", false), (runner.State.Label, runner.State.NeedsAttention));
+
+        runner.Start();
+        var run = await plugin.NextRunAsync();
+        var connecting = await states.WaitForAsync(PluginCondition.Connecting);
+        Assert.Equal(("連線中", false), (connecting.Label, connecting.NeedsAttention));
+
+        run.Context.ReportConnected();
+        var ok = await states.WaitForAsync(PluginCondition.Ok);
+
+        Assert.Equal(new PluginState(PluginCondition.Ok), ok);
+        Assert.Equal(("正常", false), (ok.Label, ok.NeedsAttention));
+    }
+
+    [Fact]
+    public async Task UnreachableException_IsRetried_AndShowsItsReason()
+    {
+        var plugin = new FakePlugin
+        {
+            FailsAtOnce = number => number == 1 ? new PluginUnreachableException("連不到主機‮，請確認有沒有連上 VPN\r\n") : null,
+        };
+        var runner = Create(plugin);
+        var states = new StateLog(runner);
+
+        runner.Start();
+        await plugin.NextRunAsync();
+        var unreachable = await states.WaitForAsync(PluginCondition.Unreachable);
+
+        Assert.Equal(new PluginState(PluginCondition.Unreachable, "連不到主機，請確認有沒有連上 VPN"), unreachable);
+        Assert.Equal(("連不上", true), (unreachable.Label, unreachable.NeedsAttention));
+
+        _time.Advance(FirstRetry);
+        var second = await plugin.NextRunAsync();
+        second.Context.ReportConnected();
+        await states.WaitForAsync(PluginCondition.Ok);
+        Assert.Equal(2, second.Number);
+    }
+
+    [Fact]
+    public async Task SignInException_StopsAndShowsItsReason()
+    {
+        var plugin = new FakePlugin { FailsAtOnce = _ => new PluginSignInException("帳號或密碼錯誤\u0007") };
+        var runner = Create(plugin);
+        var states = new StateLog(runner);
+
+        runner.Start();
+        await plugin.NextRunAsync();
+        var signIn = await states.WaitForAsync(PluginCondition.SignInNeeded);
+        _time.Advance(TimeSpan.FromHours(24));
+        await plugin.ExpectNoNewRunAsync();
+
+        Assert.Equal(new PluginState(PluginCondition.SignInNeeded, "帳號或密碼錯誤"), signIn);
+        Assert.Equal(("需要重新登入", true), (signIn.Label, signIn.NeedsAttention));
+        Assert.Equal(1, plugin.Runs);
+        Assert.Equal(signIn, runner.State);
+    }
+
+    [Fact]
+    public async Task OtherExceptions_EndAsStopped_WithAGeneralReason()
+    {
+        var plugin = new FakePlugin { FailsAtOnce = number => new InvalidOperationException($"內部細節 detail-{number}") };
+        var runner = Create(plugin);
+        var states = new StateLog(runner);
+
+        runner.Start();
+        for (var number = 1; number < 5; number++)
+        {
+            await plugin.NextRunAsync();
+            var retrying = await states.WaitForAsync(PluginCondition.Unreachable);
+            Assert.Equal("插件發生錯誤，等一下再試", retrying.Reason);
+            _time.Advance(TimeSpan.FromMinutes(5));
+        }
+
+        var stopped = await states.WaitForAsync(PluginCondition.Stopped);
+
+        Assert.Equal(new PluginState(PluginCondition.Stopped, "插件發生錯誤，已經試了 5 次"), stopped);
+        Assert.Equal(("出錯已停止", true), (stopped.Label, stopped.NeedsAttention));
+        Assert.Equal(5, plugin.Runs);
+        for (var number = 1; number <= 5; number++) Assert.Contains($"detail-{number}", LogText);
+    }
+
+    [Fact]
+    public async Task StoppedPlugin_CannotPublishAnymore()
+    {
+        var plugin = new FakePlugin();
+        var runner = Create(plugin);
+        var states = new StateLog(runner);
+        runner.Start();
+        var run = await plugin.NextRunAsync();
+        run.Context.ReportConnected();
+        await states.WaitForAsync(PluginCondition.Ok);
+        run.Context.Publish(Mail(1));
+
+        await runner.StopAsync().WaitAsync(Patience, TestToken);
+        run.Context.Publish(Mail(2));
+        run.Context.SaveCheckpoint("2");
+        run.Context.Log("stopped-marker");
+
+        Assert.Equal(["1"], _center.Unseen.Select(i => i.Item.Id));
+        Assert.False(File.Exists(CheckpointFile));
+        Assert.DoesNotContain("stopped-marker", LogText);
+        Assert.Equal(new PluginState(PluginCondition.Disabled), runner.State);
+    }
+
+    [Fact]
+    public async Task AbandonedRun_CannotPublishAnymore()
+    {
+        var plugin = new FakePlugin { IgnoresCancellation = true };
+        var runner = Create(plugin);
+        var states = new StateLog(runner);
+        runner.Start();
+        var run = await plugin.NextRunAsync();
+        run.Context.ReportConnected();
+        await states.WaitForAsync(PluginCondition.Ok);
+
+        var stopping = runner.StopAsync();
+        Assert.True(run.Token.IsCancellationRequested);
+        run.Context.Log("still-running-marker");
+        _time.Advance(StopTimeout);
+        await stopping.WaitAsync(Patience, TestToken);
+
+        run.Context.Publish(Mail(1));
+        run.Context.SaveCheckpoint("1");
+        run.Context.Log("abandoned-marker");
+
+        Assert.Empty(_center.Unseen);
+        Assert.False(File.Exists(CheckpointFile));
+        Assert.Contains("still-running-marker", LogText);
+        Assert.DoesNotContain("abandoned-marker", LogText);
+        Assert.Equal(PluginCondition.Disabled, runner.State.Condition);
+    }
+
+    [Fact]
+    public async Task Checkpoint_IsKept_AfterRestart()
+    {
+        var plugin = new FakePlugin();
+        var runner = Create(plugin);
+        runner.Start();
+        var first = await plugin.NextRunAsync();
+        Assert.Null(first.Context.LoadCheckpoint());
+        first.Context.SaveCheckpoint("42");
+        await runner.StopAsync().WaitAsync(Patience, TestToken);
+
+        // 重開程式：新的插件物件和新的 runner，只剩下檔案
+        var again = new FakePlugin();
+        Create(again).Start();
+        var second = await again.NextRunAsync();
+
+        Assert.Equal("42", second.Context.LoadCheckpoint());
+        Assert.Equal("42", File.ReadAllText(CheckpointFile));
+    }
+
+    [Fact]
+    public async Task Reconnect_RestartsARunningPlugin()
+    {
+        var plugin = new FakePlugin();
+        var runner = Create(plugin);
+        var states = new StateLog(runner);
+        runner.Start();
+        var first = await plugin.NextRunAsync();
+        first.Context.ReportConnected();
+        first.Context.SaveCheckpoint("7");
+        await states.WaitForAsync(PluginCondition.Ok);
+
+        runner.Reconnect();
+        var second = await plugin.NextRunAsync();
+
+        Assert.True(first.Token.IsCancellationRequested);
+        Assert.Equal("7", second.Context.LoadCheckpoint());
+        Assert.Equal(1, plugin.MostAtOnce);
+        second.Context.ReportConnected();
+        await states.WaitForAsync(PluginCondition.Ok);
+    }
+
+    [Fact]
+    public async Task Reconnect_RetriesAtOnce_WhileWaitingToRetry()
+    {
+        var plugin = new FakePlugin { FailsAtOnce = number => number == 1 ? new PluginUnreachableException("斷線") : null };
+        var runner = Create(plugin);
+        var states = new StateLog(runner);
+        runner.Start();
+        await plugin.NextRunAsync();
+        await states.WaitForAsync(PluginCondition.Unreachable);
+
+        runner.Reconnect();
+        var second = await plugin.NextRunAsync();
+
+        Assert.Equal(2, second.Number);
+    }
+
+    [Fact]
+    public async Task Reconnect_DoesNotRetryASignInProblem()
+    {
+        var plugin = new FakePlugin { FailsAtOnce = _ => new PluginSignInException("帳號或密碼錯誤") };
+        var runner = Create(plugin);
+        var states = new StateLog(runner);
+        runner.Start();
+        await plugin.NextRunAsync();
+        await states.WaitForAsync(PluginCondition.SignInNeeded);
+
+        runner.Reconnect();
+        _time.Advance(TimeSpan.FromHours(24));
+        await plugin.ExpectNoNewRunAsync();
+
+        Assert.Equal(1, plugin.Runs);
+        Assert.Equal(PluginCondition.SignInNeeded, runner.State.Condition);
+    }
+
+    // 登入失敗的那一刻剛好電腦醒來：Supervisor 還沒變成 GaveUp，Reconnect 以為還在執行，就停掉再開始。
+    // 這時候 Supervisor 已經不算那一次的結果，重新開始的那一次不能再用錯的密碼登入
+    [Fact]
+    public async Task Reconnect_RightAfterASignInProblem_DoesNotRunThePluginAgain()
+    {
+        var plugin = new FakePlugin { IgnoresCancellation = true };
+        var runner = Create(plugin);
+        var states = new StateLog(runner);
+        runner.Start();
+        var first = await plugin.NextRunAsync();
+        first.Context.ReportConnected();
+        await states.WaitForAsync(PluginCondition.Ok);
+
+        runner.Reconnect();
+        first.Fail(new PluginSignInException("帳號或密碼錯誤"));
+
+        var signIn = await states.WaitForAsync(PluginCondition.SignInNeeded);
+        await plugin.ExpectNoNewRunAsync();
+
+        Assert.Equal("帳號或密碼錯誤", signIn.Reason);
+        Assert.Equal(1, plugin.Runs);
+    }
+
+    [Fact]
+    public async Task Reconnect_Twice_RunsOnlyOnce()
+    {
+        var plugin = new FakePlugin();
+        var runner = Create(plugin);
+        var states = new StateLog(runner);
+        runner.Start();
+        (await plugin.NextRunAsync()).Context.ReportConnected();
+        await states.WaitForAsync(PluginCondition.Ok);
+
+        runner.Reconnect();
+        runner.Reconnect();
+        var second = await plugin.NextRunAsync();
+        second.Context.ReportConnected();
+        await states.WaitForAsync(PluginCondition.Ok);
+        await plugin.ExpectNoNewRunAsync();
+
+        Assert.Equal(2, plugin.Runs);
+        Assert.Equal(1, plugin.MostAtOnce);
+    }
+
+    [Fact]
+    public async Task EveryRun_StartsACatchUp()
+    {
+        var plugin = new FakePlugin();
+        var runner = Create(plugin);
+        var states = new StateLog(runner);
+        runner.Start();
+        var first = await plugin.NextRunAsync();
+        first.Context.CatchUpFinished();
+        first.Fail(new PluginUnreachableException("斷線"));
+        await states.WaitForAsync(PluginCondition.Unreachable);
+        _time.Advance(FirstRetry);
+        var second = await plugin.NextRunAsync();
+
+        ChatCatchesUp();
+        Assert.Empty(_toasts.Visible);
+
+        second.Context.CatchUpFinished();
+        Assert.Equal("item|chat|chat-1", Assert.Single(_toasts.Visible).Id);
+    }
+
+    [Fact]
+    public async Task CatchUp_IsFinished_WhenSignInIsNeeded()
+    {
+        var plugin = new FakePlugin();
+        var runner = Create(plugin);
+        var states = new StateLog(runner);
+        runner.Start();
+        var run = await plugin.NextRunAsync();
+        ChatCatchesUp();
+        Assert.Empty(_toasts.Visible);
+
+        run.Fail(new PluginSignInException("帳號或密碼錯誤"));
+        await states.WaitForAsync(PluginCondition.SignInNeeded);
+
+        Assert.Equal("item|chat|chat-1", Assert.Single(_toasts.Visible).Id);
+    }
+
+    [Fact]
+    public async Task CatchUp_IsFinished_WhenStopped()
+    {
+        var plugin = new FakePlugin();
+        var runner = Create(plugin);
+        runner.Start();
+        await plugin.NextRunAsync();
+        ChatCatchesUp();
+        Assert.Empty(_toasts.Visible);
+
+        await runner.StopAsync().WaitAsync(Patience, TestToken);
+
+        Assert.Equal("item|chat|chat-1", Assert.Single(_toasts.Visible).Id);
+    }
+
+    [Fact]
+    public async Task CatchUp_IsNotFinished_WhileUnreachable()
+    {
+        var plugin = new FakePlugin();
+        var runner = Create(plugin);
+        var states = new StateLog(runner);
+        runner.Start();
+        var run = await plugin.NextRunAsync();
+        ChatCatchesUp();
+
+        run.Fail(new PluginUnreachableException("斷線"));
+        await states.WaitForAsync(PluginCondition.Unreachable);
+
+        Assert.Empty(_toasts.Visible);
+    }
+
+    [Fact]
+    public async Task BadItems_AreSkipped_AndLoggedWithoutTheirContent()
+    {
+        var plugin = new FakePlugin();
+        var runner = Create(plugin);
+        runner.Start();
+        var context = (await plugin.NextRunAsync()).Context;
+
+        context.Publish(Mail(1) with { Id = "", Title = "secret-title-1" });
+        context.Publish(Mail(2) with { Title = null!, Body = "secret-body-2" });
+        context.Publish(Mail(3) with { Title = "secret-title-3", OpenUri = new Uri($"https://mail.example.com/{new string('a', 30_000)}") });
+        context.Publish(null!);
+        context.Publish(Mail(4));
+
+        Assert.Equal(["4"], _center.Unseen.Select(i => i.Item.Id));
+        var log = LogText;
+        Assert.Equal(4, log.Split('\n').Count(line => line.Contains("略過")));
+        Assert.DoesNotContain("secret", log);
+        Assert.DoesNotContain("aaaa", log);
+    }
+
+    [Fact]
+    public async Task CheckpointThatCannotBeSaved_IsLogged()
+    {
+        // 放 checkpoint 的資料夾名稱被一個檔案占走，資料夾建不起來
+        File.WriteAllText(Path.Combine(_folder.FullName, "checkpoints"), "");
+        var plugin = new FakePlugin();
+        var runner = Create(plugin);
+        runner.Start();
+        var context = (await plugin.NextRunAsync()).Context;
+
+        context.SaveCheckpoint("5");
+
+        Assert.Contains("checkpoint", LogText);
+        Assert.Null(context.LoadCheckpoint());
+    }
+
+    [Fact]
+    public void ForgetCheckpoint_DeletesIt()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(CheckpointFile)!);
+        File.WriteAllText(CheckpointFile, "42");
+
+        PluginContext.ForgetCheckpoint(_folder.FullName, "fake");
+        PluginContext.ForgetCheckpoint(_folder.FullName, "fake");
+        PluginContext.ForgetCheckpoint(Path.Combine(_folder.FullName, "missing"), "fake");
+
+        Assert.False(File.Exists(CheckpointFile));
+    }
+
+    [Theory]
+    [InlineData("../evil")]
+    [InlineData("A")]
+    [InlineData("fake\n")]
+    [InlineData("")]
+    public void BadConnectionId_IsRejected(string connectionId)
+    {
+        Assert.ThrowsAny<ArgumentException>(() => PluginContext.ForgetCheckpoint(_folder.FullName, connectionId));
+        Assert.ThrowsAny<ArgumentException>(() => new PluginContext(connectionId, new FakePlugin().Info, Values, _folder.FullName, _center, _log, new NoSignal()));
+    }
+
+    private static NotificationItem Mail(int number) => new(
+        $"{number}", $"寄件人 {number}", $"主旨 {number}", Start, new Uri($"https://mail.example.com/{number}"), new NotificationKind("封", "新信"), IsCatchUp: false);
+
+    // 另一組連線補漏，送了一則漏掉的就補完。之後只等假插件的連線
+    private void ChatCatchesUp()
+    {
+        _center.CatchUpStarted("chat", ChatPlugin);
+        _center.Publish("chat", ChatPlugin, Mail(1) with { Id = "chat-1", IsCatchUp = true });
+        _center.CatchUpFinished("chat");
+    }
+
+    private PluginRunner Create(FakePlugin plugin)
+    {
+        var runner = new PluginRunner(
+            plugin, signal => new PluginContext("fake", plugin.Info, Values, _folder.FullName, _center, _log, signal), _log, _time);
+        _runners.Add(runner);
+        return runner;
+    }
+
+    // 插件不理會取消的話，要等到停止的時限
+    private async Task StopOrAbandonAsync(PluginRunner runner)
+    {
+        var stopping = runner.StopAsync();
+        _time.Advance(StopTimeout);
+        await stopping.WaitAsync(Patience, TestToken);
+    }
+
+    private sealed class NoSignal : DeskKit.Core.Work.IWorkSignal
+    {
+        public void ReportRunning()
+        {
+        }
+    }
+
+    // 依序記下 StateChanged 時的狀態
+    private sealed class StateLog
+    {
+        private readonly Channel<PluginState> _states = Channel.CreateUnbounded<PluginState>();
+
+        public StateLog(PluginRunner runner) => runner.StateChanged += r => _states.Writer.TryWrite(r.State);
+
+        public async Task<PluginState> WaitForAsync(PluginCondition condition)
+        {
+            while (true)
+            {
+                var state = await _states.Reader.ReadAsync(TestToken).AsTask().WaitAsync(Patience, TestToken);
+                if (state.Condition == condition) return state;
+            }
+        }
+    }
+}

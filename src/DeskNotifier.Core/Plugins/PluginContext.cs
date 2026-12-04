@@ -1,0 +1,248 @@
+using System.Text;
+using System.Text.RegularExpressions;
+using DeskKit.Core.Storage;
+using DeskKit.Core.Work;
+using DeskKit.Forms;
+using DeskNotifier.Core.Notifications;
+using DeskNotifier.PluginSdk;
+
+namespace DeskNotifier.Core.Plugins;
+
+/// <summary>
+/// 主程式給插件一次 <see cref="INotifierPlugin.RunAsync"/> 的 <see cref="IPluginContext"/>。
+/// 通知交給 <see cref="NotificationCenter"/>，checkpoint 存成 <c>{folder}/checkpoints/{connectionId}.txt</c>，
+/// <see cref="ReportConnected"/> 轉給 <see cref="IWorkSignal"/>。
+/// </summary>
+/// <remarks>
+/// <para>
+/// 插件呼叫的方法都不會丟例外：不合格的通知、存不進去的 checkpoint 都記到 log 再略過，log 裡沒有通知的內容。
+/// 丟給插件的話，插件會被當成壞掉。
+/// </para>
+/// <para>
+/// <see cref="Close"/> 之後插件呼叫什麼都不理會。<see cref="Close"/> 會等正在處理的呼叫做完，
+/// 所以 <see cref="Close"/> 返回之後，這一次執行不會再改到清單和 checkpoint。所有成員都可以從多個執行緒呼叫。
+/// </para>
+/// </remarks>
+public sealed partial class PluginContext : IPluginContext
+{
+    private const string LogSource = "插件";
+
+    private readonly string _connectionId;
+    private readonly PluginInfo _info;
+    private readonly string _checkpointPath;
+    private readonly NotificationCenter _center;
+    private readonly FileLog _log;
+    private readonly IWorkSignal _signal;
+
+    // 每個呼叫都在鎖裡面做完，Close 才能等到正在處理的呼叫
+    private readonly object _gate = new();
+    private bool _isClosed;
+
+    /// <summary>準備給一次執行用。不會讀寫檔案。</summary>
+    /// <param name="connectionId">哪一組連線，會變成檔名，只能是小寫英文、數字和 <c>-</c>。</param>
+    /// <param name="info">插件的介紹，名稱會顯示在通知上。</param>
+    /// <param name="values">使用者存好的設定。</param>
+    /// <param name="folder">程式的資料夾，checkpoint 放在裡面的 <c>checkpoints</c>。</param>
+    /// <param name="center">收通知的地方。</param>
+    /// <param name="log">記錄插件的 <see cref="Log"/> 和略過的東西。</param>
+    /// <param name="signal">這一次執行的 <see cref="IWorkSignal"/>。</param>
+    /// <exception cref="ArgumentNullException">任何參數是 null。</exception>
+    /// <exception cref="ArgumentException"><paramref name="connectionId"/> 的格式不對，或 <paramref name="folder"/> 是空字串。</exception>
+    public PluginContext(
+        string connectionId, PluginInfo info, FieldValues values, string folder, NotificationCenter center, FileLog log, IWorkSignal signal)
+    {
+        ArgumentNullException.ThrowIfNull(info);
+        ArgumentNullException.ThrowIfNull(values);
+        ArgumentNullException.ThrowIfNull(center);
+        ArgumentNullException.ThrowIfNull(log);
+        ArgumentNullException.ThrowIfNull(signal);
+
+        _connectionId = connectionId;
+        _info = info;
+        Values = values;
+        _checkpointPath = CheckpointPath(folder, connectionId);
+        _center = center;
+        _log = log;
+        _signal = signal;
+    }
+
+    /// <inheritdoc />
+    public FieldValues Values { get; }
+
+    internal string ConnectionId => _connectionId;
+
+    internal bool IsClosed
+    {
+        get
+        {
+            lock (_gate) return _isClosed;
+        }
+    }
+
+    /// <summary>
+    /// 忘記一組連線的 checkpoint，下次從現在開始算。換了伺服器或帳號時用。沒有存過也可以呼叫。
+    /// 要先停掉那組連線的插件，不然它可能又存一次。
+    /// </summary>
+    /// <param name="folder">和建立 <see cref="PluginContext"/> 時同一個資料夾。</param>
+    /// <param name="connectionId">哪一組連線。</param>
+    /// <exception cref="ArgumentNullException">任何參數是 null。</exception>
+    /// <exception cref="ArgumentException"><paramref name="connectionId"/> 的格式不對，或 <paramref name="folder"/> 是空字串。</exception>
+    /// <exception cref="IOException">檔案刪不掉，例如別的程式正開著。</exception>
+    /// <exception cref="UnauthorizedAccessException">沒有權限刪除。</exception>
+    public static void ForgetCheckpoint(string folder, string connectionId)
+    {
+        try
+        {
+            File.Delete(CheckpointPath(folder, connectionId));
+        }
+        catch (DirectoryNotFoundException)
+        {
+            // 資料夾都還沒有，就是沒有存過
+        }
+    }
+
+    /// <summary>之後插件呼叫什麼都不理會。會等正在處理的呼叫做完。可以重複呼叫。</summary>
+    public void Close()
+    {
+        lock (_gate) _isClosed = true;
+    }
+
+    /// <inheritdoc />
+    public string? LoadCheckpoint() => IfOpen(() =>
+    {
+        try
+        {
+            return File.ReadAllText(_checkpointPath, Encoding.UTF8);
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // 當成第一次執行：這次從現在開始算，關掉期間的會漏掉，但不會因此一直連不上
+            Write($"checkpoint 讀不到，這次從現在開始算（{ex.GetType().Name}）");
+            return null;
+        }
+    });
+
+    /// <inheritdoc />
+    public void SaveCheckpoint(string value) => IfOpen(() =>
+    {
+        if (value is null)
+        {
+            Write("略過 null 的 checkpoint");
+            return;
+        }
+
+        try
+        {
+            AtomicFile.Write(_checkpointPath, Encoding.UTF8.GetBytes(value));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // 下次會從舊的位置開始，多送幾則已經收過的，NotificationStore 會擋掉
+            Write($"checkpoint 存不進去（{ex.GetType().Name}）");
+        }
+    });
+
+    /// <inheritdoc />
+    public void ReportConnected() => IfOpen(_signal.ReportRunning);
+
+    /// <inheritdoc />
+    public void Publish(NotificationItem item) => IfOpen(() =>
+    {
+        if (item is null)
+        {
+            Write("略過一則通知：插件送了 null");
+            return;
+        }
+
+        try
+        {
+            _center.Publish(_connectionId, _info, item);
+        }
+        catch (ArgumentException ex)
+        {
+            // NotificationCenter 說明過這種例外的訊息裡沒有通知的內容
+            Write($"略過一則通知：{ex.Message}");
+        }
+        catch (Exception ex)
+        {
+            // 不知道訊息裡有什麼，可能有標題，所以只記型別和位置
+            Write($"略過一則通知，處理時發生 {ex.GetType()}：{ex.StackTrace}");
+        }
+    });
+
+    /// <inheritdoc />
+    public void MarkRead(string itemId) => IfOpen(() =>
+    {
+        if (itemId is null)
+        {
+            Write("略過 MarkRead：插件送了 null");
+            return;
+        }
+
+        try
+        {
+            _center.MarkRead(_connectionId, itemId);
+        }
+        catch (Exception ex)
+        {
+            Write($"MarkRead 沒有處理完，發生 {ex.GetType()}：{ex.StackTrace}");
+        }
+    });
+
+    /// <inheritdoc />
+    public void CatchUpFinished() => IfOpen(FinishCatchUp);
+
+    /// <inheritdoc />
+    public void Log(string message) => IfOpen(() =>
+    {
+        if (message is not null) _log.Write($"{LogSource} {_connectionId}", message);
+    });
+
+    // 以下兩個是主程式自己呼叫的，關掉之後也要有作用：停用或放棄時要告訴通知中心不會再補了
+    internal void StartCatchUp() => _center.CatchUpStarted(_connectionId, _info);
+
+    internal void FinishCatchUp()
+    {
+        try
+        {
+            _center.CatchUpFinished(_connectionId);
+        }
+        catch (Exception ex)
+        {
+            Write($"CatchUpFinished 沒有處理完，發生 {ex.GetType()}：{ex.StackTrace}");
+        }
+    }
+
+    // 用 \z 不用 $：$ 會接受結尾多一個換行
+    [GeneratedRegex(@"^[a-z0-9][a-z0-9-]{0,63}\z")]
+    private static partial Regex ConnectionIdFormat();
+
+    private static string CheckpointPath(string folder, string connectionId)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(folder);
+        ArgumentNullException.ThrowIfNull(connectionId);
+        if (!ConnectionIdFormat().IsMatch(connectionId))
+            throw new ArgumentException("連線的識別碼只能有小寫英文、數字和 -，開頭不能是 -，最長 64 個字。", nameof(connectionId));
+
+        return Path.Combine(folder, "checkpoints", connectionId + ".txt");
+    }
+
+    private void Write(string message) => _log.Write($"{LogSource} {_connectionId}", message);
+
+    private void IfOpen(Action call)
+    {
+        lock (_gate)
+        {
+            if (!_isClosed) call();
+        }
+    }
+
+    private T? IfOpen<T>(Func<T?> call)
+    {
+        lock (_gate) return _isClosed ? default : call();
+    }
+}
