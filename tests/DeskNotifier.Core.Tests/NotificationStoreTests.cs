@@ -457,11 +457,11 @@ public sealed class NotificationStoreTests : IDisposable
 
     // 上限是寫出來的大小。中文一個字是 3 bytes
     [Theory]
-    [InlineData('x', 100_000, true)]
-    [InlineData('x', 102_300, false)]
-    [InlineData('中', 33_000, true)]
-    [InlineData('中', 34_200, false)]
-    public void Item_MayTakeUpTo100KB(char letter, int length, bool isKept)
+    [InlineData('x', 20_000, true)]
+    [InlineData('x', 20_400, false)]
+    [InlineData('中', 6_600, true)]
+    [InlineData('中', 6_800, false)]
+    public void Item_MayTakeUpTo20KB(char letter, int length, bool isKept)
     {
         var store = Open();
         var item = Mail("1") with { Body = new string(letter, length) };
@@ -473,6 +473,29 @@ public sealed class NotificationStoreTests : IDisposable
 
         Assert.Equal(isKept ? 1 : 0, store.Items.Count);
         Assert.Equal(store.Items, Open().Items);
+    }
+
+    // 這兩種字存成 JSON 最占空間，一個 char 要 6 bytes。每個部分都是最長的，還是要收得下
+    [Theory]
+    [InlineData("\U0001F600")]
+    [InlineData("\u0001")]
+    public void LongestItem_Fits(string letter)
+    {
+        const string server = "https://example.com/";
+        var connectionId = new string('x', 64);
+        var item = new NotificationItem(
+            Fill(1000), Fill(200), Fill(1000), Start.AddTicks(1).ToOffset(TimeSpan.FromHours(8)), new Uri(server + Fill(1000 - server.Length)),
+            new NotificationKind(Fill(10), Fill(30)), IsCatchUp: false)
+        {
+            HoldFor = TimeSpan.MinValue,
+        };
+        var store = Open();
+
+        Assert.True(store.Add(connectionId, item));
+
+        Assert.Equal([new(connectionId, item, Start)], Open().Items);
+
+        string Fill(int length) => string.Concat(Enumerable.Repeat(letter, length / letter.Length));
     }
 
     [Fact]
@@ -732,7 +755,7 @@ public sealed class NotificationStoreTests : IDisposable
     [Fact]
     public void VeryLongId_DoesNotMakeTheFileGrow()
     {
-        var longId = new string('x', 100_000);
+        var longId = new string('x', 20_000);
         var store = Open();
         Assert.True(store.Add("mail", Mail("1") with { Id = longId }));
         Assert.Equal(longId, Assert.Single(Open().Items).Item.Id);
@@ -838,41 +861,73 @@ public sealed class NotificationStoreTests : IDisposable
         Assert.Equal(5, failed);
     }
 
+    // 上次沒有寫成功的話，不能等到下一則新通知才再試，程式可能先關掉
+    [Fact]
+    public void SavePending_SavesWhatCouldNotBeSavedBefore()
+    {
+        var store = Open();
+        var failed = 0;
+        store.SaveFailed += _ => failed++;
+        BlockTheFile();
+        Assert.True(store.Add("mail", Mail("1")));
+        store.SavePending();
+        Assert.Equal(2, failed);
+
+        UnblockTheFile();
+        store.SavePending();
+        Assert.Equal(2, failed);
+        Assert.Equal(["1"], Ids(Open()));
+
+        // 存好之後，什麼都沒變就不用再寫
+        var written = File.ReadAllBytes(FilePath);
+        store.SavePending();
+        Assert.Equal(written, File.ReadAllBytes(FilePath));
+    }
+
+    [Fact]
+    public void NextChange_SavesWhatCouldNotBeSavedBefore()
+    {
+        var store = Open();
+        store.Add("mail", Mail("seen"));
+        BlockTheFile();
+        Assert.True(store.Add("mail", Mail("1")));
+        UnblockTheFile();
+
+        Assert.True(store.Remove("mail", "seen"));
+
+        Assert.Equal(["1"], Ids(Open()));
+    }
+
     public static TheoryData<string, Action<NotificationStore>> CallsThatChangeNothing => new()
     {
-        { "SavePending", store => store.SavePending() },
         { "送過的", store => Assert.False(store.Add("mail", Mail("seen"))) },
         { "沒有的 Id", store => Assert.False(store.Remove("mail", "unknown")) },
         { "沒有的幾則", store => store.Remove([new UnseenItem("mail", Mail("unknown"), Start)]) },
         { "沒有的連線", store => store.ForgetConnection("unknown") },
     };
 
-    // 上次沒有寫成功的話，不能等到下一則新通知才再試，程式可能先關掉
+    // 別的程式一直開著檔案的話，每寫一次要等 0.2 秒。插件重送 50 則舊的，就會卡住 10 秒
     [Theory]
     [MemberData(nameof(CallsThatChangeNothing))]
-    public void AnyCall_SavesWhatCouldNotBeSavedBefore(string name, Action<NotificationStore> call)
+    public void CallThatChangesNothing_DoesNotWrite_AfterAFailedSave(string name, Action<NotificationStore> call)
     {
         var store = Open();
         store.Add("mail", Mail("seen"));
         store.Remove("mail", "seen");
         var failed = 0;
         store.SaveFailed += _ => failed++;
-
         BlockTheFile();
         Assert.True(store.Add("mail", Mail("1")));
-        call(store);
-        Assert.True(failed == 2, $"{name} 沒有再試一次。");
 
+        call(store);
+        Assert.True(failed == 1, $"{name} 又寫了一次。");
         UnblockTheFile();
         call(store);
-        Assert.Equal(2, failed);
-        Assert.Equal(store.Items, Open().Items);
-        Assert.Equal(["1"], Ids(store));
+        Assert.False(File.Exists(FilePath), $"{name} 又寫了一次。");
 
-        // 存好之後，什麼都沒變就不用再寫
-        var written = File.ReadAllBytes(FilePath);
-        call(store);
-        Assert.Equal(written, File.ReadAllBytes(FilePath));
+        // 還是記得有東西沒存到
+        store.SavePending();
+        Assert.Equal(["1"], Ids(Open()));
     }
 
     // 沒有存到的話，重開之後新帳號的通知會被當成收過的

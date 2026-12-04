@@ -21,7 +21,7 @@ public sealed record UnseenItem(string ConnectionId, NotificationItem Item, Date
 /// <remarks>
 /// <para>
 /// 每次改變都馬上寫進檔案，寫完才返回。寫不進去也不會丟例外，而是觸發 <see cref="SaveFailed"/>，因為呼叫的是插件，丟出去會被當成插件壞掉。
-/// 之後呼叫任何一個方法都會再寫一次，就算那一次什麼都沒有變。
+/// 下一次清單真的有變，或呼叫 <see cref="SavePending"/> 時，會再寫一次。什麼都沒有變的呼叫不會寫。
 /// </para>
 /// <para>清單最多 1000 則，滿了就丟掉最舊的。收到超過 30 天的也會丟掉，在建立和加入新的一則時檢查。丟掉的仍然算收過。</para>
 /// <para>可以從多個執行緒使用。一個檔案只能用一個 <see cref="NotificationStore"/>。</para>
@@ -32,7 +32,7 @@ public sealed class NotificationStore
     private const int MaxItems = 1000;
     private const int MaxReceivedIds = 2000;
     private const int MaxIdLength = 200;
-    private const int MaxEntryBytes = 100 * 1024;
+    private const int MaxEntryBytes = 20 * 1024;
 
     private static readonly TimeSpan KeepFor = TimeSpan.FromDays(30);
     private static readonly TimeSpan LongestHold = TimeSpan.FromMinutes(1);
@@ -117,7 +117,7 @@ public sealed class NotificationStore
     /// <exception cref="ArgumentNullException">任何參數是 null。</exception>
     /// <exception cref="ArgumentException">
     /// <paramref name="connectionId"/> 或 <see cref="NotificationItem.Id"/> 是空的，<paramref name="item"/> 裡有 null，
-    /// 存成 JSON 超過 100 KB，或存了之後讀不回來。清單沒有變，這一則也不算收過。例外裡沒有通知的內容。
+    /// 存成 JSON 超過 20 KB，或存了之後讀不回來。清單沒有變，這一則也不算收過。例外裡沒有通知的內容。
     /// </exception>
     public bool Add(string connectionId, NotificationItem item)
     {
@@ -194,23 +194,33 @@ public sealed class NotificationStore
     }
 
     /// <summary>上次寫檔失敗的話再寫一次，不然什麼都不做。定時呼叫，關掉程式之前也呼叫，沒有新通知的時候才不會一直沒有存到。</summary>
-    public void SavePending() => Change(() => false);
+    public void SavePending()
+    {
+        Exception? error;
+        lock (_gate) error = _isUnsaved ? TrySave() : null;
+        Report(error);
+    }
 
-    // change 回傳清單有沒有變，有變才要寫檔案
+    // change 回傳清單有沒有變。沒有變就不寫，上次寫失敗也一樣：檔案被別的程式開著的話，每寫一次要等 0.2 秒
     private bool Change(Func<bool> change)
     {
-        bool hasChanged;
         Exception? error;
         lock (_gate)
         {
-            hasChanged = change();
-            if (hasChanged) _items = Snapshot();
-            error = hasChanged || _isUnsaved ? TrySave() : null;
+            if (!change()) return false;
+
+            _items = Snapshot();
+            error = TrySave();
         }
 
-        // 在鎖外面：handler 可能會等另一個執行緒，而那個執行緒正在等這個鎖
+        Report(error);
+        return true;
+    }
+
+    // 在鎖外面呼叫：handler 可能會等另一個執行緒，而那個執行緒正在等這個鎖
+    private void Report(Exception? error)
+    {
         if (error is not null) SaveFailed?.Invoke(error);
-        return hasChanged;
     }
 
     private Exception? TrySave()
