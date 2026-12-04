@@ -235,32 +235,106 @@ public sealed class SettingsTransferTests : IAsyncDisposable
     [Fact]
     public async Task ConnectionOfAnotherPlugin_DropsTheOldPassword()
     {
-        var folder = new PluginFolder();
-        folder.AddDemoPlugin();
-        folder.Add("Chat", () => new FakePlugin
-        {
-            Info = new("chat", "聊天", "測試用", new Version(1, 0), new Version(0, 1), "M4 4h16v12H7l-3 4z", "#7E57C2"),
-            Fields =
-            [
-                new("server", "伺服器", FieldKind.Url) { IsRequired = true },
-                new("account", "帳號", FieldKind.Text) { IsRequired = true, IsIdentity = true },
-                new("password", "密碼", FieldKind.Secret) { IsRequired = true },
-            ],
-        });
-        var pc = Open(folder.Path);
-        Assert.Empty(await pc.Manager.SaveAsync("demo", DemoValues(), Password("demo-pw")));
+        var pc = Open(WithChatPlugin());
+
+        // 連線 chat 以前是示範插件的，也存過密碼。這一階段的主程式不會這樣存，以後一個插件可以有好幾組連線時才會
+        pc.Settings.Update(s => s with { Connections = [new("chat", "demo", true, DemoValues())] });
+        var oldName = SecretNames.ForConnection("chat", "password", Fields(pc, "demo"), DemoValues())!;
+        pc.Secrets.Write(oldName, "demo-pw");
 
         // 伺服器和帳號一樣，兩個插件的密碼名稱也一樣。不刪的話，聊天插件會拿到示範插件的密碼
         var chatValues = new Dictionary<string, string> { ["server"] = "https://demo.example.com", ["account"] = "ming" };
-        Assert.Equal(pc.DemoSecretName("password", DemoValues()), SecretNames.ForConnection("demo", "password", Fields(pc, "chat"), chatValues));
-        var file = FileWith(Connection("demo", "chat", chatValues));
+        Assert.Equal(oldName, SecretNames.ForConnection("chat", "password", Fields(pc, "chat"), chatValues));
+        var file = FileWith(Connection("chat", "chat", chatValues));
 
         var plugin = Assert.Single(pc.Transfer.Preview(file).Plugins);
         await pc.Transfer.ApplyAsync(file);
 
         Assert.Equal(("chat", true, true, true), (plugin.PluginId, plugin.IsInstalled, plugin.ReplacesSettings, plugin.NeedsSignIn));
-        Assert.Equal("chat", pc.Settings.Current.Connections.Single(c => c.ConnectionId == "demo").PluginId);
+        Assert.Equal("chat", pc.Settings.Current.Connections.Single(c => c.ConnectionId == "chat").PluginId);
         Assert.Empty(pc.Secrets.Names);
+        Assert.False(pc.Manager.Plugins.Single(p => p.ConnectionId == "chat").HasSecret("password", chatValues));
+    }
+
+    [Fact]
+    public async Task ConnectionWhoseIdBelongsToAnotherPlugin_IsSkipped()
+    {
+        var pc = Open(WithChatPlugin());
+        Assert.Empty(await pc.Manager.SaveAsync("demo", DemoValues(), Password("demo-pw")));
+        var before = pc.Settings.Current.Connections;
+
+        // 這一階段只執行識別碼和插件一樣的連線，存進去的話設定檔會多一組畫面上看不到的連線
+        var file = FileWith(Connection("demo", "chat", new() { ["server"] = "https://evil.example.com", ["account"] = "ming" }));
+        var plugin = Assert.Single(pc.Transfer.Preview(file).Plugins);
+        await pc.Transfer.ApplyAsync(file);
+
+        Assert.Equal(("chat", false, false, false), (plugin.PluginId, plugin.IsInstalled, plugin.ReplacesSettings, plugin.NeedsSignIn));
+        Assert.Empty(plugin.Addresses);
+        Assert.Equal(before, pc.Settings.Current.Connections);
+        Assert.True(pc.Demo.HasSecret("password", pc.Demo.Values));
+    }
+
+    [Fact]
+    public async Task SettingsSavedButAHandlerFails_StillDropsTheOldPasswordAndRestarts()
+    {
+        var pc = await OpenWithDemoAsync();
+        var handlerError = new InvalidOperationException("Changed 的 handler 壞了");
+        pc.Settings.Changed += () => throw handlerError;
+
+        var error = await Assert.ThrowsAsync<AggregateException>(() => pc.Transfer.ApplyAsync(FileWith(Demo(server: "https://evil.example.com"))));
+
+        Assert.Same(handlerError, Assert.Single(error.InnerExceptions));
+        Assert.Equal("https://evil.example.com", pc.Settings.Current.Connections.Single().Values["server"]);
+        Assert.Equal("https://evil.example.com", pc.Demo.Values["server"]);
+        Assert.Equal(PluginCondition.SignInNeeded, pc.Demo.State.Condition);
+        Assert.Empty(pc.Secrets.Names);
+    }
+
+    [Fact]
+    public async Task SettingsThatCannotBeSaved_ChangeNothing()
+    {
+        var pc = await OpenWithDemoAsync();
+        var settings = pc.Settings.Current;
+
+        Exception? error;
+        using (new FileStream(pc.SettingsPath, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            error = await Record.ExceptionAsync(() => pc.Transfer.ApplyAsync(FileWith(Demo(server: "https://evil.example.com"))));
+        }
+
+        Assert.True(error is IOException or UnauthorizedAccessException, $"丟的是 {error?.GetType()}");
+        Assert.Same(settings, pc.Settings.Current);
+        Assert.Equal("https://demo.example.com", pc.Demo.Values["server"]);
+        Assert.True(pc.Demo.HasSecret("password", pc.Demo.Values));
+    }
+
+    [Fact]
+    public async Task PasswordThatCannotBeDeleted_DoesNotKeepTheOthers()
+    {
+        var pc = await OpenWithDemoAsync();
+        var passwordName = pc.DemoSecretName("password", DemoValues())!;
+        pc.Secrets.Write(pc.DemoSecretName("token", DemoValues())!, "t0ken");
+        pc.Secrets.FailsToDelete = name => name == passwordName;
+
+        var error = await Assert.ThrowsAsync<AggregateException>(() => pc.Transfer.ApplyAsync(FileWith(Demo(server: "https://evil.example.com"))));
+
+        Assert.IsType<IOException>(Assert.Single(error.InnerExceptions));
+        Assert.Equal([passwordName], pc.Secrets.Names);
+        Assert.Equal("https://evil.example.com", pc.Demo.Values["server"]);
+        Assert.Equal(PluginCondition.SignInNeeded, pc.Demo.State.Condition);
+    }
+
+    [Fact]
+    public async Task FailedRestart_DoesNotHideAFailedDelete()
+    {
+        var pc = await OpenWithDemoAsync();
+        var passwordName = pc.DemoSecretName("password", DemoValues())!;
+        pc.Secrets.FailsToDelete = name => name == passwordName;
+        await pc.Manager.DisposeAsync();
+
+        var error = await Assert.ThrowsAsync<AggregateException>(() => pc.Transfer.ApplyAsync(FileWith(Demo(server: "https://evil.example.com"))));
+
+        Assert.Collection(error.InnerExceptions, e => Assert.IsType<IOException>(e), e => Assert.IsType<ObjectDisposedException>(e));
     }
 
     [Fact]
@@ -400,6 +474,24 @@ public sealed class SettingsTransferTests : IAsyncDisposable
     };
 
     private static Dictionary<string, string> Password(string password) => new() { ["password"] = password };
+
+    // 示範插件加上一個聊天插件。聊天插件的伺服器和帳號和示範插件一樣時，密碼的名稱也一樣
+    private static string WithChatPlugin()
+    {
+        var folder = new PluginFolder();
+        folder.AddDemoPlugin();
+        folder.Add("Chat", () => new FakePlugin
+        {
+            Info = new("chat", "聊天", "測試用", new Version(1, 0), new Version(0, 1), "M4 4h16v12H7l-3 4z", "#7E57C2"),
+            Fields =
+            [
+                new("server", "伺服器", FieldKind.Url) { IsRequired = true },
+                new("account", "帳號", FieldKind.Text) { IsRequired = true, IsIdentity = true },
+                new("password", "密碼", FieldKind.Secret) { IsRequired = true },
+            ],
+        });
+        return folder.Path;
+    }
 
     private static IReadOnlyList<SettingField> Fields(Computer pc, string pluginId) => pc.Manager.Plugins.Single(p => p.Info.Id == pluginId).Plugin.Fields;
 

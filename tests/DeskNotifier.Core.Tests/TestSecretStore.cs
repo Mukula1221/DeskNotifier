@@ -17,6 +17,9 @@ internal sealed class TestSecretStore : ISecretStore
     /// <summary>超過這個長度就丟 <see cref="ArgumentException"/>，訊息裡故意放密碼，看主程式會不會顯示出來。</summary>
     public int MaxLength { get; set; } = int.MaxValue;
 
+    /// <summary>刪這些名稱的密碼時丟 <see cref="IOException"/>，像密碼庫出錯。</summary>
+    public Func<string, bool> FailsToDelete { get; set; } = _ => false;
+
     public IReadOnlyList<string> Names
     {
         get
@@ -45,6 +48,7 @@ internal sealed class TestSecretStore : ISecretStore
     public void Delete(string name)
     {
         ArgumentNullException.ThrowIfNull(name);
+        if (FailsToDelete(name)) throw new IOException("密碼庫刪不掉這個密碼");
         lock (_gate) _values.Remove(name);
     }
 

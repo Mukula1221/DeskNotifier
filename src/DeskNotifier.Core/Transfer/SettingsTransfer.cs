@@ -139,29 +139,58 @@ public sealed class SettingsTransfer
     /// <exception cref="ImportException">檔案不能用，什麼都沒有改。</exception>
     /// <exception cref="IOException">設定檔存不進去，什麼都沒有改。</exception>
     /// <exception cref="UnauthorizedAccessException">沒有權限寫設定檔，什麼都沒有改。</exception>
-    /// <remarks>刪不掉舊密碼時，密碼庫的例外會丟出來，這時候設定已經存好，插件也重新啟動了。</remarks>
+    /// <exception cref="AggregateException">
+    /// <b>設定已經存好</b>，但是後面的步驟有錯，<see cref="AggregateException.InnerExceptions"/> 照順序列出：
+    /// 設定的 <c>Changed</c> handler 丟的例外、刪不掉的舊密碼（每個一筆）、重新啟動插件失敗。
+    /// 每個步驟都做過了，一個失敗不會跳過後面的。只有一個錯誤也包成這一種，才分得出和存檔失敗的 <see cref="IOException"/>。
+    /// </exception>
     public async Task ApplyAsync(string json)
     {
         var plan = Plan(json);
-        _settings.Update(s => s with
+        var errors = new List<Exception>();
+
+        AppSettings? next = null;
+        try
         {
-            Appearance = plan.Options.Appearance,
-            GroupBySource = plan.Options.GroupBySource,
-            StartWithSystem = plan.Options.StartWithSystem,
-            AlertWhenDisconnected = plan.Options.AlertWhenDisconnected,
-            HideToastContent = plan.Options.HideToastContent,
-            Connections = Merge(s.Connections, plan.Connections),
-        });
+            _settings.Update(s => next = s with
+            {
+                Appearance = plan.Options.Appearance,
+                GroupBySource = plan.Options.GroupBySource,
+                StartWithSystem = plan.Options.StartWithSystem,
+                AlertWhenDisconnected = plan.Options.AlertWhenDisconnected,
+                HideToastContent = plan.Options.HideToastContent,
+                Connections = Merge(s.Connections, plan.Connections),
+            });
+        }
+        // Changed 的 handler 是在存好之後才丟例外。這時候不刪舊密碼、不重新啟動的話，執行中的插件和設定檔就對不上了
+        catch (Exception ex) when (next is not null && ReferenceEquals(_settings.Current, next))
+        {
+            errors.Add(ex);
+        }
+
+        // 設定存好才刪，存不進去的話，舊的設定還找得到密碼
+        foreach (var name in plan.OldSecrets)
+        {
+            try
+            {
+                _secrets.Delete(name);
+            }
+            catch (Exception ex)
+            {
+                errors.Add(ex);
+            }
+        }
 
         try
         {
-            // 設定存好才刪，存不進去的話，舊的設定還找得到密碼
-            foreach (var name in plan.OldSecrets) _secrets.Delete(name);
-        }
-        finally
-        {
             await _plugins.ReloadAsync().ConfigureAwait(false);
         }
+        catch (Exception ex)
+        {
+            errors.Add(ex);
+        }
+
+        if (errors.Count > 0) throw new AggregateException("匯入的設定已經存好，但是後面的步驟有錯誤。", errors);
     }
 
     private static IReadOnlyList<ConnectionSettings> Merge(IReadOnlyList<ConnectionSettings> current, IReadOnlyList<ConnectionSettings> imported)
@@ -218,13 +247,19 @@ public sealed class SettingsTransfer
         return addresses;
     }
 
-    // 換了伺服器、帳號或插件，舊的密碼就用不到了。插件換掉時新舊名稱可能一樣，所以一律刪
-    private static IEnumerable<string> OldSecrets(PluginEntry old, string pluginId, IReadOnlyDictionary<string, string> values)
+    // 換了伺服器、帳號或插件，舊的密碼就用不到了。插件換掉時新舊名稱可能一樣，所以一律刪。
+    // 舊插件沒有安裝的話，看不出哪些欄位是密碼，沒辦法刪
+    private static IEnumerable<string> OldSecrets(
+        ConnectionSettings stored, IReadOnlyList<PluginEntry> installed, string pluginId, IReadOnlyDictionary<string, string> values)
     {
+        if (installed.FirstOrDefault(p => p.Info.Id == stored.PluginId) is not { } old) yield break;
+
+        // 設定檔裡的連線少了 Values 時，JsonStore 讀出來是 null。SecretNames 會替沒有的值補預設值
+        var oldValues = stored.Values ?? new Dictionary<string, string>();
         foreach (var field in old.PluginFields.Where(f => f.Kind == FieldKind.Secret))
         {
-            var oldName = old.SecretName(field.Key, old.Values);
-            var newName = pluginId == old.Info.Id ? old.SecretName(field.Key, values) : null;
+            var oldName = SecretNames.ForConnection(stored.ConnectionId, field.Key, old.PluginFields, oldValues);
+            var newName = pluginId == old.Info.Id ? SecretNames.ForConnection(stored.ConnectionId, field.Key, old.PluginFields, values) : null;
             if (oldName is not null && oldName != newName) yield return oldName;
         }
     }
@@ -241,7 +276,8 @@ public sealed class SettingsTransfer
         var oldSecrets = new List<string>();
         foreach (var connection in file.Connections)
         {
-            var plugin = installed.FirstOrDefault(p => p.Info.Id == connection.PluginId);
+            // 這一階段一個插件只執行識別碼和插件一樣的那組連線。其他的存進去也沒有人執行，畫面上也看不到，所以當作沒有安裝
+            var plugin = installed.FirstOrDefault(e => e.ConnectionId == connection.Id && e.Info.Id == connection.PluginId);
             if (plugin is null)
             {
                 plugins.Add(new(connection.PluginId, connection.Name ?? connection.PluginId, false, false, false, []));
@@ -259,13 +295,10 @@ public sealed class SettingsTransfer
                 KnownChoices = Choices(plugin.PluginFields, connection.Choices, values),
             });
 
-            if (installed.FirstOrDefault(e => e.ConnectionId == connection.Id && e.Connection is not null) is { } old)
-                oldSecrets.AddRange(OldSecrets(old, connection.PluginId, values));
+            if (stored is not null) oldSecrets.AddRange(OldSecrets(stored, installed, connection.PluginId, values));
 
-            // 這一階段連線的識別碼等於插件的，識別碼不同的連線沒有人執行，當作要重新登入
-            var target = installed.FirstOrDefault(e => e.ConnectionId == connection.Id && e.Info.Id == connection.PluginId);
             var needsSignIn = (stored is not null && !isSamePlugin) || plugin.PluginFields.Any(
-                f => f.Kind == FieldKind.Secret && f.IsRequired && f.IsVisible(values) && target?.HasSecret(f.Key, values) != true);
+                f => f.Kind == FieldKind.Secret && f.IsRequired && f.IsVisible(values) && !plugin.HasSecret(f.Key, values));
             plugins.Add(new(connection.PluginId, plugin.Info.Name, true, stored is not null, needsSignIn, addresses));
         }
 
