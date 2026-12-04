@@ -1,0 +1,17 @@
+<Project InitialTargets="FindDeskKit">
+  <!--
+    Avalonia 的套件會在編譯時把匿名統計送到 Avalonia 的伺服器。官方只提供環境變數可以關，每台電腦都要設一次，
+    所以改成用同名的空 target 蓋掉。這個檔在套件的 targets 後面才載入，後面的會取代前面的。
+    升級 Avalonia 之後，要確認套件裡的 target 還是叫 AvaloniaStats。
+  -->
+  <Target Name="AvaloniaStats" />
+
+  <!--
+    少了 deskkit 會有幾十個「找不到類型」的錯誤，看不出真正的原因，所以在還原套件之前就停下來。
+    不改成從 nuget.org 安裝：那裡的 DeskKit 不是我們的。
+    probe 用不到 DeskKit，單獨編譯時不檢查。
+  -->
+  <Target Name="FindDeskKit" Condition="!Exists('$(MSBuildThisFileDirectory)../deskkit/DeskKit.slnx') And !$(MSBuildProjectDirectory.StartsWith('$(MSBuildThisFileDirectory)probe'))">
+    <Error Text="找不到 deskkit，Desk Notifier 的共用函式庫都在那裡。請下載 https://github.com/Mukula1221/deskkit ，放在 $([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)../deskkit'))，和 desk-notifier 在同一層，再編譯一次。" />
+  </Target>
+</Project>

@@ -4,6 +4,10 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <NuGetAudit>true</NuGetAudit>
+    <NuGetAuditMode>all</NuGetAuditMode>
+    <NuGetAuditLevel>low</NuGetAuditLevel>
+    <RestorePackagesWithLockFile>false</RestorePackagesWithLockFile>
     <!-- 執行檔會公開，不能留下編譯電腦的資料夾路徑和帳號名稱 -->
     <PathMap>$(MSBuildThisFileDirectory)=/_/</PathMap>
     <!-- Avalonia 編譯畫面時會重寫 dll，又把路徑加回去，所以發布版不產生除錯資訊 -->

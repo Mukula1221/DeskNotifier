@@ -1,0 +1,6 @@
+<Project>
+  <PropertyGroup>
+    <!-- probe 是第一階段的試驗程式，套件版本寫在各自的 csproj，不跟著正式的程式升級 -->
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+</Project>

@@ -1,0 +1,4 @@
+<Project>
+  <!-- 編譯整個 solution 時，先在這裡檢查一次 deskkit 在不在。沒有這個檔的話，每個專案都會各報一次 -->
+  <Import Project="Directory.Build.targets" />
+</Project>
