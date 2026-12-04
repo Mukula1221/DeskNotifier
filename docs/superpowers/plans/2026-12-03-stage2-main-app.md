@@ -148,8 +148,17 @@ public abstract class PollingNotifierPlugin : INotifierPlugin
 {
     protected abstract TimeSpan GetInterval(FieldValues values);
 
-    // checkpoint 是上次存的，第一次是 null。第一次只要回傳現在的位置，不要回傳舊的內容
-    protected abstract Task<PollResult> PollAsync(FieldValues values, string? checkpoint, CancellationToken ct);
+    // request.Checkpoint 是上次存的，第一次是 null。第一次只要回傳現在的位置，不要回傳舊的內容
+    protected abstract Task<PollResult> PollAsync(PollRequest request, CancellationToken ct);
+}
+
+// 由基底類別建立。以後要給插件更多東西，只要在這裡加成員，不用改 PollAsync
+public sealed class PollRequest
+{
+    public FieldValues Values { get; }
+    public string? Checkpoint { get; }
+    public IDisposable? Session { get; set; }     // 同一次執行共用的連線或登入狀態。執行結束時由基底類別 Dispose，每次執行和每次測試連線都從 null 開始
+    public void Log(string message);
 }
 
 // Items 的 IsCatchUp 由基底類別決定，這裡填什麼都會被蓋掉
@@ -303,7 +312,7 @@ public sealed class NotificationStore(string path, ISecretStore secrets, TimePro
 [Fact] public void SameIdFromAnotherConnection_IsDifferent();
 [Fact] public void ForgetConnection_AllowsItsItemsAgain();
 [Fact] public void Items_OlderThan30Days_AreDropped();           // 用 FakeTimeProvider，第 30 天還在，第 31 天不在
-[Fact] public void VisibleAt_IncludesHoldFor();                  // HoldFor 3 秒，VisibleAt 是收到的時間加 3 秒
+[Fact] public void VisibleAt_IncludesHoldFor();                  // HoldFor 3 秒，VisibleAt 是收到的時間加 3 秒。負的當作 0，超過 1 分鐘當作 1 分鐘，補漏的不等
 [Fact] public void LostKey_StartsOver_AndKeepsTheOldFile();      // 換一個空的 MemorySecretStore，WasBroken 是 true，舊檔在 notifications.broken.dat
 [Fact] public async Task ManyThreads_CanAddAtOnce();
 [Fact] public void MoreThan1000Items_DropTheOldest();
@@ -597,6 +606,7 @@ public sealed class PluginManager : IAsyncDisposable
 [Fact] public void LoadsTheDemoPlugin_FromItsFolder();
 [Fact] public void BrokenPlugin_IsListedWithAReason();
 [Fact] public void PluginForANewerHost_IsExplained();             // 「需要更新主程式」
+[Fact] public void PluginUsingANewerContract_MentionsUpdatingTheHost();   // 載入時丟 MissingMethodException 或 TypeLoadException，說明「可能要更新主程式」
 [Theory, InlineData("../evil"), InlineData("A"), InlineData("")]
 public void PluginWithABadId_IsNotLoaded(string id);              // 「插件的識別碼格式不對」
 [Fact] public void SameIdTwice_KeepsTheFirst();                   // 第二個在 Broken，原因是「和另一個插件重複」
