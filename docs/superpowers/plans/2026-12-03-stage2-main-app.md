@@ -282,7 +282,7 @@ public sealed record AppSettings(
 
 public static class SecretNames
 {
-    // "connection/{connectionId}/{fieldKey}@{綁定}"。綁定是看得到的網址欄位（主機和 port）和身分欄位的值，算 SHA-256 取前 16 個十六進位字。
+    // "connection/{connectionId}/{fieldKey}@{綁定}"。綁定是看得到的網址欄位（主機和 port）和身分欄位的值，依欄位的 key 排序後算 SHA-256，取前 32 個十六進位字。插件只調換欄位順序時，密碼還在。
     // 看得到的網址欄位有一個不是合法的 https 網址時回傳 null，代表沒有密碼可以用
     public static string? ForConnection(
         string connectionId, string fieldKey, IReadOnlyList<SettingField> fields, IReadOnlyDictionary<string, string> values);
@@ -298,7 +298,8 @@ public sealed class NotificationStore(string path, ISecretStore secrets, TimePro
     public bool Add(string connectionId, NotificationItem item);    // 以前收過同一個 Id 就回傳 false
     public bool Remove(string connectionId, string itemId);
     public void Remove(IReadOnlyCollection<UnseenItem> items);          // 一次拿掉很多則，只寫一次檔。只拿掉傳進來的，剛到的和還在等的要留著
-    public void ForgetConnection(string connectionId);                  // 換帳號或換主機時用
+    public void ForgetConnection(string connectionId);                  // 換帳號或換主機時用。要先停掉那個連線的插件
+    public void SavePending();                                          // 上次寫檔失敗才會再寫一次。主程式定時呼叫，結束前也呼叫
 }
 ```
 
@@ -333,7 +334,8 @@ Expected: 編譯失敗，找不到 `AppSettings`。
 - [ ] **Step 3: 實作**
 
 - 金鑰的名稱是 `store-key`，`EncryptedFile` 的 `purpose` 是 `notifications`。`Add` 回傳前就要試著寫進磁碟。
-- 寫檔失敗不能丟給插件，不然會被當成插件壞掉，插件會被停掉。
+- 寫檔失敗不能丟給插件，不然會被當成插件壞掉，插件會被停掉。上次失敗的話，之後任何一次呼叫都要再寫，就算內容沒有變。
+- 加進清單之前，先單獨把那一則寫成 JSON 再讀回來。讀不回來，或寫出來超過 100 KB，丟 `ArgumentException`，清單不變。一個寫壞的插件不能弄壞別人的清單。
 - 每個連線記住最近 2000 個收過的 Id，存在同一個檔案。
 - `SecretKey.GetOrCreate` 丟例外代表金鑰存不進去，往外丟，由 Task 7 告訴使用者。
 
@@ -548,6 +550,7 @@ Expected: 編譯失敗，找不到 `PluginRunner`。
 
 - [ ] **Step 3: 實作**，通知的文字：斷線「{名稱} 已經 10 分鐘連不上」，內文是 `Reason`。需要登入「{名稱} 需要重新登入」。停止「{名稱} 出錯，已經停止」。
 
+- 插件送來的通知不合格時（空的 Id、有 null、太大），記到 log 並略過那一則，不丟給插件，也不記下內容。
 - checkpoint 存不進去時記到 log，不丟給插件。下次會多送幾則舊的，`NotificationStore` 會擋掉重複的。
 - `Supervisor` 的 `Classify`：`PluginUnreachableException` 是 `Retry`，`PluginSignInException` 是 `GiveUp`，其他是 `Crash`。`HandlerFailed` 記到 log。
 
@@ -800,7 +803,7 @@ Expected: 編譯失敗，找不到 `TrayPresenter`。
 - 程式當掉後，使用者點舊的通知，Windows 會用 `-Embedding` 啟動程式，接著觸發點擊。這時也不開視窗，由點擊決定要開網頁還是清單。
 - `Main` 的順序：先呼叫 `SingleInstance.TryStart`，再建立 `AppBuilder`。`UnauthorizedAccessException` 要接住並告訴使用者。做法照 `../deskkit/samples/DeskKitSample`。
 - 設定檔讀不到、金鑰存不進去時，用視窗說明原因再結束。不能用預設值繼續，不然會蓋掉原本的設定。
-- `NotificationStore.SaveFailed` 和設定存不進去都記到 log。
+- `NotificationStore.SaveFailed` 和設定存不進去都記到 log，handler 不能丟例外。每分鐘和結束前各呼叫一次 `SavePending`。
 - 啟動時和設定改變時，把 `AppSettings.HideToastContent` 交給 `NotificationCenter.HideContent`。
 - 通知的 `AppUserModelId` 是 `InstanceName`，`ClearOnAppClose` 設成 true，關閉程式時清掉還留著的通知，才不會留下點不動的通知。
 - 訂閱 `ToastService.Failed`，`IsAvailable` 是 false 時也當成有問題。使用者要看得出來通知跳不出來，不能以為沒有新訊息。
