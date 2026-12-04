@@ -10,19 +10,27 @@ public sealed class MissingDeskKitTests : IDisposable
     public void Dispose() => _folder.Delete(recursive: true);
 
     [Theory]
-    [InlineData("DeskNotifier.slnx")]
-    [InlineData("src/DeskNotifier.PluginSdk/DeskNotifier.PluginSdk.csproj")]
-    public async Task Build_StopsWithOneError_ThatSaysWhatToDownload(string target)
+    [InlineData("DeskNotifier.slnx", false)]
+    [InlineData("DeskNotifier.slnx", true)]
+    [InlineData("src/DeskNotifier.PluginSdk/DeskNotifier.PluginSdk.csproj", false)]
+    public async Task Build_StopsWithOneError_ThatSaysWhatToDownload(string target, bool hasOldDeskKit)
     {
         var copy = Path.Combine(_folder.FullName, "desk-notifier");
         CopyProjectsTo(copy);
+        if (hasOldDeskKit)
+        {
+            // 停在還沒有任何函式庫的舊分支
+            File.WriteAllText(Path.Combine(_folder.CreateSubdirectory("deskkit").FullName, "DeskKit.slnx"), "<Solution />");
+        }
 
         var (exitCode, output) = await BuildAsync(copy, target);
 
         // 最後的總結會把錯誤再列一次，所以只算不一樣的
         var errors = output.Split('\n').Select(line => line.Trim()).Where(line => line.Contains("error")).Distinct().ToList();
         Assert.NotEqual(0, exitCode);
-        Assert.Contains("https://github.com/Mukula1221/deskkit", Assert.Single(errors));
+        var error = Assert.Single(errors);
+        Assert.Contains("https://github.com/Mukula1221/deskkit", error);
+        Assert.Contains("DeskKit.Forms", error);
     }
 
     private static void CopyProjectsTo(string copy)

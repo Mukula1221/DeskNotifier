@@ -22,7 +22,7 @@ Desk Notifier 是常駐在桌面右下角的小程式，把各個服務的新內
   desk-notifier/
 ```
 
-少了 `deskkit` 的話，編譯會馬上停下來，並說明要去哪裡下載。**不要改成從 nuget.org 安裝**，DeskKit 還沒有發布，那裡如果有同名的套件，不是我們放的。
+少了 `deskkit`，或那邊的版本太舊，編譯會馬上停下來，並說明要怎麼做。**不要改成從 nuget.org 安裝**，DeskKit 還沒有發布，那裡如果有同名的套件，不是我們放的。
 
 ```bash
 dotnet build DeskNotifier.slnx

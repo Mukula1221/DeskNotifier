@@ -1,4 +1,9 @@
 <Project>
   <!-- 編譯整個 solution 時，先在這裡檢查一次 deskkit 在不在。沒有這個檔的話，每個專案都會各報一次 -->
   <Import Project="Directory.Build.targets" />
+
+  <!-- solution 裡有 ../deskkit 的專案，不蓋掉的話，會從這裡打包別的 repo 的東西 -->
+  <Target Name="Pack">
+    <Message Importance="high" Text="Desk Notifier 還沒有要發布的套件，所以沒有打包任何東西。" />
+  </Target>
 </Project>

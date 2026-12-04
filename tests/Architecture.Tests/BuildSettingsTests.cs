@@ -15,6 +15,8 @@ public class BuildSettingsTests
     private static readonly Dictionary<string, string> Required = new()
     {
         ["TreatWarningsAsErrors"] = "true", ["NuGetAudit"] = "true", ["NuGetAuditMode"] = "all", ["NuGetAuditLevel"] = "low",
+        // PluginSdk 用到的 DeskKit.Forms 還沒有人發布，現在打包出來的裝不起來，或裝到別人的。要發布時再打開
+        ["IsPackable"] = "false",
     };
 
     // 這些可以放過特定的警告，NU1901 到 NU1904 是有漏洞的套件
@@ -38,6 +40,8 @@ public class BuildSettingsTests
     [InlineData("Directory.Build.props", "<TreatWarningsAsErrors>true</TreatWarningsAsErrors>", "<TreatWarningsAsErrors>false</TreatWarningsAsErrors>")]
     [InlineData("Directory.Build.props", "<TreatWarningsAsErrors>true</TreatWarningsAsErrors>", "")]
     [InlineData("Directory.Build.props", "<Nullable>enable</Nullable>", "<Nullable>enable</Nullable><NoWarn>$(NoWarn);NU1903</NoWarn>")]
+    [InlineData("Directory.Build.props", "<IsPackable>false</IsPackable>", "")]
+    [InlineData("src/DeskNotifier.PluginSdk/DeskNotifier.PluginSdk.csproj", "<PropertyGroup>", "<PropertyGroup><IsPackable>true</IsPackable>")]
     [InlineData("tests/Architecture.Tests/Architecture.Tests.csproj", "<PropertyGroup>", "<PropertyGroup><TreatWarningsAsErrors>false</TreatWarningsAsErrors>")]
     [InlineData("probe/ConnectionProbe/ConnectionProbe.csproj", "<PropertyGroup>", "<PropertyGroup><WarningsNotAsErrors>NU1901;NU1902</WarningsNotAsErrors>")]
     [InlineData("probe/Directory.Packages.props", "<PropertyGroup>", "<PropertyGroup><NuGetAudit>false</NuGetAudit>")]
@@ -80,6 +84,16 @@ public class BuildSettingsTests
         files[file] = content;
 
         Assert.Contains(FindProblems(files), p => p.StartsWith(file, StringComparison.Ordinal));
+    }
+
+    // solution 裡有 ../deskkit 的專案，那邊的 IsPackable 不歸這裡管
+    [Fact]
+    public void PackingTheSolution_OnlyExplainsThatThereIsNothingToPack()
+    {
+        var targets = XDocument.Load(Path.Combine(DependencyTests.RepoRoot(), "Directory.Solution.targets")).Descendants("Target");
+
+        var pack = Assert.Single(targets, t => (string?)t.Attribute("Name") == "Pack");
+        Assert.Equal(["Message"], pack.Elements().Select(task => task.Name.LocalName));
     }
 
     /// <summary>升級 Avalonia 之後，編譯時送統計的 target 換了名稱或多了一個，這裡會失敗。</summary>

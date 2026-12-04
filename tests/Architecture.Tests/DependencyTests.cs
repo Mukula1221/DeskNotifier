@@ -217,7 +217,7 @@ public class DependencyTests
 
     // MSBuild 編譯 solution 時，沒有列在裡面的專案一律用 Debug。漏掉的話，Release 版會用到 Debug 的 DeskKit
     [Fact]
-    public void EveryDeskKitProjectInUse_IsInTheSolution()
+    public void EveryDeskKitProjectInUse_IsInTheSolution_AndInTheCheck()
     {
         var inUse = FilesIn("src")
             .Where(f => f.EndsWith(".csproj"))
@@ -230,5 +230,9 @@ public class DependencyTests
             .Select(p => Path.GetFullPath((string)p.Attribute("Path")!, RepoRoot())).ToList();
 
         Assert.All(inUse, project => Assert.Contains(project, listed));
+
+        // 沒有列在這裡的，旁邊的 deskkit 太舊時就看不到說明
+        var checkedBeforeBuilding = XDocument.Load(Path.Combine(RepoRoot(), "Directory.Build.targets")).Descendants("NeededDeskKit").Select(n => (string?)n.Attribute("Include"));
+        Assert.Equal(inUse.Select(Path.GetFileNameWithoutExtension).Order(), checkedBeforeBuilding.Order());
     }
 }
