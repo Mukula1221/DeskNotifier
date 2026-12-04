@@ -297,7 +297,7 @@ public sealed class NotificationStore(string path, ISecretStore secrets, TimePro
     public IReadOnlyList<UnseenItem> Items { get; }             // 新的在前，最多 1000 則
     public bool Add(string connectionId, NotificationItem item);    // 以前收過同一個 Id 就回傳 false
     public bool Remove(string connectionId, string itemId);
-    public void RemoveAll();
+    public void Remove(IReadOnlyCollection<UnseenItem> items);          // 一次拿掉很多則，只寫一次檔。只拿掉傳進來的，剛到的和還在等的要留著
     public void ForgetConnection(string connectionId);                  // 換帳號或換主機時用
 }
 ```
@@ -363,7 +363,7 @@ public sealed class NotificationCenter(NotificationStore store, IToastService to
     public void Publish(string connectionId, PluginInfo plugin, NotificationItem item);
     public void MarkRead(string connectionId, string itemId);     // 在別的地方讀過
     public void MarkSeen(string connectionId, string itemId);     // 在這裡按「看過了」
-    public void MarkAllSeen();
+    public void MarkAllSeen(IReadOnlyCollection<UnseenItem> shown);   // 只標畫面上看得到的。按下去的瞬間剛到的，以及還在等的，不能跟著不見
     public void Open(string connectionId, string itemId);         // 發出 OpenRequested，並標成看過
     public void CatchUpFinished(string connectionId);
     public void ShowStatus(string id, string title, string body);   // 斷線、需要登入這類通知，點了打開清單
@@ -439,7 +439,8 @@ public void ItemWithAnUnsafeAddress_OpensTheList_InsteadOfTheBrowser(string addr
 [Fact] public void HiddenContent_ShowsOnlyTheSourceAndTheKind();   // 標題是插件名稱，內文是「1 封新信」。點了一樣打開那一則，Unseen 裡仍然有標題和內文
 [Fact] public void TurningOnHiddenContent_WithdrawsWhatIsShown();  // 沒有重新跳一次，清單不變
 [Fact] public void MarkSeen_WithdrawsItsToast();
-[Fact] public void MarkAllSeen_WithdrawsEverything();
+[Fact] public void MarkAllSeen_WithdrawsWhatWasShown();
+[Fact] public void MarkAllSeen_KeepsHeldAndNewItems();            // 還在等 HoldFor 的，以及不在 shown 裡的，都還在
 
 [Theory]
 [InlineData("2026-12-03T10:00:30", "剛剛")]
@@ -459,7 +460,7 @@ Expected: 編譯失敗，找不到 `NotificationCenter`。
 
 - 補漏：收到第一個 `CatchUpFinished` 而且有漏掉的內容時開始計時。所有啟用中的插件都完成，或滿 30 秒，就跳一次並清空紀錄。合併文字依插件第一次出現的順序排，同一種類加總。
 - 狀態用一個 lock 保護。事件和 `IToastService` 的呼叫都在 lock 外面，避免畫面執行緒互等。
-- 程式重開時，清單裡還沒到 `VisibleAt` 的項目要重新計時。
+- 程式重開時，清單裡還沒到 `VisibleAt` 的項目要重新計時，最多等 1 分鐘。使用者把時鐘往回調時，不能一直藏著。
 - 標題和內文先經過 `DisplayText.Clean` 再存進清單，標題最多 200 字，內文最多 1000 字。畫面和通知用同一份。
 - 使用者在別的地方看過、按「看過了」、合併通知被取代時，都要呼叫 `Withdraw`，不然 `ToastService` 會一直記著內容。
 
