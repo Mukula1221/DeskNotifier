@@ -20,7 +20,11 @@ public sealed class NotificationStoreTests : IDisposable
     private readonly MemorySecretStore _secrets = new();
     private readonly FakeTimeProvider _time = new(Start);
 
-    public void Dispose() => _folder.Delete(recursive: true);
+    public void Dispose() => WhenNobodyHoldsTheFile(() =>
+    {
+        _folder.Delete(recursive: true);
+        return true;
+    });
 
     private string FilePath => Path.Combine(_folder.FullName, "notifications.dat");
 
@@ -28,6 +32,23 @@ public sealed class NotificationStoreTests : IDisposable
 
     // 每呼叫一次就是重開一次程式
     private NotificationStore Open() => new(FilePath, _secrets, _time);
+
+    // 防毒軟體還在掃剛寫好的檔案時，不能改名也不能刪，會丟例外。等掃完再做一次
+    private static T WhenNobodyHoldsTheFile<T>(Func<T> act)
+    {
+        var giveUp = Environment.TickCount64 + (long)Patience.TotalMilliseconds;
+        while (true)
+        {
+            try
+            {
+                return act();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && Environment.TickCount64 < giveUp)
+            {
+                Thread.Sleep(20);
+            }
+        }
+    }
 
     private static NotificationItem Mail(string id, TimeSpan holdFor = default, bool isCatchUp = false) => new(
         id, $"寄件人 {id}", $"主旨 {id}", Start, new Uri($"https://mail.example.com/?id={Uri.EscapeDataString(id)}"), new NotificationKind("封", "新信"), isCatchUp)
@@ -103,7 +124,7 @@ public sealed class NotificationStoreTests : IDisposable
         var store = Open();
         store.Add("mail", Mail("1"));
         store.Add("chat", Mail("2"));
-        store.RemoveAll();
+        store.Remove(store.Items);
         Assert.Empty(store.Items);
 
         var again = Open();
@@ -111,6 +132,72 @@ public sealed class NotificationStoreTests : IDisposable
         Assert.Empty(again.Items);
         Assert.False(again.Add("mail", Mail("1")));
         Assert.False(again.Add("chat", Mail("2")));
+    }
+
+    // 使用者按「全部看過了」的瞬間剛到的，畫面上還沒有，不能跟著不見
+    [Fact]
+    public void Remove_OfManyItems_KeepsTheOthers()
+    {
+        var store = Open();
+        store.Add("mail", Mail("1"));
+        store.Add("mail", Mail("2"));
+        store.Add("chat", Mail("3"));
+        var shown = store.Items;
+        store.Add("mail", Mail("3"));
+        store.Add("chat", Mail("1"));
+
+        store.Remove(shown);
+
+        Assert.Equal([("chat", "1"), ("mail", "3")], store.Items.Select(i => (i.ConnectionId, i.Item.Id)));
+        Assert.Equal(store.Items, Open().Items);
+    }
+
+    // 畫面上的那一份可能是早一點拿到的。時鐘調過之後，清單裡同一則的 VisibleAt 已經不一樣
+    [Fact]
+    public void Remove_OfManyItems_FindsThemByTheirIds()
+    {
+        var store = Open();
+        store.Add("mail", Mail("1"));
+        var shown = store.Items[0] with { VisibleAt = Start.AddDays(1), Item = Mail("1") with { Title = "別的標題" } };
+
+        store.Remove([shown]);
+
+        Assert.Empty(store.Items);
+    }
+
+    [Fact]
+    public void Remove_OfManyItems_WritesOnce()
+    {
+        var store = Open();
+        for (var i = 1; i <= 5; i++) store.Add("mail", Mail(i));
+        var written = File.ReadAllBytes(FilePath);
+
+        // 每次寫檔的內容都不一樣，因為加密的 nonce 會換
+        store.Remove([]);
+        store.Remove([new UnseenItem("chat", Mail(1), Start), new UnseenItem("mail", Mail(6), Start)]);
+        Assert.Equal(written, File.ReadAllBytes(FilePath));
+        Assert.Equal(5, store.Items.Count);
+
+        // 寫不進去的次數就是寫的次數
+        var writes = 0;
+        store.SaveFailed += _ => writes++;
+        BlockTheFile();
+        store.Remove(store.Items);
+        Assert.Equal(1, writes);
+    }
+
+    // 傳進來的清單可能要等畫面執行緒才數得完，畫面執行緒可能正在等這裡
+    [Fact]
+    public void Remove_OfManyItems_ReadsThemOutsideTheLock()
+    {
+        var store = Open();
+        store.Add("mail", Mail("1"));
+        var isFree = false;
+
+        store.Remove(new SlowCollection(store.Items, () => isFree = Task.Run(() => store.Remove("mail", "unknown")).Wait(Patience)));
+
+        Assert.True(isFree);
+        Assert.Empty(store.Items);
     }
 
     [Fact]
@@ -177,18 +264,66 @@ public sealed class NotificationStoreTests : IDisposable
         Assert.Equal(["3", "2", "1"], Ids(Open()));
     }
 
-    // 電腦的時間錯了，校正之後往回跳
+    // 電腦的時間太快，校正之後往回跳。後收到的還是要在前面
     [Fact]
     public void Items_StayInOrder_WhenTheClockIsSetBack()
     {
         var store = Open();
         store.Add("mail", Mail("1"));
+        store.Add("mail", Mail("2"));
 
-        var earlier = new NotificationStore(FilePath, _secrets, new FakeTimeProvider(Start.AddHours(-8)));
-        earlier.Add("mail", Mail("2"));
+        _time.AdjustTime(Start.AddHours(-8));
+        store.Add("mail", Mail("3"));
+        Assert.Equal(["3", "2", "1"], Ids(store));
+        Assert.All(store.Items, i => Assert.Equal(Start.AddHours(-8), i.VisibleAt));
 
-        Assert.Equal(["1", "2"], Ids(earlier));
-        Assert.Equal(["1", "2"], Ids(Open()));
+        _time.AdjustTime(Start.AddHours(-16));
+        var again = Open();
+        Assert.Equal(["3", "2", "1"], Ids(again));
+        Assert.All(again.Items, i => Assert.Equal(Start.AddHours(-16), i.VisibleAt));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Items_ReceivedWhileTheClockWasAhead_ExpireLikeTheOthers(bool isRestarted)
+    {
+        _time.AdjustTime(Start.AddDays(20));
+        var store = Open();
+        store.Add("mail", Mail("ahead"));
+
+        // 時間校正之後的 30 天
+        _time.AdjustTime(Start);
+        if (isRestarted) store = Open();
+        store.Add("mail", Mail("new"));
+        Assert.Equal(["new", "ahead"], Ids(store));
+        _time.Advance(TimeSpan.FromDays(30));
+        Assert.Equal(["new", "ahead"], Ids(Open()));
+
+        _time.Advance(TimeSpan.FromDays(1));
+        Assert.Empty(Open().Items);
+    }
+
+    // 等待的時間從校正之後重新算，不能藏到電腦以前以為的時間
+    [Fact]
+    public void HeldItem_IsVisibleSoon_AfterTheClockIsSetBack()
+    {
+        Open().Add("chat", Mail("1", TimeSpan.FromSeconds(3)));
+        _time.AdjustTime(Start.AddHours(-8));
+
+        Assert.Equal(Start.AddHours(-8).AddSeconds(3), Assert.Single(Open().Items).VisibleAt);
+    }
+
+    [Fact]
+    public void VisibleAt_StopsAtTheEndOfTime()
+    {
+        _time.AdjustTime(DateTimeOffset.MaxValue.AddSeconds(-1));
+        var store = Open();
+
+        Assert.True(store.Add("chat", Mail("1", TimeSpan.FromSeconds(3))));
+
+        Assert.Equal(DateTimeOffset.MaxValue, Assert.Single(store.Items).VisibleAt);
+        Assert.Equal(store.Items, Open().Items);
     }
 
     [Fact]
@@ -259,23 +394,85 @@ public sealed class NotificationStoreTests : IDisposable
         Assert.Equal(store.Items, Open().Items);
     }
 
-    // 插件可能給任何網址，要不要打開由別的地方決定。存得進去但讀不回來的話，整份清單會被當成壞掉
+    // 插件可能給任何網址，要不要打開由別的地方決定。false 的那些寫得進檔案但讀不回來，收下的話，下次啟動所有連線的清單都不見了
     [Theory]
-    [InlineData("")]
-    [InlineData("a b")]
-    [InlineData("file:///c:/x")]
-    [InlineData(@"c:\x")]
-    [InlineData("javascript:alert(1)")]
-    [InlineData("https://chat.example.com@evil.example/")]
-    public void ItemWithAStrangeAddress_DoesNotBreakTheFile(string address)
+    [InlineData("", UriKind.RelativeOrAbsolute, true)]
+    [InlineData("a b", UriKind.RelativeOrAbsolute, true)]
+    [InlineData("file:///c:/x", UriKind.RelativeOrAbsolute, true)]
+    [InlineData(@"c:\x", UriKind.RelativeOrAbsolute, true)]
+    [InlineData("javascript:alert(1)", UriKind.RelativeOrAbsolute, true)]
+    [InlineData("https://chat.example.com@evil.example/", UriKind.RelativeOrAbsolute, true)]
+    [InlineData("/team/1", UriKind.Relative, true)]
+    [InlineData(@"\\?", UriKind.Relative, false)]
+    [InlineData(@"\\#channel", UriKind.Relative, false)]
+    [InlineData(@"\\server name/share", UriKind.Relative, false)]
+    // .NET 的 Uri 讀這一個，丟的是 IndexOutOfRangeException
+    [InlineData("\\\\\u202E", UriKind.Relative, false)]
+    public void ItemWithAStrangeAddress_DoesNotBreakTheFile(string address, UriKind kind, bool isKept)
     {
-        var item = Mail("1") with { OpenUri = new Uri(address, UriKind.RelativeOrAbsolute) };
-        Open().Add("mail", item);
+        var store = Open();
+        store.Add("chat", Mail("other"));
+        var item = Mail("1") with { OpenUri = new Uri(address, kind) };
 
-        var again = Open();
+        if (isKept)
+            Assert.True(store.Add("mail", item));
+        else
+            Assert.DoesNotContain(address, Assert.Throws<ArgumentException>(() => store.Add("mail", item)).ToString());
 
-        Assert.False(again.WasBroken);
-        Assert.Equal([new("mail", item, Start)], again.Items);
+        UnseenItem other = new("chat", Mail("other"), Start);
+        Assert.Equal(isKept ? [new("mail", item, Start), other] : [other], store.Items);
+        Assert.Equal(store.Items, Open().Items);
+
+        // 沒有收下的不能算收過，插件修好之後送來的要收
+        Assert.Equal(!isKept, store.Add("mail", Mail("1")));
+    }
+
+    public static TheoryData<string, Func<string, NotificationItem>> HugeParts => new()
+    {
+        { "Id", text => Mail("1") with { Id = text } },
+        { "Title", text => Mail("1") with { Title = text } },
+        { "Body", text => Mail("1") with { Body = text } },
+        { "OpenUri", text => Mail("1") with { OpenUri = new Uri("https://example.com/" + text) } },
+        { "Unit", text => Mail("1") with { Kind = new(text, "新信") } },
+        { "Name", text => Mail("1") with { Kind = new("封", text) } },
+    };
+
+    // 文字大到寫不成 JSON 的話，收進清單之後誰都存不了
+    [Theory]
+    [MemberData(nameof(HugeParts))]
+    public void HugeItem_IsRejected_WithoutWritingItAll(string part, Func<string, NotificationItem> create)
+    {
+        var store = Open();
+        Assert.True(store.Add("mail", create("fits")));
+        var item = create(new string('x', 5_000_000));
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var error = Assert.Throws<ArgumentException>(() => store.Add("mail", item));
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.True(allocated < 1_000_000, $"{part} 太大時用掉了 {allocated:N0} bytes 的記憶體。");
+        Assert.DoesNotContain("xxx", error.ToString());
+        Assert.Single(store.Items);
+    }
+
+    // 上限是寫出來的大小。中文一個字是 3 bytes
+    [Theory]
+    [InlineData('x', 100_000, true)]
+    [InlineData('x', 102_300, false)]
+    [InlineData('中', 33_000, true)]
+    [InlineData('中', 34_200, false)]
+    public void Item_MayTakeUpTo100KB(char letter, int length, bool isKept)
+    {
+        var store = Open();
+        var item = Mail("1") with { Body = new string(letter, length) };
+
+        if (isKept)
+            Assert.True(store.Add("mail", item));
+        else
+            Assert.Throws<ArgumentException>(() => store.Add("mail", item));
+
+        Assert.Equal(isKept ? 1 : 0, store.Items.Count);
+        Assert.Equal(store.Items, Open().Items);
     }
 
     [Fact]
@@ -284,7 +481,7 @@ public sealed class NotificationStoreTests : IDisposable
         Open().Add("mail", Mail("1"));
         var old = File.ReadAllBytes(FilePath);
 
-        var store = new NotificationStore(FilePath, new MemorySecretStore(), _time);
+        var store = WhenNobodyHoldsTheFile(() => new NotificationStore(FilePath, new MemorySecretStore(), _time));
 
         Assert.True(store.WasBroken);
         Assert.Empty(store.Items);
@@ -299,7 +496,7 @@ public sealed class NotificationStoreTests : IDisposable
         File.WriteAllText(BrokenPath, "from long ago");
         File.WriteAllText(FilePath, "not encrypted");
 
-        Assert.True(Open().WasBroken);
+        Assert.True(WhenNobodyHoldsTheFile(Open).WasBroken);
 
         Assert.Equal("not encrypted", File.ReadAllText(BrokenPath));
         Assert.False(Open().WasBroken);
@@ -315,11 +512,15 @@ public sealed class NotificationStoreTests : IDisposable
     [InlineData("""{ "Version": "1", "Items": [], "Received": {} }""")]
     [InlineData("""{ "Version": 1, "Items": null, "Received": {} }""")]
     [InlineData("""{ "Version": 1, "Items": [{ "ConnectionId": "mail" }], "Received": {} }""")]
+    [InlineData("""{ "Version": 1, "Items": [null], "Received": {} }""")]
+    [InlineData("""{ "Version": 1, "Items": [{ "ConnectionId": "mail", "Item": { "OpenUri": "\\\\\u202E" } }], "Received": {} }""")]
+    [InlineData("""{ "Version": 1, "Items": [], "Received": { "mail": null } }""")]
+    [InlineData("""{ "Version": 1, "Items": [], "Received": { "mail": ["1", null] } }""")]
     public void ContentThatMakesNoSense_CountsAsBroken(string content)
     {
         WriteEncrypted(content);
 
-        var store = Open();
+        var store = WhenNobodyHoldsTheFile(Open);
 
         Assert.True(store.WasBroken);
         Assert.Empty(store.Items);
@@ -477,17 +678,20 @@ public sealed class NotificationStoreTests : IDisposable
         Assert.False(store.Add("mail", Mail(1)));
     }
 
-    // 時間往回調之後收到的，收到的時間比清單裡的都早，但是使用者還沒有看過
+    // 時間往回調之後收到的，不能被以前收到的擠掉
     [Fact]
-    public void NewItem_IsKept_WhenTheListIsFullAndTheClockWasSetBack()
+    public void NewItems_AreKept_WhenTheListIsFullAndTheClockWasSetBack()
     {
         WriteItems(1000);
-        var store = new NotificationStore(FilePath, _secrets, new FakeTimeProvider(Start.AddDays(-1)));
+        _time.AdjustTime(Start.AddDays(-1));
+        var store = Open();
 
-        Assert.True(store.Add("chat", Mail("new")));
+        Assert.True(store.Add("chat", Mail("new-1")));
+        Assert.True(store.Add("chat", Mail("new-2")));
 
         Assert.Equal(1000, store.Items.Count);
-        Assert.Contains("new", Ids(store));
+        Assert.Equal(["new-2", "new-1", "1000"], Ids(store).Take(3));
+        Assert.Equal("3", store.Items[^1].Item.Id);
     }
 
     [Fact]
@@ -500,7 +704,7 @@ public sealed class NotificationStoreTests : IDisposable
         // 1 剛剛又送了一次，所以現在最久沒有收到的是 2。別的連線收到的不影響
         Assert.True(store.Add("chat", Mail("new")));
         Assert.True(store.Add("mail", Mail("new")));
-        store.RemoveAll();
+        store.Remove(store.Items);
 
         var again = Open();
         Assert.False(again.Add("mail", Mail(1)));
@@ -547,7 +751,7 @@ public sealed class NotificationStoreTests : IDisposable
         var longId = new string('x', 201);
         var store = Open();
         store.Add("mail", Mail("1") with { Id = longId });
-        store.RemoveAll();
+        store.Remove(store.Items);
 
         var remembered = Assert.Single(ReadReceived("mail"));
 
@@ -579,46 +783,113 @@ public sealed class NotificationStoreTests : IDisposable
         var store = Open();
         var errors = new List<Exception>();
         store.SaveFailed += errors.Add;
-        store.Add("mail", Mail("1"));
-        Assert.Empty(errors);
+        AddUntilOneIsSaved("before");
+        var saved = store.Items;
+        errors.Clear();
 
         using (new FileStream(FilePath, FileMode.Open, FileAccess.Read, FileShare.Read))
         {
-            Assert.True(store.Add("mail", Mail("2")));
-            Assert.Equal(["2", "1"], Ids(store));
+            Assert.True(store.Add("mail", Mail("locked")));
+            Assert.Equal([new("mail", Mail("locked"), Start), .. saved], store.Items);
             Assert.True(Assert.Single(errors) is IOException or UnauthorizedAccessException);
             Assert.DoesNotContain("主旨", errors[0].ToString());
-            Assert.Equal(["1"], Ids(Open()));
+            Assert.Equal(saved, Open().Items);
         }
 
-        Assert.True(store.Add("mail", Mail("3")));
+        // 第一次成功的那一次，要把前面沒存到的一起存進去
+        AddUntilOneIsSaved("after");
+        Assert.Contains("locked", Ids(store));
+        Assert.Equal(store.Items, Open().Items);
 
-        Assert.Single(errors);
-        Assert.Equal(["3", "2", "1"], Ids(Open()));
+        // 防毒軟體可能正好在掃剛寫好的檔案，超過 AtomicFile 願意等的 0.2 秒。那一次失敗不是這裡要測的
+        void AddUntilOneIsSaved(string name)
+        {
+            var giveUp = Environment.TickCount64 + (long)Patience.TotalMilliseconds;
+            for (var i = 1; ; i++)
+            {
+                var failed = errors.Count;
+                Assert.True(store.Add("mail", Mail($"{name}-{i}")));
+                if (errors.Count == failed) return;
+                Assert.True(Environment.TickCount64 < giveUp, $"一直存不進去：{errors[^1]}");
+            }
+        }
     }
 
-    // 資料夾的位置變成檔案，每一個方法都存不進去
+    // 每一個方法都要試著寫，寫不進去都要說
     [Fact]
     public void EveryChange_ReportsASaveThatFails()
     {
         var store = Open();
-        store.Add("mail", Mail("1"));
-        store.Add("mail", Mail("2"));
+        for (var i = 1; i <= 3; i++) store.Add("mail", Mail(i));
         var failed = 0;
         store.SaveFailed += _ => failed++;
-        File.Delete(FilePath);
-        Directory.CreateDirectory(FilePath);
+        BlockTheFile();
 
         Assert.True(store.Remove("mail", "1"));
         Assert.Equal(1, failed);
-        store.RemoveAll();
+        store.Remove([store.Items[0]]);
         Assert.Equal(2, failed);
         store.ForgetConnection("mail");
         Assert.Equal(3, failed);
-
         Assert.Empty(store.Items);
         Assert.True(store.Add("mail", Mail("1")));
         Assert.Equal(4, failed);
+        store.SavePending();
+        Assert.Equal(5, failed);
+    }
+
+    public static TheoryData<string, Action<NotificationStore>> CallsThatChangeNothing => new()
+    {
+        { "SavePending", store => store.SavePending() },
+        { "送過的", store => Assert.False(store.Add("mail", Mail("seen"))) },
+        { "沒有的 Id", store => Assert.False(store.Remove("mail", "unknown")) },
+        { "沒有的幾則", store => store.Remove([new UnseenItem("mail", Mail("unknown"), Start)]) },
+        { "沒有的連線", store => store.ForgetConnection("unknown") },
+    };
+
+    // 上次沒有寫成功的話，不能等到下一則新通知才再試，程式可能先關掉
+    [Theory]
+    [MemberData(nameof(CallsThatChangeNothing))]
+    public void AnyCall_SavesWhatCouldNotBeSavedBefore(string name, Action<NotificationStore> call)
+    {
+        var store = Open();
+        store.Add("mail", Mail("seen"));
+        store.Remove("mail", "seen");
+        var failed = 0;
+        store.SaveFailed += _ => failed++;
+
+        BlockTheFile();
+        Assert.True(store.Add("mail", Mail("1")));
+        call(store);
+        Assert.True(failed == 2, $"{name} 沒有再試一次。");
+
+        UnblockTheFile();
+        call(store);
+        Assert.Equal(2, failed);
+        Assert.Equal(store.Items, Open().Items);
+        Assert.Equal(["1"], Ids(store));
+
+        // 存好之後，什麼都沒變就不用再寫
+        var written = File.ReadAllBytes(FilePath);
+        call(store);
+        Assert.Equal(written, File.ReadAllBytes(FilePath));
+    }
+
+    // 沒有存到的話，重開之後新帳號的通知會被當成收過的
+    [Fact]
+    public void ForgetConnection_ThatCouldNotBeSaved_IsSavedLater()
+    {
+        var store = Open();
+        store.Add("mail", Mail("1"));
+        BlockTheFile();
+        store.ForgetConnection("mail");
+        UnblockTheFile();
+
+        store.SavePending();
+
+        var again = Open();
+        Assert.Empty(again.Items);
+        Assert.True(again.Add("mail", Mail("1")));
     }
 
     // 處理的人可能會等畫面執行緒，畫面執行緒可能正在等清單
@@ -675,6 +946,15 @@ public sealed class NotificationStoreTests : IDisposable
         Assert.All([$"{store}", $"{store.Items}", $"{store.Items[0]}"], text => Assert.DoesNotContain("secret", text));
     }
 
+    // 檔案的位置變成資料夾，寫檔會馬上失敗，不用等
+    private void BlockTheFile() => WhenNobodyHoldsTheFile(() =>
+    {
+        File.Delete(FilePath);
+        return Directory.CreateDirectory(FilePath);
+    });
+
+    private void UnblockTheFile() => Directory.Delete(FilePath);
+
     private EncryptedFile EncryptedFile() => new(FilePath, "notifications", SecretKey.GetOrCreate(_secrets, "store-key"));
 
     private void WriteEncrypted(string content) => EncryptedFile().Write(Encoding.UTF8.GetBytes(content));
@@ -707,6 +987,19 @@ public sealed class NotificationStoreTests : IDisposable
 
     private List<string> ReadReceived(string connectionId) =>
         [.. JsonNode.Parse(EncryptedFile().Read())!["Received"]![connectionId]!.AsArray().Select(id => (string)id!)];
+
+    private sealed class SlowCollection(IReadOnlyCollection<UnseenItem> items, Action onRead) : IReadOnlyCollection<UnseenItem>
+    {
+        public int Count => items.Count;
+
+        public IEnumerator<UnseenItem> GetEnumerator()
+        {
+            onRead();
+            return items.GetEnumerator();
+        }
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
 
     private sealed class ForgetfulSecretStore : ISecretStore
     {

@@ -21,6 +21,7 @@ public sealed record UnseenItem(string ConnectionId, NotificationItem Item, Date
 /// <remarks>
 /// <para>
 /// 每次改變都馬上寫進檔案，寫完才返回。寫不進去也不會丟例外，而是觸發 <see cref="SaveFailed"/>，因為呼叫的是插件，丟出去會被當成插件壞掉。
+/// 之後呼叫任何一個方法都會再寫一次，就算那一次什麼都沒有變。
 /// </para>
 /// <para>清單最多 1000 則，滿了就丟掉最舊的。收到超過 30 天的也會丟掉，在建立和加入新的一則時檢查。丟掉的仍然算收過。</para>
 /// <para>可以從多個執行緒使用。一個檔案只能用一個 <see cref="NotificationStore"/>。</para>
@@ -31,6 +32,7 @@ public sealed class NotificationStore
     private const int MaxItems = 1000;
     private const int MaxReceivedIds = 2000;
     private const int MaxIdLength = 200;
+    private const int MaxEntryBytes = 100 * 1024;
 
     private static readonly TimeSpan KeepFor = TimeSpan.FromDays(30);
     private static readonly TimeSpan LongestHold = TimeSpan.FromMinutes(1);
@@ -56,6 +58,9 @@ public sealed class NotificationStore
 
     // 另外放一份，畫面讀清單時才不用等別人寫完檔案
     private volatile IReadOnlyList<UnseenItem> _items;
+
+    // 清單有改變還沒寫進檔案，因為上次寫檔失敗
+    private bool _isUnsaved;
 
     /// <summary>讀取清單。檔案不存在就是空的。</summary>
     /// <param name="path">檔案的路徑。</param>
@@ -86,7 +91,7 @@ public sealed class NotificationStore
 
         _entries = content?.Items ?? [];
         _received = content?.Received ?? [];
-        DropExpired(_time.GetUtcNow());
+        AdjustTo(_time.GetUtcNow());
         _items = Snapshot();
     }
 
@@ -99,7 +104,8 @@ public sealed class NotificationStore
     public IReadOnlyList<UnseenItem> Items => _items;
 
     /// <summary>
-    /// 寫不進檔案。<see cref="Items"/> 已經更新了，下次寫成功時會一起存進去，在那之前關掉程式的話就不見了。
+    /// 寫不進檔案。<see cref="Items"/> 已經更新了，之後寫成功時會一起存進去，在那之前關掉程式的話就不見了。
+    /// 每次寫失敗都會觸發，包含 <see cref="SavePending"/>。
     /// 在呼叫的那個執行緒上觸發，不會占住清單。handler 丟的例外會傳給呼叫的人，也就是插件，所以不要丟。
     /// </summary>
     public event Action<Exception>? SaveFailed;
@@ -109,11 +115,15 @@ public sealed class NotificationStore
     /// <param name="item">通知的內容，會原樣存起來，所以文字要先整理過。</param>
     /// <returns>加入了就是 true。這組連線以前收過同一個 <see cref="NotificationItem.Id"/> 就是 false，不管使用者看過了沒有。</returns>
     /// <exception cref="ArgumentNullException">任何參數是 null。</exception>
-    /// <exception cref="ArgumentException"><paramref name="connectionId"/> 或 <see cref="NotificationItem.Id"/> 是空的，或 <paramref name="item"/> 裡有 null。</exception>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="connectionId"/> 或 <see cref="NotificationItem.Id"/> 是空的，<paramref name="item"/> 裡有 null，
+    /// 存成 JSON 超過 100 KB，或存了之後讀不回來。清單沒有變，這一則也不算收過。例外裡沒有通知的內容。
+    /// </exception>
     public bool Add(string connectionId, NotificationItem item)
     {
         ArgumentException.ThrowIfNullOrEmpty(connectionId);
         ThrowIfIncomplete(item);
+        ThrowIfUnreadable(new Entry(connectionId, item, ReceivedAt: default));
 
         return Change(() =>
         {
@@ -121,12 +131,9 @@ public sealed class NotificationStore
             if (!Remember(connectionId, item.Id) || IndexOf(connectionId, item.Id) >= 0) return false;
 
             var now = _time.GetUtcNow();
-            DropExpired(now);
-
-            // 先空出位置再加入。電腦的時間被往回調的話，新的這一則會排在最後面，先加入的話會馬上被丟掉
-            if (_entries.Count >= MaxItems) _entries.RemoveRange(MaxItems - 1, _entries.Count - MaxItems + 1);
-            var index = _entries.FindIndex(e => e.ReceivedAt <= now);
-            _entries.Insert(index < 0 ? _entries.Count : index, new Entry(connectionId, item, now));
+            AdjustTo(now);
+            _entries.Insert(0, new Entry(connectionId, item, now));
+            if (_entries.Count > MaxItems) _entries.RemoveRange(MaxItems, _entries.Count - MaxItems);
             return true;
         });
     }
@@ -151,16 +158,28 @@ public sealed class NotificationStore
         });
     }
 
-    /// <summary>拿掉全部，包含還沒到 <see cref="UnseenItem.VisibleAt"/> 的。之後再收到也不會加入。</summary>
-    public void RemoveAll() => Change(() =>
+    /// <summary>
+    /// 一次拿掉很多則，只寫一次檔案。只拿掉傳進來的，所以使用者按「全部看過了」的時候，傳畫面上看得到的那些，
+    /// 剛到的和還沒到 <see cref="UnseenItem.VisibleAt"/> 的才不會跟著不見。之後再收到也不會加入。
+    /// </summary>
+    /// <param name="items">要拿掉的。只看 <see cref="UnseenItem.ConnectionId"/> 和 <see cref="NotificationItem.Id"/>，已經不在清單裡的會略過。</param>
+    /// <exception cref="ArgumentNullException"><paramref name="items"/> 是 null。</exception>
+    public void Remove(IReadOnlyCollection<UnseenItem> items)
     {
-        _entries.Clear();
-        return true;
-    });
+        ArgumentNullException.ThrowIfNull(items);
+
+        // 在鎖外面先讀完，傳進來的清單才不會讓別人等
+        var seen = items.Select(i => (i.ConnectionId, i.Item.Id)).ToHashSet();
+        Change(() => _entries.RemoveAll(e => seen.Contains((e.ConnectionId, e.Item.Id))) > 0);
+    }
 
     /// <summary>
     /// 拿掉一組連線的所有通知，也忘記收過哪些 Id。換了伺服器或帳號時用，因為新的那一邊可能有一樣的 Id。
     /// </summary>
+    /// <remarks>
+    /// <b>要先停掉那組連線的插件，等到它真的停下來。</b>還在執行的話，接著送來的是舊帳號的通知，會留在清單裡，
+    /// 收過的 Id 也會擋掉新帳號一樣的 Id。
+    /// </remarks>
     /// <param name="connectionId">哪一組連線。</param>
     /// <exception cref="ArgumentNullException"><paramref name="connectionId"/> 是 null。</exception>
     public void ForgetConnection(string connectionId)
@@ -169,34 +188,38 @@ public sealed class NotificationStore
 
         Change(() =>
         {
-            _entries.RemoveAll(e => e.ConnectionId == connectionId);
-            _received.Remove(connectionId);
-            return true;
+            var hadItems = _entries.RemoveAll(e => e.ConnectionId == connectionId) > 0;
+            return _received.Remove(connectionId) || hadItems;
         });
     }
 
-    // change 回傳 false 代表清單沒有變，不用寫檔案
+    /// <summary>上次寫檔失敗的話再寫一次，不然什麼都不做。定時呼叫，關掉程式之前也呼叫，沒有新通知的時候才不會一直沒有存到。</summary>
+    public void SavePending() => Change(() => false);
+
+    // change 回傳清單有沒有變，有變才要寫檔案
     private bool Change(Func<bool> change)
     {
+        bool hasChanged;
         Exception? error;
         lock (_gate)
         {
-            if (!change()) return false;
-
-            _items = Snapshot();
-            error = TrySave();
+            hasChanged = change();
+            if (hasChanged) _items = Snapshot();
+            error = hasChanged || _isUnsaved ? TrySave() : null;
         }
 
         // 在鎖外面：handler 可能會等另一個執行緒，而那個執行緒正在等這個鎖
         if (error is not null) SaveFailed?.Invoke(error);
-        return true;
+        return hasChanged;
     }
 
     private Exception? TrySave()
     {
+        _isUnsaved = true;
         try
         {
             _file.Write(JsonSerializer.SerializeToUtf8Bytes(new Content(FormatVersion, _entries, _received), Options));
+            _isUnsaved = false;
             return null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -205,13 +228,25 @@ public sealed class NotificationStore
         }
     }
 
-    private IReadOnlyList<UnseenItem> Snapshot() => [.. _entries.Select(e => new UnseenItem(e.ConnectionId, e.Item, e.ReceivedAt + HoldFor(e.Item)))];
+    private IReadOnlyList<UnseenItem> Snapshot() => [.. _entries.Select(e => new UnseenItem(e.ConnectionId, e.Item, VisibleAt(e)))];
 
-    // 補漏的不用等，本來就要等補漏完成才跳
-    private static TimeSpan HoldFor(NotificationItem item) =>
-        item.IsCatchUp ? TimeSpan.Zero : TimeSpan.FromTicks(Math.Clamp(item.HoldFor.Ticks, 0, LongestHold.Ticks));
+    private static DateTimeOffset VisibleAt(Entry entry)
+    {
+        // 補漏的不用等，本來就要等補漏完成才跳
+        var hold = entry.Item.IsCatchUp ? TimeSpan.Zero : TimeSpan.FromTicks(Math.Clamp(entry.Item.HoldFor.Ticks, 0, LongestHold.Ticks));
+        return entry.ReceivedAt > DateTimeOffset.MaxValue - hold ? DateTimeOffset.MaxValue : entry.ReceivedAt + hold;
+    }
 
-    private void DropExpired(DateTimeOffset now) => _entries.RemoveAll(e => now - e.ReceivedAt > KeepFor);
+    private void AdjustTo(DateTimeOffset now)
+    {
+        // 電腦的時間曾經太快的話，那時候收到的改成現在收到的，不然會一直不過期，還排在新的前面
+        for (var i = 0; i < _entries.Count; i++)
+        {
+            if (_entries[i].ReceivedAt > now) _entries[i] = _entries[i] with { ReceivedAt = now };
+        }
+
+        _entries.RemoveAll(e => now - e.ReceivedAt > KeepFor);
+    }
 
     private int IndexOf(string connectionId, string itemId) => _entries.FindIndex(e => e.ConnectionId == connectionId && e.Item.Id == itemId);
 
@@ -247,6 +282,30 @@ public sealed class NotificationStore
             throw new ArgumentException("通知的每個部分都不能是 null。", nameof(item));
     }
 
+    // 寫壞的插件不能弄壞別人的清單。寫不進去的收進清單，之後每一次都存不了。讀不回來的存進檔案，下次啟動整份都算壞掉，
+    // 例如 \\server name 這種相對網址
+    private static void ThrowIfUnreadable(Entry entry)
+    {
+        // 每個字至少 1 byte，所以先比字數，幾百 MB 的文字不用真的寫出來
+        var item = entry.Item;
+        var length = (long)item.Id.Length + item.Title.Length + item.Body.Length + item.OpenUri.OriginalString.Length + item.Kind.Unit.Length + item.Kind.Name.Length;
+        try
+        {
+            if (length <= MaxEntryBytes && JsonSerializer.SerializeToUtf8Bytes(entry, Options) is { Length: <= MaxEntryBytes } bytes)
+            {
+                JsonSerializer.Deserialize<Entry>(bytes, Options);
+                return;
+            }
+        }
+        // 不只 JsonException。.NET 的 Uri 讀某些文字的時候，丟的是 IndexOutOfRangeException
+        catch (Exception ex)
+        {
+            throw new ArgumentException("通知存了之後讀不回來，可能是網址的格式不對。", "item", ex);
+        }
+
+        throw new ArgumentException($"通知太大，存起來最多 {MaxEntryBytes / 1024} KB。", "item");
+    }
+
     // 回傳 null 代表檔案壞了
     private static Content? TryRead(EncryptedFile file)
     {
@@ -258,9 +317,12 @@ public sealed class NotificationStore
             if (JsonSerializer.Deserialize<Header>(bytes, Options)?.Version > FormatVersion)
                 throw new NotSupportedException("還沒看的通知是比較新的 Desk Notifier 存的，這一版讀不懂。請更新 Desk Notifier。");
 
-            return JsonSerializer.Deserialize<Content>(bytes, Options);
+            var content = JsonSerializer.Deserialize<Content>(bytes, Options);
+
+            // RespectNullableAnnotations 不管清單和字典裡面的 null
+            return content is null || content.Items.Contains(null!) || content.Received.Values.Any(ids => ids is null || ids.Contains(null!)) ? null : content;
         }
-        catch (Exception ex) when (ex is CryptographicException or JsonException)
+        catch (Exception ex) when (ex is CryptographicException or JsonException or IndexOutOfRangeException)
         {
             return null;
         }
