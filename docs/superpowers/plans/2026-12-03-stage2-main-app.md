@@ -334,8 +334,8 @@ Expected: 編譯失敗，找不到 `AppSettings`。
 - [ ] **Step 3: 實作**
 
 - 金鑰的名稱是 `store-key`，`EncryptedFile` 的 `purpose` 是 `notifications`。`Add` 回傳前就要試著寫進磁碟。
-- 寫檔失敗不能丟給插件，不然會被當成插件壞掉，插件會被停掉。上次失敗的話，之後任何一次呼叫都要再寫，就算內容沒有變。
-- 加進清單之前，先單獨把那一則寫成 JSON 再讀回來。讀不回來，或寫出來超過 100 KB，丟 `ArgumentException`，清單不變。一個寫壞的插件不能弄壞別人的清單。
+- 寫檔失敗不能丟給插件，不然會被當成插件壞掉，插件會被停掉。上次失敗的話，下一次真的有改變時，或 `SavePending` 時再寫。沒有改變的呼叫不要寫，檔案一直被鎖住時每次都要等 0.2 秒。
+- 加進清單之前，先單獨把那一則寫成 JSON 再讀回來。讀不回來，或寫出來超過 20 KB，丟 `ArgumentException`，清單不變。一個寫壞的插件不能弄壞別人的清單。
 - 每個連線記住最近 2000 個收過的 Id，存在同一個檔案。
 - `SecretKey.GetOrCreate` 丟例外代表金鑰存不進去，往外丟，由 Task 7 告訴使用者。
 
@@ -389,7 +389,7 @@ public static class RelativeTime
 
 ```csharp
 [Fact] public void StrangeCharactersInTheTitle_AreRemoved();      // 控制字元和改變文字方向的字元
-[Fact] public void LiveItem_ShowsAtOnce();                        // Visible 只有 item|mail|1，標題和內文與 item 相同
+[Fact] public void LiveItem_ShowsAtOnce();                        // Visible 只有 item|mail|1，標題是「信箱：」加上 item 的標題，內文與 item 相同。看得出是哪個插件
 [Fact] public void SameItemTwice_ShowsOnce();                     // ShownCount 是 1
 
 [Fact]
@@ -427,6 +427,8 @@ public void CatchUp_FromAllPlugins_BecomesOneToast()
 }
 
 [Fact] public void CatchUp_WaitsAtMost30Seconds_ForTheOthers();   // 只有 mail 完成，29 秒沒有，30 秒出現
+[Fact] public void CatchUp_DoesNotWaitForAConnection_ThatFinishedJustBefore();   // chat 先完成、沒有漏掉，5 秒後 mail 完成，馬上跳，不用再等 30 秒
+[Fact] public void CatchUp_ReadElsewhereMeanwhile_IsNotCounted();
 [Fact] public void CatchUp_OfASingleItem_ShowsThatItem();         // Visible 是 item|mail|1，不是 catch-up
 [Fact] public void CatchUp_WithNothingMissed_ShowsNothing();
 [Fact] public void CatchUp_LateByMoreThan30Seconds_ShowsItsOwnToast();
@@ -440,6 +442,7 @@ public void ClickingAnOldToast_OpensTheList(string id);           // ListRequest
 public void ItemWithAnUnsafeAddress_OpensTheList_InsteadOfTheBrowser(string address);
 [Fact] public void HiddenContent_ShowsOnlyTheSourceAndTheKind();   // 標題是插件名稱，內文是「1 封新信」。點了一樣打開那一則，Unseen 裡仍然有標題和內文
 [Fact] public void TurningOnHiddenContent_WithdrawsWhatIsShown();  // 沒有重新跳一次，清單不變
+[Fact] public async Task ToastCalls_KeepTheOrderOfTheDecisions();  // 很多執行緒同時 Publish 和 MarkRead，最後畫面上的通知和清單一致
 [Fact] public void MarkSeen_WithdrawsItsToast();
 [Fact] public void MarkAllSeen_WithdrawsWhatWasShown();
 [Fact] public void MarkAllSeen_KeepsHeldAndNewItems();            // 還在等 HoldFor 的，以及不在 shown 裡的，都還在
@@ -460,8 +463,10 @@ Expected: 編譯失敗，找不到 `NotificationCenter`。
 
 - [ ] **Step 3: 實作**
 
-- 補漏：收到第一個 `CatchUpFinished` 而且有漏掉的內容時開始計時。所有啟用中的插件都完成，或滿 30 秒，就跳一次並清空紀錄。合併文字依插件第一次出現的順序排，同一種類加總。
-- 狀態用一個 lock 保護。事件和 `IToastService` 的呼叫都在 lock 外面，避免畫面執行緒互等。
+- 補漏：收到第一個 `CatchUpFinished` 而且有漏掉的內容時開始計時。所有啟用中的連線都完成，或滿 30 秒，就跳一次並清空紀錄。30 秒內完成過的連線算完成，不用再等。合併文字依插件第一次出現的順序排，同一種類加總。
+- 狀態用一個 lock 保護。事件和 `IToastService` 的呼叫都在 lock 外面，避免畫面執行緒互等。但是順序要和決定的順序一樣，不然「跳出」可能排到「收回」後面，留下一則收不掉的通知。
+- 是不是已經跳過，要自己記住，不能只拿 `VisibleAt` 和現在的時間比。使用者調過時鐘後，`VisibleAt` 可能又變成未來。
+- 合併通知的標題是插件名稱，補漏的標題是 `Desk Notifier`。
 - 程式重開時，清單裡還沒到 `VisibleAt` 的項目要重新計時，最多等 1 分鐘。使用者把時鐘往回調時，不能一直藏著。
 - 標題和內文先經過 `DisplayText.Clean` 再存進清單，標題最多 200 字，內文最多 1000 字。畫面和通知用同一份。
 - 使用者在別的地方看過、按「看過了」、合併通知被取代時，都要呼叫 `Withdraw`，不然 `ToastService` 會一直記著內容。
