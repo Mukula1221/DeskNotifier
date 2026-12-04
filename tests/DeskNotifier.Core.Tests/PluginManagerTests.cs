@@ -1,0 +1,641 @@
+using System.Collections.Concurrent;
+using DeskKit.Core.Secrets;
+using DeskKit.Core.Storage;
+using DeskKit.Forms;
+using DeskNotifier.Core.Notifications;
+using DeskNotifier.Core.Plugins;
+using DeskNotifier.PluginSdk;
+using Microsoft.Extensions.Time.Testing;
+
+namespace DeskNotifier.Core.Tests;
+
+public sealed class PluginManagerTests : IAsyncDisposable
+{
+    // 只有測試失敗時才會等這麼久
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
+
+    private static readonly SettingField[] NoteFields = [new("note", "備註", FieldKind.Text)];
+
+    private readonly DirectoryInfo _data = Directory.CreateTempSubdirectory("desk-notifier-");
+    private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 12, 3, 10, 0, 0, TimeSpan.Zero));
+    private readonly FakeToastService _toasts = new();
+    private readonly TestSecretStore _secrets = new();
+    private readonly List<PluginManager> _managers = [];
+    private readonly FileLog _log;
+    private readonly NotificationCenter _center;
+    private JsonStore<AppSettings> _settings;
+
+    public PluginManagerTests()
+    {
+        _log = new FileLog(LogFolder, _time);
+        var store = new NotificationStore(Path.Combine(_data.FullName, "notifications.dat"), new MemorySecretStore(), _time);
+        _center = new NotificationCenter(store, _toasts, _time);
+        _settings = OpenSettings();
+    }
+
+    private static CancellationToken TestToken => TestContext.Current.CancellationToken;
+
+    private string SettingsPath => Path.Combine(_data.FullName, "settings.json");
+
+    private string LogFolder => Path.Combine(_data.FullName, "logs");
+
+    private string DemoCheckpoint => Path.Combine(_data.FullName, "checkpoints", "demo.txt");
+
+    // 讀的時候 FileLog 可能正在寫，所以要允許別人同時寫
+    private string LogText => !Directory.Exists(LogFolder) ? "" : string.Join('\n', Directory.GetFiles(LogFolder, "*.log").Select(file =>
+    {
+        using var reader = new StreamReader(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+        return reader.ReadToEnd();
+    }));
+
+    public async ValueTask DisposeAsync()
+    {
+        foreach (var manager in _managers) await manager.DisposeAsync().AsTask().WaitAsync(Patience);
+        _center.Dispose();
+        NotificationStoreTests.WhenNobodyHoldsTheFile(() =>
+        {
+            _data.Delete(recursive: true);
+            return true;
+        });
+    }
+
+    [Fact]
+    public void LoadsTheDemoPlugin_FromItsFolder()
+    {
+        var manager = Create();
+        manager.LoadAll(PluginFolder.WithDemoPlugin);
+
+        var demo = Assert.Single(manager.Plugins);
+        Assert.Empty(manager.Broken);
+        Assert.Equal("demo", demo.ConnectionId);
+        Assert.Equal("示範插件", demo.Plugin.Info.Name);
+        Assert.NotEqual(typeof(Samples.DemoPlugin), demo.Plugin.GetType());
+        Assert.Equal(new PluginState(PluginCondition.Disabled), demo.State);
+
+        // 沒有設定過的用欄位的預設值，密碼不在裡面
+        Assert.Equal("https://demo.example.com", demo.Values["server"]);
+        Assert.Equal("normal", demo.Values["scenario"]);
+        Assert.False(demo.Values.ContainsKey("password"));
+        Assert.Equal(demo.Plugin.Fields.Select(f => f.Key), demo.Fields.Select(f => f.Key));
+    }
+
+    [Fact]
+    public void BrokenPlugin_IsListedWithAReason()
+    {
+        var folder = new PluginFolder();
+        folder.AddDemoPlugin();
+        var notADll = Directory.CreateDirectory(Path.Combine(folder.Path, "NotADll"));
+        File.WriteAllText(Path.Combine(notADll.FullName, "NotADll.dll"), "這不是 DLL");
+        folder.Add("Throws", () => new ThrowingPlugin(new InvalidOperationException("Fields 壞了 detail-42")));
+        folder.Add("BadFields", () => new FakePlugin { Info = Info("bad-fields"), Fields = [new("a", "甲", FieldKind.Text), new("a", "乙", FieldKind.Text)] });
+
+        var manager = Create();
+        manager.LoadAll(folder.Path);
+
+        Assert.Equal(["demo"], manager.Plugins.Select(p => p.ConnectionId));
+        Assert.Equal(["BadFields", "NotADll", "Throws"], manager.Broken.Select(b => b.FolderName));
+        Assert.Contains("沒有載入", Problem(manager, "NotADll"));
+        Assert.Contains("插件發生錯誤，詳細內容在 log", Problem(manager, "Throws"));
+        Assert.DoesNotContain("detail-42", Problem(manager, "Throws"));
+        Assert.Contains("detail-42", LogText);
+        Assert.Contains("欄位", Problem(manager, "BadFields"));
+    }
+
+    [Fact]
+    public void PluginForANewerHost_IsExplained()
+    {
+        var folder = new PluginFolder();
+        folder.Add("Newer", () => new FakePlugin { Info = Info("newer") with { MinimumHostVersion = new Version(999, 0) } });
+
+        var manager = Create();
+        manager.LoadAll(folder.Path);
+
+        Assert.Empty(manager.Plugins);
+        Assert.Contains("需要更新主程式", Problem(manager, "Newer"));
+    }
+
+    [Fact]
+    public void PluginUsingANewerContract_MentionsUpdatingTheHost()
+    {
+        var folder = new PluginFolder();
+        folder.Add("NewMethod", () => throw new MissingMethodException("IPluginContext", "ShowProgress"));
+        folder.Add("NewType", () => new ThrowingPlugin(new TypeLoadException("找不到 DeskNotifier.PluginSdk.ProgressReport")));
+        folder.Add("OldContract", () => new ThrowingPlugin(new InvalidOperationException("一般的錯誤")));
+
+        var manager = Create();
+        manager.LoadAll(folder.Path);
+
+        Assert.Empty(manager.Plugins);
+        Assert.Contains("可能要更新主程式", Problem(manager, "NewMethod"));
+        Assert.Contains("可能要更新主程式", Problem(manager, "NewType"));
+        Assert.DoesNotContain("更新主程式", Problem(manager, "OldContract"));
+    }
+
+    [Theory]
+    [InlineData("../evil")]
+    [InlineData("A")]
+    [InlineData("")]
+    public void PluginWithABadId_IsNotLoaded(string id)
+    {
+        var folder = new PluginFolder();
+        folder.Add("Bad", () => new FakePlugin { Info = Info(id) });
+
+        var manager = Create();
+        manager.LoadAll(folder.Path);
+
+        Assert.Empty(manager.Plugins);
+        Assert.Contains("插件的識別碼格式不對", Problem(manager, "Bad"));
+    }
+
+    [Fact]
+    public void SameIdTwice_KeepsTheFirst()
+    {
+        var folder = new PluginFolder();
+        folder.Add("First", () => new FakePlugin { Info = Info("same", "第一個") });
+        folder.Add("Second", () => new FakePlugin { Info = Info("same", "第二個") });
+
+        var manager = Create();
+        manager.LoadAll(folder.Path);
+
+        Assert.Equal("第一個", Assert.Single(manager.Plugins).Plugin.Info.Name);
+        Assert.Contains("和另一個插件重複", Problem(manager, "Second"));
+    }
+
+    [Fact]
+    public async Task Save_StoresSecretsOutsideTheSettingsFile()
+    {
+        var manager = LoadDemo();
+
+        Assert.Empty(await manager.SaveAsync("demo", DemoValues(), Password("s3cret-pw")));
+
+        var file = File.ReadAllText(SettingsPath);
+        Assert.DoesNotContain("s3cret-pw", file);
+        Assert.Contains("ming", file);
+        var saved = Assert.Single(_settings.Current.Connections);
+        Assert.Equal(("demo", "demo", false), (saved.ConnectionId, saved.PluginId, saved.IsEnabled));
+        Assert.False(saved.Values.ContainsKey("password"));
+        Assert.Equal("s3cret-pw", _secrets.Read(DemoSecretName(manager, DemoValues())!));
+
+        var demo = Demo(manager);
+        Assert.Equal("ming", demo.Values["account"]);
+        Assert.True(demo.HasSecret("password", demo.Values));
+        Assert.False(demo.HasSecret("token", demo.Values));
+    }
+
+    [Fact]
+    public async Task Save_WithProblems_ChangesNothing()
+    {
+        var manager = LoadDemo();
+        var before = Demo(manager).Values;
+
+        var problems = await manager.SaveAsync("demo", DemoValues(server: "http://demo.example.com", account: ""), Password("s3cret-pw"));
+
+        Assert.Equal(["server", "account"], problems.Select(p => p.FieldKey));
+        Assert.Equal("必填", problems[1].Message);
+        Assert.False(File.Exists(SettingsPath));
+        Assert.Empty(_secrets.Names);
+        Assert.Same(before, Demo(manager).Values);
+    }
+
+    [Fact]
+    public async Task Save_KeepsTheOldPassword_WhenNothingWasTyped()
+    {
+        var manager = LoadDemo();
+        Assert.Empty(await manager.SaveAsync("demo", DemoValues(), Password("s3cret-pw")));
+
+        var changed = DemoValues();
+        changed["direct"] = "false";
+        Assert.Empty(await manager.SaveAsync("demo", changed, new Dictionary<string, string>()));
+
+        Assert.Equal("false", _settings.Current.Connections.Single().Values["direct"]);
+        Assert.Equal("s3cret-pw", _secrets.Read(DemoSecretName(manager, changed)!));
+        Assert.True(Demo(manager).HasSecret("password", Demo(manager).Values));
+    }
+
+    [Fact]
+    public async Task ChangingServerOrAccount_StartsFromNow()
+    {
+        var manager = LoadDemo();
+        await StartDemoAsync(manager, "catch-up");
+        await WaitUntilAsync(() => _center.Unseen.Count == 7);
+        _center.MarkAllSeen(_center.Unseen);
+        await WaitUntilAsync(() => DemoCheckpointText() == "7");
+
+        Assert.Empty(await manager.SaveAsync("demo", DemoValues(account: "hua", scenario: "catch-up"), Password("another-pw")));
+
+        // checkpoint 不在了，所以從 1 開始編號；通知中心忘了舊的 Id，所以一樣的 Id 又出現在清單
+        await WaitUntilAsync(() => _center.Unseen.Count == 7);
+        Assert.Equal(Enumerable.Range(1, 7).Select(n => $"demo-{n}").Order(), _center.Unseen.Select(i => i.Item.Id).Order());
+    }
+
+    [Fact]
+    public async Task ChangingOtherFields_KeepsTheCheckpoint()
+    {
+        var manager = LoadDemo();
+        await StartDemoAsync(manager, "catch-up");
+        await WaitUntilAsync(() => _center.Unseen.Count == 7);
+        _center.MarkAllSeen(_center.Unseen);
+
+        var changed = DemoValues(scenario: "catch-up");
+        changed["direct"] = "false";
+        Assert.Empty(await manager.SaveAsync("demo", changed, new Dictionary<string, string>()));
+
+        // 接著上次的位置，所以是 8 到 14，而且沒有忘記收過的 Id
+        await WaitUntilAsync(() => _center.Unseen.Count == 7);
+        Assert.Equal(Enumerable.Range(8, 7).Select(n => $"demo-{n}").Order(), _center.Unseen.Select(i => i.Item.Id).Order());
+        await WaitUntilAsync(() => DemoCheckpointText() == "14");
+    }
+
+    [Fact]
+    public async Task Save_RestartsARunningPlugin()
+    {
+        var plugin = new FakePlugin { Info = Info("note"), Fields = NoteFields };
+        var folder = new PluginFolder();
+        folder.Add("Note", () => plugin);
+        var manager = Create();
+        manager.LoadAll(folder.Path);
+        Assert.Empty(await manager.SaveAsync("note", new Dictionary<string, string> { ["note"] = "a" }, new Dictionary<string, string>()));
+        await manager.SetEnabledAsync("note", true);
+        var first = await plugin.NextRunAsync();
+        Assert.Equal("a", first.Context.Values.Text("note"));
+
+        Assert.Empty(await manager.SaveAsync("note", new Dictionary<string, string> { ["note"] = "b" }, new Dictionary<string, string>()));
+
+        var second = await plugin.NextRunAsync();
+        Assert.Equal("b", second.Context.Values.Text("note"));
+        Assert.True(first.Token.IsCancellationRequested);
+        Assert.Equal(1, plugin.MostAtOnce);
+    }
+
+    [Fact]
+    public async Task StartingSeveralConnections_GivesOneCatchUpToast()
+    {
+        // 慢的那一組要讀密碼才能開始，讀密碼的時候卡住，就是連得比較慢
+        SettingField[] slowFields = [new("password", "密碼", FieldKind.Secret) { IsRequired = true }];
+        var fast = new FakePlugin { Info = Info("fast", "快的") };
+        var slow = new FakePlugin { Info = Info("slow", "慢的"), Fields = slowFields };
+        var folder = new PluginFolder();
+        folder.Add("Fast", () => fast);
+        folder.Add("Slow", () => slow);
+        var noValues = new Dictionary<string, string>();
+        _secrets.Write(SecretNames.ForConnection("slow", "password", slowFields, noValues)!, "slow-pw");
+        _settings.Update(s => s with { Connections = [new("fast", "fast", true, noValues), new("slow", "slow", true, noValues)] });
+        var manager = Create();
+        manager.LoadAll(folder.Path);
+
+        // StartEnabled 先讀一次，確認存過密碼才啟動
+        _secrets.Hold("connection/slow/", allowedReads: 1);
+        manager.StartEnabled();
+        await CatchUpAsync(fast, "fast-1");
+        Assert.Empty(_toasts.Visible);
+        _time.Advance(TimeSpan.FromSeconds(5));
+        _secrets.Release();
+        await CatchUpAsync(slow, "slow-1");
+
+        Assert.Equal("catch-up", Assert.Single(_toasts.Visible).Id);
+        Assert.Equal(1, _toasts.ShownCount);
+
+        // 電腦醒來，兩組都重新連線
+        _secrets.Hold("connection/slow/");
+        manager.ReconnectAll();
+        await CatchUpAsync(fast, "fast-2");
+        Assert.Equal(1, _toasts.ShownCount);
+        _time.Advance(TimeSpan.FromSeconds(5));
+        _secrets.Release();
+        await CatchUpAsync(slow, "slow-2");
+
+        Assert.Equal(2, _toasts.ShownCount);
+        Assert.Equal("你不在時有 2 封新信", Assert.Single(_toasts.Visible).Body);
+    }
+
+    [Fact]
+    public async Task EnabledPluginWithoutItsPassword_AsksToSignIn_WithoutRunning()
+    {
+        _settings.Update(s => s with { Connections = [new("demo", "demo", true, DemoValues())] });
+        var manager = LoadDemo();
+
+        manager.StartEnabled();
+
+        Assert.Equal(new PluginState(PluginCondition.SignInNeeded, "還沒輸入密碼"), Demo(manager).State);
+        Assert.Equal("示範插件 需要重新登入", Assert.Single(_toasts.Visible).Title);
+        await Task.Delay(TimeSpan.FromMilliseconds(300), TestToken);
+        Assert.False(File.Exists(DemoCheckpoint));
+        Assert.Equal(PluginCondition.SignInNeeded, Demo(manager).State.Condition);
+    }
+
+    [Fact]
+    public async Task DisabledPlugin_IsNotStarted_AfterRestart()
+    {
+        var plugin = new FakePlugin { Info = Info("note"), Fields = NoteFields };
+        var folder = new PluginFolder();
+        folder.Add("Note", () => plugin);
+        var first = Create();
+        first.LoadAll(folder.Path);
+        Assert.Empty(await first.SaveAsync("note", new Dictionary<string, string> { ["note"] = "a" }, new Dictionary<string, string>()));
+        await first.SetEnabledAsync("note", true);
+        var run = await plugin.NextRunAsync();
+
+        await first.SetEnabledAsync("note", false);
+        Assert.True(run.Token.IsCancellationRequested);
+        Assert.Equal(PluginCondition.Disabled, first.Plugins.Single().State.Condition);
+        await first.DisposeAsync();
+
+        _settings = OpenSettings();
+        var second = Create();
+        second.LoadAll(folder.Path);
+        second.StartEnabled();
+
+        Assert.False(_settings.Current.Connections.Single().IsEnabled);
+        Assert.Equal(PluginCondition.Disabled, second.Plugins.Single().State.Condition);
+        await plugin.ExpectNoNewRunAsync();
+    }
+
+    [Fact]
+    public async Task Test_UsesUnsavedValues_AndSavesNothing()
+    {
+        var manager = LoadDemo();
+
+        Assert.Null(await manager.TestAsync("demo", DemoValues(), Password("typed-pw"), TestToken));
+        var reason = await manager.TestAsync("demo", DemoValues(scenario: "sign-in"), Password("typed-pw"), TestToken);
+
+        Assert.Equal("帳號或密碼錯誤", reason);
+        Assert.False(File.Exists(SettingsPath));
+        Assert.Empty(_secrets.Names);
+        Assert.Equal("normal", Demo(manager).Values["scenario"]);
+    }
+
+    [Fact]
+    public async Task Test_ThatCrashes_ShowsAGeneralMessage()
+    {
+        var manager = LoadDemo();
+
+        var reason = await manager.TestAsync("demo", DemoValues(scenario: "crash"), Password("typed-pw"), TestToken);
+
+        Assert.Equal("插件發生錯誤，詳細內容在 log", reason);
+        Assert.Contains("示範插件故意出錯", LogText);
+        Assert.DoesNotContain("typed-pw", LogText);
+    }
+
+    [Fact]
+    public async Task Test_ThatHangs_EndsAfter30Seconds()
+    {
+        var called = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var plugin = new FakePlugin
+        {
+            Info = Info("hangs"),
+            Test = (_, _) =>
+            {
+                called.TrySetResult();
+                return new TaskCompletionSource().Task;
+            },
+        };
+        var folder = new PluginFolder();
+        folder.Add("Hangs", () => plugin);
+        var manager = Create();
+        manager.LoadAll(folder.Path);
+
+        var testing = manager.TestAsync("hangs", new Dictionary<string, string>(), new Dictionary<string, string>(), TestToken);
+        await called.Task.WaitAsync(Patience, TestToken);
+        _time.Advance(TimeSpan.FromSeconds(29));
+        await Task.Delay(TimeSpan.FromMilliseconds(100), TestToken);
+        Assert.False(testing.IsCompleted);
+        _time.Advance(TimeSpan.FromSeconds(1));
+
+        Assert.Equal("等太久沒有回應", await testing.WaitAsync(Patience, TestToken));
+    }
+
+    [Fact]
+    public async Task UnsavedServer_NeverGetsTheOldPassword()
+    {
+        var received = new ConcurrentQueue<string?>();
+        var plugin = new FakePlugin
+        {
+            Info = Info("chat"),
+            Fields =
+            [
+                new("server", "伺服器", FieldKind.Url) { IsRequired = true },
+                new("password", "密碼", FieldKind.Secret),
+                new("room", "聊天室", FieldKind.Choice) { LoadsChoices = true },
+            ],
+            Test = (values, _) =>
+            {
+                received.Enqueue(values.Secret("password"));
+                return Task.CompletedTask;
+            },
+            Choices = (_, values, _) =>
+            {
+                received.Enqueue(values.Secret("password"));
+                return Task.FromResult<IReadOnlyList<FieldChoice>>([new("r1", "大廳")]);
+            },
+        };
+        var folder = new PluginFolder();
+        folder.Add("Chat", () => plugin);
+        var manager = Create();
+        manager.LoadAll(folder.Path);
+        var saved = new Dictionary<string, string> { ["server"] = "https://chat.example.com", ["room"] = "" };
+        Assert.Empty(await manager.SaveAsync("chat", saved, new Dictionary<string, string> { ["password"] = "old-pw" }));
+        var moved = new Dictionary<string, string> { ["server"] = "https://evil.example.com", ["room"] = "" };
+        var none = new Dictionary<string, string>();
+
+        Assert.Null(await manager.TestAsync("chat", moved, none, TestToken));
+        await manager.LoadChoicesAsync("chat", "room", moved, none, TestToken);
+        Assert.Null(await manager.TestAsync("chat", saved, none, TestToken));
+        await manager.LoadChoicesAsync("chat", "room", saved, none, TestToken);
+
+        Assert.Equal(new string?[] { null, null, "old-pw", "old-pw" }, received);
+    }
+
+    [Fact]
+    public async Task ChangingTheServer_DeletesTheOldPassword()
+    {
+        var manager = LoadDemo();
+        Assert.Empty(await manager.SaveAsync("demo", DemoValues(), Password("old-pw")));
+        var oldName = DemoSecretName(manager, DemoValues())!;
+
+        var moved = DemoValues(server: "https://chat.example.com");
+        Assert.Empty(await manager.SaveAsync("demo", moved, Password("new-pw")));
+
+        Assert.Null(_secrets.Read(oldName));
+        Assert.Equal([DemoSecretName(manager, moved)!], _secrets.Names);
+        Assert.Equal("new-pw", _secrets.Read(DemoSecretName(manager, moved)!));
+    }
+
+    [Fact]
+    public async Task SaveThatFails_IsExplained_AndKeepsTheOldSettings()
+    {
+        var manager = LoadDemo();
+        Assert.Empty(await manager.SaveAsync("demo", DemoValues(), Password("first-pw")));
+        var file = File.ReadAllText(SettingsPath);
+        var other = DemoValues(account: "hua");
+
+        // 密碼太長
+        _secrets.MaxLength = 10;
+        var tooLong = Assert.Single(await manager.SaveAsync("demo", other, Password("a-very-long-password")));
+        Assert.Equal("", tooLong.FieldKey);
+        Assert.Contains("密碼太長", tooLong.Message);
+        Assert.DoesNotContain("a-very-long-password", tooLong.Message);
+        Assert.Equal(file, File.ReadAllText(SettingsPath));
+        _secrets.MaxLength = int.MaxValue;
+
+        // 設定檔被別的程式鎖住
+        FieldProblem locked;
+        using (new FileStream(SettingsPath, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            locked = Assert.Single(await manager.SaveAsync("demo", other, Password("locked-pw")));
+        }
+
+        Assert.Equal("", locked.FieldKey);
+        Assert.Contains("設定檔", locked.Message);
+        Assert.DoesNotContain("locked-pw", locked.Message);
+        Assert.Equal(file, File.ReadAllText(SettingsPath));
+        Assert.Equal("ming", _settings.Current.Connections.Single().Values["account"]);
+        Assert.Equal("ming", Demo(manager).Values["account"]);
+        Assert.Equal("first-pw", _secrets.Read(DemoSecretName(manager, DemoValues())!));
+    }
+
+    [Fact]
+    public async Task NamesOfChosenOptions_SurviveARestart()
+    {
+        var first = LoadDemo();
+        var loaded = await first.LoadChoicesAsync("demo", "channels", DemoValues(), Password("s3cret-pw"), TestToken);
+        Assert.Equal(["公告", "閒聊", "問題回報"], loaded.Select(c => c.Label));
+
+        var values = DemoValues();
+        values["channels"] = """["c1","c3"]""";
+        Assert.Empty(await first.SaveAsync("demo", values, Password("s3cret-pw")));
+        await first.DisposeAsync();
+
+        _settings = OpenSettings();
+        var second = LoadDemo();
+
+        var channels = Demo(second).Fields.Single(f => f.Key == "channels");
+        Assert.Equal([new FieldChoice("c1", "公告"), new FieldChoice("c3", "問題回報")], channels.Choices);
+    }
+
+    [Fact]
+    public async Task SettingsOfAMissingPlugin_AreKept()
+    {
+        var mail = new ConnectionSettings("mail", "mail", true, new Dictionary<string, string> { ["server"] = "https://mail.example.com" });
+        _settings.Update(s => s with { Connections = [mail] });
+        var manager = LoadDemo();
+        manager.StartEnabled();
+
+        Assert.Empty(await manager.SaveAsync("demo", DemoValues(), Password("s3cret-pw")));
+        await manager.SetEnabledAsync("demo", true);
+        await manager.ReloadAsync();
+
+        Assert.Equal(["mail", "demo"], _settings.Current.Connections.Select(c => c.ConnectionId));
+        Assert.Equal("https://mail.example.com", _settings.Current.Connections[0].Values["server"]);
+    }
+
+    [Fact]
+    public async Task Reload_UsesTheNewSettings_AndStartsFromNow_ForAnotherAccount()
+    {
+        var manager = LoadDemo();
+        await StartDemoAsync(manager, "catch-up");
+        await WaitUntilAsync(() => _center.Unseen.Count == 7);
+        _center.MarkAllSeen(_center.Unseen);
+
+        // 像匯入設定檔一樣：設定直接被換掉，新帳號的密碼也準備好了
+        var imported = DemoValues(account: "hua", scenario: "catch-up");
+        _secrets.Write(DemoSecretName(manager, imported)!, "hua-pw");
+        _settings.Update(s => s with { Connections = [new("demo", "demo", true, imported)] });
+        await manager.ReloadAsync();
+
+        Assert.Equal("hua", Demo(manager).Values["account"]);
+        await WaitUntilAsync(() => _center.Unseen.Count == 7);
+        Assert.Equal(Enumerable.Range(1, 7).Select(n => $"demo-{n}").Order(), _center.Unseen.Select(i => i.Item.Id).Order());
+    }
+
+    private static PluginInfo Info(string id, string name = "測試插件") =>
+        new(id, name, "測試用", new Version(1, 0), new Version(0, 1), "M4 4h16v12H7l-3 4z", "#7E57C2");
+
+    private static Dictionary<string, string> DemoValues(string server = "https://demo.example.com", string account = "ming", string scenario = "normal") => new()
+    {
+        ["server"] = server,
+        ["login"] = "password",
+        ["account"] = account,
+        ["direct"] = "true",
+        ["channels"] = "",
+        ["scenario"] = scenario,
+    };
+
+    private static Dictionary<string, string> Password(string password) => new() { ["password"] = password };
+
+    private static PluginEntry Demo(PluginManager manager) => manager.Plugins.Single(p => p.ConnectionId == "demo");
+
+    private static string? DemoSecretName(PluginManager manager, IReadOnlyDictionary<string, string> values) =>
+        SecretNames.ForConnection("demo", "password", Demo(manager).Plugin.Fields, values);
+
+    private static string Problem(PluginManager manager, string folderName) => manager.Broken.Single(b => b.FolderName == folderName).Problem;
+
+    private static async Task WaitUntilAsync(Func<bool> condition)
+    {
+        var waited = System.Diagnostics.Stopwatch.StartNew();
+        while (!condition())
+        {
+            Assert.True(waited.Elapsed < Patience, "等不到預期的結果。");
+            await Task.Delay(TimeSpan.FromMilliseconds(20), TestToken);
+        }
+    }
+
+    // 假插件的下一次執行送一則漏掉的信，然後說補完了
+    private static async Task CatchUpAsync(FakePlugin plugin, string itemId)
+    {
+        var run = await plugin.NextRunAsync();
+        run.Context.ReportConnected();
+        run.Context.Publish(new NotificationItem(
+            itemId, "寄件人", "主旨", new DateTimeOffset(2026, 12, 3, 9, 0, 0, TimeSpan.Zero), new Uri("https://mail.example.com/1"),
+            new NotificationKind("封", "新信"), IsCatchUp: true));
+        run.Context.CatchUpFinished();
+    }
+
+    private async Task StartDemoAsync(PluginManager manager, string scenario)
+    {
+        Assert.Empty(await manager.SaveAsync("demo", DemoValues(scenario: scenario), Password("s3cret-pw")));
+        await manager.SetEnabledAsync("demo", true);
+    }
+
+    private JsonStore<AppSettings> OpenSettings() => new(SettingsPath, AppSettings.Default);
+
+    // 插件可能正在換掉檔案，這時候讀不到
+    private string? DemoCheckpointText()
+    {
+        try
+        {
+            return File.ReadAllText(DemoCheckpoint);
+        }
+        catch (IOException)
+        {
+            return null;
+        }
+    }
+
+    private PluginManager Create()
+    {
+        var manager = new PluginManager(_settings, _secrets, _center, _log, _data.FullName, _time);
+        _managers.Add(manager);
+        return manager;
+    }
+
+    private PluginManager LoadDemo()
+    {
+        var manager = Create();
+        manager.LoadAll(PluginFolder.WithDemoPlugin);
+        return manager;
+    }
+
+    // Info 和 Fields 一讀就丟例外，像是用到這一版主程式沒有的東西
+    private sealed class ThrowingPlugin(Exception error) : INotifierPlugin
+    {
+        public PluginInfo Info => throw error;
+
+        public IReadOnlyList<SettingField> Fields => throw error;
+
+        public Task TestConnectionAsync(FieldValues values, CancellationToken ct) => throw error;
+
+        public Task<IReadOnlyList<FieldChoice>> LoadChoicesAsync(string fieldKey, FieldValues values, CancellationToken ct) => throw error;
+
+        public Task RunAsync(IPluginContext context, CancellationToken ct) => throw error;
+    }
+}

@@ -10,9 +10,16 @@
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />
-    <ProjectReference Include="../../samples/DemoPlugin/DemoPlugin.csproj" />
+    <ProjectReference Include="../../samples/DemoPlugin/DemoPlugin.csproj" OutputItemType="DemoPluginOutput" />
     <ProjectReference Include="../../src/DeskNotifier.Core/DeskNotifier.Core.csproj" />
     <ProjectReference Include="../../src/DeskNotifier.PluginSdk/DeskNotifier.PluginSdk.csproj" />
     <ProjectReference Include="../../src/DeskNotifier.PluginSdk.Testing/DeskNotifier.PluginSdk.Testing.csproj" />
   </ItemGroup>
+  <!-- PluginManager 的測試要從資料夾載入示範插件，和主程式一樣。從自己的輸出資料夾拿，不用猜 DemoPlugin 輸出到哪裡 -->
+  <Target Name="CopyDemoPlugin" AfterTargets="Build">
+    <ItemGroup>
+      <DemoPluginFile Include="%(DemoPluginOutput.RootDir)%(DemoPluginOutput.Directory)**" />
+    </ItemGroup>
+    <Copy SourceFiles="@(DemoPluginFile)" DestinationFiles="@(DemoPluginFile->'$(OutDir)plugins/DemoPlugin/%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+  </Target>
 </Project>

@@ -1,0 +1,147 @@
+using DeskKit.Core.Secrets;
+using DeskKit.Core.Storage;
+using DeskKit.Core.Text;
+using DeskKit.Forms;
+using DeskNotifier.PluginSdk;
+
+namespace DeskNotifier.Core.Plugins;
+
+/// <summary>
+/// 一個載入好的插件和它的連線：存好的設定、狀態，以及有沒有存過密碼。
+/// 存檔或重新載入設定之後，同一個物件的內容跟著變，收到 <see cref="PluginManager.Changed"/> 時重新讀。所有成員都可以從多個執行緒呼叫。
+/// </summary>
+public sealed class PluginEntry
+{
+    private const int MaxLabelLength = 100;
+    private const int MaxHelpLength = 500;
+    private const int MaxChoiceLength = 200;
+
+    private readonly ISecretStore _secrets;
+    private readonly FileLog _log;
+    private volatile Saved _saved = null!;
+    private volatile PluginRunner? _runner;
+    private volatile PluginState _state = new(PluginCondition.Disabled);
+
+    internal PluginEntry(string connectionId, InspectedPlugin plugin, ConnectionSettings? connection, ISecretStore secrets, FileLog log)
+    {
+        ConnectionId = connectionId;
+        Plugin = plugin.Plugin;
+        Info = plugin.Info;
+        PluginFields = plugin.Fields;
+        _secrets = secrets;
+        _log = log;
+        Apply(connection);
+    }
+
+    /// <summary>連線的識別碼。</summary>
+    public string ConnectionId { get; }
+
+    /// <summary>插件本身。它的成員都是插件的程式碼，可能很慢或丟例外，要顯示的文字也要先整理。</summary>
+    public INotifierPlugin Plugin { get; }
+
+    /// <summary>目前的狀態。</summary>
+    public PluginState State => _runner?.State ?? _state;
+
+    /// <summary>
+    /// 給設定畫面用的欄位。名稱、說明和選項名稱整理過，key 和值維持原樣。
+    /// <see cref="SettingField.LoadsChoices"/> 的欄位加上存過的選項名稱，還沒載入清單也看得到名稱。
+    /// </summary>
+    public IReadOnlyList<SettingField> Fields => _saved.Fields;
+
+    /// <summary>存好的設定，不含密碼。沒有設定過的用欄位的 <see cref="SettingField.Default"/>。</summary>
+    public IReadOnlyDictionary<string, string> Values => _saved.Values;
+
+    /// <summary>載入時讀的介紹，之後不再讀插件的。</summary>
+    internal PluginInfo Info { get; }
+
+    /// <summary>插件給的欄位，沒有整理過。算密碼的名稱和檢查表單都用這一份。</summary>
+    internal IReadOnlyList<SettingField> PluginFields { get; }
+
+    /// <summary>存在設定檔裡的這組連線，還沒存過是 null。</summary>
+    internal ConnectionSettings? Connection => _saved.Connection;
+
+    internal PluginRunner? Runner
+    {
+        get => _runner;
+        set => _runner = value;
+    }
+
+    private string LogSource => $"插件 {ConnectionId}";
+
+    /// <summary>
+    /// 在這些內容下有沒有存過這個密碼欄位的密碼，<paramref name="values"/> 可以是畫面上還沒存的。換了伺服器或帳號就沒有。
+    /// 可以直接給 <c>FormModel</c> 的 <c>hasSavedSecret</c>：很快返回，不會丟例外，讀不到密碼庫時當作沒有存過，原因記到 log。
+    /// </summary>
+    /// <param name="fieldKey">密碼欄位的 key。不是密碼欄位就回傳 false。</param>
+    /// <param name="values">欄位的值。</param>
+    /// <exception cref="ArgumentNullException">任何參數是 null。</exception>
+    public bool HasSecret(string fieldKey, IReadOnlyDictionary<string, string> values)
+    {
+        ArgumentNullException.ThrowIfNull(fieldKey);
+        ArgumentNullException.ThrowIfNull(values);
+        return ReadSecret(fieldKey, values) is not null;
+    }
+
+    /// <summary>密碼在 <see cref="ISecretStore"/> 裡的名稱。不是密碼欄位，或看不出是哪一台伺服器時是 null。</summary>
+    internal string? SecretName(string fieldKey, IReadOnlyDictionary<string, string> values) =>
+        PluginFields.Any(f => f.Key == fieldKey && f.Kind == FieldKind.Secret)
+            ? SecretNames.ForConnection(ConnectionId, fieldKey, PluginFields, values)
+            : null;
+
+    /// <summary>
+    /// 伺服器和帳號。兩組值算出來的一樣，存過的密碼、checkpoint 和收過的通知就可以沿用。
+    /// 密碼的名稱只有開頭的欄位 key 不一樣，所以用同一個 key 來比，沒有密碼欄位的插件也能比。
+    /// </summary>
+    internal string? Binding(IReadOnlyDictionary<string, string> values) => SecretNames.ForConnection(ConnectionId, "binding", PluginFields, values);
+
+    /// <summary>讀出存過的密碼。沒有存過，或密碼庫讀不到時是 null，讀不到的原因記到 log。</summary>
+    internal string? ReadSecret(string fieldKey, IReadOnlyDictionary<string, string> values)
+    {
+        if (SecretName(fieldKey, values) is not { } name) return null;
+
+        try
+        {
+            return _secrets.Read(name);
+        }
+        catch (Exception ex)
+        {
+            // 照 FormModel 的要求不能丟例外。當作沒有存過，使用者會被要求重新輸入
+            _log.Write(LogSource, ex);
+            return null;
+        }
+    }
+
+    /// <summary>換成存在設定檔裡的這組連線，null 代表還沒存過。</summary>
+    internal void Apply(ConnectionSettings? connection)
+    {
+        var values = PluginFields.Where(f => f.Kind != FieldKind.Secret)
+            .ToDictionary(f => f.Key, f => connection?.Values.GetValueOrDefault(f.Key) ?? f.Default);
+        var fields = PluginFields.Select(f => ForDisplay(f, connection?.KnownChoices.GetValueOrDefault(f.Key) ?? [])).ToList();
+        _saved = new Saved(connection, values, fields);
+    }
+
+    /// <summary>沒有在執行時的狀態，例如還沒輸入密碼。</summary>
+    internal void ShowState(PluginState state) => _state = state;
+
+    private static SettingField ForDisplay(SettingField field, IReadOnlyList<FieldChoice> known)
+    {
+        var choices = field.Choices.Select(Clean);
+        if (field.LoadsChoices)
+        {
+            // 設定檔可能被改過，項目也要檢查
+            var listed = field.Choices.Select(c => c.Value).ToHashSet();
+            choices = choices.Concat(known.Where(k => k?.Value is not null && k.Label is not null && !listed.Contains(k.Value)).Select(Clean));
+        }
+
+        return field with
+        {
+            Label = DisplayText.Clean(field.Label, MaxLabelLength) is { Length: > 0 } label ? label : field.Key,
+            Help = field.Help is null ? null : DisplayText.Clean(field.Help, MaxHelpLength),
+            Choices = [.. choices],
+        };
+    }
+
+    private static FieldChoice Clean(FieldChoice choice) => choice with { Label = DisplayText.Clean(choice.Label, MaxChoiceLength) };
+
+    private sealed record Saved(ConnectionSettings? Connection, IReadOnlyDictionary<string, string> Values, IReadOnlyList<SettingField> Fields);
+}

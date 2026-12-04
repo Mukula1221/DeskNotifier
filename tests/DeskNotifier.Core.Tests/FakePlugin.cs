@@ -15,9 +15,16 @@ internal sealed class FakePlugin : INotifierPlugin
     private int _active;
     private int _mostAtOnce;
 
-    public PluginInfo Info { get; } = new("fake", "假插件", "測試用", new Version(1, 0), new Version(1, 0), "M4 4h16v12H7l-3 4z", "#7E57C2");
+    public PluginInfo Info { get; init; } = new("fake", "假插件", "測試用", new Version(1, 0), new Version(1, 0), "M4 4h16v12H7l-3 4z", "#7E57C2");
 
-    public IReadOnlyList<SettingField> Fields => [];
+    public IReadOnlyList<SettingField> Fields { get; init; } = [];
+
+    /// <summary>「測試連線」時做的事。</summary>
+    public Func<FieldValues, CancellationToken, Task> Test { get; set; } = (_, _) => Task.CompletedTask;
+
+    /// <summary>「載入清單」時做的事。</summary>
+    public Func<string, FieldValues, CancellationToken, Task<IReadOnlyList<FieldChoice>>> Choices { get; set; } =
+        (_, _, _) => Task.FromResult<IReadOnlyList<FieldChoice>>([]);
 
     /// <summary>true 的話，之後的執行都不理會取消，要等到被放棄。</summary>
     public bool IgnoresCancellation { get; set; }
@@ -31,10 +38,10 @@ internal sealed class FakePlugin : INotifierPlugin
     /// <summary>最多同時有幾次在執行。</summary>
     public int MostAtOnce => Volatile.Read(ref _mostAtOnce);
 
-    public Task TestConnectionAsync(FieldValues values, CancellationToken ct) => Task.CompletedTask;
+    public Task TestConnectionAsync(FieldValues values, CancellationToken ct) => Test(values, ct);
 
     public Task<IReadOnlyList<FieldChoice>> LoadChoicesAsync(string fieldKey, FieldValues values, CancellationToken ct) =>
-        Task.FromResult<IReadOnlyList<FieldChoice>>([]);
+        Choices(fieldKey, values, ct);
 
     public async Task RunAsync(IPluginContext context, CancellationToken ct)
     {
