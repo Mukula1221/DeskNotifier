@@ -233,9 +233,9 @@ public sealed class PluginManagerTests : IAsyncDisposable
         Assert.Equal([new CandidateResult(NewVersion(folder), true, null, Demo(manager).Info)], results);
     }
 
-    // 兩份都載入不了的話，列在沒有載入的清單，原因是現在用的那一份的
+    // 兩份都載入不了的話，列在沒有載入的清單。先寫新版沒有裝上去，使用者才知道要再裝一次，再寫舊版的原因
     [Fact]
-    public void BothVersionsThatDoNotLoad_AreBroken_WithTheCurrentProblem()
+    public void BothVersionsThatDoNotLoad_AreBroken_WithBothProblems()
     {
         var folder = new PluginFolder();
         folder.Add("DemoPlugin", () => throw new InvalidOperationException("舊版壞了"), "old");
@@ -247,10 +247,79 @@ public sealed class PluginManagerTests : IAsyncDisposable
         Assert.Empty(manager.Plugins);
         var broken = Assert.Single(manager.Broken);
         Assert.Equal("示範插件", broken.Name);
-        Assert.Contains("舊版壞了", broken.Problem);
+        Assert.Matches("^示範插件 0\\.2\\.0 沒有裝上去：[^「]*新版壞了.*。要安裝請再從檔案安裝一次。插件資料夾「old」沒有載入：.*舊版壞了", broken.Problem);
         Assert.False(result.FirstLoaded);
         Assert.Null(result.Loaded);
         Assert.StartsWith("示範插件 0.2.0 沒有裝上去：", result.Problem);
+    }
+
+    // 不知道舊版是哪一版的話（手動放的插件沒有寫版本），不寫「現在用的是…」
+    [Fact]
+    public void NewVersionThatIsLocked_FallsBack_WithoutTheOldVersion_WhenItIsUnknown()
+    {
+        var folder = new PluginFolder();
+        folder.AddDemoPlugin("DemoPlugin", "old");
+        folder.AddDemoPlugin("DemoPlugin", "new");
+        WriteManifest(folder, "new", new PluginManifest("DemoPlugin", "demo", "示範插件", new(0, 2, 0), new(0, 1, 0)).ToJson());
+
+        var manager = Create();
+        using (new FileStream(Path.Combine(folder.Path, "new", PluginManifest.FileName), FileMode.Open, FileAccess.Read, FileShare.None))
+            manager.LoadAll([NewVersion(folder) with { FallbackVersion = null }]);
+
+        Assert.Equal("old", Assert.Single(manager.Plugins).FolderName);
+        Assert.Equal("示範插件 0.2.0 沒有裝上去：檔案被其他程式使用中，可能是防毒軟體。要更新請再從檔案安裝一次", Demo(manager).InstallProblem);
+    }
+
+    [Fact]
+    public void NewVersionWithAnUnreadableManifest_FallsBack_WithoutTheOldVersion_WhenItIsUnknown()
+    {
+        var folder = new PluginFolder();
+        folder.AddDemoPlugin("DemoPlugin", "old");
+        folder.AddDemoPlugin("DemoPlugin", "new");
+        WriteManifest(folder, "new", "{ 這不是 JSON");
+
+        var manager = Create();
+        manager.LoadAll([NewVersion(folder) with { FallbackVersion = null }]);
+
+        Assert.Equal("old", Assert.Single(manager.Plugins).FolderName);
+        Assert.Equal("示範插件 0.2.0 的檔案壞了，裝不上去，詳細內容在 log", Demo(manager).InstallProblem);
+    }
+
+    // 從插件檔裝的資料夾名稱是 32 個亂碼，使用者看不懂，原因裡不寫
+    [Fact]
+    public void InstalledFolderThatDoesNotLoad_IsBroken_WithoutTheFolderName()
+    {
+        var folder = new PluginFolder();
+        var installed = Guid.NewGuid().ToString("N");
+        folder.Add("DemoPlugin", () => throw new InvalidOperationException("建構式壞了"), installed);
+
+        var manager = Create();
+        manager.LoadAll([new PluginCandidate(new(Path.Combine(folder.Path, installed), "DemoPlugin"), null, "demo", "示範插件", null, null)]);
+
+        var broken = Assert.Single(manager.Broken);
+        Assert.Equal("示範插件", broken.Name);
+        Assert.Contains("建構式壞了", broken.Problem);
+        Assert.DoesNotContain(installed, broken.Problem);
+        Assert.DoesNotContain("插件資料夾「", broken.Problem);
+    }
+
+    // macOS 的資料夾名稱可以有「:」，DeskKit 不收這種主檔名稱。只有這個插件載入失敗，其他的照樣載入
+    [Fact]
+    public void MainNameThatDeskKitRejects_IsBroken_AndOthersStillLoad()
+    {
+        var folder = new PluginFolder();
+        folder.AddDemoPlugin("DemoPlugin", "bad");
+        folder.AddDemoPlugin("DemoPlugin", "good");
+
+        var manager = Create();
+        manager.LoadAll(
+        [
+            new PluginCandidate(new(Path.Combine(folder.Path, "bad"), "a:DemoPlugin"), null, null, "bad", null, null),
+            new PluginCandidate(new(Path.Combine(folder.Path, "good"), "DemoPlugin"), null, null, "good", null, null),
+        ]);
+
+        Assert.Equal("good", Assert.Single(manager.Plugins).FolderName);
+        Assert.Equal("插件資料夾「bad」沒有載入：主檔名稱只能是檔名，不能有路徑。", Problem(manager, "bad"));
     }
 
     [Fact]

@@ -498,7 +498,7 @@ public sealed class PluginInstallerTests : IAsyncDisposable
         Assert.Equal(new PluginCandidate(new Plugins.Packages.PluginFolder(Installed, "DemoPlugin"), null, null, "DemoPlugin", null, null), candidate);
         Assert.True(Directory.Exists(aside));
         Assert.True(Directory.Exists(copy));
-        Assert.Equal([new InstalledPlugin(null) { Current = new PluginCopy("DemoPlugin", "DemoPlugin", "DemoPlugin", new Version(0, 0)) }], PluginList().Current.Plugins);
+        Assert.Equal([new InstalledPlugin(null) { Current = new PluginCopy("DemoPlugin", "DemoPlugin", "DemoPlugin", null) }], PluginList().Current.Plugins);
     }
 
     // 手動放的資料夾被排隊的新版換掉時，plugins.json 裡同一筆的 Current 就是它，不能再記一次
@@ -553,6 +553,22 @@ public sealed class PluginInstallerTests : IAsyncDisposable
         Assert.Equal(unchanged, File.GetLastWriteTimeUtc(PluginListPath));
     }
 
+    // 別人寫的插件不一定照約定給版本。沒有給的話記成 null，換版失敗時才不會寫「現在用的是 0.1.0」這種舊的版本
+    [Fact]
+    public void Commit_ManuallyPlacedPluginWithoutAVersion_IsRecordedWithoutOne()
+    {
+        InstallOldVersion();
+        Directory.CreateDirectory(DataFolder);
+        PluginList().Update(_ => new InstalledPlugins(
+            [new InstalledPlugin("demo") { Current = new PluginCopy("DemoPlugin", "DemoPlugin", "示範插件", new Version(0, 1, 0)) }]));
+        var installer = Create();
+        var info = new PluginInfo("demo", "示範插件", "測試用", null!, Host, "M4 4h16v12H7l-3 4z", "#7E57C2");
+
+        installer.Commit([new CandidateResult(Assert.Single(installer.Prepare()), true, null, info)]);
+
+        Assert.Null(Assert.Single(PluginList().Current.Plugins).Current!.Version);
+    }
+
     // plugins.json 一個識別碼只能有一筆，手動放的資料夾裝的插件已經從檔案裝過的話，不記它的識別碼
     [Fact]
     public void Commit_DoesNotGiveTheManuallyPlacedFolderAnIdThatIsTaken()
@@ -596,6 +612,88 @@ public sealed class PluginInstallerTests : IAsyncDisposable
         Assert.True(File.Exists(Path.Combine(outside, "keep.txt")));
         Assert.Contains("不能用", LogText);
     }
+
+    // plugins.json 不見的話，從插件檔裝的資料夾不能當成沒記錄的刪掉，要從說明檔重建
+    [Fact]
+    public void Prepare_RebuildsThePluginList_FromTheManifests_WhenItIsMissing()
+    {
+        var old = InstalledFolder("10000000000000000000000000000000", "demo", "0.2.0");
+        var next = InstalledFolder("20000000000000000000000000000000", "demo", "0.3.0");
+        var sameVersion = InstalledFolder("30000000000000000000000000000000", "demo", "0.3.0");
+        var oldest = InstalledFolder("40000000000000000000000000000000", "demo", "0.1.0");
+        var mail = InstalledFolder("50000000000000000000000000000000", "mail", "1.0.0", "信件");
+        var noManifest = Directory.CreateDirectory(Path.Combine(PluginsFolder, "60000000000000000000000000000000")).FullName;
+        var brokenManifest = Directory.CreateDirectory(Path.Combine(PluginsFolder, "70000000000000000000000000000000")).FullName;
+        File.WriteAllText(Path.Combine(brokenManifest, PluginManifest.FileName), "{ 這不是 JSON");
+
+        var candidates = Create().Prepare();
+
+        Assert.Equal(
+            [
+                new PluginCandidate(new(next, "DemoPlugin"), new(old, "DemoPlugin"), "demo", "示範插件", new(0, 3, 0), new(0, 2, 0)),
+                new PluginCandidate(new(mail, "DemoPlugin"), null, "mail", "信件", null, null),
+            ],
+            candidates);
+        Assert.Equal(
+            [
+                new InstalledPlugin("demo") { Current = Copy(old, "0.2.0"), Pending = Copy(next, "0.3.0") },
+                new InstalledPlugin("mail") { Current = Copy(mail, "1.0.0", "信件") },
+            ],
+            PluginList().Current.Plugins);
+        Assert.Equal([old, next, mail], Directory.GetDirectories(PluginsFolder).Order(StringComparer.Ordinal));
+        Assert.False(Directory.Exists(sameVersion));
+        Assert.False(Directory.Exists(oldest));
+        Assert.False(Directory.Exists(noManifest));
+        Assert.False(Directory.Exists(brokenManifest));
+        Assert.Contains("重建 plugins.json", LogText);
+    }
+
+    // 只有 plugins.json 不見或壞掉時才重建。有記錄的話，沒記錄的資料夾是安裝到一半留下的
+    [Fact]
+    public void Prepare_DoesNotRebuild_WhenThePluginListIsReadable()
+    {
+        var installed = InstalledFolder("10000000000000000000000000000000", "demo", "0.2.0");
+        Directory.CreateDirectory(DataFolder);
+        PluginList().Update(_ => new InstalledPlugins([]));
+
+        Assert.Empty(Create().Prepare());
+
+        Assert.False(Directory.Exists(installed));
+    }
+
+    // Prepare 存不進去時，plugins.json 讀出來的還是整理前、有 null 的清單
+    [Fact]
+    public void Commit_SkipsEmptyRecords_WhenThePluginListCannotBeSaved()
+    {
+        InstallOldVersion();
+        Directory.CreateDirectory(DataFolder);
+        File.WriteAllText(PluginListPath, """{ "Plugins": [ null ] }""");
+        var installer = Create();
+        var info = new PluginInfo("demo", "示範插件", "測試用", new Version(0, 1, 0), Host, "M4 4h16v12H7l-3 4z", "#7E57C2");
+
+        using (new FileStream(PluginListPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            var candidate = Assert.Single(installer.Prepare());
+            installer.Commit([new CandidateResult(candidate, true, null, info)]);
+        }
+
+        // 確定兩次都存不進去，測到的是這個情況
+        Assert.Equal("""{ "Plugins": [ null ] }""", File.ReadAllText(PluginListPath));
+    }
+
+    // 從插件檔裝的資料夾：名稱是 32 個十六進位字，裡面有主檔和說明檔
+    private string InstalledFolder(string name, string id, string version, string pluginName = "示範插件")
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(PluginsFolder, name)).FullName;
+        File.WriteAllBytes(Path.Combine(folder, "DemoPlugin.dll"), DemoDll.Value);
+        File.WriteAllText(
+            Path.Combine(folder, PluginManifest.FileName),
+            new PluginManifest("DemoPlugin", id, pluginName, Version.Parse(version), new Version(0, 1, 0)).ToJson());
+        return folder;
+    }
+
+    private static PluginCopy Copy(string folder, string version, string name = "示範插件") =>
+        new(Path.GetFileName(folder), "DemoPlugin", name, Version.Parse(version));
 
     // 換版本時放到旁邊的舊版 0.0.1，plugins 裡還沒有這個插件
     private string LeaveOldVersionAside()

@@ -101,7 +101,8 @@ public sealed class PluginManager : IAsyncDisposable
     /// 照順序載入插件。每個插件先載入 <see cref="PluginCandidate.First"/>，失敗的話有 <see cref="PluginCandidate.Fallback"/> 就改載入它，
     /// 這時候 <see cref="PluginEntry.InstallProblem"/> 寫出新版為什麼沒有裝上去。
     /// 載入失敗包含 DeskKit 載入不了、插件不能用（例如識別碼格式不對、和別的插件重複、需要更新主程式），以及資料夾裡的說明檔讀不了或識別碼和插件不同。
-    /// 兩份都載入不了的放進 <see cref="Broken"/>，名稱用 <see cref="PluginCandidate.Name"/>。
+    /// 兩份都載入不了的放進 <see cref="Broken"/>，名稱用 <see cref="PluginCandidate.Name"/>，原因先寫新版為什麼沒有裝上去，再寫舊版的原因。
+    /// 從插件檔裝的資料夾，原因裡不寫資料夾名稱。主檔名稱 DeskKit 不收的（例如 macOS 上有「:」）也算載入失敗。
     /// 還不會啟動，要呼叫 <see cref="StartEnabled"/>。
     /// </summary>
     /// <remarks>會執行插件的建構式，插件會建立畫面物件的話要在畫面執行緒呼叫。</remarks>
@@ -111,7 +112,6 @@ public sealed class PluginManager : IAsyncDisposable
     /// </param>
     /// <returns>每個插件一筆，順序和 <paramref name="candidates"/> 一樣，交給 <see cref="PluginInstaller.Commit"/>。</returns>
     /// <exception cref="ArgumentNullException"><paramref name="candidates"/> 是 null。</exception>
-    /// <exception cref="ArgumentException">有插件的主檔名稱不是檔名，例如有路徑字元。<see cref="PluginInstaller.Prepare"/> 給的不會這樣。</exception>
     /// <exception cref="InvalidOperationException">已經呼叫過一次。</exception>
     /// <exception cref="ObjectDisposedException">已經呼叫過 <see cref="DisposeAsync"/>。</exception>
     public IReadOnlyList<CandidateResult> LoadAll(IReadOnlyList<PluginCandidate> candidates, IReadOnlyList<BrokenPlugin>? notInstalled = null)
@@ -143,7 +143,9 @@ public sealed class PluginManager : IAsyncDisposable
                     continue;
                 }
 
-                var problem = candidate.FirstVersion is { } version ? NotInstalled(name, version, first.Reason, candidate) : null;
+                var version = candidate.FirstVersion;
+                var hasOld = candidate.Fallback is not null;
+                var problem = version is null ? null : NotInstalled(name, version, first.Reason, hasOld, candidate.FallbackVersion);
                 if (candidate.Fallback is { } fallbackFolder)
                 {
                     var fallback = Load(loader, fallbackFolder, usable);
@@ -155,11 +157,13 @@ public sealed class PluginManager : IAsyncDisposable
                         continue;
                     }
 
-                    broken.Add(new(name, fallback.Problem));
+                    // 舊版也沒有載入，不能說「現在用的是…」。先講新版被丟掉了，使用者才知道要再裝一次
+                    var oldProblem = Shown(fallback.Problem, fallbackFolder);
+                    broken.Add(new(name, version is null ? oldProblem : $"{NotInstalled(name, version, first.Reason, false, null).TrimEnd('。')}。{oldProblem}"));
                 }
                 else
                 {
-                    broken.Add(new(name, problem ?? first.Problem));
+                    broken.Add(new(name, problem ?? Shown(first.Problem, candidate.First)));
                 }
 
                 results.Add(new(candidate, false, problem));
@@ -436,33 +440,50 @@ public sealed class PluginManager : IAsyncDisposable
             return new(null, unreadable!, InstallErrors.Reason(ex));
         }
 
-        var (inspected, problem) = PluginInspection.InspectOne(loader.Load(folder.Path, folder.MainName), HostVersion, _log, usable, manifestId);
-        return problem is null ? new(inspected, "", null) : new(null, problem, WithoutFolder(problem));
+        LoadedPlugin<INotifierPlugin> loaded;
+        try
+        {
+            loaded = loader.Load(folder.Path, folder.MainName);
+        }
+        catch (ArgumentException ex)
+        {
+            // macOS 的資料夾名稱可以有「:」和「\」，DeskKit 不收這種主檔名稱。只算這個插件載入失敗，其他插件照樣載入
+            loaded = new(folderName, null, new InvalidOperationException(
+                $"插件資料夾「{PluginInspection.ShownFolder(folderName)}」沒有載入：主檔名稱只能是檔名，不能有路徑。", ex));
+        }
+
+        var (inspected, problem) = PluginInspection.InspectOne(loaded, HostVersion, _log, usable, manifestId);
+        return problem is null ? new(inspected, "", null) : new(null, problem, WithoutFolder(problem).TrimEnd('。', ' '));
     }
 
-    // DeskKit 的原因開頭是「插件資料夾「{資料夾名稱}」沒有載入：」。從插件檔裝的資料夾名稱是 32 個亂碼，使用者看不懂
+    // 從插件檔裝的資料夾名稱是 32 個亂碼，使用者看不懂，拿掉。手動放的資料夾名稱對開發者有意義，留著
+    private static string Shown(string problem, PluginFolder folder) =>
+        PluginInstaller.IsInstalledFolder(Path.GetFileName(Path.TrimEndingDirectorySeparator(folder.Path))) ? WithoutFolder(problem) : problem;
+
+    // DeskKit 的原因開頭是「插件資料夾「{資料夾名稱}」沒有載入：」
     private static string WithoutFolder(string problem)
     {
         const string Start = "插件資料夾「";
         const string End = "」沒有載入：";
         var end = problem.StartsWith(Start, StringComparison.Ordinal) ? problem.IndexOf(End, StringComparison.Ordinal) : -1;
-        return (end < 0 ? problem : problem[(end + End.Length)..]).TrimEnd('。', ' ');
+        return end < 0 ? problem : problem[(end + End.Length)..];
     }
 
-    // reason 是 null 代表認不得原因
-    private static string NotInstalled(string name, Version version, string? reason, PluginCandidate candidate)
+    // reason 是 null 代表認不得原因。不知道舊版的版本時，不寫「現在用的是…」
+    private static string NotInstalled(string name, Version version, string? reason, bool hasOld, Version? oldVersion)
     {
-        var hasOld = candidate.Fallback is not null;
+        var current = hasOld && oldVersion is not null ? $"現在用的是 {oldVersion}" : null;
         if (reason is null)
         {
-            return hasOld
-                ? $"{name} {version} 的檔案壞了，裝不上去，詳細內容在 log。現在用的是 {candidate.FallbackVersion}"
-                : $"{name} {version} 的檔案壞了，裝不上去，詳細內容在 log";
+            return current is null
+                ? $"{name} {version} 的檔案壞了，裝不上去，詳細內容在 log"
+                : $"{name} {version} 的檔案壞了，裝不上去，詳細內容在 log。{current}";
         }
 
-        return hasOld
-            ? $"{name} {version} 沒有裝上去：{reason}。現在用的是 {candidate.FallbackVersion}，要更新請再從檔案安裝一次"
-            : $"{name} {version} 沒有裝上去：{reason}。要安裝請再從檔案安裝一次";
+        if (!hasOld) return $"{name} {version} 沒有裝上去：{reason}。要安裝請再從檔案安裝一次";
+        return current is null
+            ? $"{name} {version} 沒有裝上去：{reason}。要更新請再從檔案安裝一次"
+            : $"{name} {version} 沒有裝上去：{reason}。{current}，要更新請再從檔案安裝一次";
     }
 
     // 併進來的照名稱排序

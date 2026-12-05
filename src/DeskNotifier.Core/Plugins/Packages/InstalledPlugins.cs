@@ -5,8 +5,8 @@ namespace DeskNotifier.Core.Plugins.Packages;
 /// <param name="Folder">資料夾名稱。從插件檔裝的是 32 個小寫十六進位字，手動放的是原本的名稱。</param>
 /// <param name="MainName">主檔名稱，主檔是 <c>{MainName}.dll</c>。手動放的資料夾和 <paramref name="Folder"/> 一樣。</param>
 /// <param name="Name">插件的名稱，沒有整理過，顯示前要先經過 <c>DisplayText.Clean</c>。手動放的資料夾還沒載入過的話是資料夾名稱。</param>
-/// <param name="Version">插件的版本。手動放的資料夾還沒載入過的話是 0.0。</param>
-public sealed record PluginCopy(string Folder, string MainName, string Name, Version Version);
+/// <param name="Version">插件的版本。從插件檔裝的一定有。手動放的資料夾還沒載入過，或插件沒有寫版本時是 null。</param>
+public sealed record PluginCopy(string Folder, string MainName, string Name, Version? Version);
 
 /// <summary><c>plugins.json</c> 裡的一個插件，一個識別碼一筆。</summary>
 /// <remarks>存在 <see cref="InstalledPlugins"/> 的清單裡，<c>JsonStore</c> 不會替清單裡的項目補預設值。以後要加欄位，一定要寫預設值。</remarks>

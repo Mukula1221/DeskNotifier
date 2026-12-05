@@ -77,6 +77,13 @@ public sealed class PluginInstaller
     private readonly object _gate = new();
     private volatile IReadOnlyList<Queued> _queued;
     private volatile IReadOnlyList<BrokenPlugin> _unreadable;
+    private volatile IReadOnlyList<BrokenPlugin> _prepareProblems = [];
+
+    // plugins.json 不見或壞掉時，從插件資料夾裡的說明檔重建，不能把從插件檔裝的資料夾當成沒記錄的刪掉
+    private bool _rebuild;
+
+    // Prepare 整理過的清單。Prepare 存不進去的話，plugins.json 讀出來的還是整理前的內容
+    private List<InstalledPlugin>? _prepared;
 
     /// <summary>
     /// 讀出 <c>plugins.json</c> 和 <c>plugin-installs</c> 裡排隊中的安裝。排隊的讀不出來的記到 log，<see cref="ApplyPending"/> 時回報。
@@ -113,8 +120,11 @@ public sealed class PluginInstaller
         _move = move ?? FolderMove.Move;
 
         // 先讀 plugins.json，讀不到的話其他檔案都還沒動
-        _installed = new JsonStore<InstalledPlugins>(Path.Combine(_data, InstalledFileName), InstalledPlugins.Empty);
-        if (_installed.WasBroken) _log.Write(LogSource, $"{InstalledFileName} 壞掉了，已經改名留著，從沒有插件開始");
+        var installedPath = Path.Combine(_data, InstalledFileName);
+        var existed = File.Exists(installedPath);
+        _installed = new JsonStore<InstalledPlugins>(installedPath, InstalledPlugins.Empty);
+        _rebuild = !existed || _installed.WasBroken;
+        if (_installed.WasBroken) _log.Write(LogSource, $"{InstalledFileName} 壞掉了，已經改名留著，從插件資料夾重建");
 
         RestoreReplaced();
         (_queued, _unreadable) = ReadPending();
@@ -125,6 +135,12 @@ public sealed class PluginInstaller
 
     /// <summary>排隊中的安裝，依資料夾名稱排序。讀不出來的不在裡面。</summary>
     public IReadOnlyList<PendingInstall> Pending => [.. _queued.Select(q => q.Install)];
+
+    /// <summary>
+    /// <see cref="Prepare"/> 遇到、要放進「插件」畫面沒有載入清單的問題，例如列不出放插件的資料夾。原因可以直接顯示。
+    /// 交給 <see cref="PluginManager.LoadAll"/> 的 <c>notInstalled</c>。還沒呼叫 <see cref="Prepare"/> 時是空的。
+    /// </summary>
+    public IReadOnlyList<BrokenPlugin> PrepareProblems => _prepareProblems;
 
     /// <summary>按「安裝」之前檢查插件檔和已經裝好、已經排隊的插件會不會衝突，不寫任何檔案。</summary>
     /// <param name="package">檢查過的插件檔。</param>
@@ -249,11 +265,15 @@ public sealed class PluginInstaller
     /// <item>其他開頭是 <c>.</c> 的資料夾不載入也不刪，可能是 <see cref="ApplyPending"/> 換版本時放到旁邊的唯一一份。</item>
     /// <item><c>plugins.json</c> 指到不存在的資料夾時，拿掉那一份。</item>
     /// <item>
+    /// <c>plugins.json</c> 不見或壞掉時，從 32 個十六進位字的資料夾裡的說明檔重建紀錄。同一個識別碼版本最新的是排隊的新版，第二新的是現在用的，
+    /// 只有一份的話是現在用的。版本一樣的只留資料夾名稱排前面的。其他的和說明檔讀不了的資料夾當成沒有記錄，刪掉。
+    /// </item>
+    /// <item>
     /// 其他名稱的資料夾是手動放的，主檔是「資料夾名稱.dll」。<c>plugins.json</c> 沒有指到它的話記成 <see cref="InstalledPlugin.Current"/>，
-    /// 識別碼要載入後才知道，版本先記 0.0。
+    /// 識別碼和版本要載入後才知道，先記 null。
     /// </item>
     /// </list>
-    /// 刪不掉、存不進去的記到 log，照樣回傳要載入的插件。
+    /// 刪不掉、存不進去的記到 log，照樣回傳要載入的插件。列不出放插件的資料夾時，問題放在 <see cref="PrepareProblems"/>。
     /// </summary>
     /// <returns>
     /// 要載入的插件，交給 <see cref="PluginManager.LoadAll"/>。順序照 <c>plugins.json</c>，這次才記進去的手動放的資料夾依名稱排在最後。
@@ -267,6 +287,7 @@ public sealed class PluginInstaller
             var plugins = Usable(_installed.Current.Plugins, folders);
             if (folders is not null)
             {
+                if (_rebuild) plugins.AddRange(Rebuilt(folders.Where(IsInstalledFolder)));
                 var recorded = Recorded(plugins);
                 foreach (var name in folders.Where(n => n.StartsWith(StagePrefix, StringComparison.Ordinal) || (IsInstalledFolder(n) && !recorded.Contains(n))))
                     TryDelete(Path.Combine(_plugins, name));
@@ -274,10 +295,16 @@ public sealed class PluginInstaller
                 plugins.AddRange(folders
                     .Where(n => !n.StartsWith('.') && !IsInstalledFolder(n) && !recorded.Contains(n))
                     .Order(StringComparer.Ordinal)
-                    .Select(n => new InstalledPlugin(null) { Current = new PluginCopy(n, n, n, new Version(0, 0)) }));
+                    .Select(n => new InstalledPlugin(null) { Current = new PluginCopy(n, n, n, null) }));
             }
 
-            Save(plugins);
+            _prepareProblems = folders is null
+                ? [new BrokenPlugin(Shown(Path.GetFileName(_plugins)), "讀不了放插件的資料夾，詳細內容在 log。")]
+                : [];
+            _prepared = plugins;
+
+            // 重建的紀錄存進去之後，plugins.json 才算有記錄這些資料夾
+            if (Save(plugins) && folders is not null) _rebuild = false;
             return [.. plugins.Select(Candidate)];
         }
     }
@@ -299,7 +326,8 @@ public sealed class PluginInstaller
 
         lock (_gate)
         {
-            var plugins = _installed.Current.Plugins.ToList();
+            // JsonStore 不替清單裡的項目檢查 null
+            var plugins = (_prepared ?? _installed.Current.Plugins).OfType<InstalledPlugin>().ToList();
             var unused = new List<string>();
             foreach (var result in results)
             {
@@ -333,8 +361,8 @@ public sealed class PluginInstaller
     // Windows 的資料夾名稱不分大小寫
     private static bool IsSameFolder(string? first, string? second) => string.Equals(first, second, StringComparison.OrdinalIgnoreCase);
 
-    // 從插件檔裝的插件的資料夾名稱，Guid 的 N 格式
-    private static bool IsInstalledFolder(string name) => name.Length == 32 && name.All(char.IsAsciiHexDigitLower);
+    /// <summary>是不是從插件檔裝的插件的資料夾名稱：Guid 的 N 格式，32 個小寫十六進位字。</summary>
+    internal static bool IsInstalledFolder(string name) => name.Length == 32 && name.All(char.IsAsciiHexDigitLower);
 
     private static HashSet<string> Recorded(IEnumerable<InstalledPlugin> plugins) =>
         plugins.SelectMany(p => new[] { p.Current?.Folder, p.Pending?.Folder }).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -365,10 +393,10 @@ public sealed class PluginInstaller
             if (copy is null) return null;
 
             // JsonStore 不替清單裡的項目檢查 null，少了欄位的會讀成 null
-            var isValid = copy is { Folder.Length: > 0, MainName: not null, Name: not null, Version: not null }
+            var isValid = copy is { Folder.Length: > 0, MainName: not null, Name: not null }
                 && copy.Folder == Path.GetFileName(copy.Folder) && !copy.Folder.StartsWith('.')
                 && copy.Folder.IndexOfAny(Path.GetInvalidFileNameChars()) < 0
-                && (IsInstalledFolder(copy.Folder) ? PluginManifest.IsMainName(copy.MainName) : copy.MainName == copy.Folder);
+                && (IsInstalledFolder(copy.Folder) ? copy.Version is not null && PluginManifest.IsMainName(copy.MainName) : copy.MainName == copy.Folder);
             if (isValid && (folders?.Contains(copy.Folder) ?? true) && seen.Add(copy.Folder)) return copy;
 
             _log.Write(LogSource, $"{InstalledFileName} 記的「{Shown(copy.Folder ?? "")}」資料夾不見了或不能用，拿掉這一份。");
@@ -384,8 +412,48 @@ public sealed class PluginInstaller
         return plugin with
         {
             Id = isTaken ? plugin.Id : info.Id,
-            Current = plugin.Current! with { Name = info.Name, Version = info.Version ?? plugin.Current.Version },
+            Current = plugin.Current! with { Name = info.Name, Version = info.Version },
         };
+    }
+
+    // plugins.json 不見或壞掉時，從說明檔重建從插件檔裝的資料夾的紀錄。沒有重建進去的資料夾，Prepare 會當成沒記錄的刪掉
+    private List<InstalledPlugin> Rebuilt(IEnumerable<string> installedFolders)
+    {
+        var copies = new List<(string Id, PluginCopy Copy)>();
+        foreach (var name in installedFolders.Order(StringComparer.Ordinal))
+        {
+            PluginManifest? manifest;
+            try
+            {
+                manifest = PluginManifest.ReadFrom(Path.Combine(_plugins, name));
+            }
+            catch (Exception ex) when (ex is PluginPackageException or IOException or UnauthorizedAccessException)
+            {
+                _log.Write($"{LogSource} {name}", ex);
+                manifest = null;
+            }
+
+            if (manifest is null) _log.Write(LogSource, $"重建 {InstalledFileName}：「{name}」讀不了說明檔，刪掉。");
+            else copies.Add((manifest.Id, new PluginCopy(name, manifest.MainName, manifest.Name, manifest.Version)));
+        }
+
+        var rebuilt = new List<InstalledPlugin>();
+        foreach (var group in copies.GroupBy(c => c.Id, StringComparer.Ordinal))
+        {
+            // 版本由新到舊，版本一樣的只留資料夾名稱排前面的
+            var kept = group.Select(c => c.Copy).OrderByDescending(c => c.Version).ThenBy(c => c.Folder, StringComparer.Ordinal)
+                .DistinctBy(c => c.Version).Take(2).ToList();
+            var plugin = kept.Count == 1
+                ? new InstalledPlugin(group.Key) { Current = kept[0] }
+                : new InstalledPlugin(group.Key) { Current = kept[1], Pending = kept[0] };
+            rebuilt.Add(plugin);
+
+            _log.Write(LogSource, $"重建 {InstalledFileName}：「{Shown(kept[0].Name)}」現在用的是 {plugin.Current!.Folder}，排隊的新版是 {plugin.Pending?.Folder ?? "（沒有）"}。");
+            foreach (var extra in group.Select(c => c.Copy).Except(kept))
+                _log.Write(LogSource, $"重建 {InstalledFileName}：「{Shown(extra.Name)}」{extra.Version} 的 {extra.Folder} 用不到，刪掉。");
+        }
+
+        return rebuilt;
     }
 
     // 回傳 null 代表列不出來
@@ -393,8 +461,11 @@ public sealed class PluginInstaller
     {
         try
         {
-            if (!Directory.Exists(_plugins)) return new(StringComparer.OrdinalIgnoreCase);
             return Directory.GetDirectories(_plugins).Select(Path.GetFileName).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return new(StringComparer.OrdinalIgnoreCase);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
