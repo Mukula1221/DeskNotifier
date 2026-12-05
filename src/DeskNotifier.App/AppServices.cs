@@ -179,6 +179,9 @@ public sealed class AppServices : IAsyncDisposable
     /// <summary>程式的 log，放在資料夾裡的 logs。</summary>
     public FileLog Log { get; }
 
+    /// <summary>啟動時通知清單壞掉了，或金鑰不見了。舊檔已經改名留著，清單是空的。設定檔壞掉的話看 <see cref="Settings"/> 的 <c>WasBroken</c>。</summary>
+    public bool NotificationsWereBroken => _store.WasBroken;
+
     /// <summary>
     /// 系統通知、通知中心或瀏覽器出了什麼問題，一行一種，沒有問題是 null。常駐圖示和視窗都要顯示，使用者才不會以為沒有新訊息。
     /// 同一種呼叫下一次成功時，那一行就拿掉。

@@ -1,0 +1,135 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:look="using:DeskKit.UI.Look"
+        xmlns:vm="using:DeskNotifier.App.ViewModels"
+        xmlns:views="using:DeskNotifier.App.Views"
+        x:Class="DeskNotifier.App.Views.MainWindow"
+        x:ClassModifier="internal"
+        x:DataType="vm:MainViewModel"
+        Title="Desk Notifier" Width="860" Height="560" MinWidth="640" MinHeight="420">
+
+  <Window.Resources>
+    <StreamGeometry x:Key="BellIcon">M6 17V11a6 6 0 0 1 12 0v6l2 2H4z M10 21.5h4</StreamGeometry>
+    <StreamGeometry x:Key="PlugIcon">M9 3v4 M15 3v4 M7 7h10v4a5 5 0 0 1-10 0z M12 16v5</StreamGeometry>
+    <StreamGeometry x:Key="GearIcon">M12 8.5a3.5 3.5 0 1 0 0 7a3.5 3.5 0 1 0 0-7z M12 2.5v2.5 M12 19v2.5 M2.5 12h2.5 M19 12h2.5 M5.3 5.3l1.8 1.8 M16.9 16.9l1.8 1.8 M5.3 18.7l1.8-1.8 M16.9 7.1l1.8-1.8</StreamGeometry>
+  </Window.Resources>
+
+  <Window.Styles>
+    <!-- 左側的三頁用 chip 的顏色，放大成一整列 -->
+    <Style Selector="RadioButton.page">
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="Padding" Value="10,7" />
+      <Setter Property="FontSize" Value="14" />
+    </Style>
+    <Style Selector="RadioButton.page Path">
+      <Setter Property="Width" Value="16" />
+      <Setter Property="Height" Value="16" />
+      <Setter Property="Stretch" Value="Uniform" />
+      <Setter Property="StrokeThickness" Value="1.7" />
+      <Setter Property="StrokeLineCap" Value="Round" />
+      <Setter Property="StrokeJoin" Value="Round" />
+    </Style>
+    <Style Selector="Ellipse.status">
+      <Setter Property="Width" Value="8" />
+      <Setter Property="Height" Value="8" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Fill" Value="{DynamicResource DeskKitSubtleBrush}" />
+    </Style>
+    <Style Selector="Ellipse.status.ok">
+      <Setter Property="Fill">
+        <SolidColorBrush Color="{x:Static look:Palette.Ok}" />
+      </Setter>
+    </Style>
+    <Style Selector="Ellipse.status.problem">
+      <Setter Property="Fill" Value="{DynamicResource DeskKitProblemBrush}" />
+    </Style>
+    <Style Selector="Border.notice">
+      <Setter Property="Background" Value="{DynamicResource DeskKitCardBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource DeskKitLineBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="Padding" Value="14,8,8,8" />
+      <Setter Property="Margin" Value="0,0,0,12" />
+    </Style>
+    <Style Selector="Border.notice TextBlock">
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <!-- 和 FormView 的「載入清單」一樣，旁邊都是文字，用主題色才看得出可以按 -->
+    <Style Selector="Border.notice Button.flat">
+      <Setter Property="Foreground" Value="{DynamicResource DeskKitAccentBrush}" />
+      <Setter Property="Margin" Value="12,0,0,0" />
+    </Style>
+    <Style Selector="Border.notice Button.flat:pointerover">
+      <Setter Property="Foreground" Value="{DynamicResource DeskKitTextBrush}" />
+    </Style>
+  </Window.Styles>
+
+  <DockPanel>
+    <Border DockPanel.Dock="Left" Width="176" Padding="12,18" Background="{DynamicResource DeskKitPanelBrush}">
+      <DockPanel>
+        <ItemsControl DockPanel.Dock="Bottom" ItemsSource="{Binding Statuses}" Margin="10,0,0,0">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:PluginStatus">
+              <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,4">
+                <Ellipse Classes="status" Classes.ok="{Binding IsOk}" Classes.problem="{Binding NeedsAttention}" />
+                <TextBlock Classes="caption" Text="{Binding Text}" TextTrimming="CharacterEllipsis" MaxWidth="128" ToolTip.Tip="{Binding Text}" />
+              </StackPanel>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <StackPanel Spacing="4">
+          <RadioButton x:Name="NotificationsPage" Classes="chip page" GroupName="page" IsChecked="{Binding ShowsNotifications}">
+            <StackPanel Orientation="Horizontal" Spacing="10">
+              <Path Data="{StaticResource BellIcon}" Stroke="{Binding $parent[RadioButton].Foreground}" />
+              <TextBlock Text="通知" />
+            </StackPanel>
+          </RadioButton>
+          <RadioButton x:Name="PluginsPage" Classes="chip page" GroupName="page" IsChecked="{Binding ShowsPlugins}">
+            <StackPanel Orientation="Horizontal" Spacing="10">
+              <Path Data="{StaticResource PlugIcon}" Stroke="{Binding $parent[RadioButton].Foreground}" />
+              <TextBlock Text="插件" />
+            </StackPanel>
+          </RadioButton>
+          <RadioButton x:Name="SettingsPage" Classes="chip page" GroupName="page" IsChecked="{Binding ShowsSettings}">
+            <StackPanel Orientation="Horizontal" Spacing="10">
+              <Path Data="{StaticResource GearIcon}" Stroke="{Binding $parent[RadioButton].Foreground}" />
+              <TextBlock Text="設定" />
+            </StackPanel>
+          </RadioButton>
+        </StackPanel>
+      </DockPanel>
+    </Border>
+
+    <DockPanel Margin="26,20,26,0">
+      <StackPanel DockPanel.Dock="Top">
+        <TextBlock x:Name="ToastProblem" Text="{Binding ToastProblem}" IsVisible="{Binding ToastProblem, Converter={x:Static ObjectConverters.IsNotNull}}"
+                   Foreground="{DynamicResource DeskKitProblemBrush}" TextWrapping="Wrap" Margin="0,0,0,12" />
+
+        <Border x:Name="Welcome" Classes="notice" IsVisible="{Binding ShowsWelcome}">
+          <DockPanel>
+            <Button DockPanel.Dock="Right" Classes="flat" Content="知道了" Command="{Binding DismissWelcomeCommand}" />
+            <TextBlock Text="關掉視窗後，程式會在右下角的工作列繼續執行。圖示可能收在「^」裡面，把它拖到工作列上就會一直看得到。開機時會自動啟動，不要的話到「設定」關掉。" />
+          </DockPanel>
+        </Border>
+
+        <Border x:Name="BrokenFiles" Classes="notice" IsVisible="{Binding BrokenFiles, Converter={x:Static ObjectConverters.IsNotNull}}">
+          <DockPanel>
+            <Button DockPanel.Dock="Right" Classes="flat" Content="知道了" Command="{Binding DismissBrokenFilesCommand}" />
+            <TextBlock Text="{Binding BrokenFiles}" />
+          </DockPanel>
+        </Border>
+      </StackPanel>
+
+      <Panel>
+        <Panel IsVisible="{Binding ShowsNotifications}">
+          <views:NotificationsView DataContext="{Binding Notifications}" />
+        </Panel>
+        <!-- 插件和設定兩頁在之後的步驟加上 -->
+        <Panel x:Name="Plugins" IsVisible="{Binding ShowsPlugins}" />
+        <Panel x:Name="Settings" IsVisible="{Binding ShowsSettings}" />
+      </Panel>
+    </DockPanel>
+  </DockPanel>
+</Window>

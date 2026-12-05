@@ -1,0 +1,69 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:DeskNotifier.App.ViewModels"
+             x:Class="DeskNotifier.App.Views.NotificationsView"
+             x:ClassModifier="internal"
+             x:DataType="vm:NotificationsViewModel">
+
+  <UserControl.Styles>
+    <Style Selector="TextBlock.group">
+      <Setter Property="Margin" Value="0,4,0,8" />
+    </Style>
+    <Style Selector="Button.seen">
+      <Setter Property="Padding" Value="8,4" />
+      <Setter Property="FontSize" Value="13" />
+    </Style>
+    <!-- 一行一則，按鈕不能比文字高 -->
+    <Style Selector=":is(Window).compact Button.seen">
+      <Setter Property="Padding" Value="6,0" />
+      <Setter Property="FontSize" Value="12" />
+    </Style>
+    <Style Selector=":is(Window).compact TextBlock.group">
+      <Setter Property="Margin" Value="0,4,0,4" />
+    </Style>
+  </UserControl.Styles>
+
+  <DockPanel>
+    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+      <Button DockPanel.Dock="Right" Classes="flat" Content="全部看過了" Command="{Binding MarkAllSeenCommand}" IsVisible="{Binding HasItems}" />
+      <TextBlock Classes="heading" Text="{Binding Heading}" VerticalAlignment="Center" />
+    </DockPanel>
+
+    <ScrollViewer>
+      <ItemsControl ItemsSource="{Binding Groups}" Margin="0,0,0,20">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:NotificationGroup">
+            <StackPanel>
+              <TextBlock Classes="caption group" Text="{Binding Title}" />
+              <ItemsControl ItemsSource="{Binding Items}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:NotificationItemViewModel">
+                    <!-- 按整則打開網頁，按右邊的「看過了」只從清單拿掉 -->
+                    <Button Classes="item" Command="{Binding OpenCommand}">
+                      <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="13">
+                        <Border Classes="tile">
+                          <Viewbox MaxWidth="20" MaxHeight="20">
+                            <!-- 圖示是插件給的，超出 24x24 的部分不能畫到別的地方 -->
+                            <Canvas Width="24" Height="24" ClipToBounds="True">
+                              <Path Data="{Binding Icon}" Stroke="{Binding IconBrush}" />
+                            </Canvas>
+                          </Viewbox>
+                        </Border>
+                        <DockPanel Grid.Column="1" VerticalAlignment="Center">
+                          <TextBlock Classes="title" Text="{Binding Title}" />
+                          <TextBlock Classes="preview" Text="{Binding Body}" />
+                        </DockPanel>
+                        <TextBlock Grid.Column="2" Classes="caption" Text="{Binding TimeText}" VerticalAlignment="Center" />
+                        <Button Grid.Column="3" Classes="flat seen" Content="看過了" Command="{Binding MarkSeenCommand}" />
+                      </Grid>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </ScrollViewer>
+  </DockPanel>
+</UserControl>

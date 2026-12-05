@@ -8,7 +8,8 @@ namespace DeskNotifier.App;
 /// <summary>工作列右邊的常駐圖示。正常是綠底鈴鐺，有異常是橘底驚嘆號，右下角是還沒看的數量。只能在畫面執行緒上使用。</summary>
 internal sealed class Tray : IDisposable
 {
-    private const string Bell = "M6 17V11a6 6 0 0 1 12 0v6l2 2H4z M10 21.5h4";
+    /// <summary>鈴鐺，24x24 的 SVG path。插件的圖示讀不懂時，通知也用這個。</summary>
+    internal const string Bell = "M6 17V11a6 6 0 0 1 12 0v6l2 2H4z M10 21.5h4";
     private const string Exclamation = "M12 4.5v10 M12 19.5h.01";
 
     // 設計文件第 6 節配色表的綠和橘，和畫面上的圖示同一個顏色

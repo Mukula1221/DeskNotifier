@@ -9,6 +9,7 @@ using Avalonia.Threading;
 using DeskKit.Core.Storage;
 using DeskKit.Platform;
 using DeskKit.UI;
+using DeskNotifier.App.Views;
 
 namespace DeskNotifier.App;
 
@@ -195,14 +196,15 @@ internal sealed partial class App : Application
 
     private void ShowWindow()
     {
-        // 主視窗在之後的步驟加上，先用空白的視窗，常駐圖示和通知才有地方可以打開
+        // 主視窗關掉只是收起來，同一個視窗留到程式結束，位置和大小才會跟上次一樣
         if (_window is null)
         {
-            var window = _window = new Window { Title = Title, Width = 480, Height = 360 };
+            if (_services is not { } services) return;
+            var window = _window = new MainWindow(services, TimeProvider.System);
             window.Closed += (_, _) => _window = null;
-            window.Show();
         }
 
+        _window.Show();
         BringToFront(_window);
     }
 
