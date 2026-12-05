@@ -20,6 +20,7 @@ internal sealed partial class App : Application
     private const string Title = "Desk Notifier";
 
     private static readonly object StartGate = new();
+    private static readonly ExitChoice Choice = new();
     private static App? _running;
     private static bool _startedAgain;
 
@@ -38,7 +39,7 @@ internal sealed partial class App : Application
     public static bool OpensWindow { get; set; }
 
     /// <summary>使用者要重新啟動。程式關好、<see cref="Program"/> 放掉 <see cref="SingleInstance"/> 之後，才啟動新的一份。</summary>
-    public static bool RestartRequested { get; private set; }
+    public static bool RestartRequested => Choice.Restarts;
 
     /// <summary>使用者又啟動一次時呼叫，在背景執行緒。這時候可能還在啟動，那就記下來，啟動完再打開視窗。</summary>
     public static void ShowWindowFromAnotherStart()
@@ -101,7 +102,11 @@ internal sealed partial class App : Application
         var platform = PlatformServices.ForWindows(folders, watch, Environment.ProcessPath!, out var wakeProblem);
 
         // 選了「結束」或說明視窗關掉之後才會到這裡。插件和通知中心不會等畫面執行緒，所以在這裡同步等不會卡死，最久 10 秒左右
-        desktop.Exit += (_, _) => Close(platform.Wake);
+        desktop.Exit += (_, _) =>
+        {
+            Choice.MarkExiting();
+            Close(platform.Wake);
+        };
 
         try
         {
@@ -126,12 +131,12 @@ internal sealed partial class App : Application
 
         _tray = new Tray(this, ShowWindow, () => desktop.Shutdown());
 
-        // 走跟「結束」一樣的流程，插件和通知清單才會好好收掉。事件可能不在畫面執行緒上觸發
-        services.RestartRequested += () => Dispatcher.UIThread.Post(() =>
+        // 走跟「結束」一樣的流程，插件和通知清單才會好好收掉。事件可能不在畫面執行緒上觸發。
+        // 要馬上記下來：等 Post 排到時，使用者可能已經按了「結束」
+        services.RestartRequested += () =>
         {
-            RestartRequested = true;
-            desktop.Shutdown();
-        });
+            if (Choice.TryRestart()) Dispatcher.UIThread.Post(() => desktop.Shutdown());
+        };
         services.Notifications.Changed += UpdateTrayLater;
         services.Plugins.Changed += UpdateTrayLater;
         services.ToastProblemChanged += UpdateTrayLater;

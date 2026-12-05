@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Globalization;
 using System.IO.Compression;
 using System.Runtime.Versioning;
 using System.Text;
@@ -177,6 +179,8 @@ public sealed class AppServicesTests : IAsyncDisposable
     [InlineData(new[] { "--background" }, new string[0])]
     [InlineData(new[] { "--data-folder", "D:\\x" }, new[] { "--data-folder", "D:\\x" })]
     [InlineData(new[] { "--background", "--data-folder", "D:\\有 空白", "-embedding", "--plugin-folder", "D:\\p" }, new[] { "--data-folder", "D:\\有 空白", "--plugin-folder", "D:\\p" })]
+    [InlineData(new[] { "--after", "1234", "--data-folder", "D:\\x" }, new[] { "--data-folder", "D:\\x" })]
+    [InlineData(new[] { "--data-folder", "D:\\x", "--after" }, new[] { "--data-folder", "D:\\x" })]
     public void RestartArguments_OpenTheWindow_AndKeepTheFolders(string[] args, string[] expected)
     {
         var restart = Program.RestartArguments(args);
@@ -184,6 +188,79 @@ public sealed class AppServicesTests : IAsyncDisposable
         Assert.Equal(expected, restart);
         Assert.True(Program.OpensWindow(restart));
         Assert.Equal(AppFolders.FromArguments(args), AppFolders.FromArguments(restart));
+    }
+
+    // 新的一份要等這一份結束才換插件，不然插件的 DLL 還鎖著。--after 只給下一份用，不能寫進開機啟動
+    [Fact]
+    public void Restart_TellsTheNewRunToWaitForThisOne()
+    {
+        const string executable = @"C:\DeskNotifierTest\DeskNotifier.exe";
+
+        var start = Program.RestartStart(executable, ["--background", "--after", "1", "--data-folder", "D:\\x"]);
+
+        Assert.Equal(executable, start.FileName);
+        Assert.False(start.UseShellExecute);
+        Assert.Equal(["--data-folder", "D:\\x", "--after", Environment.ProcessId.ToString(CultureInfo.InvariantCulture)], start.ArgumentList);
+        Assert.Equal("--background --data-folder \"D:\\x\"", AppFolders.FromArguments([.. start.ArgumentList]).StartupArguments);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void PreviousRun_IsWaitedFor_AtMost10Seconds(bool endsInTime)
+    {
+        var folders = new AppFolders(Data, PluginFolder.WithDemoPlugin);
+        var waits = new List<(int Id, TimeSpan Longest)>();
+
+        Program.WaitForPreviousRun(["--data-folder", Data, "--after", "1234"], folders, (id, longest) =>
+        {
+            waits.Add((id, longest));
+            return endsInTime;
+        });
+
+        Assert.Equal([(1234, TimeSpan.FromSeconds(10))], waits);
+        if (endsInTime) Assert.Equal("", LogText);
+        else Assert.Contains("10 秒內沒有結束", LogText);
+    }
+
+    // 參數是使用者也打得出來的，不對的值就當作沒有，只會等，不會對別的程式做任何事
+    // value 是 null 的話 --after 後面沒有值
+    [Theory]
+    [InlineData(null)]
+    [InlineData("abc")]
+    [InlineData("-5")]
+    [InlineData(" 12")]
+    [InlineData("99999999999")]
+    public void PreviousRunArgument_ThatIsNotAProcess_IsIgnored(string? value)
+    {
+        var folders = new AppFolders(Data, PluginFolder.WithDemoPlugin);
+        var waited = false;
+
+        Program.WaitForPreviousRun(value is null ? ["--after"] : ["--after", value], folders, (_, _) => waited = true);
+        Program.WaitForPreviousRun([], folders, (_, _) => waited = true);
+        Program.WaitForPreviousRun(["--after", Environment.ProcessId.ToString(CultureInfo.InvariantCulture)], folders, (_, _) => waited = true);
+
+        Assert.False(waited);
+        Assert.Equal("", LogText);
+    }
+
+    [Fact]
+    public void WaitForExit_ReturnsWhenTheProcessIsGone_OrAfterTheTimeout()
+    {
+        // 活大約一秒的子程序
+        using var child = Process.Start(new ProcessStartInfo("cmd.exe", "/c ping -n 2 127.0.0.1 >nul") { UseShellExecute = false, CreateNoWindow = true })!;
+        Assert.True(Program.WaitForExit(child.Id, Patience));
+        Assert.True(child.HasExited);
+
+        // 結束了的程序找不到，不用等
+        var watch = Stopwatch.StartNew();
+        Assert.True(Program.WaitForExit(child.Id, Patience));
+        Assert.True(watch.Elapsed < Patience);
+
+        // 測試程式自己不會結束，等到時限就放棄
+        watch.Restart();
+        Assert.False(Program.WaitForExit(Environment.ProcessId, TimeSpan.FromMilliseconds(200)));
+        Assert.True(watch.Elapsed >= TimeSpan.FromMilliseconds(150));
     }
 
     // 這時候舊的已經關好了，丟例外只會讓 Windows 跳出程式當掉的視窗
