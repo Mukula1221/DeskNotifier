@@ -1,4 +1,4 @@
-using System.Text.RegularExpressions;
+using System.Collections.ObjectModel;
 using Avalonia.Media;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -12,9 +12,28 @@ using DeskNotifier.Core.Plugins;
 namespace DeskNotifier.App.ViewModels;
 
 /// <summary>清單裡的一段，例如「今天」或「示範插件」。</summary>
-/// <param name="Title">段落的名稱。</param>
-/// <param name="Items">這一段的通知，新的在前。</param>
-public sealed record NotificationGroup(string Title, IReadOnlyList<NotificationItemViewModel> Items);
+public sealed class NotificationGroup : ObservableObject
+{
+    private string _title;
+
+    internal NotificationGroup(string key, string title)
+    {
+        Key = key;
+        _title = title;
+    }
+
+    /// <summary>段落的名稱。</summary>
+    public string Title
+    {
+        get => _title;
+        internal set => SetProperty(ref _title, value);
+    }
+
+    /// <summary>這一段的通知，新的在前。</summary>
+    public ObservableCollection<NotificationItemViewModel> Items { get; } = [];
+
+    internal string Key { get; }
+}
 
 /// <summary>
 /// 「通知」畫面：還沒看的通知，依時間或依來源分段，新的在上面。通知中心變了就跟著變，「5 分鐘前」這類文字在畫面看得到時每分鐘更新。
@@ -31,12 +50,10 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
     private readonly Dictionary<PluginEntry, PluginLook> _looks = new(ReferenceEqualityComparer.Instance);
 
     private IReadOnlyList<UnseenItem> _shown = [];
-    private IReadOnlyList<NotificationGroup> _groups = [];
     private IReadOnlyList<PluginEntry> _knownPlugins = [];
     private PaletteColors _palette = DeskKit.UI.Look.Palette.Get(dark: false, DeskKit.Core.Look.AccentColor.Teal);
     private PluginLook? _unknownPlugin;
     private bool _groupBySource;
-    private DateTime _builtOn;
     private ITimer? _ticker;
     private bool _isShown;
     private bool _isDisposed;
@@ -66,12 +83,10 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
         Refresh();
     }
 
-    /// <summary>清單，每一段至少有一則。</summary>
-    public IReadOnlyList<NotificationGroup> Groups
-    {
-        get => _groups;
-        private set => SetProperty(ref _groups, value);
-    }
+    /// <summary>
+    /// 清單，每一段至少有一則。還在清單裡的段落和通知一直是同一個物件，只加上和拿掉有變的，畫面上的按鈕和鍵盤的焦點才會留著。
+    /// </summary>
+    public ObservableCollection<NotificationGroup> Groups { get; } = [];
 
     /// <summary>畫面的標題，例如「4 則還沒看」，沒有的話是「都看完了」。</summary>
     public string Heading => _shown.Count == 0 ? "都看完了" : $"{_shown.Count} 則還沒看";
@@ -90,7 +105,7 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
         {
             ArgumentNullException.ThrowIfNull(value);
             if (!SetProperty(ref _palette, value)) return;
-            foreach (var item in _groups.SelectMany(g => g.Items)) item.IconBrush = IconBrush(item.Look.Color, value);
+            foreach (var item in Groups.SelectMany(g => g.Items)) item.IconBrush = IconBrush(item.Look.Color, value);
         }
     }
 
@@ -131,7 +146,28 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
                 ? c
                 : palette.Accent);
 
-    // 換頁、新通知都會重建，鍵盤的焦點會回到視窗。只有時間變的時候原地更新，不然每分鐘都會打斷用鍵盤的人
+    // 換掉 target 的內容，讓它和 wanted 一樣。兩邊都有的不動，畫面上的按鈕才不會重建
+    private static void Sync<T>(ObservableCollection<T> target, IReadOnlyList<T> wanted)
+        where T : class
+    {
+        var keep = new HashSet<T>(wanted, ReferenceEqualityComparer.Instance);
+        for (var i = target.Count - 1; i >= 0; i--)
+        {
+            if (!keep.Contains(target[i])) target.RemoveAt(i);
+        }
+
+        for (var i = 0; i < wanted.Count; i++)
+        {
+            if (i < target.Count && ReferenceEquals(target[i], wanted[i])) continue;
+            var at = target.IndexOf(wanted[i]);
+            if (at >= 0) target.Move(at, i);
+            else target.Insert(i, wanted[i]);
+        }
+    }
+
+    private static string NameOf(string connectionId, Dictionary<string, PluginEntry> plugins) =>
+        plugins.TryGetValue(connectionId, out var plugin) ? plugin.Info.Name : connectionId;
+
     private void Refresh()
     {
         if (_isDisposed) return;
@@ -142,24 +178,39 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
         var byConnection = new Dictionary<string, PluginEntry>();
         foreach (var plugin in plugins) byConnection.TryAdd(plugin.ConnectionId, plugin);
 
+        var existing = new Dictionary<(string, string), NotificationItemViewModel>();
+        foreach (var item in Groups.SelectMany(g => g.Items)) existing.TryAdd((item.ConnectionId, item.ItemId), item);
+
         _shown = _center.Unseen;
-        var items = _shown
-            .OrderByDescending(i => i.Item.Time)
-            .Select(i => new NotificationItemViewModel(i, LookOf(byConnection.GetValueOrDefault(i.ConnectionId)), _center, now))
-            .ToList();
-        foreach (var item in items) item.IconBrush = IconBrush(item.Look.Color, _palette);
+        var items = _shown.OrderByDescending(i => i.Item.Time).Select(unseen =>
+        {
+            var look = LookOf(byConnection.GetValueOrDefault(unseen.ConnectionId));
+            if (existing.TryGetValue((unseen.ConnectionId, unseen.Item.Id), out var old) && ReferenceEquals(old.Look, look))
+            {
+                old.ShowTime(now);
+                return old;
+            }
+
+            return new NotificationItemViewModel(unseen, look, _center, now) { IconBrush = IconBrush(look.Color, _palette) };
+        }).ToList();
 
         // GroupBy 照第一次出現的順序分段，段落裡也維持原本的順序，所以新的在上面
-        Groups = _groupBySource
-            ? [.. items.GroupBy(i => i.ConnectionId).Select(g => new NotificationGroup(NameOf(g.Key, byConnection), [.. g]))]
-            : [.. items.GroupBy(i => RelativeTime.Day(i.Time, now)).Select(g => new NotificationGroup(g.Key, [.. g]))];
-        _builtOn = now.Date;
+        var wanted = _groupBySource
+            ? items.GroupBy(i => i.ConnectionId).Select(g => (Key: $"source {g.Key}", Title: NameOf(g.Key, byConnection), Items: g.ToList()))
+            : items.GroupBy(i => RelativeTime.Day(i.Time, now)).Select(g => (Key: $"day {g.Key}", Title: g.Key, Items: g.ToList()));
+        var oldGroups = Groups.ToDictionary(g => g.Key);
+        var groups = wanted.Select(w =>
+        {
+            var group = oldGroups.GetValueOrDefault(w.Key) ?? new NotificationGroup(w.Key, w.Title);
+            group.Title = w.Title;
+            Sync(group.Items, w.Items);
+            return group;
+        }).ToList();
+        Sync(Groups, groups);
+
         OnPropertyChanged(nameof(Heading));
         OnPropertyChanged(nameof(HasItems));
     }
-
-    private static string NameOf(string connectionId, Dictionary<string, PluginEntry> plugins) =>
-        plugins.TryGetValue(connectionId, out var plugin) ? plugin.Info.Name : connectionId;
 
     private PluginLook LookOf(PluginEntry? plugin)
     {
@@ -169,19 +220,10 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
         return look;
     }
 
+    // 只改有變的，過了午夜「今天」也會變成「昨天」
     private void Tick()
     {
-        if (_isDisposed || !_isShown) return;
-
-        var now = _time.GetLocalNow();
-        if (now.Date != _builtOn)
-        {
-            // 過了午夜，「今天」要變成「昨天」
-            Refresh();
-            return;
-        }
-
-        foreach (var item in _groups.SelectMany(g => g.Items)) item.ShowTime(now);
+        if (_isShown) Refresh();
     }
 
     // 下面三個事件可能在任何執行緒上觸發。用 Post 不用 Invoke，關閉時等插件停下來才不會互相等
@@ -189,7 +231,7 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
 
     private void OnPluginsChanged() => Dispatcher.UIThread.Post(() =>
     {
-        // 插件的狀態常常變，只有換了一批插件時才重建，名稱和圖示才會變
+        // 插件的狀態常常變，只有換了一批插件時，名稱和圖示才會變
         if (!_isDisposed && !_plugins.Plugins.SequenceEqual(_knownPlugins, ReferenceEqualityComparer.Instance)) Refresh();
     });
 
@@ -199,99 +241,4 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
         _groupBySource = _settings.Current.GroupBySource;
         Refresh();
     });
-}
-
-/// <summary>插件的圖示和代表色。讀不懂的話用鈴鐺和主題色，插件的說明裡有這樣承諾。</summary>
-/// <param name="Icon">圖示。</param>
-/// <param name="Color">代表色，讀不懂是 null。</param>
-public sealed partial record PluginLook(Geometry Icon, Color? Color)
-{
-    // 插件給的，太長的話每次畫都很慢。一般 24x24 的圖示不到 1,000 個字
-    private const int MaxIconLength = 10_000;
-
-    /// <summary>讀插件的圖示和代表色。要在 Avalonia 啟動之後呼叫，圖示要靠它畫。</summary>
-    /// <param name="icon">24x24 的 SVG path。</param>
-    /// <param name="color"><c>#RRGGBB</c>。</param>
-    public static PluginLook Of(string? icon, string? color) =>
-        new(ParseIcon(icon) ?? Geometry.Parse(Tray.Bell), color is not null && ColorFormat().IsMatch(color) ? Avalonia.Media.Color.Parse(color) : null);
-
-    private static Geometry? ParseIcon(string? icon)
-    {
-        if (string.IsNullOrWhiteSpace(icon) || icon.Length > MaxIconLength) return null;
-        try
-        {
-            return Geometry.Parse(icon);
-        }
-        catch (Exception ex) when (ex is FormatException or InvalidDataException)
-        {
-            return null;
-        }
-    }
-
-    [GeneratedRegex("^#[0-9A-Fa-f]{6}$")]
-    private static partial Regex ColorFormat();
-}
-
-/// <summary>清單裡的一則通知。</summary>
-public sealed class NotificationItemViewModel : ObservableObject
-{
-    private readonly NotificationCenter _center;
-    private string _timeText;
-    private IBrush? _iconBrush;
-
-    internal NotificationItemViewModel(UnseenItem unseen, PluginLook look, NotificationCenter center, DateTimeOffset now)
-    {
-        _center = center;
-        ConnectionId = unseen.ConnectionId;
-        ItemId = unseen.Item.Id;
-        Title = unseen.Item.Title;
-        Body = unseen.Item.Body;
-        Time = unseen.Item.Time;
-        Look = look;
-        _timeText = RelativeTime.Describe(Time, now);
-        OpenCommand = new RelayCommand(() => _center.Open(ConnectionId, ItemId));
-        MarkSeenCommand = new RelayCommand(() => _center.MarkSeen(ConnectionId, ItemId));
-    }
-
-    /// <summary>哪一組連線的。</summary>
-    public string ConnectionId { get; }
-
-    /// <summary>通知的識別碼。</summary>
-    public string ItemId { get; }
-
-    /// <summary>標題，通知中心整理過。</summary>
-    public string Title { get; }
-
-    /// <summary>內文，通知中心整理過。</summary>
-    public string Body { get; }
-
-    /// <summary>插件說的時間。</summary>
-    public DateTimeOffset Time { get; }
-
-    /// <summary>例如「5 分鐘前」。</summary>
-    public string TimeText
-    {
-        get => _timeText;
-        private set => SetProperty(ref _timeText, value);
-    }
-
-    /// <summary>插件的圖示。</summary>
-    public Geometry Icon => Look.Icon;
-
-    /// <summary>圖示的顏色，跟著外觀變。</summary>
-    public IBrush? IconBrush
-    {
-        get => _iconBrush;
-        internal set => SetProperty(ref _iconBrush, value);
-    }
-
-    /// <summary>打開網頁，並從清單拿掉。</summary>
-    public IRelayCommand OpenCommand { get; }
-
-    /// <summary>「看過了」，只從清單拿掉。</summary>
-    public IRelayCommand MarkSeenCommand { get; }
-
-    internal PluginLook Look { get; }
-
-    internal void ShowTime(DateTimeOffset now) => TimeText = RelativeTime.Describe(Time, now);
 }

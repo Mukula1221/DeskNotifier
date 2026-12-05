@@ -1,11 +1,11 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
 
-namespace DeskNotifier.PluginSdk.Testing;
+namespace DeskNotifier.PluginSdk;
 
 /// <summary>
 /// 檢查圖示是不是畫得出來的 24x24 SVG path。SVG 允許、但是 Avalonia 讀不懂的寫法也算問題，因為主程式用 Avalonia 畫。
-/// 只看線的端點有沒有超出範圍，曲線中間凸出去看不出來。
+/// 只看線的端點有沒有超出範圍，曲線中間凸出去看不出來。插件的約定檢查和主程式用同一份，主程式不能假設插件作者跑過檢查。
 /// </summary>
 internal static class IconPath
 {

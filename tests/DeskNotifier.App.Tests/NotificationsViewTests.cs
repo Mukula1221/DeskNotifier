@@ -209,18 +209,83 @@ public sealed class NotificationsViewTests : IDisposable
         Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(2));
         Publish(desk, Demo, "2", "同事 B", "明天會議改到下午三點", TimeSpan.FromMinutes(1));
         await HeadlessApp.Until(() => Titles(window).Count == 2, "清單沒有兩則");
-        var target = SeenButton(window, "同事 A");
-
-        for (var presses = 0; window.FocusManager!.GetFocusedElement() != target; presses++)
-        {
-            Assert.True(presses < 30, "用 Tab 走不到「同事 A」的「看過了」");
-            Press(window, PhysicalKey.Tab);
-        }
+        TabTo(window, SeenButton(window, "同事 A"));
 
         Press(window, PhysicalKey.Enter);
 
         await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 B"]), "用鍵盤按「看過了」沒有作用");
         Assert.Empty(_opened);
+    });
+
+    // 用鍵盤一則一則標成看過，不用每次從左側重新按 Tab。新通知進來也不能打斷
+    [Fact]
+    public Task Keyboard_StaysInTheList_AfterMarkingItemsAsSeen() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open();
+        var window = desk.Window;
+        Publish(desk, Demo, "1", "同事 C", "這版的驗收清單麻煩看一下", TimeSpan.FromMinutes(3));
+        Publish(desk, Demo, "2", "同事 B", "明天會議改到下午三點", TimeSpan.FromMinutes(2));
+        Publish(desk, Demo, "3", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(1));
+        await HeadlessApp.Until(() => Titles(window).Count == 3, "清單沒有三則");
+
+        TabTo(window, SeenButton(window, "同事 B"));
+        Press(window, PhysicalKey.Enter);
+
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 A", "同事 C"]), "用鍵盤按「看過了」沒有作用");
+        await HeadlessApp.Until(() => Focused(window) == Item(window, "同事 C"), "焦點沒有移到補上來的那一則");
+
+        var focused = Focused(window);
+        await Task.Run(() => Publish(desk, Demo, "4", "同事 D", "新的訊息", TimeSpan.Zero), TestContext.Current.CancellationToken);
+        await HeadlessApp.Until(() => Titles(window).Count == 3, "新的通知沒有出現");
+        Assert.Same(focused, Focused(window));
+
+        // 最後一則看過了，焦點移到上一則
+        TabTo(window, SeenButton(window, "同事 C"));
+        Press(window, PhysicalKey.Enter);
+        await HeadlessApp.Until(() => Focused(window) == Item(window, "同事 A"), "最後一則看過了，焦點沒有移到上一則");
+
+        // 全部看完了，焦點停在「都看完了」
+        TabTo(window, SeenButton(window, "同事 A"));
+        Press(window, PhysicalKey.Enter);
+        TabTo(window, SeenButton(window, "同事 D"));
+        Press(window, PhysicalKey.Enter);
+        await HeadlessApp.Until(() => Focused(window) is Control c && Texts(c).Contains("都看完了"), "都看完了，焦點不在「都看完了」");
+        Assert.Empty(_opened);
+    });
+
+    [Fact]
+    public Task HiddenWindow_DoesNotUpdateTimes_UntilShownAgain() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open();
+        var window = desk.Window;
+        Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.Zero);
+        await HeadlessApp.Until(() => Times(window).SequenceEqual(["剛剛"]), "清單沒有那一則");
+
+        window.Hide();
+        _time.Advance(TimeSpan.FromMinutes(1));
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Assert.Equal(["剛剛"], Times(window, includeHidden: true));
+
+        window.Show();
+        Assert.Equal(["1 分鐘前"], Times(window));
+    });
+
+    // 插件作者沒有跑檢查的話，寫壞的圖示也會送進來。主視窗要打得開，改用鈴鐺
+    [Theory]
+    [InlineData("M0 0 L1e")]
+    [InlineData("M4 4 V 1e1")]
+    [InlineData("M4")]
+    [InlineData("M0 0h512v512H0z")]
+    [InlineData("<path d=\"M4 4h16\"/>")]
+    public Task BrokenIcon_IsReplacedByTheBell(string icon) => HeadlessApp.RunAsync(async () =>
+    {
+        var folder = new PluginFolder();
+        folder.Add("Broken", () => new FakePlugin { Info = Mail with { Icon = icon, AccentColor = "#185FA5" } });
+        await using var desk = Open(folder);
+        Publish(desk, Mail, "1", "同事 B", "明天會議改到下午三點", TimeSpan.Zero);
+
+        await HeadlessApp.Until(() => Titles(desk.Window).Count == 1, "清單沒有那一則");
+        Assert.Equal(Geometry.Parse(Tray.Bell).Bounds, IconOf(desk.Window, "同事 B").Data!.Bounds);
     });
 
     [Fact]
@@ -363,21 +428,35 @@ public sealed class NotificationsViewTests : IDisposable
     private static List<string> Texts(Visual root) =>
         [.. root.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible && t.Text is { Length: > 0 }).Select(t => t.Text!)];
 
-    private static List<string> TextsWithClass(Visual root, string name) =>
-        [.. root.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible && t.Classes.Contains(name)).Select(t => t.Text!)];
+    // 視窗收起來時什麼都看不到，includeHidden 才讀得到畫面上留著的文字
+    private static List<string> TextsWithClass(Visual root, string name, bool includeHidden = false) =>
+        [.. root.GetVisualDescendants().OfType<TextBlock>().Where(t => (includeHidden || t.IsEffectivelyVisible) && t.Classes.Contains(name)).Select(t => t.Text!)];
 
     private static List<string> Titles(MainWindow window) => [.. Items(window).Select(i => TextsWithClass(i, "title").Single())];
 
-    private static List<string> Times(MainWindow window) => [.. Items(window).Select(i => TextsWithClass(i, "caption").Single())];
+    private static List<string> Times(MainWindow window, bool includeHidden = false) =>
+        [.. Items(window, includeHidden).Select(i => TextsWithClass(i, "caption", includeHidden).Single())];
 
     private static List<string> Groups(MainWindow window) => TextsWithClass(window, "group");
 
-    private static IEnumerable<Button> Items(MainWindow window) =>
-        window.GetVisualDescendants().OfType<Button>().Where(b => b.Classes.Contains("item") && b.IsEffectivelyVisible);
+    private static IEnumerable<Button> Items(MainWindow window, bool includeHidden = false) =>
+        window.GetVisualDescendants().OfType<Button>().Where(b => b.Classes.Contains("item") && (includeHidden || b.IsEffectivelyVisible));
 
     private static Button Item(MainWindow window, string title) => Items(window).Single(i => TextsWithClass(i, "title").Contains(title));
 
-    private static Button SeenButton(MainWindow window, string title) => ButtonWith(Item(window, title), "看過了");
+    // 「看過了」和整則是同一列裡的兩個按鈕
+    private static Button SeenButton(MainWindow window, string title) => ButtonWith(Item(window, title).GetVisualParent()!, "看過了");
+
+    private static IInputElement? Focused(Window window) => window.FocusManager!.GetFocusedElement();
+
+    private static void TabTo(Window window, Control target)
+    {
+        for (var presses = 0; Focused(window) != target; presses++)
+        {
+            Assert.True(presses < 40, $"用 Tab 走不到 {target}");
+            Press(window, PhysicalKey.Tab);
+        }
+    }
 
     private static Button ButtonWith(Visual root, string text) =>
         root.GetVisualDescendants().OfType<Button>().Single(b => b.IsEffectivelyVisible && b.Content as string == text);

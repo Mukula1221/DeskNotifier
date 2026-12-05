@@ -6,5 +6,8 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../../deskkit/src/DeskKit.Forms/DeskKit.Forms.csproj" />
+    <!-- 檢查圖示的 IconPath 不是給插件作者用的，所以不公開 -->
+    <InternalsVisibleTo Include="DeskNotifier.PluginSdk.Testing" />
+    <InternalsVisibleTo Include="DeskNotifier.App" />
   </ItemGroup>
 </Project>
