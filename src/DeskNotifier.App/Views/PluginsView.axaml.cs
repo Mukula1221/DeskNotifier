@@ -1,0 +1,78 @@
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using DeskNotifier.App.ViewModels;
+
+namespace DeskNotifier.App.Views;
+
+/// <summary>「插件」畫面，<c>DataContext</c> 是 <see cref="PluginsViewModel"/>。</summary>
+internal sealed partial class PluginsView : UserControl
+{
+    public PluginsView() => InitializeComponent();
+
+    private async void OnSaveClick(object? sender, RoutedEventArgs e) => await RunAsync(sender, "TestButton", detail => detail.SaveAsync());
+
+    private async void OnTestClick(object? sender, RoutedEventArgs e) => await RunAsync(sender, "TestButton", detail => detail.TestAsync());
+
+    private async void OnEnableClick(object? sender, RoutedEventArgs e) => await RunAsync(sender, "EnableButton", detail => detail.ToggleEnabledAsync());
+
+    private async void OnRestartClick(object? sender, RoutedEventArgs e) => await RunAsync(sender, "EnableButton", detail => detail.RestartAsync());
+
+    private async void OnDiscardClick(object? sender, RoutedEventArgs e) => await RunAsync(sender, "TestButton", detail =>
+    {
+        detail.Discard();
+        return Task.CompletedTask;
+    });
+
+    private void OnDiscardChangesClick(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not PluginsViewModel page) return;
+        var method = MethodOf(sender);
+        page.DiscardChanges();
+        FocusSelectedPlugin(page, method);
+    }
+
+    private void OnKeepEditingClick(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not PluginsViewModel page) return;
+        var method = MethodOf(sender);
+        page.KeepEditing();
+        FocusSelectedPlugin(page, method);
+    }
+
+    // 有還沒存的修改時，PluginsViewModel 不會換插件，但是選項已經自己勾起來了。綁定不會把同樣的值再送一次，所以要在這裡改回去。
+    // 等勾選全部改完再改，不然同一組的其他選項會又被取消
+    private void OnPluginCheckedChanged(object? sender, RoutedEventArgs e) => Dispatcher.UIThread.Post(() =>
+    {
+        foreach (var option in this.GetVisualDescendants().OfType<RadioButton>())
+        {
+            if (option.DataContext is PluginItemViewModel item && option.IsChecked != item.IsSelected)
+                option.SetCurrentValue(ToggleButton.IsCheckedProperty, item.IsSelected);
+        }
+    });
+
+    // 用滑鼠按的人不需要看到焦點的外框
+    private static NavigationMethod MethodOf(object? sender) =>
+        sender is Control control && control.Classes.Contains(":focus-visible") ? NavigationMethod.Tab : NavigationMethod.Pointer;
+
+    /// <summary>
+    /// 做完之後，按下去的按鈕可能變成不能按或不見了，焦點就跟著不見。移到 <paramref name="fallback"/>，用鍵盤的人才不用從頭再走一次。
+    /// 使用者在等的時候自己移走了焦點就不動。
+    /// </summary>
+    private async Task RunAsync(object? sender, string fallback, Func<PluginDetailViewModel, Task> action)
+    {
+        if (sender is not Button { DataContext: PluginDetailViewModel detail } button) return;
+
+        var method = MethodOf(button);
+        await action(detail);
+        if (TopLevel.GetTopLevel(this)?.FocusManager is { } focus && focus.GetFocusedElement() is null)
+            this.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Name == fallback && b.IsEffectivelyVisible)?.Focus(method);
+    }
+
+    // 問題的說明收起來了，焦點回到選到的插件
+    private void FocusSelectedPlugin(PluginsViewModel page, NavigationMethod method) =>
+        this.GetVisualDescendants().OfType<RadioButton>().FirstOrDefault(r => r.DataContext == page.Selected)?.Focus(method);
+}

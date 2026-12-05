@@ -47,6 +47,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         _services = services;
         Notifications = new NotificationsViewModel(services.Notifications, services.Plugins, services.Settings, time);
+        Plugins = new PluginsViewModel(services.Plugins, services.Settings, services.Log);
         DismissWelcomeCommand = new RelayCommand(DismissWelcome);
         DismissBrokenFilesCommand = new RelayCommand(() => BrokenFiles = null);
 
@@ -64,6 +65,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     /// <summary>「通知」畫面。</summary>
     public NotificationsViewModel Notifications { get; }
 
+    /// <summary>「插件」畫面。</summary>
+    public PluginsViewModel Plugins { get; }
+
     /// <summary>現在在哪一頁。</summary>
     public Page CurrentPage
     {
@@ -71,6 +75,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         set
         {
             if (!SetProperty(ref _currentPage, value)) return;
+            Plugins.IsPageShown = value == Page.Plugins;
             OnPropertyChanged(nameof(ShowsNotifications));
             OnPropertyChanged(nameof(ShowsPlugins));
             OnPropertyChanged(nameof(ShowsSettings));
@@ -149,6 +154,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _services.Plugins.Changed -= OnPluginsChanged;
         _services.ToastProblemChanged -= OnToastProblemChanged;
         Notifications.Dispose();
+        Plugins.Dispose();
     }
 
     private void Choose(Page page, bool isChosen)

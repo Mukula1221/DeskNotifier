@@ -30,7 +30,9 @@ internal sealed partial class MainWindow : Window
         ActualThemeVariantChanged += (_, _) => ViewModel.Notifications.Palette = _look.Colors;
         PropertyChanged += (_, e) =>
         {
-            if (e.Property == IsVisibleProperty) ViewModel.Notifications.IsShown = IsVisible;
+            if (e.Property != IsVisibleProperty) return;
+            ViewModel.Notifications.IsShown = IsVisible;
+            ViewModel.Plugins.IsWindowShown = IsVisible;
         };
     }
 

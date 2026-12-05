@@ -126,8 +126,10 @@
         <Panel IsVisible="{Binding ShowsNotifications}">
           <views:NotificationsView DataContext="{Binding Notifications}" />
         </Panel>
-        <!-- 插件和設定兩頁在之後的步驟加上 -->
-        <Panel x:Name="Plugins" IsVisible="{Binding ShowsPlugins}" />
+        <Panel x:Name="Plugins" IsVisible="{Binding ShowsPlugins}">
+          <views:PluginsView DataContext="{Binding Plugins}" />
+        </Panel>
+        <!-- 設定這一頁在之後的步驟加上 -->
         <Panel x:Name="Settings" IsVisible="{Binding ShowsSettings}" />
       </Panel>
     </DockPanel>
