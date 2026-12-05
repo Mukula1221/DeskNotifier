@@ -6,6 +6,7 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Media;
 using Avalonia.Threading;
+using DeskKit.Core.Storage;
 using DeskKit.Platform;
 using DeskKit.UI;
 
@@ -68,44 +69,60 @@ internal sealed partial class App : Application
         // 關掉視窗之後還要常駐，只有選「結束」才結束
         desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
-        // 要在 Avalonia 啟動之後建立，太早的話系統通知不能用
-        var toasts = new ToastService();
-        var wake = new WakeMonitor(TimeProvider.System);
-        var startup = new WindowsStartup(folders.InstanceName, Environment.ProcessPath!, folders.StartupArguments);
-        var platform = new PlatformServices(new WindowsSecretStore(folders.InstanceName), toasts, startup, wake);
+        // 這裡丟出去的例外不會到 Dispatcher 的 UnhandledException，程式會什麼都沒說就消失
+        try
+        {
+            StartServices(desktop, folders);
+        }
+        catch (Exception error)
+        {
+            LogStartFailure(folders, error);
+            _tray?.Dispose();
+            _tray = null;
+            ShowProblemAndExit(desktop, "發生沒有預期的錯誤，詳細內容在 log。");
+        }
+    }
 
-        AppServices services;
+    [SupportedOSPlatform("windows")]
+    private void StartServices(IClassicDesktopStyleApplicationLifetime desktop, AppFolders folders)
+    {
+        AppServices? services = null;
+
+        // 要在 Avalonia 啟動之後建立，太早的話系統通知不能用。跳通知和收回成功或失敗，常駐圖示都要跟著變
+        var toasts = new ToastService();
+        var watch = new ToastWatch(toasts, toasts.IsAvailable, action => Dispatcher.UIThread.Post(action), (call, error) => services?.ReportToast(call, error));
+        toasts.Failed += watch.OnFailed;
+        var platform = PlatformServices.ForWindows(folders, watch, Environment.ProcessPath!, out var wakeProblem);
+
+        // 選了「結束」或說明視窗關掉之後才會到這裡。插件和通知中心不會等畫面執行緒，所以在這裡同步等不會卡死，最久 10 秒左右
+        desktop.Exit += (_, _) => Close(platform.Wake);
+
         try
         {
             services = new AppServices(folders, platform, TimeProvider.System);
         }
         catch (CannotStartException error)
         {
-            wake.Dispose();
             ShowProblemAndExit(desktop, error.Message);
             return;
         }
 
         _services = services;
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => services.Log.Write(
+            "程式", $"沒有處理的例外，程式要結束了。{(e.ExceptionObject is Exception error ? AppServices.WithoutMessages(error) : e.ExceptionObject.GetType().FullName)}");
+
+        // 插件本來就會定時重試，只是醒來後要等比較久才連上，所以照樣啟動
+        if (wakeProblem is not null)
+            services.Log.Write("主程式", $"沒辦法知道電腦醒來或網路恢復，靠插件自己重試。{AppServices.WithoutMessages(wakeProblem)}");
 
         // 通知跳不出來的時候，使用者要從圖示看得出來，不然會以為沒有新訊息
-        toasts.Failed += services.ReportToastProblem;
-        if (!toasts.IsAvailable) services.ReportToastProblem(new PlatformNotSupportedException("系統通知不能用。"));
+        if (!toasts.IsAvailable) services.ReportToastsUnavailable();
 
-        var tray = _tray = new Tray(this, ShowWindow, () => desktop.Shutdown());
+        _tray = new Tray(this, ShowWindow, () => desktop.Shutdown());
         services.Notifications.Changed += UpdateTrayLater;
         services.Plugins.Changed += UpdateTrayLater;
         services.ToastProblemChanged += UpdateTrayLater;
         services.Notifications.ListRequested += () => Dispatcher.UIThread.Post(ShowWindow);
-
-        // 選了「結束」之後才會到這裡。插件和通知中心不會等畫面執行緒，所以在這裡同步等不會卡死，最久 10 秒左右
-        desktop.Exit += (_, _) =>
-        {
-            _tray = null;
-            tray.Dispose();
-            services.DisposeAsync().AsTask().Wait();
-            wake.Dispose();
-        };
 
         services.Start();
         UpdateTray();
@@ -118,6 +135,51 @@ internal sealed partial class App : Application
         }
 
         if (OpensWindow || startedAgain) ShowWindow();
+    }
+
+    // 每一步都要做到，前面失敗也一樣，不然常駐圖示會留在工作列，或 WakeMonitor 一直留在記憶體裡
+    private void Close(IWakeMonitor wake)
+    {
+        var tray = _tray;
+        _tray = null;
+        try
+        {
+            tray?.Dispose();
+        }
+        catch (Exception error)
+        {
+            LogClosingFailure(error);
+        }
+        finally
+        {
+            try
+            {
+                _services?.DisposeAsync().AsTask().Wait();
+            }
+            catch (Exception error)
+            {
+                LogClosingFailure(error);
+            }
+            finally
+            {
+                wake.Dispose();
+            }
+        }
+    }
+
+    // 已經在結束了，再開錯誤視窗只會讓使用者以為沒有關掉，所以只記 log
+    private void LogClosingFailure(Exception error)
+    {
+        var details = $"關閉時出錯。{AppServices.WithoutMessages(error)}";
+        if (_services is { } services) services.Log.Write("主程式", details);
+        else Trace.WriteLine(details);
+    }
+
+    private void LogStartFailure(AppFolders folders, Exception error)
+    {
+        // 還沒有 AppServices 的話自己開 log。一個資料夾只能有一個 FileLog，所以有的時候要用它的
+        var log = _services?.Log ?? new FileLog(Path.Combine(folders.Data, "logs"), TimeProvider.System);
+        log.Write("主程式", $"啟動失敗。{AppServices.WithoutMessages(error)}");
     }
 
     // 事件可能在背景執行緒觸發。用 Post 不用 Invoke，關閉時等插件停下來才不會互相等

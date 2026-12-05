@@ -1,10 +1,12 @@
 using System.Collections.Concurrent;
+using System.Runtime.Versioning;
 using DeskKit.Core.Secrets;
 using DeskNotifier.Core.Notifications;
 using DeskNotifier.Core.Plugins;
 using DeskNotifier.Core.Tests;
 using DeskNotifier.PluginSdk;
 using Microsoft.Extensions.Time.Testing;
+using Microsoft.Win32;
 
 namespace DeskNotifier.App.Tests;
 
@@ -123,7 +125,16 @@ public sealed class AppServicesTests : IAsyncDisposable
     {
         var error = Assert.Throws<ArgumentException>(() => AppFolders.FromArguments([argument]));
 
-        Assert.Contains(argument, error.Message);
+        // 訊息直接顯示給使用者，不能帶著 .NET 加上的「(Parameter 'args')」
+        Assert.Equal($"啟動參數 {argument} 後面要接資料夾。", error.Message);
+    }
+
+    [Fact]
+    public void FolderArgument_ThatIsNotAPath_IsExplained()
+    {
+        var error = Assert.Throws<ArgumentException>(() => AppFolders.FromArguments(["--data-folder", "C:\\a\0b"]));
+
+        Assert.Equal("啟動參數 --data-folder 的資料夾不正確：C:\\a\0b", error.Message);
     }
 
     [Theory]
@@ -231,19 +242,77 @@ public sealed class AppServicesTests : IAsyncDisposable
     }
 
     [Fact]
-    public void ToastProblem_IsLoggedWithoutText_AndShown()
+    public void ToastThatDoesNotShow_IsLoggedWithoutText_AndShownUntilOneShows()
     {
         var services = Create();
         var changes = 0;
         services.ToastProblemChanged += () => changes++;
         Assert.Null(services.ToastProblem);
 
-        services.ReportToastProblem(new InvalidOperationException("系統拒絕：機密標題"));
+        services.ReportToast(ToastCall.Show, new InvalidOperationException("系統拒絕：機密標題"));
+        services.ReportToast(ToastCall.Show, new InvalidOperationException("又一次"));
 
-        Assert.False(string.IsNullOrWhiteSpace(services.ToastProblem));
+        Assert.Equal("系統通知跳不出來", services.ToastProblem);
         Assert.Equal(1, changes);
         Assert.Contains(nameof(InvalidOperationException), LogText);
         Assert.DoesNotContain("機密", LogText);
+
+        // 收回成功不代表跳得出來
+        services.ReportToast(ToastCall.Withdraw, null);
+        Assert.Equal("系統通知跳不出來", services.ToastProblem);
+
+        services.ReportToast(ToastCall.Show, null);
+        Assert.Null(services.ToastProblem);
+        Assert.Equal(2, changes);
+    }
+
+    [Fact]
+    public void ToastThatCannotBeWithdrawn_SaysSo_UntilOneIsWithdrawn()
+    {
+        var services = Create();
+
+        services.ReportToast(ToastCall.Withdraw, new InvalidOperationException("收不回來"));
+        services.ReportToast(ToastCall.Show, new InvalidOperationException("跳不出來"));
+
+        Assert.Equal("系統通知跳不出來\n有通知收不回來，要到通知中心清掉", services.ToastProblem);
+
+        services.ReportToast(ToastCall.Show, null);
+        Assert.Equal("有通知收不回來，要到通知中心清掉", services.ToastProblem);
+
+        services.ReportToast(ToastCall.Withdraw, null);
+        Assert.Null(services.ToastProblem);
+    }
+
+    [Fact]
+    public void ToastsThatCannotBeUsed_StayAProblem()
+    {
+        var services = Create();
+
+        services.ReportToastsUnavailable();
+        services.ReportToast(ToastCall.Show, null);
+
+        Assert.Equal("系統通知不能用", services.ToastProblem);
+    }
+
+    [Fact]
+    public void BrowserThatDoesNotOpen_SaysSo_UntilItOpens()
+    {
+        var fails = true;
+        var services = Create(browser: address =>
+        {
+            if (fails) throw new InvalidOperationException($"打不開 {address}");
+            _opened.Enqueue(address);
+        });
+
+        services.OpenInBrowser(new Uri("https://demo.example.com/messages/secret-id"));
+
+        Assert.Equal("瀏覽器打不開，詳細內容在 log", services.ToastProblem);
+        Assert.Contains(nameof(InvalidOperationException), LogText);
+        Assert.DoesNotContain("secret-id", LogText);
+
+        fails = false;
+        services.OpenInBrowser(new Uri("https://demo.example.com/messages/2"));
+        Assert.Null(services.ToastProblem);
     }
 
     [Fact]
@@ -277,12 +346,84 @@ public sealed class AppServicesTests : IAsyncDisposable
     [InlineData(false)]
     public void StartingWithWindows_GetsTheCurrentArguments_OnlyWhenEnabled(bool isEnabled)
     {
+        // 不是第一次執行
+        Directory.CreateDirectory(Data);
+        File.WriteAllText(Path.Combine(Data, "settings.json"), "{}");
         _startup.IsEnabled = isEnabled;
 
         Create().Start();
 
         bool[] expected = isEnabled ? [true] : [];
         Assert.Equal(expected, _startup.Sets);
+    }
+
+    // 規格寫「開機時自動啟動，預設開啟」。只有第一次執行時打開，之後使用者在工作管理員停用就不能再打開
+    [Fact]
+    public async Task FirstStart_StartsWithWindows_UntilTheUserTurnsItOff()
+    {
+        var first = Create();
+        first.Start();
+
+        Assert.Equal([true], _startup.Sets);
+        Assert.True(File.Exists(Path.Combine(Data, "settings.json")));
+        await first.DisposeAsync();
+
+        _startup.IsEnabled = false;
+        Create().Start();
+
+        Assert.Equal([true], _startup.Sets);
+        Assert.False(_startup.IsEnabled);
+    }
+
+    // 開機啟動的指令要帶著換過的資料夾，不然開機時啟動的是平常那一份。會寫進這台電腦的 registry，所以名稱是亂數，做完就刪掉
+    [Fact]
+    [SupportedOSPlatform("windows")]
+    public void WindowsPlatform_StartsWithWindows_WithTheFolderArguments()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "開機啟動只有 Windows 版");
+        var folders = AppFolders.FromArguments(["--data-folder", Path.Combine(_root.FullName, Guid.NewGuid().ToString("N"))]);
+        const string executable = @"C:\DeskNotifierTest\DeskNotifier.App.exe";
+
+        var platform = PlatformServices.ForWindows(folders, _toasts, executable, out var wakeProblem);
+        try
+        {
+            Assert.Null(wakeProblem);
+            platform.Startup.Set(true);
+
+            using var run = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run");
+            Assert.Equal($"\"{executable}\" {folders.StartupArguments}", run?.GetValue(folders.InstanceName));
+            Assert.Contains("--data-folder", folders.StartupArguments);
+        }
+        finally
+        {
+            platform.Startup.Set(false);
+            platform.Wake.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task Closing_SavesTheNotificationsBeforeWaitingForPlugins()
+    {
+        var secrets = new MemorySecretStore();
+        var plugin = HangingPlugin("hangs");
+        var folder = new PluginFolder();
+        folder.Add("Hangs", () => plugin);
+        var services = Create(secrets, plugins: folder.Path);
+        services.Start();
+        await services.Plugins.SetEnabledAsync("hangs", true);
+        await plugin.NextRunAsync();
+
+        Directory.CreateDirectory(NotificationsFile);
+        services.Notifications.Publish("demo", Demo, Mail("1", "第一則"));
+        Directory.Delete(NotificationsFile);
+
+        // 登出時 Windows 可能等不到 10 秒就結束程式
+        var closing = services.DisposeAsync().AsTask();
+        Assert.False(closing.IsCompleted);
+        Assert.Single(new NotificationStore(NotificationsFile, secrets, _time).Items);
+
+        _time.Advance(TimeSpan.FromSeconds(10));
+        await closing.WaitAsync(Patience, TestToken);
     }
 
     [Fact]
@@ -298,9 +439,9 @@ public sealed class AppServicesTests : IAsyncDisposable
         Assert.Contains("https", LogText);
     }
 
-    private AppServices Create(ISecretStore? secrets = null, string? plugins = null)
+    private AppServices Create(ISecretStore? secrets = null, string? plugins = null, Action<Uri>? browser = null)
     {
-        var platform = new PlatformServices(secrets ?? new MemorySecretStore(), _toasts, _startup, _wake) { OpenBrowser = _opened.Enqueue };
+        var platform = new PlatformServices(secrets ?? new MemorySecretStore(), _toasts, _startup, _wake) { OpenBrowser = browser ?? _opened.Enqueue };
         var services = new AppServices(new AppFolders(Data, plugins ?? PluginFolder.WithDemoPlugin), platform, _time);
         _services.Add(services);
         return services;

@@ -22,7 +22,7 @@ public sealed record AppFolders(string Data, string Plugins)
     /// <param name="args">啟動參數。</param>
     /// <returns>要用的資料夾。</returns>
     /// <exception cref="ArgumentNullException"><paramref name="args"/> 是 null。</exception>
-    /// <exception cref="ArgumentException">資料夾的參數後面沒有接資料夾，或路徑不正確。訊息可以直接給使用者看。</exception>
+    /// <exception cref="ArgumentException">資料夾的參數後面沒有接資料夾，或路徑不正確。訊息可以直接給使用者看，沒有參數名稱。</exception>
     public static AppFolders FromArguments(string[] args)
     {
         ArgumentNullException.ThrowIfNull(args);
@@ -34,7 +34,7 @@ public sealed record AppFolders(string Data, string Plugins)
             var argument = args[i];
             if (argument is not (DataArgument or PluginsArgument)) continue;
             if (i + 1 >= args.Length || args[i + 1].Length == 0)
-                throw new ArgumentException($"啟動參數 {argument} 後面要接資料夾。", nameof(args));
+                throw new ArgumentException($"啟動參數 {argument} 後面要接資料夾。");
 
             i++;
             if (argument == DataArgument) data = FullPath(argument, args[i]);
@@ -71,7 +71,7 @@ public sealed record AppFolders(string Data, string Plugins)
         }
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
         {
-            throw new ArgumentException($"啟動參數 {argument} 的資料夾不正確：{folder}", nameof(folder), ex);
+            throw new ArgumentException($"啟動參數 {argument} 的資料夾不正確：{folder}", ex);
         }
     }
 

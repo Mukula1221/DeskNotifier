@@ -1,5 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Net.NetworkInformation;
+using System.Runtime.Versioning;
 using System.Security;
 using System.Security.Cryptography;
 using System.Text;
@@ -21,13 +23,56 @@ namespace DeskNotifier.App;
 /// <param name="Wake">電腦醒來或網路恢復時通知。<see cref="AppServices"/> 只訂閱，由建立的人負責 Dispose。</param>
 public sealed record PlatformServices(ISecretStore Secrets, IToastService Toasts, IStartupRegistration Startup, IWakeMonitor Wake)
 {
-    /// <summary>用預設的瀏覽器打開網址。會丟例外的話，<see cref="AppServices"/> 記到 log 並讓使用者看得到。</summary>
+    /// <summary>用預設的瀏覽器打開網址。丟例外的話，<see cref="AppServices"/> 記到 log 並讓使用者看得到。</summary>
     public Action<Uri> OpenBrowser { get; init; } = OpenInDefaultBrowser;
+
+    /// <summary>Windows 的系統功能。名稱都用 <see cref="AppFolders.InstanceName"/>，開機啟動帶著換過的資料夾。</summary>
+    /// <param name="folders">程式的資料夾。</param>
+    /// <param name="toasts">跳系統通知的地方。</param>
+    /// <param name="executablePath">開機時要啟動的程式，完整路徑。</param>
+    /// <param name="wakeProblem">
+    /// 沒辦法知道電腦醒來或網路恢復的原因，沒問題是 null。這時候 <see cref="Wake"/> 不會通知，插件靠自己的重試，程式照樣可以用。
+    /// </param>
+    /// <exception cref="ArgumentException"><paramref name="executablePath"/> 不是完整路徑，或有不能用的字元。</exception>
+    [SupportedOSPlatform("windows")]
+    internal static PlatformServices ForWindows(AppFolders folders, IToastService toasts, string executablePath, out Exception? wakeProblem)
+    {
+        // 先建立會檢查參數的，丟例外時才不用收掉已經開始聽的 WakeMonitor
+        var startup = new WindowsStartup(folders.InstanceName, executablePath, folders.StartupArguments);
+        var secrets = new WindowsSecretStore(folders.InstanceName);
+
+        IWakeMonitor wake;
+        try
+        {
+            wake = new WakeMonitor(TimeProvider.System);
+            wakeProblem = null;
+        }
+        catch (NetworkInformationException ex)
+        {
+            wake = new NoWakeMonitor();
+            wakeProblem = ex;
+        }
+
+        return new PlatformServices(secrets, toasts, startup, wake);
+    }
 
     private static void OpenInDefaultBrowser(Uri address)
     {
         // 交給作業系統決定用哪個瀏覽器。AbsoluteUri 已經把空白和引號編碼，不會被當成別的參數
         using var browser = Process.Start(new ProcessStartInfo(address.AbsoluteUri) { UseShellExecute = true });
+    }
+
+    private sealed class NoWakeMonitor : IWakeMonitor
+    {
+        public event Action? CameBack
+        {
+            add { }
+            remove { }
+        }
+
+        public void Dispose()
+        {
+        }
     }
 }
 
@@ -52,9 +97,12 @@ public sealed class AppServices : IAsyncDisposable
     private readonly PlatformServices _platform;
     private readonly TimeProvider _time;
     private readonly NotificationStore _store;
+    private readonly bool _isFirstStart;
     private readonly object _gate = new();
+
+    // 同時可能有好幾種問題，照這裡的順序顯示
+    private readonly SortedDictionary<Problem, string> _problems = [];
     private ITimer? _saveTimer;
-    private string? _toastProblem;
     private bool _isDisposed;
 
     /// <summary>讀取設定和通知清單，準備好插件管理。還不會載入插件，要呼叫 <see cref="Start"/>。</summary>
@@ -77,6 +125,7 @@ public sealed class AppServices : IAsyncDisposable
         Log = new FileLog(Path.Combine(folders.Data, "logs"), time);
 
         var settingsFile = Path.Combine(folders.Data, "settings.json");
+        _isFirstStart = !File.Exists(settingsFile);
         Settings = Open(
             () =>
             {
@@ -105,6 +154,16 @@ public sealed class AppServices : IAsyncDisposable
         Transfer = new SettingsTransfer(Settings, Plugins, platform.Secrets);
     }
 
+    // 數字小的排在前面。通知不能用最嚴重，使用者完全收不到
+    private enum Problem
+    {
+        Unavailable,
+        NotShown,
+        CenterFailed,
+        NotWithdrawn,
+        BrowserFailed,
+    }
+
     /// <summary>程式的設定。</summary>
     public JsonStore<AppSettings> Settings { get; }
 
@@ -120,12 +179,15 @@ public sealed class AppServices : IAsyncDisposable
     /// <summary>程式的 log，放在資料夾裡的 logs。</summary>
     public FileLog Log { get; }
 
-    /// <summary>系統通知不能用或跳不出來時的說明，沒有問題是 null。常駐圖示和視窗都要顯示，使用者才不會以為沒有新訊息。</summary>
+    /// <summary>
+    /// 系統通知、通知中心或瀏覽器出了什麼問題，一行一種，沒有問題是 null。常駐圖示和視窗都要顯示，使用者才不會以為沒有新訊息。
+    /// 同一種呼叫下一次成功時，那一行就拿掉。
+    /// </summary>
     public string? ToastProblem
     {
         get
         {
-            lock (_gate) return _toastProblem;
+            lock (_gate) return _problems.Count == 0 ? null : string.Join('\n', _problems.Values);
         }
     }
 
@@ -133,21 +195,34 @@ public sealed class AppServices : IAsyncDisposable
     public event Action? ToastProblemChanged;
 
     /// <summary>
-    /// 系統通知跳不出來或不能用。接 <c>ToastService.Failed</c>，<c>IsAvailable</c> 是 false 時也呼叫。
-    /// 記到 log，但是不記例外的訊息，因為裡面可能有通知的標題。
+    /// 一次系統通知的呼叫做完了。失敗的話記到 log，但是不記例外的訊息，因為裡面可能有通知的標題。
+    /// 成功的話拿掉同一種呼叫之前的問題。接 <see cref="ToastWatch"/>。
     /// </summary>
-    /// <param name="error">發生的問題。</param>
-    /// <exception cref="ArgumentNullException"><paramref name="error"/> 是 null。</exception>
-    public void ReportToastProblem(Exception error)
+    /// <param name="call">哪一種呼叫。</param>
+    /// <param name="error">失敗的原因，成功是 null。</param>
+    public void ReportToast(ToastCall call, Exception? error)
     {
-        ArgumentNullException.ThrowIfNull(error);
+        var problem = call == ToastCall.Show ? Problem.NotShown : Problem.NotWithdrawn;
+        if (error is null)
+        {
+            Solve(problem);
+            return;
+        }
 
-        Log.Write(LogSource, $"系統通知跳不出來。{WithoutMessages(error)}");
-        ShowProblem("系統通知跳不出來，新訊息要打開視窗看");
+        Log.Write(LogSource, $"系統通知{(call == ToastCall.Show ? "跳不出來" : "收不回來")}。{WithoutMessages(error)}");
+        ShowProblem(problem, call == ToastCall.Show ? "系統通知跳不出來" : "有通知收不回來，要到通知中心清掉");
+    }
+
+    /// <summary>系統通知不能用，例如作業系統不支援。<c>ToastService.IsAvailable</c> 是 false 時呼叫，之後不會恢復。</summary>
+    public void ReportToastsUnavailable()
+    {
+        Log.Write(LogSource, "系統通知不能用");
+        ShowProblem(Problem.Unavailable, "系統通知不能用");
     }
 
     /// <summary>
-    /// 載入插件並啟動啟用的連線，開始處理電腦醒來和定時存檔。在畫面執行緒呼叫一次，因為插件的建構式可能會建立畫面物件。
+    /// 載入插件並啟動啟用的連線，開始處理電腦醒來和定時存檔。第一次執行時打開開機啟動。
+    /// 在畫面執行緒呼叫一次，因為插件的建構式可能會建立畫面物件。
     /// </summary>
     /// <exception cref="ObjectDisposedException">已經呼叫過 <see cref="DisposeAsync"/>。</exception>
     public void Start()
@@ -156,16 +231,16 @@ public sealed class AppServices : IAsyncDisposable
 
         Plugins.LoadAll(_folders.Plugins);
         Plugins.StartEnabled();
-        _platform.Wake.CameBack += Plugins.ReconnectAll;
+        _platform.Wake.CameBack += OnCameBack;
 
         // 通知清單上次寫失敗的話，沒有新通知就不會再寫，所以定時補寫
-        lock (_gate) _saveTimer = _time.CreateTimer(_ => _store.SavePending(), null, SaveInterval, SaveInterval);
+        lock (_gate) _saveTimer = _time.CreateTimer(_ => SavePending(), null, SaveInterval, SaveInterval);
 
-        RefreshStartup();
+        StartWithWindows();
     }
 
     /// <summary>
-    /// 停止插件，最久等 10 秒，插件卡住也一樣。再收掉通知中心，把還沒存好的通知存進去。可以重複呼叫。
+    /// 先把還沒存好的通知存進去，再停止插件，最久等 10 秒，插件卡住也一樣。最後收掉通知中心，再存一次。可以重複呼叫。
     /// 不會等畫面執行緒，所以可以在畫面執行緒上同步等。
     /// </summary>
     /// <returns>關好時完成的 task。</returns>
@@ -178,7 +253,10 @@ public sealed class AppServices : IAsyncDisposable
             _saveTimer?.Dispose();
         }
 
-        _platform.Wake.CameBack -= Plugins.ReconnectAll;
+        _platform.Wake.CameBack -= OnCameBack;
+
+        // 登出或關機時，Windows 可能等不到插件停下來就結束程式
+        _store.SavePending();
         try
         {
             // PluginManager 自己最多等 10 秒，但是有別的呼叫正在等插件停下來的話，它要先等那一個，加起來會超過
@@ -188,12 +266,21 @@ public sealed class AppServices : IAsyncDisposable
         {
             Log.Write(LogSource, "插件 10 秒內沒有停下來，不等了");
         }
-
-        Notifications.Dispose();
-        _store.SavePending();
+        finally
+        {
+            try
+            {
+                Notifications.Dispose();
+            }
+            finally
+            {
+                // 插件停下來之前可能又送了通知
+                _store.SavePending();
+            }
+        }
     }
 
-    /// <summary>用瀏覽器打開通知的網址。只開 https，其他的記到 log。</summary>
+    /// <summary>用瀏覽器打開通知的網址。只開 https，其他的記到 log。打不開的話記到 log，並放進 <see cref="ToastProblem"/>。</summary>
     internal void OpenInBrowser(Uri address)
     {
         if (address.Scheme != Uri.UriSchemeHttps)
@@ -203,7 +290,19 @@ public sealed class AppServices : IAsyncDisposable
             return;
         }
 
-        _platform.OpenBrowser(address);
+        try
+        {
+            _platform.OpenBrowser(address);
+        }
+        catch (Exception ex)
+        {
+            // 執行的是通知中心的事件。丟回去的話會被當成通知中心出錯，使用者看到的說明就不對
+            Log.Write(LogSource, $"瀏覽器打不開。{WithoutMessages(ex)}");
+            ShowProblem(Problem.BrowserFailed, "瀏覽器打不開，詳細內容在 log");
+            return;
+        }
+
+        Solve(Problem.BrowserFailed);
     }
 
     /// <summary>例外的型別、HResult 和呼叫堆疊，包含內層的例外，但是沒有訊息。訊息可能是外面來的文字，例如通知的標題。</summary>
@@ -227,30 +326,75 @@ public sealed class AppServices : IAsyncDisposable
         }
     }
 
+    // 在 thread pool 上執行，丟出去的例外會讓程式結束
+    private void OnCameBack()
+    {
+        try
+        {
+            Plugins.ReconnectAll();
+        }
+        catch (Exception ex)
+        {
+            Log.Write(LogSource, $"電腦醒來後重新連線失敗。{WithoutMessages(ex)}");
+        }
+    }
+
+    // 在 timer 的執行緒上執行，丟出去的例外會讓程式結束
+    private void SavePending()
+    {
+        try
+        {
+            _store.SavePending();
+        }
+        catch (Exception ex)
+        {
+            Log.Write(StoreLogSource, $"補存通知清單失敗。{WithoutMessages(ex)}");
+        }
+    }
+
     // 執行的可能是插件、timer 或畫面執行緒，所以這裡不能丟例外
     private void OnNotificationsFailed(Exception error)
     {
         Log.Write(LogSource, $"通知中心出錯。{WithoutMessages(error)}");
-        ShowProblem("通知出了問題，可能漏掉新訊息，詳細內容在 log");
+        ShowProblem(Problem.CenterFailed, "通知中心出錯，可能漏掉新訊息");
     }
 
-    private void ShowProblem(string problem)
+    private void ShowProblem(Problem problem, string text)
     {
         lock (_gate)
         {
-            if (_toastProblem == problem) return;
-            _toastProblem = problem;
+            if (_problems.TryGetValue(problem, out var shown) && shown == text) return;
+            _problems[problem] = text;
         }
 
         ToastProblemChanged?.Invoke();
     }
 
-    // 程式換了位置或換了資料夾參數，登記的就是舊的。只在開著時更新，Set(true) 會解除使用者在工作管理員的停用
-    private void RefreshStartup()
+    private void Solve(Problem problem)
+    {
+        lock (_gate)
+        {
+            if (!_problems.Remove(problem)) return;
+        }
+
+        ToastProblemChanged?.Invoke();
+    }
+
+    private void StartWithWindows()
     {
         try
         {
-            if (_platform.Startup.IsEnabled) _platform.Startup.Set(true);
+            if (_isFirstStart)
+            {
+                // 存下設定檔，下次啟動才知道不是第一次，不然使用者在工作管理員停用之後，每次啟動都會被打開
+                Settings.Update(s => s);
+                if (Settings.Current.StartWithSystem) _platform.Startup.Set(true);
+            }
+            else if (_platform.Startup.IsEnabled)
+            {
+                // 程式換了位置或換了資料夾參數，登記的就是舊的。只在開著時更新，Set(true) 會解除使用者在工作管理員的停用
+                _platform.Startup.Set(true);
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException or InvalidOperationException)
         {
