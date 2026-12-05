@@ -32,6 +32,8 @@ public sealed record InstallCheck(InstallKind Kind, Version? CurrentVersion);
 /// <para>
 /// <c>plugin-installs</c> 裡開頭是 <c>.</c> 的資料夾是解到一半或等著刪的，不算排隊中的安裝，<see cref="ApplyPending"/> 會刪掉。
 /// 例外是換版本時放到旁邊的舊版（<c>.old-</c> 開頭）：放插件的資料夾裡沒有完整的這個插件時，舊版是唯一的一份，會先放回去。
+/// 還有 <see cref="Stage"/> 換下來的排隊（<c>.replaced-</c> 開頭）：同一個資料夾沒有在排隊的話，它是唯一的一份，
+/// 建立 <see cref="PluginInstaller"/> 時改回排隊中的安裝，改不回去就留到下次。
 /// </para>
 /// <para>所有成員都可以從多個執行緒呼叫。</para>
 /// </remarks>
@@ -50,15 +52,28 @@ public sealed class PluginInstaller
     // Stage 換下來的舊的排隊。跟 OldPrefix 分開，啟動時才不會把沒裝過的排隊當成舊版放進 plugins
     private const string ReplacedPrefix = ".replaced-";
 
+    private const string DonePrefix = ".done-";
+
+    /// <summary>Stage 解壓用的暫時資料夾名稱的開頭。</summary>
+    /// <remarks>
+    /// 每種暫時資料夾的開頭都要固定，而且不能是另一種的開頭。插件資料夾可以叫 <c>old-foo</c>，只用 <c>.</c> 的話，
+    /// 解壓用的資料夾會變成 <c>.old-foo-{亂數}</c>，啟動時被當成插件 <c>foo</c> 的舊版放進 plugins。
+    /// </remarks>
+    internal const string StagePrefix = ".stage-";
+
     private readonly string _installs;
     private readonly string _plugins;
     private readonly FileLog _log;
     private readonly Func<string, string, bool> _sameVolume;
+    private readonly Action<string, string> _move;
     private readonly object _gate = new();
     private volatile IReadOnlyList<Queued> _queued;
     private volatile IReadOnlyList<BrokenPlugin> _unreadable;
 
-    /// <summary>讀出 <c>plugin-installs</c> 裡排隊中的安裝。讀不出來的記到 log，<see cref="ApplyPending"/> 時回報。</summary>
+    /// <summary>
+    /// 讀出 <c>plugin-installs</c> 裡排隊中的安裝。讀不出來的記到 log，<see cref="ApplyPending"/> 時回報。
+    /// 上次 <see cref="Stage"/> 換到一半失敗、留在旁邊的排隊，先放回去再讀。
+    /// </summary>
     /// <param name="dataFolder">程式的資料夾，<c>plugin-installs</c> 放在裡面。</param>
     /// <param name="pluginsFolder">放插件的資料夾，<see cref="PluginManager.LoadAll"/> 載入的那一個。</param>
     /// <param name="log">記錄裝不上去的原因。</param>
@@ -69,8 +84,9 @@ public sealed class PluginInstaller
     {
     }
 
-    // 測試要模擬 plugins 在另一顆硬碟
-    internal PluginInstaller(string dataFolder, string pluginsFolder, FileLog log, Func<string, string, bool> sameVolume)
+    // 測試要模擬 plugins 在另一顆硬碟，或是指到另一顆硬碟的 junction
+    internal PluginInstaller(
+        string dataFolder, string pluginsFolder, FileLog log, Func<string, string, bool> sameVolume, Action<string, string>? move = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(dataFolder);
         ArgumentException.ThrowIfNullOrEmpty(pluginsFolder);
@@ -81,6 +97,8 @@ public sealed class PluginInstaller
         _plugins = Path.TrimEndingDirectorySeparator(Path.GetFullPath(pluginsFolder));
         _log = log;
         _sameVolume = sameVolume;
+        _move = move ?? FolderMove.Move;
+        RestoreReplaced();
         (_queued, _unreadable) = ReadPending();
     }
 
@@ -139,7 +157,7 @@ public sealed class PluginInstaller
             try
             {
                 Directory.CreateDirectory(_installs);
-                var unpacked = Path.Combine(_installs, $".{manifest.Folder}-{Guid.NewGuid():N}");
+                var unpacked = Path.Combine(_installs, TemporaryName(StagePrefix, manifest.Folder));
                 Unpack(package, unpacked);
 
                 try
@@ -169,7 +187,7 @@ public sealed class PluginInstaller
     /// <summary>
     /// 把排隊中的安裝搬進放插件的資料夾，換掉舊版。程式啟動時、<see cref="PluginManager.LoadAll"/> 之前呼叫，那時候插件的 DLL 還沒被鎖住。
     /// 搬不動的話舊版維持原樣，新版留著下次啟動再試。
-    /// 也會處理上次留下的暫時資料夾：沒裝好的舊版放回去，其他的刪掉，刪不掉的記到 log。
+    /// 也會處理上次留下的暫時資料夾：沒裝好的舊版放回去，放不回去的排隊留著，其他的刪掉，刪不掉的記到 log。
     /// </summary>
     /// <returns>換不上去和讀不出來的排隊，依資料夾名稱排序。原因可以直接顯示，要放進「插件」畫面的沒有載入清單。</returns>
     public IReadOnlyList<BrokenPlugin> ApplyPending()
@@ -206,6 +224,9 @@ public sealed class PluginInstaller
         return [.. failed.OrderBy(b => b.FolderName, StringComparer.OrdinalIgnoreCase)];
     }
 
+    /// <summary>安裝時建立的暫時資料夾名稱：<c>{開頭}{插件資料夾名稱}-{亂數}</c>。</summary>
+    internal static string TemporaryName(string prefix, string folderName) => $"{prefix}{folderName}-{Guid.NewGuid():N}";
+
     // Windows 的資料夾名稱不分大小寫
     private static bool IsSameFolder(string first, string second) => string.Equals(first, second, StringComparison.OrdinalIgnoreCase);
 
@@ -239,14 +260,10 @@ public sealed class PluginInstaller
         var target = Path.Combine(_plugins, folderName);
         Directory.CreateDirectory(_plugins);
 
-        if (sameVolume)
-        {
-            Swap(queued, target, _installs, OldPrefix);
-            return;
-        }
+        if (sameVolume && Renamed(() => Swap(queued, target, _installs, OldPrefix))) return;
 
         // 不同硬碟之間不能改名。先複製到 plugins 那一顆硬碟，之後換新舊版都是同一顆硬碟裡的改名，失敗時舊版不會少檔案
-        var copy = Path.Combine(_plugins, $"{CopyPrefix}{folderName}-{Guid.NewGuid():N}");
+        var copy = Path.Combine(_plugins, TemporaryName(CopyPrefix, folderName));
         FolderMove.Copy(queued, copy);
         try
         {
@@ -259,10 +276,10 @@ public sealed class PluginInstaller
         }
 
         // 新版已經裝好了。先改成開頭是 . 的名稱再刪，刪到一半的不會被當成排隊中的安裝
-        var done = Path.Combine(_installs, $".done-{folderName}-{Guid.NewGuid():N}");
+        var done = Path.Combine(_installs, TemporaryName(DonePrefix, folderName));
         try
         {
-            FolderMove.Move(queued, done);
+            _move(queued, done);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -280,13 +297,13 @@ public sealed class PluginInstaller
         string? old = null;
         if (Directory.Exists(target))
         {
-            old = Path.Combine(asideFolder, $"{asidePrefix}{Path.GetFileName(target)}-{Guid.NewGuid():N}");
-            FolderMove.Move(target, old);
+            old = Path.Combine(asideFolder, TemporaryName(asidePrefix, Path.GetFileName(target)));
+            _move(target, old);
         }
 
         try
         {
-            FolderMove.Move(source, target);
+            _move(source, target);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
@@ -297,12 +314,26 @@ public sealed class PluginInstaller
         if (old is not null) TryDelete(old);
     }
 
-    // 改不回去的話，下次 ApplyPending 會先把它放回去
+    // 磁碟機代號一樣，中間卻有指到別顆硬碟的 junction 時，第一次改名就會失敗，還沒動到任何資料夾。回傳 false 要改用複製
+    private static bool Renamed(Action rename)
+    {
+        try
+        {
+            rename();
+            return true;
+        }
+        catch (IOException ex) when (FolderMove.IsOtherVolume(ex))
+        {
+            return false;
+        }
+    }
+
+    // 改不回去的話，下次啟動會先把它放回去
     private void MoveBack(string old, string target)
     {
         try
         {
-            FolderMove.Move(old, target);
+            _move(old, target);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -359,26 +390,57 @@ public sealed class PluginInstaller
         return (Sorted(queued), unreadable);
     }
 
+    // Stage 換下來的排隊，名稱是 .replaced-{插件資料夾名稱}-{亂數}。新的搬不進來、舊的也改不回去時會留著，畫面上寫的卻還是這一份在排隊
+    private void RestoreReplaced()
+    {
+        foreach (var aside in Folders(_installs, IsReplacedQueue))
+        {
+            if (OriginalPath(Path.GetFileName(aside), ReplacedPrefix, _installs) is not { } queued || Path.Exists(queued)) continue;
+
+            try
+            {
+                _move(aside, queued);
+                _log.Write(LogSource, $"上次換排隊沒有完成，「{Shown(Path.GetFileName(queued))}」原本排隊的那一份放回去了。");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _log.Write(LogSource, ex);
+            }
+        }
+    }
+
     private void RemoveLeftovers()
     {
         foreach (var aside in Folders(_installs, IsOldVersion).Concat(Folders(_plugins, IsOldVersion))) RestoreOrDelete(aside);
-        foreach (var folder in Folders(_installs, name => name.StartsWith('.') && !IsOldVersion(name))) TryDelete(folder);
+        foreach (var folder in Folders(_installs, name => name.StartsWith('.') && !IsOldVersion(name) && !IsOnlyCopy(name))) TryDelete(folder);
         foreach (var folder in Folders(_plugins, name => name.StartsWith(CopyPrefix, StringComparison.Ordinal))) TryDelete(folder);
 
         static bool IsOldVersion(string name) => name.StartsWith(OldPrefix, StringComparison.Ordinal);
+
+        // 建立時放不回去的排隊是唯一的一份，留著下次啟動再放
+        bool IsOnlyCopy(string name) =>
+            IsReplacedQueue(name) && OriginalPath(name, ReplacedPrefix, _installs) is { } queued && !Path.Exists(queued);
+    }
+
+    private static bool IsReplacedQueue(string name) => name.StartsWith(ReplacedPrefix, StringComparison.Ordinal);
+
+    // 放到旁邊的資料夾名稱是 {開頭}{插件資料夾名稱}-{亂數}，回傳它原本在 parent 裡的位置。名稱是 .. 這類、會指到 parent 外面的話是 null
+    private static string? OriginalPath(string asideName, string prefix, string parent)
+    {
+        var dash = asideName.LastIndexOf('-');
+        var folderName = dash > prefix.Length ? asideName[prefix.Length..dash] : "";
+        var original = Path.Combine(parent, folderName);
+        return folderName.Length > 0 && string.Equals(Path.GetDirectoryName(Path.GetFullPath(original)), parent, StringComparison.OrdinalIgnoreCase)
+            ? original
+            : null;
     }
 
     // 放到旁邊的舊版，名稱是 .old-{插件資料夾名稱}-{亂數}。換版本中途失敗或當掉時，它可能是這個插件唯一完整的一份
     private void RestoreOrDelete(string aside)
     {
-        var name = Path.GetFileName(aside);
-        var dash = name.LastIndexOf('-');
-        var folderName = dash > OldPrefix.Length ? name[OldPrefix.Length..dash] : "";
-        var target = Path.Combine(_plugins, folderName);
-
-        // 名稱是 .. 這類的話，會指到 plugins 外面
-        var isInsidePlugins = folderName.Length > 0 && string.Equals(Path.GetDirectoryName(Path.GetFullPath(target)), _plugins, StringComparison.OrdinalIgnoreCase);
-        if (!isInsidePlugins || !HasMainFile(aside, folderName) || HasMainFile(target, folderName))
+        var target = OriginalPath(Path.GetFileName(aside), OldPrefix, _plugins);
+        var folderName = Path.GetFileName(target) ?? "";
+        if (target is null || !HasMainFile(aside, folderName) || HasMainFile(target, folderName))
         {
             TryDelete(aside);
             return;
@@ -394,11 +456,7 @@ public sealed class PluginInstaller
         try
         {
             Directory.CreateDirectory(_plugins);
-            if (_sameVolume(aside, _plugins))
-            {
-                FolderMove.Move(aside, target);
-            }
-            else
+            if (!_sameVolume(aside, _plugins) || !Renamed(() => _move(aside, target)))
             {
                 FolderMove.Copy(aside, target);
                 TryDelete(aside);

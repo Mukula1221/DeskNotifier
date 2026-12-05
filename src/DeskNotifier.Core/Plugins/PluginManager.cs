@@ -401,6 +401,7 @@ public sealed class PluginManager : IAsyncDisposable
         foreach (var plugin in loaded)
         {
             // 開頭是 . 的是安裝插件時的暫時資料夾，刪不掉時會留著。插件檔的資料夾名稱不能以 . 開頭
+            // DeskKit 的 PluginLoader 不會略過，裡面有同名的主檔就會載入並執行建構式，這裡只是不列出
             if (plugin.FolderName.StartsWith('.')) continue;
 
             if (plugin.Plugin is null)

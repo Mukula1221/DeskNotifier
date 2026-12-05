@@ -356,6 +356,156 @@ public sealed class PluginInstallerTests : IAsyncDisposable
         Assert.Empty(installer.Pending);
     }
 
+    [Fact]
+    public void Apply_LeftoverStagingFolder_OfAFolderStartingWithOld_IsNotRestoredAsAnotherPlugin()
+    {
+        var installer = Create();
+        installer.Stage(Package("0.1.0", folder: "old-foo", extra: [("foo.dll", "插件 foo 的主檔")]));
+
+        // 解壓好、還沒改成排隊的名稱就當掉了
+        Directory.Move(Path.Combine(InstallsFolder, "old-foo"), Path.Combine(InstallsFolder, PluginInstaller.TemporaryName(PluginInstaller.StagePrefix, "old-foo")));
+
+        Assert.Empty(Create().ApplyPending());
+
+        Assert.False(Directory.Exists(Path.Combine(PluginsFolder, "foo")));
+        Assert.Empty(Directory.GetFileSystemEntries(InstallsFolder));
+        Assert.DoesNotContain("放回去", LogText);
+    }
+
+    [Fact]
+    public void Apply_PutsBackTheQueuedInstall_LeftAsideByAFailedStage()
+    {
+        Create().Stage(Package("0.1.0"));
+
+        // 再排 0.2.0 時，0.1.0 改名到旁邊之後，新的搬不進來，舊的也改不回去
+        Directory.Move(Path.Combine(InstallsFolder, "DemoPlugin"), Path.Combine(InstallsFolder, $".replaced-DemoPlugin-{Guid.NewGuid():N}"));
+
+        var installer = Create();
+        Assert.Equal([new PendingInstall("DemoPlugin", "示範插件", new Version(0, 1, 0))], installer.Pending);
+        Assert.Empty(installer.ApplyPending());
+
+        Assert.Equal("0.1.0", VersionOnDisk());
+        Assert.Empty(Directory.GetFileSystemEntries(InstallsFolder));
+        Assert.Contains("「DemoPlugin」原本排隊的那一份放回去了", LogText);
+    }
+
+    [Fact]
+    public void Apply_KeepsTheReplacedQueuedInstall_WhenItCannotBePutBack()
+    {
+        Create().Stage(Package("0.1.0"));
+        var aside = Path.Combine(InstallsFolder, $".replaced-DemoPlugin-{Guid.NewGuid():N}");
+        Directory.Move(Path.Combine(InstallsFolder, "DemoPlugin"), aside);
+
+        var installer = new PluginInstaller(DataFolder, PluginsFolder, _log, FolderMove.SameVolume, (source, target) =>
+        {
+            if (source == aside) throw new IOException("像防毒軟體鎖著");
+            FolderMove.Move(source, target);
+        });
+        Assert.Empty(installer.Pending);
+        Assert.Empty(installer.ApplyPending());
+
+        // 這是 0.1.0 唯一的一份，下次啟動再放回去
+        Assert.True(File.Exists(Path.Combine(aside, "DemoPlugin.dll")));
+        Assert.Equal([new PendingInstall("DemoPlugin", "示範插件", new Version(0, 1, 0))], Create().Pending);
+    }
+
+    [Fact]
+    public void Apply_DeletesTheReplacedQueuedInstall_WhenAnotherOneIsQueued()
+    {
+        var staging = Create();
+        staging.Stage(Package("0.1.0"));
+        Directory.Move(Path.Combine(InstallsFolder, "DemoPlugin"), Path.Combine(InstallsFolder, $".replaced-DemoPlugin-{Guid.NewGuid():N}"));
+        staging.Stage(Package("0.2.0"));
+
+        var installer = Create();
+        Assert.Equal([new PendingInstall("DemoPlugin", "示範插件", new Version(0, 2, 0))], installer.Pending);
+        Assert.Empty(installer.ApplyPending());
+
+        Assert.Equal("0.2.0", VersionOnDisk());
+        Assert.Empty(Directory.GetFileSystemEntries(InstallsFolder));
+    }
+
+    [Fact]
+    public void Apply_WhenThePluginsFolderIsAJunctionToAnotherDrive_CopiesTheNewVersion()
+    {
+        var installer = new PluginInstaller(DataFolder, PluginsFolder, _log, FolderMove.SameVolume, MoveAcrossJunction);
+        installer.Stage(Package("0.1.0"));
+        Assert.Empty(installer.ApplyPending());
+        File.WriteAllText(Path.Combine(Installed, "old.txt"), "舊版才有的檔案");
+
+        installer.Stage(Package("0.2.0"));
+        Assert.Empty(installer.ApplyPending());
+
+        Assert.Equal("0.2.0", VersionOnDisk());
+        Assert.False(File.Exists(Path.Combine(Installed, "old.txt")));
+        Assert.Equal([Installed], Directory.GetFileSystemEntries(PluginsFolder));
+        Assert.Empty(Directory.GetFileSystemEntries(InstallsFolder));
+    }
+
+    [Fact]
+    public void Apply_RestoresTheOldVersion_ThroughAJunctionToAnotherDrive()
+    {
+        LeaveOldVersionAside();
+
+        Assert.Empty(new PluginInstaller(DataFolder, PluginsFolder, _log, FolderMove.SameVolume, MoveAcrossJunction).ApplyPending());
+
+        Assert.Equal("0.0.1", VersionOnDisk());
+        Assert.Empty(Directory.GetFileSystemEntries(InstallsFolder));
+        Assert.Contains("放回去", LogText);
+    }
+
+    [Fact]
+    public void Apply_RestoresTheOldVersion_WhenThePluginsFolderIsOnAnotherDrive()
+    {
+        LeaveOldVersionAside();
+
+        Assert.Empty(new PluginInstaller(DataFolder, PluginsFolder, _log, sameVolume: (_, _) => false, MoveBetweenDrives).ApplyPending());
+
+        Assert.Equal("0.0.1", VersionOnDisk());
+        Assert.Empty(Directory.GetFileSystemEntries(InstallsFolder));
+        Assert.Contains("放回去", LogText);
+    }
+
+    [Fact]
+    public void Apply_KeepsBothCopies_WhenThePluginFolderHasNoMainFile()
+    {
+        var aside = LeaveOldVersionAside();
+        Directory.CreateDirectory(Installed);
+        File.WriteAllText(Path.Combine(Installed, "unknown.txt"), "不知道是什麼");
+
+        Assert.Empty(Create().ApplyPending());
+
+        // 不知道 plugins 裡那一份是什麼，不能蓋掉，舊版也不能刪
+        Assert.Equal([Path.Combine(Installed, "unknown.txt")], Directory.GetFileSystemEntries(Installed));
+        Assert.True(File.Exists(Path.Combine(aside, "DemoPlugin.dll")));
+        Assert.Contains("資料夾不完整", LogText);
+    }
+
+    // 換版本時放到旁邊的舊版 0.0.1，plugins 裡還沒有這個插件
+    private string LeaveOldVersionAside()
+    {
+        var aside = Directory.CreateDirectory(Path.Combine(InstallsFolder, $".old-DemoPlugin-{Guid.NewGuid():N}")).FullName;
+        File.WriteAllBytes(Path.Combine(aside, "DemoPlugin.dll"), DemoDll.Value);
+        File.WriteAllText(Path.Combine(aside, "version.txt"), "0.0.1");
+        return aside;
+    }
+
+    // plugins 是指到別顆硬碟的 junction：路徑的磁碟機代號一樣，搬進搬出 plugins 時 Windows 卻回 ERROR_NOT_SAME_DEVICE
+    private void MoveAcrossJunction(string source, string target) =>
+        MoveWithinOneDrive(source, target, new IOException("系統無法將檔案移到不同的磁碟機。", unchecked((int)0x80070011)));
+
+    // plugins 在另一顆硬碟：Directory.Move 看到磁碟機代號不同就丟 IOException
+    private void MoveBetweenDrives(string source, string target) =>
+        MoveWithinOneDrive(source, target, new IOException("來源和目的地的磁碟機不同，不能搬。"));
+
+    private void MoveWithinOneDrive(string source, string target, IOException acrossDrives)
+    {
+        if (IsInPlugins(source) != IsInPlugins(target)) throw acrossDrives;
+        FolderMove.Move(source, target);
+
+        bool IsInPlugins(string path) => Path.GetFullPath(path).StartsWith(PluginsFolder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+    }
+
     // 裝好 0.1.0，再放一個新版沒有的檔案
     private void InstallOldVersion()
     {
