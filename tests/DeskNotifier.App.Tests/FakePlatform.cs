@@ -35,6 +35,9 @@ internal sealed class FakeFilePicker : IFilePicker
     /// <summary>使用者選的檔案內容，null 代表按了取消。</summary>
     public string? ToRead { get; set; }
 
+    /// <summary>讀二進位檔時使用者選的檔案內容，null 代表按了取消。</summary>
+    public byte[]? ToReadBytes { get; set; }
+
     /// <summary>不是 null 的話，讀檔時丟這個例外。</summary>
     public Exception? ReadFailure { get; set; }
 
@@ -48,6 +51,8 @@ internal sealed class FakeFilePicker : IFilePicker
     public List<(string Name, string Text)> Written { get; } = [];
 
     public Task<string?> ReadTextAsync() => ReadFailure is { } failure ? Task.FromException<string?>(failure) : Task.FromResult(ToRead);
+
+    public Task<byte[]?> ReadBytesAsync() => ReadFailure is { } failure ? Task.FromException<byte[]?>(failure) : Task.FromResult(ToReadBytes);
 
     public Task<bool> WriteTextAsync(string suggestedName, string text)
     {
