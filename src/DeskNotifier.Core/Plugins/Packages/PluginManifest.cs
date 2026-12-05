@@ -3,15 +3,21 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Text.Unicode;
+using DeskKit.Core.Text;
 
 namespace DeskNotifier.Core.Plugins.Packages;
 
 /// <summary>
 /// 插件檔的說明檔，放在 zip 根目錄，名稱是 <see cref="FileName"/>。寫的是插件要裝進哪個資料夾、識別碼、名稱和版本。
 /// </summary>
-/// <param name="Folder">插件的資料夾名稱，主檔是 zip 根目錄的 <c>{Folder}.dll</c>。<see cref="Parse"/> 檢查過格式。</param>
+/// <param name="Folder">
+/// 插件的資料夾名稱，主檔是 zip 根目錄的 <c>{Folder}.dll</c>。<see cref="Parse"/> 檢查過格式，也不會是 <c>CON</c>、<c>NUL</c> 這種 Windows 的裝置名稱。
+/// </param>
 /// <param name="Id">插件的識別碼，<see cref="Parse"/> 檢查過格式。</param>
-/// <param name="Name">插件的名稱。<see cref="Parse"/> 不整理，顯示之前要經過 <c>DisplayText.Clean</c>，或用 <see cref="PluginPackage.Manifest"/> 整理好的。</param>
+/// <param name="Name">
+/// 插件的名稱。<see cref="Parse"/> 回傳的名稱經過 <c>DisplayText.Clean</c> 整理，最長 50 個字，整理完沒有字的話是識別碼，
+/// 所以 <see cref="object.ToString"/> 也不會帶出控制字元和改變文字方向的字元。自己建立的 <see cref="PluginManifest"/> 不會整理。
+/// </param>
 /// <param name="Version">插件的版本。</param>
 /// <param name="MinimumHostVersion">插件需要的主程式版本，比這個舊的主程式不能安裝。</param>
 public sealed partial record PluginManifest(string Folder, string Id, string Name, Version Version, Version MinimumHostVersion)
@@ -42,7 +48,7 @@ public sealed partial record PluginManifest(string Folder, string Id, string Nam
 
     /// <summary>讀說明檔。不認得的欄位略過。</summary>
     /// <param name="json">說明檔的內容。</param>
-    /// <returns>說明檔寫的內容，資料夾名稱和識別碼檢查過格式。</returns>
+    /// <returns>說明檔寫的內容。資料夾名稱和識別碼檢查過格式，名稱整理過。</returns>
     /// <exception cref="ArgumentNullException"><paramref name="json"/> 是 null。</exception>
     /// <exception cref="PluginPackageException">看不懂說明檔，或說明檔來自比較新的版本。</exception>
     public static PluginManifest Parse(string json)
@@ -74,12 +80,13 @@ public sealed partial record PluginManifest(string Folder, string Id, string Nam
             var id = Text(root, "id");
             if (!IsFolderName(folder) || !IdFormat.IsValid(id)) throw NotAPlugin();
 
-            return new(folder, id, Text(root, "name"), VersionOf(root, "version"), VersionOf(root, "minimumHostVersion"));
+            var name = DisplayText.Clean(Text(root, "name"), PluginInspection.MaxPluginNameLength);
+            return new(folder, id, name.Length > 0 ? name : id, VersionOf(root, "version"), VersionOf(root, "minimumHostVersion"));
         }
     }
 
     // 資料夾名稱會變成插件資料夾的名稱，格式不對的可能寫到別的地方，或變成隱藏的資料夾。Windows 會拿掉結尾的 .
-    private static bool IsFolderName(string name) => FolderPattern().IsMatch(name) && !name.EndsWith('.');
+    private static bool IsFolderName(string name) => FolderPattern().IsMatch(name) && !name.EndsWith('.') && !PluginPackage.IsDeviceName(name);
 
     private static PluginPackageException NotAPlugin() => new(PluginPackage.NotAPlugin);
 

@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -68,6 +69,40 @@ public sealed class PluginPackageTests : IDisposable
         AssertRejected(bytes, UnsafePath);
     }
 
+    // 解壓時檔案和資料夾會搶同一個位置。要在使用者按「安裝」之前發現
+    [Theory]
+    [InlineData("sub/a.txt", "sub")]
+    [InlineData("sub", "sub/a.txt")]
+    [InlineData("Sub/deep/a.txt", "sub/DEEP")]
+    public void FileWithTheNameOfAFolder_RejectsThePackage(string first, string second)
+    {
+        var bytes = Zip(Valid([new(first, "a"u8.ToArray()), new(second, "b"u8.ToArray())]));
+
+        AssertRejected(bytes, UnsafePath);
+    }
+
+    [Fact]
+    public void EncryptedEntry_IsNotAPlugin()
+    {
+        var bytes = Zip(Valid([new("secret.txt", "x"u8.ToArray())]));
+
+        // general purpose flag 的第 0 個位元是加密
+        PatchHeaders(bytes, "secret.txt", 6, 8, [1, 0]);
+
+        AssertRejected(bytes, NotAPlugin);
+    }
+
+    [Fact]
+    public void UnsupportedCompression_IsNotAPlugin()
+    {
+        var bytes = Zip(Valid([new("data.bin", "x"u8.ToArray())]));
+
+        // 14 是 LZMA，.NET 解不開
+        PatchHeaders(bytes, "data.bin", 8, 10, [14, 0]);
+
+        AssertRejected(bytes, NotAPlugin);
+    }
+
     [Fact]
     public void SymbolicLinkEntry_RejectsThePackage()
     {
@@ -92,6 +127,26 @@ public sealed class PluginPackageTests : IDisposable
         Assert.Equal(5001, EntryCount(bytes));
 
         AssertRejected(bytes, TooLarge);
+    }
+
+    // ZipArchive 讀檔案清單時會替每一筆建物件，所以項目數要在那之前從 zip 結尾的目錄資訊讀。
+    // 中央目錄實際只有幾筆，靠 ZipArchive 數的話不會是「太大」
+    [Fact]
+    public void TooManyEntries_InTheEndRecord_IsRejected_BeforeReadingTheList()
+    {
+        var bytes = Zip(Valid([]));
+        SetEntryCountAtTheEnd(bytes, 6000);
+
+        AssertRejected(bytes, TooLarge);
+    }
+
+    [Fact]
+    public void TooManyEntries_InTheZip64EndRecord_IsRejected_BeforeReadingTheList()
+    {
+        var valid = Zip(Valid([]));
+
+        Assert.Equal("demo", PluginPackage.Read(WithZip64End(valid, 2), Host).Manifest.Id);
+        AssertRejected(WithZip64End(valid, 6000), TooLarge);
     }
 
     [Fact]
@@ -243,6 +298,9 @@ public sealed class PluginPackageTests : IDisposable
             Path.Combine(target, "lang", "zh-TW", "strings.json"), Path.Combine(target, "docs", "readme.txt"),
         ];
         Assert.Equal(expected.Order(StringComparer.Ordinal), Directory.GetFiles(_folder.FullName, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal));
+
+        // 先解到旁邊的暫時資料夾再改名，成功之後不會留下暫時資料夾
+        Assert.Equal([target], Directory.GetDirectories(Path.GetDirectoryName(target)!));
     }
 
     [Fact]
@@ -255,18 +313,22 @@ public sealed class PluginPackageTests : IDisposable
         Assert.Throws<IOException>(() => package.ExtractTo(target));
 
         Assert.Equal([Path.Combine(target, "old.txt")], Directory.GetFiles(target));
+        Assert.Equal([target], Directory.GetDirectories(_folder.FullName));
     }
 
     [Fact]
     public void ExtractTo_ThatFails_LeavesNoFolder()
     {
-        // 第一個項目建立 sub 資料夾，第二個項目要寫一個叫 sub 的檔案
-        var package = PluginPackage.Read(Zip([new("sub/a.txt", "a"u8.ToArray()), new("sub", "b"u8.ToArray()), new("DemoPlugin.dll", DemoDll.Value), Manifest()]), Host);
-        var target = Path.Combine(_folder.FullName, "DemoPlugin");
+        // 第一個項目解得開，第二個項目的壓縮資料壞掉。要解的時候才會發現
+        var bytes = Zip(Valid([new("a.txt", "a"u8.ToArray()), new("broken.txt", "broken"u8.ToArray())]));
+        BreakCompressedData(bytes, "broken.txt");
+        var package = PluginPackage.Read(bytes, Host);
+        var target = Path.Combine(_folder.FullName, "plugin-installs", "DemoPlugin");
 
-        Assert.Throws<IOException>(() => package.ExtractTo(target));
+        Assert.Throws<InvalidDataException>(() => package.ExtractTo(target));
 
         Assert.False(Directory.Exists(target));
+        Assert.Empty(Directory.GetFileSystemEntries(Path.GetDirectoryName(target)!));
     }
 
     [Fact]
@@ -282,6 +344,7 @@ public sealed class PluginPackageTests : IDisposable
 
         Assert.Equal(TooLarge, error.Message);
         Assert.False(Directory.Exists(target));
+        Assert.Empty(Directory.GetFileSystemEntries(_folder.FullName));
     }
 
     [Fact]
@@ -307,6 +370,31 @@ public sealed class PluginPackageTests : IDisposable
         Assert.Equal(manifest, PluginManifest.Parse(json));
         Assert.Equal(1, (int)JsonNode.Parse(json)!["format"]!);
         Assert.Contains("示範插件", json);
+    }
+
+    // 直接讀說明檔的人拿到的資料夾名稱也要能安全地當成資料夾
+    [Theory, InlineData("CON"), InlineData("nul"), InlineData("COM1.x"), InlineData("Aux")]
+    public void Manifest_WithADeviceAsFolder_IsRejected(string folder)
+    {
+        var json = Encoding.UTF8.GetString(Manifest(m => m["folder"] = folder).Content);
+
+        var error = Assert.Throws<PluginPackageException>(() => PluginManifest.Parse(json));
+
+        Assert.Equal(NotAPlugin, error.Message);
+    }
+
+    [Fact]
+    public void Manifest_Name_IsCleaned_SoToStringIsSafe()
+    {
+        string Parse(string name) => PluginManifest.Parse(Encoding.UTF8.GetString(Manifest(m => m["name"] = name).Content)).Name;
+
+        Assert.Equal("示範插件", Parse("示範\u0007插‮件\n"));
+        Assert.Equal(50, Parse(new string('長', 80)).Length);
+        Assert.Equal("demo", Parse("‮\n"));
+        // 比字元，不用 DoesNotContain(string)：依文化比較的話，U+202E 這種可忽略的字元在哪裡都「找得到」
+        var text = PluginManifest.Parse(Encoding.UTF8.GetString(Manifest(m => m["name"] = "a‮b").Content)).ToString();
+        Assert.False(text.Contains('‮'), text);
+        Assert.Contains("Name = ab", text);
     }
 
     [Fact]
@@ -365,26 +453,76 @@ public sealed class PluginPackageTests : IDisposable
         return zip.Entries.Count;
     }
 
-    // 改本機標頭（PK\3\4）和中央目錄（PK\1\2）裡寫的解開後大小
-    private static void SetUncompressedSize(byte[] zip, string name, int size)
+    private static void SetUncompressedSize(byte[] zip, string name, int size) => PatchHeaders(zip, name, 22, 24, BitConverter.GetBytes(size));
+
+    // 改本機標頭（PK\3\4）和中央目錄（PK\1\2）裡的同一個欄位。欄位位置從標頭的開頭算起
+    private static void PatchHeaders(byte[] zip, string name, int localField, int centralField, byte[] value)
+    {
+        var headers = Headers(zip, name);
+        Assert.Equal(2, headers.Count);
+        foreach (var (at, isLocal) in headers) value.CopyTo(zip.AsSpan(at + (isLocal ? localField : centralField)));
+    }
+
+    // 壓縮資料的第一個 byte 改成 0xFF，deflate 的區塊種類變成保留不用的 11，解壓一定失敗
+    private static void BreakCompressedData(byte[] zip, string name)
+    {
+        var at = Headers(zip, name).Single(h => h.IsLocal).At;
+        zip[at + 30 + BitConverter.ToUInt16(zip, at + 26) + BitConverter.ToUInt16(zip, at + 28)] = 0xFF;
+    }
+
+    private static List<(int At, bool IsLocal)> Headers(byte[] zip, string name)
     {
         var nameBytes = Encoding.UTF8.GetBytes(name);
-        var changed = 0;
+        var found = new List<(int, bool)>();
         for (var at = 0; at + 46 + nameBytes.Length <= zip.Length; at++)
         {
             if (zip[at] != 0x50 || zip[at + 1] != 0x4B) continue;
-            var (sizeAt, nameAt) = (zip[at + 2], zip[at + 3]) switch
+            var (isLocal, nameAt) = (zip[at + 2], zip[at + 3]) switch
             {
-                (3, 4) => (22, 30),
-                (1, 2) => (24, 46),
-                _ => (-1, -1),
+                (3, 4) => (true, 30),
+                (1, 2) => (false, 46),
+                _ => (false, -1),
             };
-            if (sizeAt < 0 || !zip.AsSpan(at + nameAt, nameBytes.Length).SequenceEqual(nameBytes)) continue;
-
-            BitConverter.TryWriteBytes(zip.AsSpan(at + sizeAt, 4), size);
-            changed++;
+            if (nameAt > 0 && zip.AsSpan(at + nameAt, nameBytes.Length).SequenceEqual(nameBytes)) found.Add((at, isLocal));
         }
 
-        Assert.Equal(2, changed);
+        return found;
+    }
+
+    // 只改 zip 結尾的目錄資訊（PK\5\6）寫的項目數，中央目錄本身不動
+    private static void SetEntryCountAtTheEnd(byte[] zip, ushort count)
+    {
+        var end = zip.Length - 22;
+        Assert.Equal(0x06054b50u, BinaryPrimitives.ReadUInt32LittleEndian(zip.AsSpan(end)));
+        BinaryPrimitives.WriteUInt16LittleEndian(zip.AsSpan(end + 8), count);
+        BinaryPrimitives.WriteUInt16LittleEndian(zip.AsSpan(end + 10), count);
+    }
+
+    // 在結尾的目錄資訊前面加上 zip64 的版本（PK\6\6）和找它用的 locator（PK\6\7），項目數寫 count。
+    // 原本那一份的中央目錄位置改成 0xFFFFFFFF，讀的程式才會去看 zip64 的那一份
+    private static byte[] WithZip64End(byte[] zip, long count)
+    {
+        var end = zip.Length - 22;
+        var oldEnd = zip.AsSpan(end);
+
+        var record = new byte[56];
+        BinaryPrimitives.WriteUInt32LittleEndian(record, 0x06064b50);
+        BinaryPrimitives.WriteInt64LittleEndian(record.AsSpan(4), 44);
+        BinaryPrimitives.WriteUInt16LittleEndian(record.AsSpan(12), 45);
+        BinaryPrimitives.WriteUInt16LittleEndian(record.AsSpan(14), 45);
+        BinaryPrimitives.WriteInt64LittleEndian(record.AsSpan(24), count);
+        BinaryPrimitives.WriteInt64LittleEndian(record.AsSpan(32), count);
+        BinaryPrimitives.WriteInt64LittleEndian(record.AsSpan(40), BinaryPrimitives.ReadUInt32LittleEndian(oldEnd[12..]));
+        BinaryPrimitives.WriteInt64LittleEndian(record.AsSpan(48), BinaryPrimitives.ReadUInt32LittleEndian(oldEnd[16..]));
+
+        var locator = new byte[20];
+        BinaryPrimitives.WriteUInt32LittleEndian(locator, 0x07064b50);
+        BinaryPrimitives.WriteInt64LittleEndian(locator.AsSpan(8), end);
+        BinaryPrimitives.WriteUInt32LittleEndian(locator.AsSpan(16), 1);
+
+        var newEnd = oldEnd.ToArray();
+        BinaryPrimitives.WriteUInt32LittleEndian(newEnd.AsSpan(16), 0xFFFFFFFF);
+
+        return [.. zip.AsSpan(0, end), .. record, .. locator, .. newEnd];
     }
 }
