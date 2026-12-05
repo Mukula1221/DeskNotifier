@@ -976,8 +976,10 @@ public sealed class PluginManagerTests : IAsyncDisposable
     [Theory]
     [InlineData("")]
     [InlineData("   ")]
-    [InlineData("​‮")]
-    public async Task SaveAsync_EmptyDisplayName_GoesBackToThePluginsName(string typed)
+    [InlineData("\u200B" + Bidi)]
+    [InlineData("\u793A\u7BC4\u63D2\u4EF6")]
+    [InlineData(" \u793A\u7BC4\u63D2\u4EF6 ")]
+    public async Task SaveAsync_EmptyOrOwnDisplayName_GoesBackToThePluginsName(string typed)
     {
         var manager = LoadDemo();
         Assert.Empty(await manager.SaveAsync("demo", DemoValues(), Password("s3cret-pw"), "公司的聊天室"));
@@ -1025,17 +1027,61 @@ public sealed class PluginManagerTests : IAsyncDisposable
         var values = new Dictionary<string, string> { ["note"] = "a" };
         Assert.Empty(await manager.SaveAsync("note", values, new Dictionary<string, string>()));
         await manager.SetEnabledAsync("note", true);
-        (await plugin.NextRunAsync()).Context.Publish(Note("1"));
+        var context = (await plugin.NextRunAsync()).Context;
+        context.Publish(Note("1"));
         Assert.Equal("筆記：寄件人", _toasts.Visible.Single(t => t.Id == "item|note|1").Title);
 
+        // 改名稱不會重新開始，同一次執行送的下一則就要用新的名稱
         Assert.Empty(await manager.SaveAsync("note", values, new Dictionary<string, string>(), "工作筆記"));
-        (await plugin.NextRunAsync()).Context.Publish(Note("2"));
+        context.Publish(Note("2"));
 
         Assert.StartsWith("工作筆記：", _toasts.Visible.Single(t => t.Id == "item|note|2").Title);
 
         static NotificationItem Note(string id) => new(
             id, "寄件人", "主旨", new DateTimeOffset(2026, 12, 3, 9, 0, 0, TimeSpan.Zero), new Uri("https://mail.example.com/1"),
             new NotificationKind("則", "筆記"), IsCatchUp: false);
+    }
+
+    // 示範插件的密碼是必填，還沒設定好也要能改名稱
+    [Fact]
+    public async Task SaveAsync_OnlyTheDisplayName_SavesEvenWhenRequiredFieldsAreEmpty()
+    {
+        var manager = LoadDemo();
+        var defaults = Demo(manager).Values;
+
+        Assert.Empty(await manager.SaveAsync("demo", defaults, new Dictionary<string, string>(), "公司的聊天室"));
+
+        Assert.Equal("公司的聊天室", Demo(manager).DisplayName);
+        var stored = _settings.Current.Connections.Single();
+        Assert.Equal("公司的聊天室", stored.DisplayName);
+        Assert.False(stored.IsEnabled);
+        Assert.Equal(defaults, stored.Values);
+
+        // 欄位有改的話照樣檢查，名稱也跟著不存
+        Assert.NotEmpty(await manager.SaveAsync("demo", DemoValues(), new Dictionary<string, string>(), "別的名稱"));
+        Assert.Equal("公司的聊天室", Demo(manager).DisplayName);
+    }
+
+    [Fact]
+    public async Task SaveAsync_OnlyTheDisplayName_DoesNotRestartTheRunningPlugin()
+    {
+        var plugin = new FakePlugin { Info = Info("note", "筆記"), Fields = NoteFields };
+        var folder = new PluginFolder();
+        folder.Add("Note", () => plugin);
+        var manager = Create();
+        manager.LoadAll(PluginFolder.Candidates(folder.Path));
+        var values = new Dictionary<string, string> { ["note"] = "a" };
+        Assert.Empty(await manager.SaveAsync("note", values, new Dictionary<string, string>()));
+        await manager.SetEnabledAsync("note", true);
+        var run = await plugin.NextRunAsync();
+
+        Assert.Empty(await manager.SaveAsync("note", values, new Dictionary<string, string>(), "工作筆記"));
+
+        await plugin.ExpectNoNewRunAsync();
+        Assert.Equal(1, plugin.Runs);
+        Assert.False(run.Token.IsCancellationRequested);
+        Assert.Equal("工作筆記", manager.Plugins.Single().DisplayName);
+        Assert.Equal("工作筆記", _settings.Current.Connections.Single().DisplayName);
     }
 
     [Fact]

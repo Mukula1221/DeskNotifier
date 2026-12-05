@@ -140,6 +140,14 @@ public sealed class PluginEntry
         }
     }
 
+    /// <summary>
+    /// 存進設定檔的顯示名稱：整理過，最長 50 字。null、整理完是空的，或跟插件自己的名稱一樣時是 null，代表用插件自己的名稱。
+    /// 存檔、匯出、匯入和讀設定檔都用這一條規則。
+    /// </summary>
+    /// <remarks>存 null 不存插件的名稱，插件新版本改了名稱，畫面才會跟著變。</remarks>
+    internal string? StoredName(string? displayName) =>
+        DisplayText.Clean(displayName ?? "", MaxDisplayNameLength) is { Length: > 0 } cleaned && cleaned != Info.Name ? cleaned : null;
+
     /// <summary>換成存在設定檔裡的這組連線，null 代表還沒存過。</summary>
     internal void Apply(ConnectionSettings? connection)
     {
@@ -149,8 +157,7 @@ public sealed class PluginEntry
         var fields = PluginFields.Select(f => ForDisplay(f, connection?.KnownChoices.GetValueOrDefault(f.Key) ?? [])).ToList();
 
         // 存的時候整理過，但是設定檔可能被改過
-        var name = DisplayText.Clean(connection?.DisplayName ?? "", MaxDisplayNameLength) is { Length: > 0 } cleaned ? cleaned : Info.Name;
-        _saved = new Saved(connection, values, fields, name);
+        _saved = new Saved(connection, values, fields, StoredName(connection?.DisplayName) ?? Info.Name);
     }
 
     /// <summary>沒有在執行時的狀態，例如還沒輸入密碼。</summary>

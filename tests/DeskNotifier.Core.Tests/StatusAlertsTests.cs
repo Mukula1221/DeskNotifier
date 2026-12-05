@@ -8,7 +8,7 @@ namespace DeskNotifier.Core.Tests;
 
 public sealed class StatusAlertsTests : IDisposable
 {
-    private const string MailPlugin = "信​箱";
+    private const string MailPlugin = "信\u200B箱";
 
     private readonly DirectoryInfo _folder = Directory.CreateTempSubdirectory("desk-notifier-");
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 12, 3, 10, 0, 0, TimeSpan.Zero));

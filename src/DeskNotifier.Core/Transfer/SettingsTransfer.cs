@@ -102,7 +102,7 @@ public sealed class SettingsTransfer
                 ["name"] = entry.Info.Name,
 
                 // 沒改過名稱也寫，寫 null。匯入時才分得出「用插件自己的名稱」和「舊版的檔案沒有這一項」
-                ["displayName"] = PluginManager.StoredName(connection.DisplayName ?? ""),
+                ["displayName"] = entry.StoredName(connection.DisplayName),
                 ["isEnabled"] = connection.IsEnabled,
                 ["values"] = values,
                 ["choices"] = choices,
@@ -310,10 +310,11 @@ public sealed class SettingsTransfer
             // 設定檔裡的連線少了 Values 時，JsonStore 讀出來是 null
             var values = Values(plugin.PluginFields, connection.Values, isSamePlugin ? stored!.Values : null);
             var addresses = Addresses(plugin, values);
+            var displayName = connection.HasDisplayName ? plugin.StoredName(connection.DisplayName) : isSamePlugin ? stored!.DisplayName : null;
             connections.Add(new(connection.Id, connection.PluginId, connection.IsEnabled, values)
             {
                 KnownChoices = Choices(plugin.PluginFields, connection.Choices, values),
-                DisplayName = connection.HasDisplayName ? connection.DisplayName : isSamePlugin ? stored!.DisplayName : null,
+                DisplayName = displayName,
             });
 
             if (stored is not null) oldSecrets.AddRange(OldSecrets(stored, installed, connection.PluginId, values));
@@ -322,7 +323,8 @@ public sealed class SettingsTransfer
                 f => f.Kind == FieldKind.Secret && f.IsRequired && f.IsVisible(values) && !plugin.HasSecret(f.Key, values));
             var changesAddress = stored is not null
                 && (!isSamePlugin || !CurrentAddresses(plugin, Values(plugin.PluginFields, stored.Values ?? new Dictionary<string, string>(), null)).SequenceEqual(addresses));
-            plugins.Add(new(connection.PluginId, plugin.DisplayName, true, stored is not null, needsSignIn, changesAddress, addresses));
+            // 讓使用者確認的是匯入之後會看到的名稱
+            plugins.Add(new(connection.PluginId, plugin.StoredName(displayName) ?? plugin.Info.Name, true, stored is not null, needsSignIn, changesAddress, addresses));
         }
 
         return new(file.Options, connections, oldSecrets, plugins);
@@ -332,7 +334,8 @@ public sealed class SettingsTransfer
         AppSettings Options, IReadOnlyList<ConnectionSettings> Connections, IReadOnlyList<string> OldSecrets, IReadOnlyList<ImportedPlugin> Plugins);
 
     /// <summary>
-    /// 匯入檔的一組連線，識別碼檢查過格式，名稱和顯示名稱整理過。值和選項還沒有照插件的欄位挑過。
+    /// 匯入檔的一組連線，識別碼檢查過格式，名稱整理過。值和選項還沒有照插件的欄位挑過。
+    /// 顯示名稱是檔案裡的原文，要跟插件自己的名稱比，所以等找到插件再用 <see cref="PluginEntry.StoredName"/> 整理。
     /// <see cref="HasDisplayName"/> 是 false 代表檔案裡沒有這一項。
     /// </summary>
     private sealed record FileConnection(
@@ -409,7 +412,7 @@ public sealed class SettingsTransfer
 
             var name = item.TryGetProperty("name", out var nameValue) ? DisplayText.Clean(Text(nameValue), MaxNameLength) : "";
             var hasDisplayName = item.TryGetProperty("displayName", out var displayValue);
-            var displayName = hasDisplayName && displayValue.ValueKind != JsonValueKind.Null ? PluginManager.StoredName(Text(displayValue)) : null;
+            var displayName = hasDisplayName && displayValue.ValueKind != JsonValueKind.Null ? Text(displayValue) : null;
 
             var values = new Dictionary<string, string>();
             if (item.TryGetProperty("values", out var valuesObject))

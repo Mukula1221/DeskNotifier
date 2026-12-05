@@ -50,7 +50,7 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
     private readonly Dictionary<PluginEntry, PluginLook> _looks = new(ReferenceEqualityComparer.Instance);
 
     private IReadOnlyList<UnseenItem> _shown = [];
-    private IReadOnlyList<PluginEntry> _knownPlugins = [];
+    private IReadOnlyList<(PluginEntry Entry, string Name)> _knownPlugins = [];
     private PaletteColors _palette = DeskKit.UI.Look.Palette.Get(dark: false, DeskKit.Core.Look.AccentColor.Teal);
     private PluginLook? _unknownPlugin;
     private bool _groupBySource;
@@ -168,13 +168,16 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
     private static string NameOf(string connectionId, Dictionary<string, PluginEntry> plugins) =>
         plugins.TryGetValue(connectionId, out var plugin) ? plugin.DisplayName : connectionId;
 
+    // PluginEntry 沒有覆寫 Equals，比的是同一個物件
+    private static List<(PluginEntry Entry, string Name)> Known(IReadOnlyList<PluginEntry> plugins) => [.. plugins.Select(p => (p, p.DisplayName))];
+
     private void Refresh()
     {
         if (_isDisposed) return;
 
         var now = _time.GetLocalNow();
         var plugins = _plugins.Plugins;
-        _knownPlugins = plugins;
+        _knownPlugins = Known(plugins);
         var byConnection = new Dictionary<string, PluginEntry>();
         foreach (var plugin in plugins) byConnection.TryAdd(plugin.ConnectionId, plugin);
 
@@ -231,8 +234,8 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
 
     private void OnPluginsChanged() => Dispatcher.UIThread.Post(() =>
     {
-        // 插件的狀態常常變，只有換了一批插件時，名稱和圖示才會變
-        if (!_isDisposed && !_plugins.Plugins.SequenceEqual(_knownPlugins, ReferenceEqualityComparer.Instance)) Refresh();
+        // 插件的狀態常常變，不用每次都重排。換了一批插件或改了顯示名稱時，分段的標題和圖示才會變
+        if (!_isDisposed && !Known(_plugins.Plugins).SequenceEqual(_knownPlugins)) Refresh();
     });
 
     private void OnSettingsChanged() => Dispatcher.UIThread.Post(() =>

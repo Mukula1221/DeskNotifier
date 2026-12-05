@@ -247,12 +247,13 @@ public sealed class PluginManager : IAsyncDisposable
     /// <summary>
     /// 檢查並存好一組連線的設定。先存密碼，再存設定，最後刪掉舊伺服器或舊帳號的密碼。
     /// 正在執行的會用新的設定重新開始。換了伺服器或帳號的話，從現在開始算：忘掉 checkpoint 和收過的通知。
+    /// 欄位都沒改、也沒輸入密碼，只改了 <paramref name="displayName"/> 的話，只存名稱：不檢查欄位，也不重新開始。
     /// </summary>
     /// <param name="connectionId">哪一組連線。</param>
     /// <param name="values">畫面上的值，不含密碼。沒有給的欄位用預設值，插件沒有的欄位不存。</param>
     /// <param name="secrets">使用者這次有輸入的密碼。沒有輸入的沿用存過的，看不到的欄位不存。</param>
     /// <param name="displayName">
-    /// 使用者取的名稱，整理過再存，最長 50 字。null 代表不改。空字串、只有空白或整理完是空的，代表恢復成插件自己的名稱。
+    /// 使用者取的名稱，整理過再存，最長 50 字。null 代表不改。空字串、只有空白、整理完是空的，或跟插件自己的名稱一樣，都代表恢復成插件自己的名稱。
     /// </param>
     /// <returns>
     /// 空的清單代表存好了。有問題的話照欄位列出，什麼都沒有變。
@@ -507,14 +508,12 @@ public sealed class PluginManager : IAsyncDisposable
     private static List<PluginEntry> Sorted(IEnumerable<PluginEntry> entries) =>
         [.. entries.OrderBy(e => e.DisplayName, StringComparer.CurrentCulture).ThenBy(e => e.ConnectionId, StringComparer.Ordinal)];
 
-    /// <summary>存進設定檔的顯示名稱：整理過，最長 50 字。整理完是空的就是 null，代表用插件自己的名稱。</summary>
-    /// <remarks>存 null 不存插件的名稱，插件新版本改了名稱，畫面才會跟著變。</remarks>
-    internal static string? StoredName(string displayName) =>
-        DisplayText.Clean(displayName, PluginEntry.MaxDisplayNameLength) is { Length: > 0 } cleaned ? cleaned : null;
-
     // 補上預設值，拿掉密碼和插件沒有的欄位
     private static Dictionary<string, string> Complete(IReadOnlyList<SettingField> fields, IReadOnlyDictionary<string, string> values) =>
         fields.Where(f => f.Kind != FieldKind.Secret).ToDictionary(f => f.Key, f => values.GetValueOrDefault(f.Key) ?? f.Default);
+
+    private static bool SameValues(IReadOnlyDictionary<string, string> values, IReadOnlyDictionary<string, string> other) =>
+        values.Count == other.Count && values.All(v => other.TryGetValue(v.Key, out var value) && value == v.Value);
 
     // 看不到的密碼欄位不算，使用者在畫面上也看不到
     private static Dictionary<string, string> Typed(
@@ -578,6 +577,12 @@ public sealed class PluginManager : IAsyncDisposable
         var fields = entry.PluginFields;
         var newValues = Complete(fields, values);
         var typed = Typed(fields, newValues, secrets);
+        var replacesAnotherPlugin = _settings.Current.Connections.Any(c => c.ConnectionId == entry.ConnectionId && c.PluginId != entry.Info.Id);
+
+        // 插件還沒設定好也能改名稱。正在執行的不用為了改名稱斷線重連，下一則通知就會用新的名稱
+        if (displayName is not null && typed.Count == 0 && !replacesAnotherPlugin && SameValues(newValues, entry.Values))
+            return SaveNameLocked(entry, displayName);
+
         var problems = FormRules.Check(fields, newValues, key => typed.ContainsKey(key) || entry.HasSecret(key, newValues));
         if (problems.Count > 0) return problems;
 
@@ -588,7 +593,6 @@ public sealed class PluginManager : IAsyncDisposable
         if (WriteSecrets(entry, typed, names!) is { } secretProblem) return [secretProblem];
 
         var oldValues = entry.Values;
-        var replacesAnotherPlugin = _settings.Current.Connections.Any(c => c.ConnectionId == entry.ConnectionId && c.PluginId != entry.Info.Id);
         var isAnotherAccount = replacesAnotherPlugin || entry.Binding(oldValues) != entry.Binding(newValues);
 
         // 要等舊的執行真的停下來，checkpoint 和收過的通知才不會又被它寫回去
@@ -612,7 +616,7 @@ public sealed class PluginManager : IAsyncDisposable
         {
             Values = newValues,
             KnownChoices = KnownChoices(entry, newValues),
-            DisplayName = displayName is null ? connection.DisplayName : StoredName(displayName),
+            DisplayName = displayName is null ? connection.DisplayName : entry.StoredName(displayName),
         };
         try
         {
@@ -632,6 +636,24 @@ public sealed class PluginManager : IAsyncDisposable
         // 要等設定存好才能刪，不然存不成功的時候，舊的設定會少了密碼
         DeleteOldSecrets(entry, oldValues, newValues);
         StartAgain(entry);
+        return [];
+    }
+
+    private IReadOnlyList<FieldProblem> SaveNameLocked(PluginEntry entry, string displayName)
+    {
+        var updated = (entry.Connection ?? NewConnection(entry)) with { DisplayName = entry.StoredName(displayName) };
+        try
+        {
+            _settings.Update(s => s with { Connections = Replace(s.Connections, updated) });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _log.Write(LogSource, ex);
+            return [SaveProblem(SettingsMessages.NotSaved)];
+        }
+
+        entry.Apply(updated);
+        SortAgain();
         return [];
     }
 

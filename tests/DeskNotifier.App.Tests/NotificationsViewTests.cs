@@ -113,6 +113,25 @@ public sealed class NotificationsViewTests : IDisposable
         await HeadlessApp.Until(() => Groups(window).SequenceEqual(["今天", "昨天"]), "改回依時間之後沒有馬上重排");
     });
 
+    // 名稱只在後面加字，哪個語系排起來順序都不變，插件清單還是同一份
+    [Fact]
+    public Task SourceTitle_FollowsTheDisplayName_EvenWhenTheOrderStaysTheSame() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open(TwoPlugins());
+        var window = desk.Window;
+        desk.Services.Settings.Update(s => s with { GroupBySource = true });
+        Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(2));
+        Publish(desk, Mail, "2", "同事 B", "明天會議改到下午三點", TimeSpan.FromMinutes(15));
+        await HeadlessApp.Until(() => Groups(window).SequenceEqual(["示範插件", "信箱"]), "沒有依來源分段");
+        var before = desk.Services.Plugins.Plugins;
+
+        var demo = before.Single(p => p.ConnectionId == "demo");
+        Assert.Empty(await desk.Services.Plugins.SaveAsync("demo", demo.Values, new Dictionary<string, string>(), "示範插件二"));
+
+        Assert.Same(before, desk.Services.Plugins.Plugins);
+        await HeadlessApp.Until(() => Groups(window).SequenceEqual(["示範插件二", "信箱"]), "改了顯示名稱，分段的標題沒有跟著變");
+    });
+
     [Fact]
     public Task NewNotification_AppearsWithoutReopening() => HeadlessApp.RunAsync(async () =>
     {

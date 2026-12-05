@@ -66,8 +66,13 @@ public sealed class PluginsViewTests : IDisposable
         await using var desk = await OpenAsync(DemoAndMail());
         var page = ShowPage(desk.Window);
 
-        // 一打開就是第一個插件
-        Assert.Equal(["示範插件", "信箱"], PluginNames(page));
+        // 一打開就是第一個插件。哪一個排第一看語系，所以接著用名稱點
+        Assert.Equal(["信箱", "示範插件"], PluginNames(page).Order(StringComparer.Ordinal));
+        Assert.True(PluginButtons(page).First().IsChecked);
+        Assert.Contains(PluginNames(page)[0], Headings(page));
+
+        Click(desk.Window, PluginButton(page, "示範插件"));
+
         Assert.True(PluginButton(page, "示範插件").IsChecked);
         Assert.Contains("示範插件", Headings(page));
         Assert.Contains("送假的通知，用來試用 Desk Notifier。不會連到任何主機。", Texts(page));
@@ -261,6 +266,7 @@ public sealed class PluginsViewTests : IDisposable
         await using var desk = await OpenAsync(DemoAndMail());
         var window = desk.Window;
         var page = ShowPage(window);
+        Click(window, PluginButton(page, "示範插件"));
         Type(window, Input<TextBox>(page, "帳號（必填）"), "tester");
         Type(window, Input<TextBox>(page, "密碼（必填）"), FakePassword);
         var typed = window.ViewModel.Plugins.Detail!.Form;
@@ -1031,6 +1037,7 @@ public sealed class PluginsViewTests : IDisposable
         await using var desk = await OpenAsync(DemoAndMail());
         var window = desk.Window;
         var page = ShowPage(window);
+        Click(window, PluginButton(page, "示範插件"));
         Assert.False(ButtonWith(page, "儲存").IsEffectivelyEnabled);
 
         Replace(window, Input<TextBox>(page, "顯示名稱"), "我的示範");
@@ -1050,6 +1057,24 @@ public sealed class PluginsViewTests : IDisposable
         Assert.Equal("示範插件", Input<TextBox>(page, "顯示名稱").Text);
         Assert.Contains("示範插件", PluginNames(page));
         Assert.Empty(desk.Services.Settings.Current.Connections);
+    });
+
+    // 示範插件還沒設定，必填的密碼是空的，只改名稱也要存得進去
+    [Fact]
+    public Task Rename_BeforeTheFormIsFilledIn_SavesTheName() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync();
+        var window = desk.Window;
+        var page = ShowPage(window);
+
+        Replace(window, Input<TextBox>(page, "顯示名稱"), "公司的聊天室");
+        Click(window, ButtonWith(page, "儲存"));
+
+        await HeadlessApp.Until(() => PluginNames(page).SequenceEqual(["公司的聊天室"]), "左欄沒有換成新名稱");
+        Assert.Contains("已儲存", Texts(page));
+        Assert.Contains("公司的聊天室", Headings(page));
+        var stored = desk.Services.Settings.Current.Connections.Single();
+        Assert.Equal(("公司的聊天室", false), (stored.DisplayName, stored.IsEnabled));
     });
 
     // 會安裝插件的測試用自己的 plugins 資料夾。共用的那一份別的測試也在用，啟動時會刪掉沒記錄的資料夾
