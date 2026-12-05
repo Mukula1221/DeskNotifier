@@ -30,6 +30,8 @@ public sealed record PluginStatus(string Text, bool IsOk, bool NeedsAttention);
 /// </summary>
 public sealed partial class MainViewModel : ObservableObject, IDisposable
 {
+    private const string WelcomeTray = "關掉視窗後，程式會在右下角的工作列繼續執行。圖示可能收在「^」裡面，把它拖到工作列上就會一直看得到。";
+
     private readonly AppServices _services;
     private Page _currentPage;
     private IReadOnlyList<PluginStatus> _statuses;
@@ -123,6 +125,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         get => _appearance;
         private set => SetProperty(ref _appearance, value);
     }
+
+    /// <summary>第一次執行的說明。開機啟動沒有登記成功的話，不說會自動啟動。</summary>
+    public string WelcomeText => _services.StartupFailed
+        ? WelcomeTray
+        : WelcomeTray + "開機時會自動啟動，不要的話到「設定」關掉。";
 
     /// <summary>第一次執行，要說明常駐圖示在哪裡。</summary>
     public bool ShowsWelcome

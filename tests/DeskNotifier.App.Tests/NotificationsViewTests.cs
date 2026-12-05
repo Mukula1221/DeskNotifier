@@ -22,6 +22,7 @@ namespace DeskNotifier.App.Tests;
 public sealed class NotificationsViewTests : IDisposable
 {
     private const string Welcome = "圖示可能收在「^」裡面";
+    private const string StartsWithWindows = "開機時會自動啟動";
 
     private static readonly PluginInfo Demo = new(
         "demo", "示範插件", "測試用", new Version(0, 1, 0), new Version(0, 1, 0), "M4 4h16v12H7l-3 4z", "#7E57C2");
@@ -323,6 +324,24 @@ public sealed class NotificationsViewTests : IDisposable
     });
 
     [Fact]
+    public Task FirstStart_SaysItStartsWithWindows() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open();
+
+        Assert.Contains(Texts(desk.Window.FindControl<Control>("Welcome")!), t => t.Contains(StartsWithWindows));
+    });
+
+    [Fact]
+    public Task FirstStart_ThatCouldNotStartWithWindows_DoesNotPromiseIt() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open(startup: new FakeStartup { Failure = new InvalidOperationException("路徑太長") });
+
+        var welcome = Texts(desk.Window.FindControl<Control>("Welcome")!);
+        Assert.Contains(welcome, t => t.Contains(Welcome));
+        Assert.DoesNotContain(welcome, t => t.Contains(StartsWithWindows));
+    });
+
+    [Fact]
     public Task BrokenFiles_AreExplained() => HeadlessApp.RunAsync(async () =>
     {
         Directory.CreateDirectory(Data);
@@ -517,9 +536,9 @@ public sealed class NotificationsViewTests : IDisposable
             id, title, body, _time.GetUtcNow() - ago, new Uri($"https://{plugin.Id}.example.com/messages/{id}"), new NotificationKind("則", "私訊"), IsCatchUp: false));
 
     /// <summary>啟動主程式的零件，打開主視窗。和重新啟動一樣，每次都從資料夾讀設定和通知清單。</summary>
-    private Desk Open(PluginFolder? plugins = null, bool seenWelcome = false)
+    private Desk Open(PluginFolder? plugins = null, bool seenWelcome = false, FakeStartup? startup = null)
     {
-        var platform = new PlatformServices(_secrets, _toasts, new FakeStartup(), new FakeWakeMonitor()) { OpenBrowser = _opened.Enqueue };
+        var platform = new PlatformServices(_secrets, _toasts, startup ?? new FakeStartup(), new FakeWakeMonitor()) { OpenBrowser = _opened.Enqueue };
         var services = new AppServices(new AppFolders(Data, plugins?.Path ?? PluginFolder.WithDemoPlugin), platform, _time);
         services.Start();
         if (seenWelcome) services.Settings.Update(s => s with { HasSeenWelcome = true });

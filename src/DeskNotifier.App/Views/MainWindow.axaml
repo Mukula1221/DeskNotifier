@@ -110,7 +110,7 @@
         <Border x:Name="Welcome" Classes="notice" IsVisible="{Binding ShowsWelcome}">
           <DockPanel>
             <Button DockPanel.Dock="Right" Classes="flat" Content="知道了" Command="{Binding DismissWelcomeCommand}" />
-            <TextBlock Text="關掉視窗後，程式會在右下角的工作列繼續執行。圖示可能收在「^」裡面，把它拖到工作列上就會一直看得到。開機時會自動啟動，不要的話到「設定」關掉。" />
+            <TextBlock Text="{Binding WelcomeText}" />
           </DockPanel>
         </Border>
 

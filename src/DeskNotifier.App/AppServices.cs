@@ -182,8 +182,10 @@ public sealed class AppServices : IAsyncDisposable
     /// <summary>開機啟動。使用者可以在程式外面改，要顯示時每次重新讀。</summary>
     public IStartupRegistration Startup => _platform.Startup;
 
-    /// <summary><see cref="Start"/> 打開或更新開機啟動時失敗了，原因記在 log。</summary>
-    public bool StartupFailed { get; private set; }
+    /// <summary>
+    /// <see cref="Start"/> 打開或更新開機啟動時失敗了，原因記在 log。使用者之後在「設定」畫面自己設定成功，就變回 false。
+    /// </summary>
+    public bool StartupFailed { get; internal set; }
 
     /// <summary>啟動時通知清單壞掉了，或金鑰不見了。舊檔已經改名留著，清單是空的。設定檔壞掉的話看 <see cref="Settings"/> 的 <c>WasBroken</c>。</summary>
     public bool NotificationsWereBroken => _store.WasBroken;

@@ -223,6 +223,9 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         _startsWithSystem = isEnabled;
         StartWithSystem.Refresh();
 
+        // 啟動時登記失敗，系統裡當然沒有。那不是使用者關掉的，設定要留著
+        if (_services.StartupFailed && !isEnabled) return;
+
         // 匯出檔要帶真的狀態，匯入時也要拿真的狀態來比，才不會把使用者在工作管理員關掉的又打開
         if (_services.Settings.Current.StartWithSystem != isEnabled) Save(s => s with { StartWithSystem = isEnabled });
     }
@@ -365,6 +368,7 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         }
 
         // ReadStartup 會把真的狀態寫回設定，匯出時帶著這個值
+        _services.StartupFailed = false;
         ReadStartup();
         if (Message == StartupNotSet) Message = null;
     }

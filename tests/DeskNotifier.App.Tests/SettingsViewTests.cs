@@ -252,6 +252,39 @@ public sealed class SettingsViewTests : IDisposable
         Assert.Contains(StartupFailed, Texts(page));
     });
 
+    // 例如開機啟動的指令太長。使用者沒有說不要，設定檔要留著「要開機啟動」，說明也要一直在
+    [Fact]
+    public Task StartWithSystem_ThatFailedAtFirstStart_KeepsTheSetting() => HeadlessApp.RunAsync(async () =>
+    {
+        var startup = new FakeStartup { Failure = new InvalidOperationException("路徑太長") };
+        await using var desk = await OpenAsync(startup: startup);
+        var window = desk.Window;
+        var page = ShowPage(window);
+
+        Assert.True(desk.Services.Settings.Current.StartWithSystem);
+
+        // 換頁回來、視窗收起來再打開，都會重新讀開機啟動
+        Click(window, window.FindControl<RadioButton>("NotificationsPage")!);
+        page = ShowPage(window);
+        window.Hide();
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.True(desk.Services.Settings.Current.StartWithSystem);
+        Assert.Contains(StartupFailed, Texts(page));
+        Assert.False(Option(page, StartWithSystem).IsChecked);
+
+        // 自己打勾成功之後就是平常的樣子，取消勾選要存成不要
+        startup.Failure = null;
+        Click(window, Option(page, StartWithSystem));
+        Assert.True(startup.IsEnabled);
+        Assert.DoesNotContain(StartupFailed, Texts(page));
+
+        Click(window, Option(page, StartWithSystem));
+        Assert.False(startup.IsEnabled);
+        Assert.False(desk.Services.Settings.Current.StartWithSystem);
+    });
+
     [Fact]
     public Task DisconnectAlert_IsSaved() => HeadlessApp.RunAsync(async () =>
     {
