@@ -1,3 +1,5 @@
+using System.IO.Compression;
+using System.Text;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -10,6 +12,7 @@ using DeskKit.Core.Secrets;
 using DeskKit.Forms;
 using DeskNotifier.App.Views;
 using DeskNotifier.Core.Plugins;
+using DeskNotifier.Core.Plugins.Packages;
 using DeskNotifier.Core.Tests;
 using DeskNotifier.PluginSdk;
 using Microsoft.Extensions.Time.Testing;
@@ -20,6 +23,9 @@ public sealed class PluginsViewTests : IDisposable
 {
     private const string SavedPassword = "已儲存，要換才需要輸入";
     private const string AskToDiscard = "設定還沒儲存，要放棄修改嗎？";
+    private const string InstallText = "從檔案安裝…";
+    private const string NotAPlugin = "這不是 Desk Notifier 的插件檔";
+    private const string Warning = "這個插件沒有簽章，沒辦法確認是誰做的。插件讀得到你在 Desk Notifier 存的密碼，只安裝你信得過的人給的檔案。";
 
     // 測試用的假密碼，不是任何真的帳號
     private const string FakePassword = "not-a-real-password";
@@ -35,6 +41,8 @@ public sealed class PluginsViewTests : IDisposable
     private readonly MemorySecretStore _secrets = new();
 
     private string Data => Path.Combine(_root.FullName, "data");
+
+    private string Installs => Path.Combine(Data, "plugin-installs");
 
     public void Dispose()
     {
@@ -588,6 +596,241 @@ public sealed class PluginsViewTests : IDisposable
         }
     });
 
+    [Fact]
+    public Task InstallButton_IsShown_EvenWithoutPlugins() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync(new PluginFolder());
+        var page = ShowPage(desk.Window);
+        page.UpdateLayout();
+
+        var heading = Assert.Single(page.GetVisualDescendants().OfType<TextBlock>(), t => t.IsEffectivelyVisible && t.Text == "還沒有插件");
+        var install = ButtonWith(page, InstallText);
+        Assert.True(install.IsEffectivelyEnabled);
+        Assert.True(Area(install, page).Top >= Area(heading, page).Bottom, "「從檔案安裝…」不在「還沒有插件」下面");
+    });
+
+    [Fact]
+    public Task Install_AsksFirst_WithTheWarning() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync(new PluginFolder());
+        var window = desk.Window;
+        var page = ShowPage(window);
+        desk.Files.ToReadBytes = PluginFile("0.1.0");
+
+        Click(window, ButtonWith(page, InstallText));
+        var dialog = await DialogAsync(window);
+
+        var shown = Texts(dialog);
+        Assert.Contains("要安裝「示範插件」嗎？", shown);
+        Assert.Contains("版本 0.1.0", shown);
+        Assert.Contains(Warning, shown);
+        Assert.True(HasButton(dialog, "安裝"));
+        Assert.True(HasButton(dialog, "取消"));
+
+        // 問的時候整頁擋住，按「安裝」之前什麼都沒寫
+        Assert.True(window.ViewModel.Plugins.IsBlocked);
+        Assert.False(ButtonWith(page, InstallText).IsEffectivelyEnabled);
+        Assert.False(Directory.Exists(Installs));
+
+        Click(dialog, ButtonWith(dialog, "取消"));
+        await HeadlessApp.Until(() => window.OwnedWindows.Count == 0 && !window.ViewModel.Plugins.IsBlocked, "按了取消，確認視窗沒有關掉");
+    });
+
+    [Fact]
+    public Task Install_ThenConfirm_ShowsItIsWaitingForARestart() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync(new PluginFolder());
+        var window = desk.Window;
+        var page = ShowPage(window);
+        Assert.False(PendingBar(page).IsEffectivelyVisible);
+
+        await InstallAsync(desk, page, "0.1.0");
+
+        Assert.Contains("重新啟動後才會裝好：示範插件 0.1.0", Texts(PendingBar(page)));
+        Assert.True(ButtonWith(PendingBar(page), "重新啟動").IsEffectivelyEnabled);
+        Assert.Equal(["DemoPlugin"], desk.Services.Installer.Pending.Select(p => p.FolderName));
+        Assert.True(File.Exists(Path.Combine(Installs, "DemoPlugin", "DemoPlugin.dll")));
+
+        // 重新啟動之前還沒有裝好
+        Assert.Empty(PluginNames(page));
+        Assert.Contains("還沒有插件", Texts(page));
+        Assert.False(window.ViewModel.Plugins.IsBlocked);
+        Assert.True(ButtonWith(page, InstallText).IsEffectivelyEnabled);
+    });
+
+    [Fact]
+    public Task Install_ThenCancel_ChangesNothing() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync(new PluginFolder());
+        var window = desk.Window;
+        var page = ShowPage(window);
+        desk.Files.ToReadBytes = PluginFile("0.1.0");
+
+        Click(window, ButtonWith(page, InstallText));
+        var dialog = await DialogAsync(window);
+        Click(dialog, ButtonWith(dialog, "取消"));
+        await HeadlessApp.Until(() => window.OwnedWindows.Count == 0 && !window.ViewModel.Plugins.IsBlocked, "按了取消，確認視窗沒有關掉");
+
+        // 用 X 關掉也是取消
+        Click(window, ButtonWith(page, InstallText));
+        dialog = await DialogAsync(window);
+        dialog.Close();
+        await HeadlessApp.Until(() => window.OwnedWindows.Count == 0 && !window.ViewModel.Plugins.IsBlocked, "確認視窗沒有關掉");
+
+        Assert.False(Directory.Exists(Installs) && Directory.EnumerateFileSystemEntries(Installs).Any(), "取消了，plugin-installs 還是有東西");
+        Assert.Empty(desk.Services.Installer.Pending);
+        Assert.False(PendingBar(page).IsEffectivelyVisible);
+        Assert.Empty(ProblemTexts(page));
+    });
+
+    [Fact]
+    public Task InstallingANewerVersion_SaysWhatItReplaces() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync();
+        var window = desk.Window;
+        var page = ShowPage(window);
+        desk.Files.ToReadBytes = PluginFile("0.2.0");
+
+        Click(window, ButtonWith(page, InstallText));
+        var dialog = await DialogAsync(window);
+
+        var shown = Texts(dialog);
+        Assert.Contains("要把「示範插件」換成 0.2.0 嗎？", shown);
+        Assert.Contains("目前是 0.1.0", shown);
+        Assert.Contains(Warning, shown);
+
+        Click(dialog, ButtonWith(dialog, "安裝"));
+        await HeadlessApp.Until(() => Texts(PendingBar(page)).Contains("重新啟動後才會裝好：示範插件 0.2.0"), "換版本之後沒有說要重新啟動");
+
+        // 舊版照常用到重新啟動
+        Assert.Equal(["示範插件"], PluginNames(page));
+        Assert.Equal(new Version(0, 1, 0), DemoOf(desk).Info.Version);
+    });
+
+    [Fact]
+    public Task BadFile_IsExplained_WithoutAsking() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync();
+        var window = desk.Window;
+        var page = ShowPage(window);
+        desk.Files.ToReadBytes = Encoding.UTF8.GetBytes("改了副檔名的文字檔");
+
+        Click(window, ButtonWith(page, InstallText));
+
+        await HeadlessApp.Until(() => ProblemTexts(page).Contains(NotAPlugin), "不是插件檔，沒有在按鈕下面說原因");
+        Assert.Empty(window.OwnedWindows);
+        Assert.False(window.ViewModel.Plugins.IsBlocked);
+        Assert.False(Directory.Exists(Installs));
+
+        // 再選一次對的檔案，舊的原因就拿掉
+        desk.Files.ToReadBytes = PluginFile("0.2.0");
+        Click(window, ButtonWith(page, InstallText));
+        var dialog = await DialogAsync(window);
+        Assert.Empty(ProblemTexts(page));
+        Click(dialog, ButtonWith(dialog, "取消"));
+        await HeadlessApp.Until(() => window.OwnedWindows.Count == 0, "按了取消，確認視窗沒有關掉");
+    });
+
+    [Fact]
+    public Task FileThatIsTooLarge_IsExplained() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync();
+        var window = desk.Window;
+        var page = ShowPage(window);
+        desk.Files.ReadFailure = new InvalidDataException("檔案太大，最多只能 100 MB。");
+
+        Click(window, ButtonWith(page, InstallText));
+
+        await HeadlessApp.Until(() => ProblemTexts(page).Contains("檔案太大，最多只能 100 MB。"), "太大的檔案沒有說原因");
+        Assert.Empty(window.OwnedWindows);
+        Assert.False(window.ViewModel.Plugins.IsBlocked);
+    });
+
+    [Fact]
+    public Task Restart_WithUnsavedChanges_AsksBeforeDiscarding() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync();
+        var window = desk.Window;
+        var page = ShowPage(window);
+        var restarts = 0;
+        desk.Services.RestartRequested += () => restarts++;
+        await InstallAsync(desk, page, "0.2.0");
+        Type(window, Input<TextBox>(page, "帳號（必填）"), "tester");
+
+        Click(window, ButtonWith(PendingBar(page), "重新啟動"));
+
+        Assert.True(Prompt(page).IsEffectivelyVisible);
+        Assert.Contains(AskToDiscard, Texts(Prompt(page)));
+        Assert.Equal(0, restarts);
+
+        Click(window, ButtonWith(Prompt(page), "繼續編輯"));
+
+        Assert.False(Prompt(page).IsEffectivelyVisible);
+        Assert.Equal(0, restarts);
+        Assert.Equal("tester", Input<TextBox>(page, "帳號（必填）").Text);
+
+        Click(window, ButtonWith(PendingBar(page), "重新啟動"));
+        Click(window, ButtonWith(Prompt(page), "放棄修改"));
+
+        Assert.Equal(1, restarts);
+        Assert.False(Prompt(page).IsEffectivelyVisible);
+    });
+
+    [Fact]
+    public Task Restart_RequestsARestart() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync();
+        var window = desk.Window;
+        var page = ShowPage(window);
+        var restarts = 0;
+        desk.Services.RestartRequested += () => restarts++;
+        await InstallAsync(desk, page, "0.2.0");
+
+        Click(window, ButtonWith(PendingBar(page), "重新啟動"));
+
+        Assert.Equal(1, restarts);
+        Assert.False(Prompt(page).IsEffectivelyVisible);
+    });
+
+    [Fact]
+    public Task Keyboard_CanInstall() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync(new PluginFolder());
+        var window = desk.Window;
+        var page = ShowPage(window);
+        desk.Files.ToReadBytes = PluginFile("0.1.0");
+
+        TabTo(window, ButtonWith(page, InstallText));
+        Press(window, PhysicalKey.Enter);
+        var dialog = await DialogAsync(window);
+
+        // 按下去視窗就關了，放開的按鍵送不進去
+        dialog.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        Dispatcher.UIThread.RunJobs();
+
+        await HeadlessApp.Until(() => Texts(PendingBar(page)).Contains("重新啟動後才會裝好：示範插件 0.1.0"), "用鍵盤按「安裝」沒有排進去");
+        Assert.Empty(window.OwnedWindows);
+
+        // 按鈕擋住時焦點會不見，用鍵盤的人要回到原本的按鈕
+        await HeadlessApp.Until(() => Focused(window) == ButtonWith(page, InstallText), "裝好之後焦點不見了");
+    });
+
+    [Fact]
+    public Task PendingInstalls_AreShown_AfterReopening() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync(before: services =>
+        {
+            services.Installer.Stage(PluginPackage.Read(PluginFile("0.2.0"), PluginManager.HostVersion));
+            return Task.CompletedTask;
+        });
+
+        // 排隊是打開視窗之前的事，沒有事件可以等，一打開就要讀到
+        var page = ShowPage(desk.Window);
+        page.UpdateLayout();
+        Assert.True(PendingBar(page).IsEffectivelyVisible);
+        Assert.Contains("重新啟動後才會裝好：示範插件 0.2.0", Texts(PendingBar(page)));
+    });
+
     private static PluginEntry DemoOf(Desk desk) => desk.Services.Plugins.Plugins.Single(p => p.ConnectionId == "demo");
 
     private static PluginsView ShowPage(MainWindow window)
@@ -618,6 +861,46 @@ public sealed class PluginsViewTests : IDisposable
     private static string StatusOf(PluginsView page, string name) => Texts(PluginButton(page, name))[1];
 
     private static Control Prompt(PluginsView page) => page.FindControl<Control>("DiscardPrompt")!;
+
+    private static Control PendingBar(PluginsView page) => page.FindControl<Control>("PendingInstalls")!;
+
+    private static List<string> ProblemTexts(Visual root) =>
+        [.. root.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible && t.Classes.Contains("problem") && t.Text is { Length: > 0 }).Select(t => t.Text!)];
+
+    private static async Task<InstallDialog> DialogAsync(MainWindow window)
+    {
+        await HeadlessApp.Until(() => window.OwnedWindows.Count == 1, "沒有打開安裝的確認視窗");
+        var dialog = Assert.IsType<InstallDialog>(window.OwnedWindows[0]);
+        dialog.UpdateLayout();
+        return dialog;
+    }
+
+    // 選插件檔、按「安裝」，等到說要重新啟動
+    private static async Task InstallAsync(Desk desk, PluginsView page, string version)
+    {
+        desk.Files.ToReadBytes = PluginFile(version);
+        Click(desk.Window, ButtonWith(page, InstallText));
+        var dialog = await DialogAsync(desk.Window);
+        Click(dialog, ButtonWith(dialog, "安裝"));
+        await HeadlessApp.Until(
+            () => desk.Window.OwnedWindows.Count == 0 && !desk.Window.ViewModel.Plugins.IsBlocked && PendingBar(page).IsEffectivelyVisible,
+            "按了安裝沒有排進去");
+    }
+
+    /// <summary>示範插件的插件檔，和維護者打包出來的一樣，說明檔寫 <paramref name="version"/>。</summary>
+    private static byte[] PluginFile(string version)
+    {
+        var manifest = new PluginManifest("DemoPlugin", "demo", "示範插件", Version.Parse(version), new Version(0, 1, 0));
+        using var stream = new MemoryStream();
+        using (var zip = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            using (var entry = zip.CreateEntry(PluginManifest.FileName).Open()) entry.Write(Encoding.UTF8.GetBytes(manifest.ToJson()));
+            foreach (var file in Directory.GetFiles(Path.Combine(PluginFolder.WithDemoPlugin, "DemoPlugin")))
+                zip.CreateEntryFromFile(file, Path.GetFileName(file));
+        }
+
+        return stream.ToArray();
+    }
 
     // 用螢幕報讀程式會讀到的名稱找，所以找得到就代表名稱是對的
     private static IEnumerable<Control> Inputs(Visual root) =>
@@ -732,12 +1015,13 @@ public sealed class PluginsViewTests : IDisposable
         if (seenWelcome) services.Settings.Update(s => s with { HasSeenWelcome = true });
         if (before is not null) await before(services);
 
-        var window = new MainWindow(services, _time);
+        var files = new FakeFilePicker();
+        var window = new MainWindow(services, _time, pluginFiles: files);
         window.Show();
-        return new Desk(services, window);
+        return new Desk(services, window, files);
     }
 
-    private sealed record Desk(AppServices Services, MainWindow Window) : IAsyncDisposable
+    private sealed record Desk(AppServices Services, MainWindow Window, FakeFilePicker Files) : IAsyncDisposable
     {
         public async ValueTask DisposeAsync()
         {

@@ -27,6 +27,23 @@ internal sealed partial class PluginsView : UserControl
         return Task.CompletedTask;
     });
 
+    private async void OnInstallClick(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not PluginsViewModel page || TopLevel.GetTopLevel(this) is not Window owner) return;
+
+        var method = MethodOf(sender);
+        await page.InstallAsync(question => new InstallDialog(question, page.Appearance).ShowDialog<bool>(owner));
+
+        // 安裝時整頁擋住，焦點跟著不見。回到「從檔案安裝…」，用鍵盤的人才不用從頭再走一次
+        if (owner.FocusManager is { } focus && focus.GetFocusedElement() is null)
+            this.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Content as string == "從檔案安裝…" && b.IsEffectivelyVisible)?.Focus(method);
+    }
+
+    private void OnRestartAppClick(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is PluginsViewModel page) page.Restart();
+    }
+
     private void OnDiscardChangesClick(object? sender, RoutedEventArgs e)
     {
         if (DataContext is not PluginsViewModel page) return;

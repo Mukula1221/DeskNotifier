@@ -9,15 +9,22 @@ namespace DeskNotifier.App.Views;
 /// <summary>主視窗：左側是通知、插件、設定三頁和插件的狀態。關掉只是收起來，位置和大小留到程式結束。</summary>
 internal sealed partial class MainWindow : Window
 {
+    private const int MaxPluginFileBytes = 100 * 1024 * 1024;
+
     private readonly LookManager _look;
 
     /// <param name="services">主程式的零件。</param>
     /// <param name="time">「5 分鐘前」這類文字用這個時間。</param>
     /// <param name="files">匯出和匯入設定時選檔案，null 的話用作業系統選擇檔案的視窗。測試傳假的進來。</param>
-    public MainWindow(AppServices services, TimeProvider time, IFilePicker? files = null)
+    /// <param name="pluginFiles">「從檔案安裝…」選插件檔，null 的話用作業系統選擇檔案的視窗。測試傳假的進來。</param>
+    public MainWindow(AppServices services, TimeProvider time, IFilePicker? files = null, IFilePicker? pluginFiles = null)
     {
         InitializeComponent();
-        ViewModel = new MainViewModel(services, time, files ?? new FilePicker(this, "設定檔", "json"));
+        ViewModel = new MainViewModel(
+            services,
+            time,
+            files ?? new FilePicker(this, "設定檔", "json"),
+            pluginFiles ?? new FilePicker(this, "插件檔", "dnplugin", MaxPluginFileBytes));
         DataContext = ViewModel;
 
         // 一定要在 InitializeComponent 之後，不然顏色可能會不見，而且沒有錯誤訊息

@@ -2,9 +2,12 @@ using System.Collections.ObjectModel;
 using Avalonia.Media;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
+using DeskKit.Core.Look;
 using DeskKit.Core.Storage;
+using DeskKit.UI;
 using DeskNotifier.Core;
 using DeskNotifier.Core.Plugins;
+using DeskNotifier.Core.Plugins.Packages;
 
 namespace DeskNotifier.App.ViewModels;
 
@@ -72,7 +75,8 @@ public sealed class PluginItemViewModel : ObservableObject
 }
 
 /// <summary>
-/// 「插件」畫面：左欄是插件清單，右欄是選到的插件的設定。插件的狀態變了就跟著變。只能在畫面執行緒上使用。
+/// 「插件」畫面：左欄是插件清單和「從檔案安裝…」，右欄是選到的插件的設定，上方是等著重新啟動才會裝好的插件。
+/// 插件的狀態變了就跟著變。只能在畫面執行緒上使用。
 /// </summary>
 /// <remarks>
 /// 匯入設定會換掉連線的設定，不能和這一頁的存檔同時做。匯入前先等 <see cref="IsBusy"/> 變成 false，
@@ -80,36 +84,47 @@ public sealed class PluginItemViewModel : ObservableObject
 /// </remarks>
 public sealed class PluginsViewModel : ObservableObject, IDisposable
 {
+    private const string LogSource = "畫面";
+    private const string NotAPlugin = "這不是 Desk Notifier 的插件檔";
+
+    private readonly AppServices _services;
     private readonly PluginManager _plugins;
     private readonly JsonStore<AppSettings> _settings;
     private readonly FileLog _log;
+    private readonly IFilePicker _files;
 
     private IReadOnlyList<PluginEntry> _knownPlugins = [];
     private IReadOnlyList<BrokenPlugin> _knownBroken = [];
     private PluginItemViewModel? _selected;
     private object? _shown;
     private PluginItemViewModel? _pending;
+    private bool _asksBeforeRestart;
     private bool _isPageShown;
     private bool _isWindowShown;
     private bool _isBlocked;
     private AppSettings? _blockedSettings;
     private int _working;
+    private bool _isInstalling;
+    private string? _installProblem;
+    private string? _pendingInstalls;
     private bool _isDisposed;
 
-    /// <param name="plugins">插件和它們的狀態。</param>
-    /// <param name="settings">連線有沒有啟用從這裡讀。</param>
-    /// <param name="log">啟用、停用失敗時記在這裡。</param>
-    public PluginsViewModel(PluginManager plugins, JsonStore<AppSettings> settings, FileLog log)
+    /// <param name="services">插件、設定、log 和安裝插件檔都從這裡拿，重新啟動也是請它做。</param>
+    /// <param name="files">「從檔案安裝…」選插件檔。</param>
+    public PluginsViewModel(AppServices services, IFilePicker files)
     {
-        ArgumentNullException.ThrowIfNull(plugins);
-        ArgumentNullException.ThrowIfNull(settings);
-        ArgumentNullException.ThrowIfNull(log);
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(files);
 
-        _plugins = plugins;
-        _settings = settings;
-        _log = log;
-        plugins.Changed += OnPluginsChanged;
+        _services = services;
+        _plugins = services.Plugins;
+        _settings = services.Settings;
+        _log = services.Log;
+        _files = files;
+        _plugins.Changed += OnPluginsChanged;
+        services.Installer.Changed += OnInstallsChanged;
         Refresh();
+        _pendingInstalls = DescribePending();
     }
 
     /// <summary>左欄的插件，載入好的在前面。插件的狀態變了只更新文字，不會換掉項目，鍵盤的焦點才會留著。</summary>
@@ -134,8 +149,25 @@ public sealed class PluginsViewModel : ObservableObject, IDisposable
     /// <summary>選到的插件的設定，沒有載入的插件是 null。</summary>
     public PluginDetailViewModel? Detail => _shown as PluginDetailViewModel;
 
-    /// <summary>使用者改了還沒存就要換到別的插件，正在問要不要放棄修改。</summary>
-    public bool AsksToDiscard => _pending is not null;
+    /// <summary>使用者改了還沒存就要換到別的插件，或要重新啟動，正在問要不要放棄修改。</summary>
+    public bool AsksToDiscard => _pending is not null || _asksBeforeRestart;
+
+    /// <summary>現在的外觀，打開安裝的確認視窗時用。</summary>
+    public Appearance Appearance => _settings.Current.Appearance;
+
+    /// <summary>「從檔案安裝…」沒有裝的原因，例如「這不是 Desk Notifier 的插件檔」。沒有問題是 null，下一次按的時候清掉。</summary>
+    public string? InstallProblem
+    {
+        get => _installProblem;
+        private set => SetProperty(ref _installProblem, value);
+    }
+
+    /// <summary>排隊中的安裝，例如「重新啟動後才會裝好：示範插件 0.1.0」。沒有的話是 null。</summary>
+    public string? PendingInstalls
+    {
+        get => _pendingInstalls;
+        private set => SetProperty(ref _pendingInstalls, value);
+    }
 
     /// <summary>
     /// 存檔、啟用或停用正在進行，結束時變回 false 並觸發 <c>PropertyChanged</c>。匯入設定要等這個變成 false 才能開始。
@@ -197,17 +229,63 @@ public sealed class PluginsViewModel : ObservableObject, IDisposable
         _isDisposed = true;
 
         _plugins.Changed -= OnPluginsChanged;
+        _services.Installer.Changed -= OnInstallsChanged;
         Detail?.Dispose();
     }
 
-    /// <summary>「放棄修改」：換到剛才要換的插件。</summary>
+    /// <summary>「放棄修改」：換到剛才要換的插件，或重新啟動。</summary>
     public void DiscardChanges()
     {
+        if (_asksBeforeRestart)
+        {
+            SetPending(null);
+            Detail?.Discard();
+            _services.RequestRestart();
+            return;
+        }
+
         if (_pending is { } pending) Show(pending);
     }
 
-    /// <summary>「繼續編輯」：留在原本的插件。</summary>
+    /// <summary>「繼續編輯」：留在原本的插件，不重新啟動。</summary>
     public void KeepEditing() => SetPending(null);
+
+    /// <summary>
+    /// 「從檔案安裝…」：請使用者選插件檔，檢查過再用 <paramref name="confirm"/> 問，按了「安裝」才排進去，重新啟動後裝好。
+    /// 不能裝的原因放在 <see cref="InstallProblem"/>。讀檔、檢查和排隊的時候整頁擋住。
+    /// </summary>
+    /// <param name="confirm">顯示確認視窗，使用者按「安裝」時回傳 true。</param>
+    public async Task InstallAsync(Func<InstallViewModel, Task<bool>> confirm)
+    {
+        ArgumentNullException.ThrowIfNull(confirm);
+        if (_isInstalling || _isBlocked) return;
+
+        _isInstalling = true;
+        InstallProblem = null;
+        IsBlocked = true;
+        try
+        {
+            InstallProblem = await InstallFileAsync(confirm);
+        }
+        finally
+        {
+            IsBlocked = false;
+            _isInstalling = false;
+        }
+    }
+
+    /// <summary>「重新啟動」：排隊中的安裝要重新啟動才會裝好。目前的插件有還沒存的修改時，先問要不要放棄。</summary>
+    public void Restart()
+    {
+        if (_isBlocked) return;
+        if (Detail?.Form.HasChanges == true)
+        {
+            SetPending(null, asksBeforeRestart: true);
+            return;
+        }
+
+        _services.RequestRestart();
+    }
 
     /// <summary>換到 <paramref name="item"/>。目前的插件有還沒存的修改時，先問要不要放棄。</summary>
     internal void Select(PluginItemViewModel item)
@@ -250,11 +328,75 @@ public sealed class PluginsViewModel : ObservableObject, IDisposable
         ShowSelection();
     }
 
-    private void SetPending(PluginItemViewModel? item)
+    private void SetPending(PluginItemViewModel? item, bool asksBeforeRestart = false)
     {
-        if (ReferenceEquals(_pending, item)) return;
+        if (ReferenceEquals(_pending, item) && _asksBeforeRestart == asksBeforeRestart) return;
         _pending = item;
+        _asksBeforeRestart = asksBeforeRestart;
         OnPropertyChanged(nameof(AsksToDiscard));
+    }
+
+    /// <returns>沒有裝的原因，可以直接顯示。裝好、取消了都是 null。</returns>
+    private async Task<string?> InstallFileAsync(Func<InstallViewModel, Task<bool>> confirm)
+    {
+        byte[]? bytes;
+        try
+        {
+            bytes = await _files.ReadBytesAsync();
+        }
+        catch (InvalidDataException ex)
+        {
+            // 訊息是給使用者看的，例如檔案太大
+            return ex.Message;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _log.Write(LogSource, ex);
+            return "讀不到檔案，請確認檔案還在，再試一次";
+        }
+
+        if (bytes is null) return null;
+
+        InstallViewModel question;
+        try
+        {
+            var package = PluginPackage.Read(bytes, PluginManager.HostVersion);
+            question = new InstallViewModel(package, _services.Installer.Check(package, _plugins.Plugins, _plugins.Broken));
+        }
+        catch (PluginPackageException ex)
+        {
+            return ex.Message;
+        }
+
+        if (!await confirm(question)) return null;
+
+        try
+        {
+            // 插件檔最大 100 MB，解壓不能卡住畫面
+            await Task.Run(() => _services.Installer.Stage(question.Package));
+            return null;
+        }
+        catch (PluginPackageException ex)
+        {
+            return ex.Message;
+        }
+        catch (InvalidDataException ex)
+        {
+            // 壓縮的資料壞了，檢查時只讀目錄看不出來
+            _log.Write(LogSource, ex);
+            return NotAPlugin;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Stage 已經記到 log 了
+            return "插件存不進去，詳細內容在 log";
+        }
+    }
+
+    private string? DescribePending()
+    {
+        var pending = _services.Installer.Pending;
+        return pending.Count == 0 ? null : $"重新啟動後才會裝好：{string.Join('、', pending.Select(p => $"{p.Name} {p.Version}"))}";
     }
 
     private void ShowSelection()
@@ -295,4 +437,10 @@ public sealed class PluginsViewModel : ObservableObject, IDisposable
 
     // 可能在任何執行緒上觸發。用 Post 不用 Invoke，關閉時等插件停下來才不會互相等
     private void OnPluginsChanged() => Dispatcher.UIThread.Post(Refresh);
+
+    // 排隊在背景執行緒上做完，事件也在那裡觸發
+    private void OnInstallsChanged() => Dispatcher.UIThread.Post(() =>
+    {
+        if (!_isDisposed) PendingInstalls = DescribePending();
+    });
 }

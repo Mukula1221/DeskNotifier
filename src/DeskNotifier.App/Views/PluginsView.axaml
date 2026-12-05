@@ -27,107 +27,134 @@
     </Style>
   </UserControl.Styles>
 
-  <Panel>
-    <TextBlock Classes="heading" Text="還沒有插件" IsVisible="{Binding !HasPlugins}" />
+  <UserControl.Resources>
+    <!-- 有沒有插件都要看得到，兩個地方用同一份 -->
+    <DataTemplate x:Key="Install" x:DataType="vm:PluginsViewModel">
+      <StackPanel Spacing="4">
+        <Button Classes="flat" Content="從檔案安裝…" Click="OnInstallClick" />
+        <TextBlock Classes="problem" Text="{Binding InstallProblem}" TextWrapping="Wrap"
+                   IsVisible="{Binding InstallProblem, Converter={x:Static ObjectConverters.IsNotNull}}" />
+      </StackPanel>
+    </DataTemplate>
+  </UserControl.Resources>
 
-    <Grid ColumnDefinitions="180,*" ColumnSpacing="20" IsVisible="{Binding HasPlugins}" IsEnabled="{Binding !IsBlocked}">
+  <DockPanel>
+    <Border x:Name="PendingInstalls" DockPanel.Dock="Top" Classes="notice" IsEnabled="{Binding !IsBlocked}"
+            IsVisible="{Binding PendingInstalls, Converter={x:Static ObjectConverters.IsNotNull}}">
       <DockPanel>
-        <TextBlock DockPanel.Dock="Top" Classes="caption" Text="已安裝" Margin="10,4,0,8" />
-        <ScrollViewer>
-          <ItemsControl ItemsSource="{Binding Items}" Margin="0,0,0,20" ToggleButton.IsCheckedChanged="OnPluginCheckedChanged">
-            <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="vm:PluginItemViewModel">
-                <RadioButton Classes="chip plugin" GroupName="plugin" IsChecked="{Binding IsSelected}">
-                  <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
-                    <Viewbox Width="16" Height="16" VerticalAlignment="Top" Margin="0,2,0,0">
-                      <!--
-                        圖示是插件給的，超出 24x24 的部分不能畫到別的地方。
-                        Viewbox 把 24 縮成 16，線條跟著變細，所以畫粗一點，和左側三頁的圖示一樣粗
-                      -->
-                      <Canvas Width="24" Height="24" ClipToBounds="True">
-                        <Path Data="{Binding Icon}" Stroke="{Binding $parent[RadioButton].Foreground}"
-                              StrokeThickness="2.5" StrokeLineCap="Round" StrokeJoin="Round" />
-                      </Canvas>
-                    </Viewbox>
-                    <StackPanel Grid.Column="1">
-                      <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
-                      <TextBlock Classes="caption" Text="{Binding Status}" />
-                    </StackPanel>
-                  </Grid>
-                </RadioButton>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
-        </ScrollViewer>
+        <Button DockPanel.Dock="Right" Classes="flat" Content="重新啟動" Click="OnRestartAppClick" />
+        <TextBlock Text="{Binding PendingInstalls}" />
       </DockPanel>
+    </Border>
 
-      <DockPanel Grid.Column="1">
-        <Border x:Name="DiscardPrompt" DockPanel.Dock="Top" Classes="notice" IsVisible="{Binding AsksToDiscard}">
-          <DockPanel>
-            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-              <Button Classes="flat" Content="放棄修改" Click="OnDiscardChangesClick" />
-              <Button Classes="flat" Content="繼續編輯" Click="OnKeepEditingClick" />
+    <Panel>
+      <StackPanel Spacing="8" IsVisible="{Binding !HasPlugins}" IsEnabled="{Binding !IsBlocked}">
+        <TextBlock Classes="heading" Text="還沒有插件" />
+        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource Install}" />
+      </StackPanel>
+
+      <Grid ColumnDefinitions="180,*" ColumnSpacing="20" IsVisible="{Binding HasPlugins}" IsEnabled="{Binding !IsBlocked}">
+        <DockPanel>
+          <TextBlock DockPanel.Dock="Top" Classes="caption" Text="已安裝" Margin="10,4,0,8" />
+          <ScrollViewer>
+            <StackPanel Margin="0,0,0,20">
+              <ItemsControl ItemsSource="{Binding Items}" ToggleButton.IsCheckedChanged="OnPluginCheckedChanged">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:PluginItemViewModel">
+                    <RadioButton Classes="chip plugin" GroupName="plugin" IsChecked="{Binding IsSelected}">
+                      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                        <Viewbox Width="16" Height="16" VerticalAlignment="Top" Margin="0,2,0,0">
+                          <!--
+                            圖示是插件給的，超出 24x24 的部分不能畫到別的地方。
+                            Viewbox 把 24 縮成 16，線條跟著變細，所以畫粗一點，和左側三頁的圖示一樣粗
+                          -->
+                          <Canvas Width="24" Height="24" ClipToBounds="True">
+                            <Path Data="{Binding Icon}" Stroke="{Binding $parent[RadioButton].Foreground}"
+                                  StrokeThickness="2.5" StrokeLineCap="Round" StrokeJoin="Round" />
+                          </Canvas>
+                        </Viewbox>
+                        <StackPanel Grid.Column="1">
+                          <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
+                          <TextBlock Classes="caption" Text="{Binding Status}" />
+                        </StackPanel>
+                      </Grid>
+                    </RadioButton>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <ContentControl Content="{Binding}" ContentTemplate="{StaticResource Install}" Margin="0,4,0,0" />
             </StackPanel>
-            <TextBlock Text="設定還沒儲存，要放棄修改嗎？" />
-          </DockPanel>
-        </Border>
+          </ScrollViewer>
+        </DockPanel>
 
-        <ContentControl Content="{Binding Shown}">
-          <ContentControl.DataTemplates>
-            <DataTemplate DataType="vm:PluginDetailViewModel">
-              <DockPanel>
-                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
-                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
-                    <Button Classes="flat" Content="重新啟動" IsVisible="{Binding CanRestart}" Click="OnRestartClick" />
-                    <Button x:Name="EnableButton" Classes="flat" Content="{Binding EnableText}" Click="OnEnableClick" />
-                  </StackPanel>
-                  <Border Classes="tile" DockPanel.Dock="Left" Margin="0,0,13,0">
-                    <Viewbox MaxWidth="20" MaxHeight="20">
-                      <!-- 圖示是插件給的，超出 24x24 的部分不能畫到別的地方 -->
-                      <Canvas Width="24" Height="24" ClipToBounds="True">
-                        <Path Data="{Binding Icon}" />
-                      </Canvas>
-                    </Viewbox>
-                  </Border>
-                  <StackPanel VerticalAlignment="Center">
-                    <TextBlock Classes="heading" Text="{Binding Name}" ToolTip.Tip="{Binding Name}" />
-                    <TextBlock Classes="caption" Text="{Binding Status}" TextWrapping="Wrap" />
-                  </StackPanel>
-                </DockPanel>
-
-                <TextBlock DockPanel.Dock="Top" Text="{Binding Description}" TextWrapping="Wrap" Margin="0,0,0,8"
-                           IsVisible="{Binding Description, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                <TextBlock DockPanel.Dock="Top" Classes="problem" Text="{Binding Problem}" TextWrapping="Wrap" Margin="0,0,0,8"
-                           IsVisible="{Binding Problem, Converter={x:Static ObjectConverters.IsNotNull}}" />
-
-                <StackPanel DockPanel.Dock="Bottom" Spacing="6" Margin="0,10,0,20">
-                  <WrapPanel ItemSpacing="8">
-                    <Button x:Name="TestButton" Classes="flat" Content="測試連線" Click="OnTestClick" />
-                    <Button Classes="primary" Content="儲存" IsEnabled="{Binding CanSave}" Click="OnSaveClick" />
-                    <Button Classes="flat" Content="放棄修改" IsEnabled="{Binding CanSave}" Click="OnDiscardClick" />
-                  </WrapPanel>
-                  <TextBlock Text="{Binding Message}" Classes.problem="{Binding MessageIsProblem}" TextWrapping="Wrap"
-                             IsVisible="{Binding Message, Converter={x:Static ObjectConverters.IsNotNull}}" />
-                </StackPanel>
-
-                <!-- 焦點外框會超出控制項 4 個單位，四周要留位置 -->
-                <ScrollViewer IsEnabled="{Binding !IsSaving}">
-                  <forms:FormView DataContext="{Binding Form}" Margin="4" />
-                </ScrollViewer>
-              </DockPanel>
-            </DataTemplate>
-
-            <!-- 沒有載入的插件：只有原因 -->
-            <DataTemplate DataType="vm:PluginItemViewModel">
-              <StackPanel Spacing="4">
-                <TextBlock Classes="heading" Text="{Binding Name}" ToolTip.Tip="{Binding Name}" />
-                <TextBlock Classes="caption" Text="{Binding Status}" />
-                <TextBlock Text="{Binding Problem}" TextWrapping="Wrap" Margin="0,4,0,0" />
+        <DockPanel Grid.Column="1">
+          <Border x:Name="DiscardPrompt" DockPanel.Dock="Top" Classes="notice" IsVisible="{Binding AsksToDiscard}">
+            <DockPanel>
+              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <Button Classes="flat" Content="放棄修改" Click="OnDiscardChangesClick" />
+                <Button Classes="flat" Content="繼續編輯" Click="OnKeepEditingClick" />
               </StackPanel>
-            </DataTemplate>
-          </ContentControl.DataTemplates>
-        </ContentControl>
-      </DockPanel>
-    </Grid>
-  </Panel>
+              <TextBlock Text="設定還沒儲存，要放棄修改嗎？" />
+            </DockPanel>
+          </Border>
+
+          <ContentControl Content="{Binding Shown}">
+            <ContentControl.DataTemplates>
+              <DataTemplate DataType="vm:PluginDetailViewModel">
+                <DockPanel>
+                  <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
+                      <Button Classes="flat" Content="重新啟動" IsVisible="{Binding CanRestart}" Click="OnRestartClick" />
+                      <Button x:Name="EnableButton" Classes="flat" Content="{Binding EnableText}" Click="OnEnableClick" />
+                    </StackPanel>
+                    <Border Classes="tile" DockPanel.Dock="Left" Margin="0,0,13,0">
+                      <Viewbox MaxWidth="20" MaxHeight="20">
+                        <!-- 圖示是插件給的，超出 24x24 的部分不能畫到別的地方 -->
+                        <Canvas Width="24" Height="24" ClipToBounds="True">
+                          <Path Data="{Binding Icon}" />
+                        </Canvas>
+                      </Viewbox>
+                    </Border>
+                    <StackPanel VerticalAlignment="Center">
+                      <TextBlock Classes="heading" Text="{Binding Name}" ToolTip.Tip="{Binding Name}" />
+                      <TextBlock Classes="caption" Text="{Binding Status}" TextWrapping="Wrap" />
+                    </StackPanel>
+                  </DockPanel>
+
+                  <TextBlock DockPanel.Dock="Top" Text="{Binding Description}" TextWrapping="Wrap" Margin="0,0,0,8"
+                             IsVisible="{Binding Description, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                  <TextBlock DockPanel.Dock="Top" Classes="problem" Text="{Binding Problem}" TextWrapping="Wrap" Margin="0,0,0,8"
+                             IsVisible="{Binding Problem, Converter={x:Static ObjectConverters.IsNotNull}}" />
+
+                  <StackPanel DockPanel.Dock="Bottom" Spacing="6" Margin="0,10,0,20">
+                    <WrapPanel ItemSpacing="8">
+                      <Button x:Name="TestButton" Classes="flat" Content="測試連線" Click="OnTestClick" />
+                      <Button Classes="primary" Content="儲存" IsEnabled="{Binding CanSave}" Click="OnSaveClick" />
+                      <Button Classes="flat" Content="放棄修改" IsEnabled="{Binding CanSave}" Click="OnDiscardClick" />
+                    </WrapPanel>
+                    <TextBlock Text="{Binding Message}" Classes.problem="{Binding MessageIsProblem}" TextWrapping="Wrap"
+                               IsVisible="{Binding Message, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                  </StackPanel>
+
+                  <!-- 焦點外框會超出控制項 4 個單位，四周要留位置 -->
+                  <ScrollViewer IsEnabled="{Binding !IsSaving}">
+                    <forms:FormView DataContext="{Binding Form}" Margin="4" />
+                  </ScrollViewer>
+                </DockPanel>
+              </DataTemplate>
+
+              <!-- 沒有載入的插件：只有原因 -->
+              <DataTemplate DataType="vm:PluginItemViewModel">
+                <StackPanel Spacing="4">
+                  <TextBlock Classes="heading" Text="{Binding Name}" ToolTip.Tip="{Binding Name}" />
+                  <TextBlock Classes="caption" Text="{Binding Status}" />
+                  <TextBlock Text="{Binding Problem}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                </StackPanel>
+              </DataTemplate>
+            </ContentControl.DataTemplates>
+          </ContentControl>
+        </DockPanel>
+      </Grid>
+    </Panel>
+  </DockPanel>
 </UserControl>

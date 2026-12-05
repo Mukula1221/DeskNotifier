@@ -1,0 +1,27 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:DeskNotifier.App.ViewModels"
+        x:Class="DeskNotifier.App.Views.InstallDialog"
+        x:ClassModifier="internal"
+        x:DataType="vm:InstallViewModel"
+        Title="從檔案安裝" Width="480" SizeToContent="Height"
+        CanResize="False" ShowInTaskbar="False" WindowStartupLocation="CenterOwner">
+
+  <Window.Styles>
+    <Style Selector="TextBlock.problem">
+      <Setter Property="Foreground" Value="{DynamicResource DeskKitProblemBrush}" />
+    </Style>
+  </Window.Styles>
+
+  <DockPanel Margin="24,20">
+    <WrapPanel DockPanel.Dock="Bottom" ItemSpacing="8" Margin="0,8,0,0">
+      <Button Classes="primary" Content="安裝" IsDefault="True" Click="OnInstallClick" />
+      <Button Classes="flat" Content="取消" IsCancel="True" Click="OnCancelClick" />
+    </WrapPanel>
+
+    <TextBlock DockPanel.Dock="Top" Classes="heading" Text="{Binding Title}" TextWrapping="Wrap" />
+    <TextBlock DockPanel.Dock="Top" Text="{Binding Details}" TextWrapping="Wrap" Margin="0,4,0,0"
+               IsVisible="{Binding Details, Converter={x:Static ObjectConverters.IsNotNull}}" />
+    <TextBlock Classes="problem" Text="{Binding Warning}" TextWrapping="Wrap" Margin="0,12,0,12" />
+  </DockPanel>
+</Window>

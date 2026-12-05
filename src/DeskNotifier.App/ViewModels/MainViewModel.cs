@@ -44,14 +44,15 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     /// <param name="services">主程式的零件。</param>
     /// <param name="time">「5 分鐘前」這類文字用這個時間。</param>
     /// <param name="files">匯出和匯入設定時選檔案。</param>
-    public MainViewModel(AppServices services, TimeProvider time, IFilePicker files)
+    /// <param name="pluginFiles">「從檔案安裝…」選插件檔。</param>
+    public MainViewModel(AppServices services, TimeProvider time, IFilePicker files, IFilePicker pluginFiles)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(time);
 
         _services = services;
         Notifications = new NotificationsViewModel(services.Notifications, services.Plugins, services.Settings, time);
-        Plugins = new PluginsViewModel(services.Plugins, services.Settings, services.Log);
+        Plugins = new PluginsViewModel(services, pluginFiles);
         Settings = new SettingsViewModel(services, Plugins, files);
         DismissWelcomeCommand = new RelayCommand(DismissWelcome);
         DismissBrokenFilesCommand = new RelayCommand(() => BrokenFiles = null);
