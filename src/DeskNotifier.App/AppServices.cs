@@ -111,7 +111,7 @@ public sealed class AppServices : IAsyncDisposable
     /// <param name="time">所有的等待和時間都用這個。</param>
     /// <exception cref="ArgumentNullException">任何參數是 null。</exception>
     /// <exception cref="CannotStartException">
-    /// 設定檔或通知清單讀不到，或金鑰存不進去。不能用預設值繼續，不然會蓋掉原本的設定，所以要說明原因後結束程式。檔案都沒有變。
+    /// 設定檔、plugins.json 或通知清單讀不到，或金鑰存不進去。不能用預設值繼續，不然會蓋掉原本的設定，所以要說明原因後結束程式。檔案都沒有變。
     /// </exception>
     public AppServices(AppFolders folders, PlatformServices platform, TimeProvider time)
     {
@@ -135,6 +135,12 @@ public sealed class AppServices : IAsyncDisposable
             reason => $"讀不到設定檔，所以沒有啟動。可能有別的程式正開著這個檔案，關掉之後再啟動一次。\n\n{settingsFile}\n\n{reason}");
         if (Settings.WasBroken) Log.Write(LogSource, "設定檔壞掉了，已經改名留著，從預設的設定開始");
 
+        // 在通知清單之前，讀不到的話什麼檔案都還沒建立
+        var pluginList = Path.Combine(folders.Data, "plugins.json");
+        Installer = Open(
+            () => new PluginInstaller(folders.Data, folders.Plugins, Log),
+            reason => $"讀不到設定檔，所以沒有啟動。可能有別的程式正開著這個檔案，關掉之後再啟動一次。\n\n{pluginList}\n\n{reason}");
+
         var storeFile = Path.Combine(folders.Data, "notifications.dat");
         _store = Open(
             () => new NotificationStore(storeFile, platform.Secrets, time),
@@ -156,7 +162,6 @@ public sealed class AppServices : IAsyncDisposable
         Settings.Changed += () => Notifications.HideContent = Settings.Current.HideToastContent;
 
         Plugins = new PluginManager(Settings, platform.Secrets, Notifications, Log, folders.Data, time);
-        Installer = new PluginInstaller(folders.Data, folders.Plugins, Log);
         Transfer = new SettingsTransfer(Settings, Plugins, platform.Secrets);
     }
 
@@ -248,8 +253,8 @@ public sealed class AppServices : IAsyncDisposable
     }
 
     /// <summary>
-    /// 換上排隊中的安裝，再載入插件並啟動啟用的連線，開始處理電腦醒來和定時存檔。第一次執行時打開開機啟動。
-    /// 換不上去的放進插件管理的 <c>Broken</c>。
+    /// 換上排隊中的安裝，整理放插件的資料夾，再載入插件並啟動啟用的連線，開始處理電腦醒來和定時存檔。第一次執行時打開開機啟動。
+    /// 換不上去的放進插件管理的 <c>Broken</c>。排隊的新版載入失敗時改用舊版，下次啟動不再試。
     /// 在畫面執行緒呼叫一次，因為插件的建構式可能會建立畫面物件。
     /// </summary>
     /// <exception cref="ObjectDisposedException">已經呼叫過 <see cref="DisposeAsync"/>。</exception>
@@ -258,7 +263,10 @@ public sealed class AppServices : IAsyncDisposable
         lock (_gate) ObjectDisposedException.ThrowIf(_isDisposed, this);
 
         // 插件的 DLL 載入後就被鎖住，要在 LoadAll 之前換
-        Plugins.LoadAll(_folders.Plugins, Installer.ApplyPending());
+        var notApplied = Installer.ApplyPending();
+        var candidates = Installer.Prepare();
+        var results = Plugins.LoadAll(candidates, notApplied);
+        Installer.Commit(results);
         Plugins.StartEnabled();
         _platform.Wake.CameBack += OnCameBack;
 

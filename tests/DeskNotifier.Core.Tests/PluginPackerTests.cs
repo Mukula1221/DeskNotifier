@@ -32,7 +32,7 @@ public sealed class PluginPackerTests : IDisposable
 
         Assert.Equal(Path.Combine(_output.FullName, "DemoPlugin-0.1.0.dnplugin"), path);
         var package = PluginPackage.Read(File.ReadAllBytes(path), Host);
-        Assert.Equal(("DemoPlugin", "demo", "示範插件"), (package.Manifest.Folder, package.Manifest.Id, package.Manifest.Name));
+        Assert.Equal(("DemoPlugin", "demo", "示範插件"), (package.Manifest.MainName, package.Manifest.Id, package.Manifest.Name));
         Assert.Equal([path], _output.GetFiles("*", SearchOption.AllDirectories).Select(file => file.FullName));
     }
 

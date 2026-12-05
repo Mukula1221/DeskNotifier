@@ -608,7 +608,7 @@ public sealed class SettingsTransferTests : IAsyncDisposable
             _center = new NotificationCenter(store, new FakeToastService(), _time);
             Settings = new JsonStore<AppSettings>(SettingsPath, AppSettings.Default);
             Manager = new PluginManager(Settings, Secrets, _center, new FileLog(Path.Combine(_data.FullName, "logs"), _time), _data.FullName, _time);
-            Manager.LoadAll(pluginsFolder);
+            Manager.LoadAll(PluginFolder.Candidates(pluginsFolder));
             Transfer = new SettingsTransfer(Settings, Manager, Secrets);
         }
 

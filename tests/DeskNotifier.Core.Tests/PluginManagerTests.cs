@@ -70,7 +70,7 @@ public sealed class PluginManagerTests : IAsyncDisposable
     public void LoadsTheDemoPlugin_FromItsFolder()
     {
         var manager = Create();
-        manager.LoadAll(PluginFolder.WithDemoPlugin);
+        manager.LoadAll(PluginFolder.Candidates(PluginFolder.WithDemoPlugin));
 
         var demo = Assert.Single(manager.Plugins);
         Assert.Empty(manager.Broken);
@@ -98,10 +98,10 @@ public sealed class PluginManagerTests : IAsyncDisposable
         folder.Add("BadFields", () => new FakePlugin { Info = Info("bad-fields"), Fields = [new("a", "甲", FieldKind.Text), new("a", "乙", FieldKind.Text)] });
 
         var manager = Create();
-        manager.LoadAll(folder.Path);
+        manager.LoadAll(PluginFolder.Candidates(folder.Path));
 
         Assert.Equal(["demo"], manager.Plugins.Select(p => p.ConnectionId));
-        Assert.Equal(["BadFields", "NotADll", "Throws"], manager.Broken.Select(b => b.FolderName));
+        Assert.Equal(["BadFields", "NotADll", "Throws"], manager.Broken.Select(b => b.Name));
         Assert.Contains("沒有載入", Problem(manager, "NotADll"));
         Assert.Contains("插件發生錯誤，詳細內容在 log", Problem(manager, "Throws"));
         Assert.DoesNotContain("detail-42", Problem(manager, "Throws"));
@@ -116,7 +116,7 @@ public sealed class PluginManagerTests : IAsyncDisposable
         folder.Add("Newer", () => new FakePlugin { Info = Info("newer") with { MinimumHostVersion = new Version(999, 0) } });
 
         var manager = Create();
-        manager.LoadAll(folder.Path);
+        manager.LoadAll(PluginFolder.Candidates(folder.Path));
 
         Assert.Empty(manager.Plugins);
         Assert.Contains("需要更新主程式", Problem(manager, "Newer"));
@@ -130,7 +130,7 @@ public sealed class PluginManagerTests : IAsyncDisposable
         WriteManifest(folder, "DemoPlugin", new PluginManifest("DemoPlugin", "other", "示範插件", new(0, 1, 0), new(0, 1, 0)).ToJson());
 
         var manager = Create();
-        manager.LoadAll(folder.Path);
+        manager.LoadAll(PluginFolder.Candidates(folder.Path));
 
         Assert.Empty(manager.Plugins);
         Assert.Equal("插件檔寫的識別碼和插件本身不同", Problem(manager, "DemoPlugin"));
@@ -143,7 +143,7 @@ public sealed class PluginManagerTests : IAsyncDisposable
         folder.AddDemoPlugin();
 
         var manager = Create();
-        manager.LoadAll(folder.Path);
+        manager.LoadAll(PluginFolder.Candidates(folder.Path));
 
         Assert.Equal("demo", Assert.Single(manager.Plugins).ConnectionId);
         Assert.Empty(manager.Broken);
@@ -157,7 +157,7 @@ public sealed class PluginManagerTests : IAsyncDisposable
         WriteManifest(folder, "DemoPlugin", "{ 這不是 JSON");
 
         var manager = Create();
-        manager.LoadAll(folder.Path);
+        manager.LoadAll(PluginFolder.Candidates(folder.Path));
 
         Assert.Empty(manager.Plugins);
         Assert.Equal("插件資料夾「DemoPlugin」沒有載入：讀不了說明檔，詳細內容在 log。", Problem(manager, "DemoPlugin"));
@@ -172,7 +172,7 @@ public sealed class PluginManagerTests : IAsyncDisposable
         WriteManifest(folder, $"Demo{Bidi}Plugin", "{ 這不是 JSON");
 
         var manager = Create();
-        manager.LoadAll(folder.Path);
+        manager.LoadAll(PluginFolder.Candidates(folder.Path));
 
         Assert.Equal("插件資料夾「DemoPlugin」沒有載入：讀不了說明檔，詳細內容在 log。", Assert.Single(manager.Broken).Problem);
 
@@ -181,22 +181,76 @@ public sealed class PluginManagerTests : IAsyncDisposable
         Assert.DoesNotContain(EscapedBidi, LogText, StringComparison.OrdinalIgnoreCase);
     }
 
+    // 認不得的原因不猜，請使用者看 log
     [Fact]
-    public void FoldersStartingWithADot_AreIgnored()
+    public void NewVersionWithAnUnreadableManifest_FallsBack_AndPointsToTheLog()
     {
         var folder = new PluginFolder();
-        folder.AddDemoPlugin();
-
-        // 安裝插件時放到旁邊的舊版，被防毒軟體鎖住刪不掉
-        var aside = Directory.CreateDirectory(Path.Combine(folder.Path, $".old-DemoPlugin-{Guid.NewGuid():N}")).FullName;
-        File.WriteAllText(Path.Combine(aside, "DemoPlugin.dll"), "舊版");
-        using var locked = new FileStream(Path.Combine(aside, "DemoPlugin.dll"), FileMode.Open, FileAccess.Read, FileShare.None);
+        folder.AddDemoPlugin("DemoPlugin", "old");
+        folder.AddDemoPlugin("DemoPlugin", "new");
+        WriteManifest(folder, "new", "{ 這不是 JSON");
 
         var manager = Create();
-        manager.LoadAll(folder.Path);
+        var results = manager.LoadAll([NewVersion(folder)]);
 
-        Assert.Equal("demo", Assert.Single(manager.Plugins).ConnectionId);
-        Assert.Empty(manager.Broken);
+        Assert.Equal("old", Assert.Single(manager.Plugins).FolderName);
+        Assert.Equal("示範插件 0.2.0 的檔案壞了，裝不上去，詳細內容在 log。現在用的是 0.1.0", Demo(manager).InstallProblem);
+        Assert.Equal([new CandidateResult(NewVersion(folder), false, Demo(manager).InstallProblem, Demo(manager).Info)], results);
+        Assert.Contains("這不是 Desk Notifier 的插件檔", LogText);
+    }
+
+    // 防毒軟體開著新版的檔案，使用者看得懂的原因直接寫出來
+    [Fact]
+    public void NewVersionThatIsLocked_FallsBack_WithTheReason()
+    {
+        var folder = new PluginFolder();
+        folder.AddDemoPlugin("DemoPlugin", "old");
+        folder.AddDemoPlugin("DemoPlugin", "new");
+        WriteManifest(folder, "new", new PluginManifest("DemoPlugin", "demo", "示範插件", new(0, 2, 0), new(0, 1, 0)).ToJson());
+
+        var manager = Create();
+        using (new FileStream(Path.Combine(folder.Path, "new", PluginManifest.FileName), FileMode.Open, FileAccess.Read, FileShare.None))
+            manager.LoadAll([NewVersion(folder)]);
+
+        Assert.Equal("old", Assert.Single(manager.Plugins).FolderName);
+        Assert.Equal(
+            "示範插件 0.2.0 沒有裝上去：檔案被其他程式使用中，可能是防毒軟體。現在用的是 0.1.0，要更新請再從檔案安裝一次",
+            Demo(manager).InstallProblem);
+    }
+
+    [Fact]
+    public void NewVersionThatLoads_IsUsed()
+    {
+        var folder = new PluginFolder();
+        folder.AddDemoPlugin("DemoPlugin", "old");
+        folder.AddDemoPlugin("DemoPlugin", "new");
+
+        var manager = Create();
+        var results = manager.LoadAll([NewVersion(folder)]);
+
+        Assert.Equal("new", Assert.Single(manager.Plugins).FolderName);
+        Assert.Null(Demo(manager).InstallProblem);
+        Assert.Equal([new CandidateResult(NewVersion(folder), true, null, Demo(manager).Info)], results);
+    }
+
+    // 兩份都載入不了的話，列在沒有載入的清單，原因是現在用的那一份的
+    [Fact]
+    public void BothVersionsThatDoNotLoad_AreBroken_WithTheCurrentProblem()
+    {
+        var folder = new PluginFolder();
+        folder.Add("DemoPlugin", () => throw new InvalidOperationException("舊版壞了"), "old");
+        folder.Add("DemoPlugin", () => throw new InvalidOperationException("新版壞了"), "new");
+
+        var manager = Create();
+        var result = Assert.Single(manager.LoadAll([NewVersion(folder)]));
+
+        Assert.Empty(manager.Plugins);
+        var broken = Assert.Single(manager.Broken);
+        Assert.Equal("示範插件", broken.Name);
+        Assert.Contains("舊版壞了", broken.Problem);
+        Assert.False(result.FirstLoaded);
+        Assert.Null(result.Loaded);
+        Assert.StartsWith("示範插件 0.2.0 沒有裝上去：", result.Problem);
     }
 
     [Fact]
@@ -207,7 +261,7 @@ public sealed class PluginManagerTests : IAsyncDisposable
         WriteManifest(folder, "MyDemo", new PluginManifest("MyDemo", "demo", "示範插件", new(0, 1, 0), new(0, 1, 0)).ToJson());
 
         var manager = Create();
-        manager.LoadAll(folder.Path);
+        manager.LoadAll(PluginFolder.Candidates(folder.Path));
 
         Assert.Equal("MyDemo", Assert.Single(manager.Plugins).FolderName);
         Assert.Empty(manager.Broken);
@@ -222,7 +276,7 @@ public sealed class PluginManagerTests : IAsyncDisposable
         folder.Add("OldContract", () => new ThrowingPlugin(new InvalidOperationException("一般的錯誤")));
 
         var manager = Create();
-        manager.LoadAll(folder.Path);
+        manager.LoadAll(PluginFolder.Candidates(folder.Path));
 
         Assert.Empty(manager.Plugins);
         Assert.Contains("可能要更新主程式", Problem(manager, "NewMethod"));
@@ -240,7 +294,7 @@ public sealed class PluginManagerTests : IAsyncDisposable
         folder.Add("Bad", () => new FakePlugin { Info = Info(id) });
 
         var manager = Create();
-        manager.LoadAll(folder.Path);
+        manager.LoadAll(PluginFolder.Candidates(folder.Path));
 
         Assert.Empty(manager.Plugins);
         Assert.Contains("插件的識別碼格式不對", Problem(manager, "Bad"));
@@ -254,7 +308,7 @@ public sealed class PluginManagerTests : IAsyncDisposable
         folder.Add("Second", () => new FakePlugin { Info = Info("same", "第二個") });
 
         var manager = Create();
-        manager.LoadAll(folder.Path);
+        manager.LoadAll(PluginFolder.Candidates(folder.Path));
 
         Assert.Equal("第一個", Assert.Single(manager.Plugins).Plugin.Info.Name);
         Assert.Contains("和另一個插件重複", Problem(manager, "Second"));
@@ -352,7 +406,7 @@ public sealed class PluginManagerTests : IAsyncDisposable
         var folder = new PluginFolder();
         folder.Add("Note", () => plugin);
         var manager = Create();
-        manager.LoadAll(folder.Path);
+        manager.LoadAll(PluginFolder.Candidates(folder.Path));
         Assert.Empty(await manager.SaveAsync("note", new Dictionary<string, string> { ["note"] = "a" }, new Dictionary<string, string>()));
         await manager.SetEnabledAsync("note", true);
         var first = await plugin.NextRunAsync();
@@ -380,7 +434,7 @@ public sealed class PluginManagerTests : IAsyncDisposable
         _secrets.Write(SecretNames.ForConnection("slow", "password", slowFields, noValues)!, "slow-pw");
         _settings.Update(s => s with { Connections = [new("fast", "fast", true, noValues), new("slow", "slow", true, noValues)] });
         var manager = Create();
-        manager.LoadAll(folder.Path);
+        manager.LoadAll(PluginFolder.Candidates(folder.Path));
 
         // StartEnabled 先讀一次，確認存過密碼才啟動
         _secrets.Hold("connection/slow/", allowedReads: 1);
@@ -429,7 +483,7 @@ public sealed class PluginManagerTests : IAsyncDisposable
         var folder = new PluginFolder();
         folder.Add("Note", () => plugin);
         var first = Create();
-        first.LoadAll(folder.Path);
+        first.LoadAll(PluginFolder.Candidates(folder.Path));
         Assert.Empty(await first.SaveAsync("note", new Dictionary<string, string> { ["note"] = "a" }, new Dictionary<string, string>()));
         await first.SetEnabledAsync("note", true);
         var run = await plugin.NextRunAsync();
@@ -441,7 +495,7 @@ public sealed class PluginManagerTests : IAsyncDisposable
 
         _settings = OpenSettings();
         var second = Create();
-        second.LoadAll(folder.Path);
+        second.LoadAll(PluginFolder.Candidates(folder.Path));
         second.StartEnabled();
 
         Assert.False(_settings.Current.Connections.Single().IsEnabled);
@@ -491,7 +545,7 @@ public sealed class PluginManagerTests : IAsyncDisposable
         var folder = new PluginFolder();
         folder.Add("Hangs", () => plugin);
         var manager = Create();
-        manager.LoadAll(folder.Path);
+        manager.LoadAll(PluginFolder.Candidates(folder.Path));
 
         var testing = manager.TestAsync("hangs", new Dictionary<string, string>(), new Dictionary<string, string>(), TestToken);
         await called.Task.WaitAsync(Patience, TestToken);
@@ -535,7 +589,7 @@ public sealed class PluginManagerTests : IAsyncDisposable
         var folder = new PluginFolder();
         folder.Add("Blocks", () => plugin);
         var manager = Create();
-        manager.LoadAll(folder.Path);
+        manager.LoadAll(PluginFolder.Candidates(folder.Path));
 
         var noValues = new Dictionary<string, string>();
         var watch = System.Diagnostics.Stopwatch.StartNew();
@@ -577,7 +631,7 @@ public sealed class PluginManagerTests : IAsyncDisposable
         var folder = new PluginFolder();
         folder.Add("Tricky", () => plugin);
         var manager = Create();
-        manager.LoadAll(folder.Path);
+        manager.LoadAll(PluginFolder.Candidates(folder.Path));
         var entry = Assert.Single(manager.Plugins);
         var values = new Dictionary<string, string> { ["note"] = "x", ["color"] = "red", ["room"] = "r1" };
 
@@ -615,7 +669,7 @@ public sealed class PluginManagerTests : IAsyncDisposable
         var folder = new PluginFolder();
         folder.Add("Tricky", () => new FakePlugin { Info = Info("tricky"), Fields = [new("room", "聊天室", FieldKind.Choice) { LoadsChoices = true }] });
         var manager = Create();
-        manager.LoadAll(folder.Path);
+        manager.LoadAll(PluginFolder.Candidates(folder.Path));
 
         Assert.Equal([new FieldChoice("r9", "假名")], Assert.Single(manager.Plugins).Fields.Single().Choices);
 
@@ -633,12 +687,12 @@ public sealed class PluginManagerTests : IAsyncDisposable
         File.WriteAllText(Path.Combine(odd.FullName, $"怪{Bidi}名.dll"), "這不是 DLL");
 
         var manager = Create();
-        manager.LoadAll(folder.Path);
+        manager.LoadAll(PluginFolder.Candidates(folder.Path));
 
-        Assert.Equal(["BadId", "Constructor", "怪名"], manager.Broken.Select(b => b.FolderName).Order(StringComparer.Ordinal));
+        Assert.Equal(["BadId", "Constructor", "怪名"], manager.Broken.Select(b => b.Name).Order(StringComparer.Ordinal));
         Assert.Contains("「x id」", Problem(manager, "BadId"));
         Assert.Contains("建構失敗 第二行", Problem(manager, "Constructor"));
-        Assert.All(manager.Broken, b => Assert.DoesNotMatch(@"[\p{Cc}‪-‮⁦-⁩]", b.FolderName + b.Problem));
+        Assert.All(manager.Broken, b => Assert.DoesNotMatch(@"[\p{Cc}‪-‮⁦-⁩]", b.Name + b.Problem));
     }
 
     // 寫成 null 的話，JsonStore 會把設定檔當成壞掉。整個欄位不見才會讀成 null
@@ -694,7 +748,7 @@ public sealed class PluginManagerTests : IAsyncDisposable
         var folder = new PluginFolder();
         folder.Add("Chat", () => plugin);
         var manager = Create();
-        manager.LoadAll(folder.Path);
+        manager.LoadAll(PluginFolder.Candidates(folder.Path));
         var saved = new Dictionary<string, string> { ["server"] = "https://chat.example.com", ["room"] = "" };
         Assert.Empty(await manager.SaveAsync("chat", saved, new Dictionary<string, string> { ["password"] = "old-pw" }));
         var moved = new Dictionary<string, string> { ["server"] = "https://evil.example.com", ["room"] = "" };
@@ -843,7 +897,16 @@ public sealed class PluginManagerTests : IAsyncDisposable
         }
     }
 
-    private static string Problem(PluginManager manager, string folderName) => manager.Broken.Single(b => b.FolderName == folderName).Problem;
+    private static string Problem(PluginManager manager, string name) => manager.Broken.Single(b => b.Name == name).Problem;
+
+    // 示範插件 0.1.0 在 old 資料夾，排隊的 0.2.0 在 new 資料夾
+    private static PluginCandidate NewVersion(PluginFolder folder) => new(
+        new Plugins.Packages.PluginFolder(Path.Combine(folder.Path, "new"), "DemoPlugin"),
+        new Plugins.Packages.PluginFolder(Path.Combine(folder.Path, "old"), "DemoPlugin"),
+        "demo",
+        "示範插件",
+        new Version(0, 2, 0),
+        new Version(0, 1, 0));
 
     // 從插件檔裝的插件，資料夾裡留著插件檔的說明檔
     private static void WriteManifest(PluginFolder folder, string pluginFolder, string json) =>
@@ -902,7 +965,7 @@ public sealed class PluginManagerTests : IAsyncDisposable
     private PluginManager LoadDemo()
     {
         var manager = Create();
-        manager.LoadAll(PluginFolder.WithDemoPlugin);
+        manager.LoadAll(PluginFolder.Candidates(PluginFolder.WithDemoPlugin));
         return manager;
     }
 

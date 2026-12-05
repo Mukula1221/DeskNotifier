@@ -24,11 +24,26 @@ internal sealed class PluginFolder
     /// <summary>交給 PluginManager.LoadAll 的資料夾。</summary>
     public string Path { get; }
 
-    /// <summary>複製一份示範插件。<paramref name="name"/> 是資料夾和主檔的名稱。</summary>
-    public void AddDemoPlugin(string name = "DemoPlugin")
+    /// <summary>
+    /// 把資料夾裡的每個子資料夾當成手動放的插件，交給 <c>PluginManager.LoadAll</c>，像 <c>PluginInstaller.Prepare</c> 第一次看到它們。
+    /// 依資料夾名稱 Ordinal 排序，開頭是 . 的不算。
+    /// </summary>
+    public static IReadOnlyList<Plugins.Packages.PluginCandidate> Candidates(string pluginsFolder) =>
+    [
+        .. Directory.GetDirectories(pluginsFolder)
+            .Select(System.IO.Path.GetFileName)
+            .OfType<string>()
+            .Where(name => !name.StartsWith('.'))
+            .Order(StringComparer.Ordinal)
+            .Select(name => new Plugins.Packages.PluginCandidate(
+                new Plugins.Packages.PluginFolder(System.IO.Path.Combine(pluginsFolder, name), name), null, null, name, null, null)),
+    ];
+
+    /// <summary>複製一份示範插件。<paramref name="name"/> 是主檔的名稱，<paramref name="folder"/> 是資料夾名稱，沒有給的話和主檔一樣。</summary>
+    public void AddDemoPlugin(string name = "DemoPlugin", string? folder = null)
     {
         var source = System.IO.Path.Combine(WithDemoPlugin, "DemoPlugin");
-        var target = Directory.CreateDirectory(System.IO.Path.Combine(Path, name)).FullName;
+        var target = Directory.CreateDirectory(System.IO.Path.Combine(Path, folder ?? name)).FullName;
         foreach (var file in Directory.GetFiles(source))
         {
             var fileName = System.IO.Path.GetFileName(file);
@@ -39,12 +54,12 @@ internal sealed class PluginFolder
 
     /// <summary>
     /// 放一個插件 DLL，主程式建立它的時候呼叫 <paramref name="create"/>，之後的呼叫都轉給 <paramref name="create"/> 回傳的插件。
-    /// <paramref name="create"/> 丟的例外就是插件的建構式丟的。
+    /// <paramref name="create"/> 丟的例外就是插件的建構式丟的。<paramref name="name"/> 是主檔的名稱，<paramref name="folder"/> 是資料夾名稱，沒有給的話和主檔一樣。
     /// </summary>
-    public void Add(string name, Func<INotifierPlugin> create)
+    public void Add(string name, Func<INotifierPlugin> create, string? folder = null)
     {
         var key = ForwardingPlugin.Register(create);
-        var folder = Directory.CreateDirectory(System.IO.Path.Combine(Path, name)).FullName;
+        folder = Directory.CreateDirectory(System.IO.Path.Combine(Path, folder ?? name)).FullName;
 
         // 產生 public sealed class {name}.Plugin : ForwardingPlugin { public Plugin() : base(key) { } }
         var assembly = new PersistedAssemblyBuilder(new AssemblyName(name), typeof(object).Assembly);

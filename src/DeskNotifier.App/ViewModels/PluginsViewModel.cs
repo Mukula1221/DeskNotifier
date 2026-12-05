@@ -31,13 +31,13 @@ public sealed class PluginItemViewModel : ObservableObject
     {
         _page = page;
         Broken = broken;
-        Name = broken.FolderName;
+        Name = broken.Name;
         Problem = broken.Problem;
         Icon = PluginLook.Of(null, null).Icon;
         _status = "沒有載入";
     }
 
-    /// <summary>插件的名稱，沒有載入的是資料夾名稱。整理過。</summary>
+    /// <summary>插件的名稱，整理過。沒有載入的從插件檔裝的是說明檔的名稱，手動放的資料夾是資料夾名稱。</summary>
     public string Name { get; }
 
     /// <summary>插件的圖示，讀不懂或沒有載入的用鈴鐺。</summary>

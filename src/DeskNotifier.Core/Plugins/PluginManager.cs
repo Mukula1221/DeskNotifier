@@ -12,9 +12,9 @@ using DeskNotifier.PluginSdk;
 namespace DeskNotifier.Core.Plugins;
 
 /// <summary>沒有載入的插件。</summary>
-/// <param name="FolderName">插件資料夾的名稱，整理過，可以直接顯示。</param>
+/// <param name="Name">插件的名稱，整理過，可以直接顯示。從插件檔裝的是說明檔的名稱，手動放的資料夾是資料夾名稱。</param>
 /// <param name="Problem">給使用者看的原因，整理過，可以直接顯示。</param>
-public sealed record BrokenPlugin(string FolderName, string Problem);
+public sealed record BrokenPlugin(string Name, string Problem);
 
 /// <summary>
 /// 從資料夾載入插件，保管每組連線的設定和密碼，並負責啟用、停用、測試連線和重新啟動。
@@ -91,28 +91,32 @@ public sealed class PluginManager : IAsyncDisposable
     /// </summary>
     public event Action? Changed;
 
-    /// <summary>載入好的插件，依資料夾名稱排序。</summary>
+    /// <summary>載入好的插件，順序和 <see cref="LoadAll"/> 收到的一樣。</summary>
     public IReadOnlyList<PluginEntry> Plugins => _plugins;
 
-    /// <summary>沒有載入的插件和原因，依資料夾名稱排序。</summary>
+    /// <summary>沒有載入的插件和原因，依名稱排序。</summary>
     public IReadOnlyList<BrokenPlugin> Broken => _broken;
 
     /// <summary>
-    /// 載入資料夾裡的插件，每個子資料夾一個。不能用的放進 <see cref="Broken"/>，例如識別碼格式不對、和別的插件重複、需要更新主程式，
-    /// 或是從插件檔裝的插件，識別碼和插件檔寫的不同。
-    /// 還不會啟動，要呼叫 <see cref="StartEnabled"/>。資料夾讀不到時，原因也放在 <see cref="Broken"/>。
+    /// 照順序載入插件。每個插件先載入 <see cref="PluginCandidate.First"/>，失敗的話有 <see cref="PluginCandidate.Fallback"/> 就改載入它，
+    /// 這時候 <see cref="PluginEntry.InstallProblem"/> 寫出新版為什麼沒有裝上去。
+    /// 載入失敗包含 DeskKit 載入不了、插件不能用（例如識別碼格式不對、和別的插件重複、需要更新主程式），以及資料夾裡的說明檔讀不了或識別碼和插件不同。
+    /// 兩份都載入不了的放進 <see cref="Broken"/>，名稱用 <see cref="PluginCandidate.Name"/>。
+    /// 還不會啟動，要呼叫 <see cref="StartEnabled"/>。
     /// </summary>
     /// <remarks>會執行插件的建構式，插件會建立畫面物件的話要在畫面執行緒呼叫。</remarks>
-    /// <param name="pluginsFolder">放插件的資料夾，不存在的話沒有插件。</param>
+    /// <param name="candidates">要載入的插件，<see cref="PluginInstaller.Prepare"/> 的結果。識別碼重複的留前面的。</param>
     /// <param name="notInstalled">
-    /// 也要放進 <see cref="Broken"/> 的插件，例如 <see cref="PluginInstaller.ApplyPending"/> 換不上去的新版。資料夾名稱和原因要整理過。
+    /// 也要放進 <see cref="Broken"/> 的插件，例如 <see cref="PluginInstaller.ApplyPending"/> 換不上去的新版。名稱和原因要整理過。
     /// </param>
-    /// <exception cref="ArgumentException"><paramref name="pluginsFolder"/> 是 null 或空字串。</exception>
+    /// <returns>每個插件一筆，順序和 <paramref name="candidates"/> 一樣，交給 <see cref="PluginInstaller.Commit"/>。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="candidates"/> 是 null。</exception>
+    /// <exception cref="ArgumentException">有插件的主檔名稱不是檔名，例如有路徑字元。<see cref="PluginInstaller.Prepare"/> 給的不會這樣。</exception>
     /// <exception cref="InvalidOperationException">已經呼叫過一次。</exception>
     /// <exception cref="ObjectDisposedException">已經呼叫過 <see cref="DisposeAsync"/>。</exception>
-    public void LoadAll(string pluginsFolder, IReadOnlyList<BrokenPlugin>? notInstalled = null)
+    public IReadOnlyList<CandidateResult> LoadAll(IReadOnlyList<PluginCandidate> candidates, IReadOnlyList<BrokenPlugin>? notInstalled = null)
     {
-        ArgumentException.ThrowIfNullOrEmpty(pluginsFolder);
+        ArgumentNullException.ThrowIfNull(candidates);
 
         _busy.Wait();
         try
@@ -121,25 +125,49 @@ public sealed class PluginManager : IAsyncDisposable
             if (_isLoaded) throw new InvalidOperationException("LoadAll 只能呼叫一次，載入過的插件不能卸載。");
             _isLoaded = true;
 
-            IReadOnlyList<LoadedPlugin<INotifierPlugin>> loaded;
-            try
+            // 約定是 PluginSdk 加上 DeskKit.Forms 的型別，插件要用主程式的這兩份
+            var loader = new PluginLoader<INotifierPlugin>(typeof(FieldValues).Assembly);
+            var usable = new List<InspectedPlugin>();
+            var installProblems = new List<string?>();
+            var broken = new List<BrokenPlugin>();
+            var results = new List<CandidateResult>();
+            foreach (var candidate in candidates)
             {
-                // 約定是 PluginSdk 加上 DeskKit.Forms 的型別，插件要用主程式的這兩份
-                loaded = new PluginLoader<INotifierPlugin>(typeof(FieldValues).Assembly).LoadAll(pluginsFolder);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                _log.Write(LogSource, ex);
-                _broken = WithNotInstalled(
-                    [new BrokenPlugin(DisplayText.Clean(Path.GetFileName(Path.TrimEndingDirectorySeparator(pluginsFolder)), 100), "讀不了放插件的資料夾，詳細內容在 log。")],
-                    notInstalled);
-                return;
+                var name = PluginInspection.ShownFolder(candidate.Name);
+                var first = Load(loader, candidate.First, usable);
+                if (first.Plugin is { } loaded)
+                {
+                    usable.Add(loaded);
+                    installProblems.Add(null);
+                    results.Add(new(candidate, true, null, loaded.Info));
+                    continue;
+                }
+
+                var problem = candidate.FirstVersion is { } version ? NotInstalled(name, version, first.Reason, candidate) : null;
+                if (candidate.Fallback is { } fallbackFolder)
+                {
+                    var fallback = Load(loader, fallbackFolder, usable);
+                    if (fallback.Plugin is { } old)
+                    {
+                        usable.Add(old);
+                        installProblems.Add(problem);
+                        results.Add(new(candidate, false, problem, old.Info));
+                        continue;
+                    }
+
+                    broken.Add(new(name, fallback.Problem));
+                }
+                else
+                {
+                    broken.Add(new(name, problem ?? first.Problem));
+                }
+
+                results.Add(new(candidate, false, problem));
             }
 
-            var (checkedLoaded, manifestIds) = ReadManifests(pluginsFolder, loaded);
-            var (usable, broken) = PluginInspection.Inspect(checkedLoaded, HostVersion, _log, manifestIds);
-            _plugins = usable.Select(p => new PluginEntry(p.Info.Id, p, StoredConnection(p.Info.Id, p.Info.Id), _secrets, _log)).ToList();
+            _plugins = usable.Select((p, i) => new PluginEntry(p.Info.Id, p, StoredConnection(p.Info.Id, p.Info.Id), _secrets, _log, installProblems[i])).ToList();
             _broken = WithNotInstalled(broken, notInstalled);
+            return results;
         }
         finally
         {
@@ -392,42 +420,54 @@ public sealed class PluginManager : IAsyncDisposable
         }
     }
 
-    // 從插件檔裝的插件，資料夾裡有插件檔的說明檔。讀不了說明檔的，當作載入失敗
-    private static (List<LoadedPlugin<INotifierPlugin>> Loaded, Dictionary<string, string> ManifestIds) ReadManifests(
-        string pluginsFolder, IReadOnlyList<LoadedPlugin<INotifierPlugin>> loaded)
+    // 從插件檔裝的插件，資料夾裡有插件檔的說明檔，插件本身的識別碼要和它一樣。讀不了說明檔的當作載入失敗，DLL 也不載入
+    private Attempt Load(PluginLoader<INotifierPlugin> loader, PluginFolder folder, IReadOnlyList<InspectedPlugin> usable)
     {
-        var result = new List<LoadedPlugin<INotifierPlugin>>();
-        var ids = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var plugin in loaded)
+        var folderName = Path.GetFileName(Path.TrimEndingDirectorySeparator(folder.Path));
+        string? manifestId;
+        try
         {
-            // 開頭是 . 的是安裝插件時的暫時資料夾，刪不掉時會留著。插件檔的資料夾名稱不能以 . 開頭
-            // DeskKit 的 PluginLoader 不會略過，裡面有同名的主檔就會載入並執行建構式，這裡只是不列出
-            if (plugin.FolderName.StartsWith('.')) continue;
-
-            if (plugin.Plugin is null)
-            {
-                result.Add(plugin);
-                continue;
-            }
-
-            try
-            {
-                if (PluginManifest.ReadFrom(Path.Combine(pluginsFolder, plugin.FolderName)) is { } manifest) ids[plugin.FolderName] = manifest.Id;
-                result.Add(plugin);
-            }
-            catch (Exception ex) when (ex is PluginPackageException or IOException or UnauthorizedAccessException)
-            {
-                var error = new InvalidOperationException($"插件資料夾「{DisplayText.Clean(plugin.FolderName, 100)}」沒有載入：讀不了說明檔，詳細內容在 log。", ex);
-                result.Add(plugin with { Plugin = null, Error = error });
-            }
+            manifestId = PluginManifest.ReadFrom(folder.Path)?.Id;
+        }
+        catch (Exception ex) when (ex is PluginPackageException or IOException or UnauthorizedAccessException)
+        {
+            var error = new InvalidOperationException($"插件資料夾「{PluginInspection.ShownFolder(folderName)}」沒有載入：讀不了說明檔，詳細內容在 log。", ex);
+            var (_, unreadable) = PluginInspection.InspectOne(new(folderName, null, error), HostVersion, _log, usable, null);
+            return new(null, unreadable!, InstallErrors.Reason(ex));
         }
 
-        return (result, ids);
+        var (inspected, problem) = PluginInspection.InspectOne(loader.Load(folder.Path, folder.MainName), HostVersion, _log, usable, manifestId);
+        return problem is null ? new(inspected, "", null) : new(null, problem, WithoutFolder(problem));
     }
 
-    // PluginLoader 依資料夾名稱 Ordinal 排序，併進來的也照同樣的順序
+    // DeskKit 的原因開頭是「插件資料夾「{資料夾名稱}」沒有載入：」。從插件檔裝的資料夾名稱是 32 個亂碼，使用者看不懂
+    private static string WithoutFolder(string problem)
+    {
+        const string Start = "插件資料夾「";
+        const string End = "」沒有載入：";
+        var end = problem.StartsWith(Start, StringComparison.Ordinal) ? problem.IndexOf(End, StringComparison.Ordinal) : -1;
+        return (end < 0 ? problem : problem[(end + End.Length)..]).TrimEnd('。', ' ');
+    }
+
+    // reason 是 null 代表認不得原因
+    private static string NotInstalled(string name, Version version, string? reason, PluginCandidate candidate)
+    {
+        var hasOld = candidate.Fallback is not null;
+        if (reason is null)
+        {
+            return hasOld
+                ? $"{name} {version} 的檔案壞了，裝不上去，詳細內容在 log。現在用的是 {candidate.FallbackVersion}"
+                : $"{name} {version} 的檔案壞了，裝不上去，詳細內容在 log";
+        }
+
+        return hasOld
+            ? $"{name} {version} 沒有裝上去：{reason}。現在用的是 {candidate.FallbackVersion}，要更新請再從檔案安裝一次"
+            : $"{name} {version} 沒有裝上去：{reason}。要安裝請再從檔案安裝一次";
+    }
+
+    // 併進來的照名稱排序
     private static List<BrokenPlugin> WithNotInstalled(IReadOnlyList<BrokenPlugin> broken, IReadOnlyList<BrokenPlugin>? notInstalled) =>
-        [.. broken.Concat(notInstalled ?? []).OrderBy(b => b.FolderName, StringComparer.Ordinal)];
+        [.. broken.Concat(notInstalled ?? []).OrderBy(b => b.Name, StringComparer.Ordinal)];
 
     private static IReadOnlyList<ConnectionSettings> Replace(IReadOnlyList<ConnectionSettings> connections, ConnectionSettings updated) =>
         connections.Any(c => c.ConnectionId == updated.ConnectionId)
@@ -713,4 +753,10 @@ public sealed class PluginManager : IAsyncDisposable
             }
         }
     }
+
+    /// <summary>載入一份插件資料夾的結果。</summary>
+    /// <param name="Plugin">能用的插件，載入失敗時是 null。</param>
+    /// <param name="Problem">載入失敗時給使用者看的原因，整理過。</param>
+    /// <param name="Reason">接在「沒有裝上去：」後面的原因，整理過。認不得原因的話是 null，這時候要請使用者看 log。</param>
+    private sealed record Attempt(InspectedPlugin? Plugin, string Problem, string? Reason);
 }

@@ -16,6 +16,7 @@ using DeskNotifier.Core.Plugins.Packages;
 using DeskNotifier.Core.Tests;
 using DeskNotifier.PluginSdk;
 using Microsoft.Extensions.Time.Testing;
+using PluginFolder = DeskNotifier.Core.Tests.PluginFolder;
 
 namespace DeskNotifier.App.Tests;
 

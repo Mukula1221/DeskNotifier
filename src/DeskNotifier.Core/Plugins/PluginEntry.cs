@@ -24,10 +24,12 @@ public sealed class PluginEntry
     private volatile PluginRunner? _runner;
     private volatile PluginState _state = new(PluginCondition.Disabled);
 
-    internal PluginEntry(string connectionId, InspectedPlugin plugin, ConnectionSettings? connection, ISecretStore secrets, FileLog log)
+    internal PluginEntry(
+        string connectionId, InspectedPlugin plugin, ConnectionSettings? connection, ISecretStore secrets, FileLog log, string? installProblem = null)
     {
         ConnectionId = connectionId;
         FolderName = plugin.FolderName;
+        InstallProblem = installProblem;
         Plugin = plugin.Plugin;
         Info = plugin.Info;
         PluginFields = plugin.Fields;
@@ -43,6 +45,12 @@ public sealed class PluginEntry
     /// 插件資料夾的實際名稱，安裝插件檔時用來找同一個資料夾的插件。沒有整理過，開發時手動放的資料夾可能有奇怪的字元，顯示前要先經過 <c>DisplayText.Clean</c>。
     /// </summary>
     public string FolderName { get; }
+
+    /// <summary>
+    /// 啟動時排隊的新版沒有裝上去、繼續用這一份的說明，例如「示範插件 0.2.0 沒有裝上去：…。現在用的是 0.1.0，要更新請再從檔案安裝一次」。
+    /// 整理過，可以直接顯示。新版有裝上去或沒有排隊的新版時是 null。
+    /// </summary>
+    public string? InstallProblem { get; }
 
     /// <summary>插件本身。它的成員都是插件的程式碼，可能很慢或丟例外，要顯示的文字也要先整理。</summary>
     public INotifierPlugin Plugin { get; }

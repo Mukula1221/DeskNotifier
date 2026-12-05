@@ -5,6 +5,7 @@ using DeskKit.Core.Storage;
 using DeskNotifier.Core.Notifications;
 using DeskNotifier.Core.Plugins;
 using DeskNotifier.Core.Plugins.Packages;
+using DeskNotifier.PluginSdk;
 using Microsoft.Extensions.Time.Testing;
 
 namespace DeskNotifier.Core.Tests;
@@ -40,6 +41,8 @@ public sealed class PluginInstallerTests : IAsyncDisposable
     private string LogFolder => Path.Combine(_root.FullName, "logs");
 
     private string Installed => Path.Combine(PluginsFolder, "DemoPlugin");
+
+    private string PluginListPath => Path.Combine(DataFolder, "plugins.json");
 
     private string LogText => !Directory.Exists(LogFolder) ? "" : string.Join('\n', Directory.GetFiles(LogFolder, "*.log").Select(file =>
     {
@@ -481,6 +484,119 @@ public sealed class PluginInstallerTests : IAsyncDisposable
         Assert.Contains("資料夾不完整", LogText);
     }
 
+    // ApplyPending 換版本時放到旁邊的資料夾，可能是唯一完整的一份，不能刪，也不能當成插件載入
+    [Fact]
+    public void Prepare_SkipsOtherFoldersStartingWithADot_AndKeepsThem()
+    {
+        InstallOldVersion();
+        var aside = Directory.CreateDirectory(Path.Combine(PluginsFolder, $".old-DemoPlugin-{Guid.NewGuid():N}")).FullName;
+        File.WriteAllBytes(Path.Combine(aside, "DemoPlugin.dll"), DemoDll.Value);
+        var copy = Directory.CreateDirectory(Path.Combine(PluginsFolder, $".new-DemoPlugin-{Guid.NewGuid():N}")).FullName;
+
+        var candidate = Assert.Single(Create().Prepare());
+
+        Assert.Equal(new PluginCandidate(new Plugins.Packages.PluginFolder(Installed, "DemoPlugin"), null, null, "DemoPlugin", null, null), candidate);
+        Assert.True(Directory.Exists(aside));
+        Assert.True(Directory.Exists(copy));
+        Assert.Equal([new InstalledPlugin(null) { Current = new PluginCopy("DemoPlugin", "DemoPlugin", "DemoPlugin", new Version(0, 0)) }], PluginList().Current.Plugins);
+    }
+
+    // 手動放的資料夾被排隊的新版換掉時，plugins.json 裡同一筆的 Current 就是它，不能再記一次
+    [Fact]
+    public void Prepare_ManuallyPlacedFolderWithAQueuedVersion_IsTheFallback()
+    {
+        InstallOldVersion();
+        var next = Guid.NewGuid().ToString("N");
+        Directory.CreateDirectory(Path.Combine(PluginsFolder, next));
+        var entry = new InstalledPlugin("demo")
+        {
+            Current = new PluginCopy("DemoPlugin", "DemoPlugin", "示範插件", new Version(0, 1, 0)),
+            Pending = new PluginCopy(next, "DemoPlugin", "示範插件", new Version(0, 2, 0)),
+        };
+        Directory.CreateDirectory(DataFolder);
+        PluginList().Update(_ => new InstalledPlugins([entry]));
+
+        var candidate = Assert.Single(Create().Prepare());
+
+        Assert.Equal(
+            new PluginCandidate(
+                new Plugins.Packages.PluginFolder(Path.Combine(PluginsFolder, next), "DemoPlugin"), new Plugins.Packages.PluginFolder(Installed, "DemoPlugin"), "demo", "示範插件", new(0, 2, 0), new(0, 1, 0)),
+            candidate);
+        Assert.Equal([entry], PluginList().Current.Plugins);
+    }
+
+    // ApplyPending 在同一個資料夾裡換版本，所以每次啟動都要重新記下載入的是哪一版
+    [Fact]
+    public void Commit_UpdatesTheManuallyPlacedFolder_EveryStart_OnlyWhenItChanged()
+    {
+        InstallOldVersion();
+        var installer = Create();
+        var candidate = Assert.Single(installer.Prepare());
+        var info = new PluginInfo("demo", "示範插件", "測試用", new Version(0, 1, 0), Host, "M4 4h16v12H7l-3 4z", "#7E57C2");
+
+        installer.Commit([new CandidateResult(candidate, true, null, info)]);
+
+        var updated = new InstalledPlugin("demo") { Current = new PluginCopy("DemoPlugin", "DemoPlugin", "示範插件", new Version(0, 1, 0)) };
+        Assert.Equal([updated], PluginList().Current.Plugins);
+        Assert.Contains("\"0.1.0\"", File.ReadAllText(PluginListPath));
+
+        installer = Create();
+        installer.Commit([new CandidateResult(Assert.Single(installer.Prepare()), true, null, info with { Version = new Version(0, 2, 0) })]);
+
+        Assert.Equal(new Version(0, 2, 0), Assert.Single(PluginList().Current.Plugins).Current!.Version);
+
+        var unchanged = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        File.SetLastWriteTimeUtc(PluginListPath, unchanged);
+        installer = Create();
+        installer.Commit([new CandidateResult(Assert.Single(installer.Prepare()), true, null, info with { Version = new Version(0, 2, 0) })]);
+
+        Assert.Equal(unchanged, File.GetLastWriteTimeUtc(PluginListPath));
+    }
+
+    // plugins.json 一個識別碼只能有一筆，手動放的資料夾裝的插件已經從檔案裝過的話，不記它的識別碼
+    [Fact]
+    public void Commit_DoesNotGiveTheManuallyPlacedFolderAnIdThatIsTaken()
+    {
+        InstallOldVersion();
+        var installed = Guid.NewGuid().ToString("N");
+        Directory.CreateDirectory(Path.Combine(PluginsFolder, installed));
+        var entry = new InstalledPlugin("demo") { Current = new PluginCopy(installed, "DemoPlugin", "示範插件", new Version(0, 2, 0)) };
+        Directory.CreateDirectory(DataFolder);
+        PluginList().Update(_ => new InstalledPlugins([entry]));
+        var installer = Create();
+        var manual = installer.Prepare()[1];
+        var info = new PluginInfo("demo", "示範插件", "測試用", new Version(0, 1, 0), Host, "M4 4h16v12H7l-3 4z", "#7E57C2");
+
+        installer.Commit([new CandidateResult(manual, true, null, info)]);
+
+        Assert.Equal(
+            [entry, new InstalledPlugin(null) { Current = new PluginCopy("DemoPlugin", "DemoPlugin", "示範插件", new Version(0, 1, 0)) }],
+            PluginList().Current.Plugins);
+    }
+
+    // plugins.json 可能被改過。指到 plugins 外面的紀錄不能拿來載入，Commit 也不能刪到外面的資料夾
+    [Theory]
+    [InlineData("..", "DemoPlugin")]
+    [InlineData("..\\outside", "outside")]
+    [InlineData("C:outside", "C:outside")]
+    [InlineData("0123456789abcdef0123456789abcdef", "..\\..\\DemoPlugin")]
+    public void Prepare_DropsRecordsThatPointOutsideThePluginsFolder(string folder, string mainName)
+    {
+        var outside = Directory.CreateDirectory(Path.Combine(_root.FullName, "outside")).FullName;
+        File.WriteAllText(Path.Combine(outside, "keep.txt"), "不是插件");
+        Directory.CreateDirectory(Path.Combine(PluginsFolder, "0123456789abcdef0123456789abcdef"));
+        Directory.CreateDirectory(DataFolder);
+        PluginList().Update(_ => new InstalledPlugins([new InstalledPlugin("demo") { Current = new PluginCopy(folder, mainName, "示範插件", new Version(0, 1, 0)) }]));
+
+        var installer = Create();
+        Assert.Empty(installer.Prepare());
+        installer.Commit([]);
+
+        Assert.Empty(PluginList().Current.Plugins);
+        Assert.True(File.Exists(Path.Combine(outside, "keep.txt")));
+        Assert.Contains("不能用", LogText);
+    }
+
     // 換版本時放到旁邊的舊版 0.0.1，plugins 裡還沒有這個插件
     private string LeaveOldVersionAside()
     {
@@ -531,6 +647,8 @@ public sealed class PluginInstallerTests : IAsyncDisposable
     // 每呼叫一次就是重開一次程式
     private PluginInstaller Create() => new(DataFolder, PluginsFolder, _log);
 
+    private JsonStore<InstalledPlugins> PluginList() => new(PluginListPath, InstalledPlugins.Empty);
+
     // 「插件」畫面拿到的已安裝清單和沒有載入的清單，都來自 PluginManager
     private PluginManager Load(string pluginsFolder)
     {
@@ -542,7 +660,7 @@ public sealed class PluginInstallerTests : IAsyncDisposable
         var settings = new JsonStore<AppSettings>(Path.Combine(data, "settings.json"), AppSettings.Default);
         var manager = new PluginManager(settings, new TestSecretStore(), center, _log, data, _time);
         _managers.Add(manager);
-        manager.LoadAll(pluginsFolder);
+        manager.LoadAll(PluginFolder.Candidates(pluginsFolder));
         return manager;
     }
 

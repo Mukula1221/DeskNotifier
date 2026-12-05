@@ -9,10 +9,11 @@ using DeskKit.Core.Text;
 namespace DeskNotifier.Core.Plugins.Packages;
 
 /// <summary>
-/// 插件檔的說明檔，放在 zip 根目錄，名稱是 <see cref="FileName"/>。寫的是插件要裝進哪個資料夾、識別碼、名稱和版本。
+/// 插件檔的說明檔，放在 zip 根目錄，名稱是 <see cref="FileName"/>。寫的是插件的主檔名稱、識別碼、名稱和版本。
 /// </summary>
-/// <param name="Folder">
-/// 插件的資料夾名稱，主檔是 zip 根目錄的 <c>{Folder}.dll</c>。<see cref="Parse"/> 檢查過格式，也不會是 <c>CON</c>、<c>NUL</c> 這種 Windows 的裝置名稱。
+/// <param name="MainName">
+/// 主檔名稱，主檔是 zip 根目錄的 <c>{MainName}.dll</c>。說明檔裡的 key 是 <c>folder</c>，以前是插件資料夾的名稱。
+/// <see cref="Parse"/> 檢查過格式，也不會是 <c>CON</c>、<c>NUL</c> 這種 Windows 的裝置名稱。
 /// </param>
 /// <param name="Id">插件的識別碼，<see cref="Parse"/> 檢查過格式。</param>
 /// <param name="Name">
@@ -21,7 +22,7 @@ namespace DeskNotifier.Core.Plugins.Packages;
 /// </param>
 /// <param name="Version">插件的版本。</param>
 /// <param name="MinimumHostVersion">插件需要的主程式版本，比這個舊的主程式不能安裝。</param>
-public sealed partial record PluginManifest(string Folder, string Id, string Name, Version Version, Version MinimumHostVersion)
+public sealed partial record PluginManifest(string MainName, string Id, string Name, Version Version, Version MinimumHostVersion)
 {
     /// <summary>說明檔的名稱。</summary>
     public const string FileName = "desk-notifier-plugin.json";
@@ -43,7 +44,7 @@ public sealed partial record PluginManifest(string Folder, string Id, string Nam
     public string ToJson() => new JsonObject
     {
         ["format"] = Format,
-        ["folder"] = Folder,
+        ["folder"] = MainName,
         ["id"] = Id,
         ["name"] = Name,
         ["version"] = Version.ToString(),
@@ -80,12 +81,13 @@ public sealed partial record PluginManifest(string Folder, string Id, string Nam
             // 新的格式可能換掉其他欄位，所以先看 format
             if (version > Format) throw new PluginPackageException(PluginPackage.NewerFormat);
 
-            var folder = Text(root, "folder");
+            // key 還是 folder，舊的插件檔才裝得起來
+            var mainName = Text(root, "folder");
             var id = Text(root, "id");
-            if (!IsFolderName(folder) || !IdFormat.IsValid(id)) throw NotAPlugin();
+            if (!IsMainName(mainName) || !IdFormat.IsValid(id)) throw NotAPlugin();
 
             var name = DisplayText.Clean(Text(root, "name"), PluginInspection.MaxPluginNameLength);
-            return new(folder, id, name.Length > 0 ? name : id, VersionOf(root, "version"), VersionOf(root, "minimumHostVersion"));
+            return new(mainName, id, name.Length > 0 ? name : id, VersionOf(root, "version"), VersionOf(root, "minimumHostVersion"));
         }
     }
 
@@ -122,8 +124,8 @@ public sealed partial record PluginManifest(string Folder, string Id, string Nam
         return Parse(buffer.AsSpan(0, count));
     }
 
-    // 資料夾名稱會變成插件資料夾的名稱，格式不對的可能寫到別的地方，或變成隱藏的資料夾。Windows 會拿掉結尾的 .
-    private static bool IsFolderName(string name) => FolderPattern().IsMatch(name) && !name.EndsWith('.') && !PluginPackage.IsDeviceName(name);
+    /// <summary>主檔名稱的格式對不對。主檔名稱會變成檔名，格式不對的可能指到別的地方。Windows 會拿掉結尾的 .，所以也不能以 . 結尾。</summary>
+    internal static bool IsMainName(string name) => MainNamePattern().IsMatch(name) && !name.EndsWith('.') && !PluginPackage.IsDeviceName(name);
 
     private static PluginPackageException NotAPlugin() => new(PluginPackage.NotAPlugin);
 
@@ -146,5 +148,5 @@ public sealed partial record PluginManifest(string Folder, string Id, string Nam
 
     // 用 \z 不用 $：$ 會接受結尾多一個換行
     [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\z")]
-    private static partial Regex FolderPattern();
+    private static partial Regex MainNamePattern();
 }

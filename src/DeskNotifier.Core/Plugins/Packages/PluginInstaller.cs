@@ -1,5 +1,6 @@
 using DeskKit.Core.Storage;
 using DeskKit.Core.Text;
+using DeskNotifier.PluginSdk;
 
 namespace DeskNotifier.Core.Plugins.Packages;
 
@@ -35,11 +36,16 @@ public sealed record InstallCheck(InstallKind Kind, Version? CurrentVersion);
 /// 還有 <see cref="Stage"/> 換下來的排隊（<c>.replaced-</c> 開頭）：同一個資料夾沒有在排隊的話，它是唯一的一份，
 /// 建立 <see cref="PluginInstaller"/> 時改回排隊中的安裝，改不回去就留到下次。
 /// </para>
+/// <para>
+/// <c>{資料資料夾}/plugins.json</c> 記著放插件的資料夾裡哪些資料夾是哪個插件。啟動時 <see cref="Prepare"/> 照它列出要載入的插件，
+/// 載入後 <see cref="Commit"/> 照結果更新它。
+/// </para>
 /// <para>所有成員都可以從多個執行緒呼叫。</para>
 /// </remarks>
 public sealed class PluginInstaller
 {
     private const string InstallsFolderName = "plugin-installs";
+    private const string InstalledFileName = "plugins.json";
     private const string LogSource = "安裝插件";
     private const string NotApplied = "新版裝不上去，下次啟動會再試，詳細內容在 log";
     private const string Damaged = "新版的檔案壞了，裝不上去，詳細內容在 log";
@@ -61,8 +67,10 @@ public sealed class PluginInstaller
     /// </remarks>
     internal const string StagePrefix = ".stage-";
 
+    private readonly string _data;
     private readonly string _installs;
     private readonly string _plugins;
+    private readonly JsonStore<InstalledPlugins> _installed;
     private readonly FileLog _log;
     private readonly Func<string, string, bool> _sameVolume;
     private readonly Action<string, string> _move;
@@ -71,14 +79,18 @@ public sealed class PluginInstaller
     private volatile IReadOnlyList<BrokenPlugin> _unreadable;
 
     /// <summary>
-    /// 讀出 <c>plugin-installs</c> 裡排隊中的安裝。讀不出來的記到 log，<see cref="ApplyPending"/> 時回報。
+    /// 讀出 <c>plugins.json</c> 和 <c>plugin-installs</c> 裡排隊中的安裝。排隊的讀不出來的記到 log，<see cref="ApplyPending"/> 時回報。
     /// 上次 <see cref="Stage"/> 換到一半失敗、留在旁邊的排隊，先放回去再讀。
     /// </summary>
-    /// <param name="dataFolder">程式的資料夾，<c>plugin-installs</c> 放在裡面。</param>
-    /// <param name="pluginsFolder">放插件的資料夾，<see cref="PluginManager.LoadAll"/> 載入的那一個。</param>
+    /// <param name="dataFolder">程式的資料夾，<c>plugins.json</c> 和 <c>plugin-installs</c> 放在裡面。</param>
+    /// <param name="pluginsFolder">放插件的資料夾，<see cref="Prepare"/> 列出裡面的插件。</param>
     /// <param name="log">記錄裝不上去的原因。</param>
     /// <exception cref="ArgumentException"><paramref name="dataFolder"/> 或 <paramref name="pluginsFolder"/> 是 null 或空字串。</exception>
     /// <exception cref="ArgumentNullException"><paramref name="log"/> 是 null。</exception>
+    /// <exception cref="IOException">
+    /// 讀不到 <c>plugins.json</c>，或壞掉的 <c>plugins.json</c> 改不了名。不能當成沒有插件繼續，不然從插件檔裝的插件會被當成沒記錄的資料夾刪掉。檔案都沒有變。
+    /// </exception>
+    /// <exception cref="UnauthorizedAccessException">沒有權限讀 <c>plugins.json</c>。檔案都沒有變。</exception>
     public PluginInstaller(string dataFolder, string pluginsFolder, FileLog log)
         : this(dataFolder, pluginsFolder, log, FolderMove.SameVolume)
     {
@@ -93,11 +105,17 @@ public sealed class PluginInstaller
         ArgumentNullException.ThrowIfNull(log);
         ArgumentNullException.ThrowIfNull(sameVolume);
 
-        _installs = Path.Combine(Path.GetFullPath(dataFolder), InstallsFolderName);
+        _data = Path.GetFullPath(dataFolder);
+        _installs = Path.Combine(_data, InstallsFolderName);
         _plugins = Path.TrimEndingDirectorySeparator(Path.GetFullPath(pluginsFolder));
         _log = log;
         _sameVolume = sameVolume;
         _move = move ?? FolderMove.Move;
+
+        // 先讀 plugins.json，讀不到的話其他檔案都還沒動
+        _installed = new JsonStore<InstalledPlugins>(Path.Combine(_data, InstalledFileName), InstalledPlugins.Empty);
+        if (_installed.WasBroken) _log.Write(LogSource, $"{InstalledFileName} 壞掉了，已經改名留著，從沒有插件開始");
+
         RestoreReplaced();
         (_queued, _unreadable) = ReadPending();
     }
@@ -122,17 +140,17 @@ public sealed class PluginInstaller
         ArgumentNullException.ThrowIfNull(broken);
 
         var manifest = package.Manifest;
-        if (installed.FirstOrDefault(e => e.Info.Id == manifest.Id && !IsSameFolder(e.FolderName, manifest.Folder)) is { } sameId)
+        if (installed.FirstOrDefault(e => e.Info.Id == manifest.Id && !IsSameFolder(e.FolderName, manifest.MainName)) is { } sameId)
             throw SameIdProblem(sameId.Info.Name);
 
         // 兩個都排進去的話，重新啟動後只有一個載入得了
-        if (_queued.FirstOrDefault(q => q.Id == manifest.Id && !IsSameFolder(q.Install.FolderName, manifest.Folder)) is { } queued)
+        if (_queued.FirstOrDefault(q => q.Id == manifest.Id && !IsSameFolder(q.Install.FolderName, manifest.MainName)) is { } queued)
             throw SameIdProblem(queued.Install.Name);
 
-        if (installed.FirstOrDefault(e => IsSameFolder(e.FolderName, manifest.Folder)) is { } current)
+        if (installed.FirstOrDefault(e => IsSameFolder(e.FolderName, manifest.MainName)) is { } current)
             return new InstallCheck(InstallKind.Replace, current.Info.Version);
 
-        return broken.Any(b => IsSameFolder(b.FolderName, manifest.Folder))
+        return broken.Any(b => IsSameFolder(b.Name, manifest.MainName))
             ? new InstallCheck(InstallKind.Replace, null)
             : new InstallCheck(InstallKind.New, null);
     }
@@ -157,12 +175,12 @@ public sealed class PluginInstaller
             try
             {
                 Directory.CreateDirectory(_installs);
-                var unpacked = Path.Combine(_installs, TemporaryName(StagePrefix, manifest.Folder));
+                var unpacked = Path.Combine(_installs, TemporaryName(StagePrefix, manifest.MainName));
                 Unpack(package, unpacked);
 
                 try
                 {
-                    Swap(unpacked, Path.Combine(_installs, manifest.Folder), _installs, ReplacedPrefix);
+                    Swap(unpacked, Path.Combine(_installs, manifest.MainName), _installs, ReplacedPrefix);
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
@@ -176,9 +194,9 @@ public sealed class PluginInstaller
                 throw;
             }
 
-            var added = new Queued(new PendingInstall(manifest.Folder, manifest.Name, manifest.Version), manifest.Id);
-            _queued = Sorted([.. _queued.Where(q => !IsSameFolder(q.Install.FolderName, manifest.Folder)), added]);
-            _unreadable = [.. _unreadable.Where(b => !IsSameFolder(b.FolderName, manifest.Folder))];
+            var added = new Queued(new PendingInstall(manifest.MainName, manifest.Name, manifest.Version), manifest.Id);
+            _queued = Sorted([.. _queued.Where(q => !IsSameFolder(q.Install.FolderName, manifest.MainName)), added]);
+            _unreadable = [.. _unreadable.Where(b => !IsSameFolder(b.Name, manifest.MainName))];
         }
 
         RaiseChanged();
@@ -221,14 +239,204 @@ public sealed class PluginInstaller
         }
 
         if (changed) RaiseChanged();
-        return [.. failed.OrderBy(b => b.FolderName, StringComparer.OrdinalIgnoreCase)];
+        return [.. failed.OrderBy(b => b.Name, StringComparer.OrdinalIgnoreCase)];
+    }
+
+    /// <summary>
+    /// 整理放插件的資料夾和 <c>plugins.json</c>，回傳要載入的插件。程式啟動時、<see cref="ApplyPending"/> 之後、載入插件之前呼叫。
+    /// <list type="bullet">
+    /// <item>刪掉安裝流程自己建、沒有用到的資料夾：<c>.stage-</c> 開頭的，和名稱是 32 個十六進位字、<c>plugins.json</c> 卻沒有記錄的。</item>
+    /// <item>其他開頭是 <c>.</c> 的資料夾不載入也不刪，可能是 <see cref="ApplyPending"/> 換版本時放到旁邊的唯一一份。</item>
+    /// <item><c>plugins.json</c> 指到不存在的資料夾時，拿掉那一份。</item>
+    /// <item>
+    /// 其他名稱的資料夾是手動放的，主檔是「資料夾名稱.dll」。<c>plugins.json</c> 沒有指到它的話記成 <see cref="InstalledPlugin.Current"/>，
+    /// 識別碼要載入後才知道，版本先記 0.0。
+    /// </item>
+    /// </list>
+    /// 刪不掉、存不進去的記到 log，照樣回傳要載入的插件。
+    /// </summary>
+    /// <returns>
+    /// 要載入的插件，交給 <see cref="PluginManager.LoadAll"/>。順序照 <c>plugins.json</c>，這次才記進去的手動放的資料夾依名稱排在最後。
+    /// 有排隊的新版時，<see cref="PluginCandidate.First"/> 是新版，<see cref="PluginCandidate.Fallback"/> 是現在用的那一份。
+    /// </returns>
+    public IReadOnlyList<PluginCandidate> Prepare()
+    {
+        lock (_gate)
+        {
+            var folders = ListPlugins();
+            var plugins = Usable(_installed.Current.Plugins, folders);
+            if (folders is not null)
+            {
+                var recorded = Recorded(plugins);
+                foreach (var name in folders.Where(n => n.StartsWith(StagePrefix, StringComparison.Ordinal) || (IsInstalledFolder(n) && !recorded.Contains(n))))
+                    TryDelete(Path.Combine(_plugins, name));
+
+                plugins.AddRange(folders
+                    .Where(n => !n.StartsWith('.') && !IsInstalledFolder(n) && !recorded.Contains(n))
+                    .Order(StringComparer.Ordinal)
+                    .Select(n => new InstalledPlugin(null) { Current = new PluginCopy(n, n, n, new Version(0, 0)) }));
+            }
+
+            Save(plugins);
+            return [.. plugins.Select(Candidate)];
+        }
+    }
+
+    /// <summary>
+    /// 照載入的結果更新 <c>plugins.json</c>，再刪掉不用的資料夾。<see cref="PluginManager.LoadAll"/> 之後呼叫。
+    /// <list type="bullet">
+    /// <item>排隊的新版載入了：新版變成現在用的，刪掉舊的那一份。</item>
+    /// <item>排隊的新版沒有載入：拿掉排隊，刪掉新版，下次啟動不再試。</item>
+    /// <item>手動放的資料夾載入了：記下識別碼、名稱和版本。<see cref="ApplyPending"/> 會在同一個資料夾裡換版本，所以每次都要記。</item>
+    /// </list>
+    /// <c>plugins.json</c> 有變才存。存不進去的話什麼都不刪，下次啟動照舊再來一次。刪不掉的資料夾只記 log，不重試。
+    /// </summary>
+    /// <param name="results"><see cref="PluginManager.LoadAll"/> 的結果。</param>
+    /// <exception cref="ArgumentNullException"><paramref name="results"/> 是 null。</exception>
+    public void Commit(IReadOnlyList<CandidateResult> results)
+    {
+        ArgumentNullException.ThrowIfNull(results);
+
+        lock (_gate)
+        {
+            var plugins = _installed.Current.Plugins.ToList();
+            var unused = new List<string>();
+            foreach (var result in results)
+            {
+                var first = Path.GetFileName(Path.TrimEndingDirectorySeparator(result.Candidate.First.Path));
+                var index = plugins.FindIndex(p => IsSameFolder(p.Pending?.Folder, first));
+                if (index >= 0)
+                {
+                    var plugin = plugins[index];
+                    if (result.FirstLoaded && plugin.Current is { } old) unused.Add(old.Folder);
+                    if (!result.FirstLoaded) unused.Add(plugin.Pending!.Folder);
+                    plugins[index] = plugin with { Current = result.FirstLoaded ? plugin.Pending : plugin.Current, Pending = null };
+                }
+                else
+                {
+                    index = plugins.FindIndex(p => IsSameFolder(p.Current?.Folder, first));
+                }
+
+                if (index >= 0 && result.Loaded is { } info && plugins[index].Current is { } current && !IsInstalledFolder(current.Folder))
+                    plugins[index] = Refreshed(plugins, index, info);
+            }
+
+            plugins.RemoveAll(p => p.Current is null && p.Pending is null);
+            if (!Save(plugins)) return;
+            foreach (var folder in unused) Remove(folder);
+        }
     }
 
     /// <summary>安裝時建立的暫時資料夾名稱：<c>{開頭}{插件資料夾名稱}-{亂數}</c>。</summary>
     internal static string TemporaryName(string prefix, string folderName) => $"{prefix}{folderName}-{Guid.NewGuid():N}";
 
     // Windows 的資料夾名稱不分大小寫
-    private static bool IsSameFolder(string first, string second) => string.Equals(first, second, StringComparison.OrdinalIgnoreCase);
+    private static bool IsSameFolder(string? first, string? second) => string.Equals(first, second, StringComparison.OrdinalIgnoreCase);
+
+    // 從插件檔裝的插件的資料夾名稱，Guid 的 N 格式
+    private static bool IsInstalledFolder(string name) => name.Length == 32 && name.All(char.IsAsciiHexDigitLower);
+
+    private static HashSet<string> Recorded(IEnumerable<InstalledPlugin> plugins) =>
+        plugins.SelectMany(p => new[] { p.Current?.Folder, p.Pending?.Folder }).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    private PluginFolder FolderOf(PluginCopy copy) => new(Path.Combine(_plugins, copy.Folder), copy.MainName);
+
+    // 手動放的資料夾沒有說明檔，載入失敗時只能用資料夾名稱
+    private PluginCandidate Candidate(InstalledPlugin plugin) => plugin.Pending is { } pending
+        ? new(FolderOf(pending), plugin.Current is { } current ? FolderOf(current) : null, plugin.Id, pending.Name, pending.Version, plugin.Current?.Version)
+        : new(FolderOf(plugin.Current!), null, plugin.Id, IsInstalledFolder(plugin.Current!.Folder) ? plugin.Current.Name : plugin.Current.Folder, null, null);
+
+    // plugins.json 可能被改過。資料夾名稱不是 plugins 裡的資料夾、主檔名稱不對、或兩筆指到同一個資料夾的，載入或刪除時會動到別的地方，都拿掉。
+    // folders 是 null 代表列不出 plugins 裡的資料夾，這時候不知道哪些不見了
+    private List<InstalledPlugin> Usable(IReadOnlyList<InstalledPlugin> plugins, HashSet<string>? folders)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var usable = new List<InstalledPlugin>();
+        foreach (var plugin in plugins.OfType<InstalledPlugin>())
+        {
+            var kept = plugin with { Current = Kept(plugin.Current), Pending = Kept(plugin.Pending) };
+            if (kept.Current is not null || kept.Pending is not null) usable.Add(kept);
+        }
+
+        return usable;
+
+        PluginCopy? Kept(PluginCopy? copy)
+        {
+            if (copy is null) return null;
+
+            // JsonStore 不替清單裡的項目檢查 null，少了欄位的會讀成 null
+            var isValid = copy is { Folder.Length: > 0, MainName: not null, Name: not null, Version: not null }
+                && copy.Folder == Path.GetFileName(copy.Folder) && !copy.Folder.StartsWith('.')
+                && copy.Folder.IndexOfAny(Path.GetInvalidFileNameChars()) < 0
+                && (IsInstalledFolder(copy.Folder) ? PluginManifest.IsMainName(copy.MainName) : copy.MainName == copy.Folder);
+            if (isValid && (folders?.Contains(copy.Folder) ?? true) && seen.Add(copy.Folder)) return copy;
+
+            _log.Write(LogSource, $"{InstalledFileName} 記的「{Shown(copy.Folder ?? "")}」資料夾不見了或不能用，拿掉這一份。");
+            return null;
+        }
+    }
+
+    // 只記載入好的插件給的值。識別碼已經是別的插件的話不記，plugins.json 一個識別碼只能有一筆
+    private static InstalledPlugin Refreshed(List<InstalledPlugin> plugins, int index, PluginInfo info)
+    {
+        var plugin = plugins[index];
+        var isTaken = plugins.Where((p, i) => i != index).Any(p => p.Id == info.Id);
+        return plugin with
+        {
+            Id = isTaken ? plugin.Id : info.Id,
+            Current = plugin.Current! with { Name = info.Name, Version = info.Version ?? plugin.Current.Version },
+        };
+    }
+
+    // 回傳 null 代表列不出來
+    private HashSet<string>? ListPlugins()
+    {
+        try
+        {
+            if (!Directory.Exists(_plugins)) return new(StringComparer.OrdinalIgnoreCase);
+            return Directory.GetDirectories(_plugins).Select(Path.GetFileName).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _log.Write(LogSource, ex);
+            return null;
+        }
+    }
+
+    // 沒有變就不寫，每次啟動都寫的話，防毒軟體鎖住檔案時每次都會記一筆 log
+    private bool Save(List<InstalledPlugin> plugins)
+    {
+        if (plugins.SequenceEqual(_installed.Current.Plugins)) return true;
+
+        try
+        {
+            Directory.CreateDirectory(_data);
+            _installed.Update(_ => new InstalledPlugins(plugins));
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _log.Write(LogSource, ex);
+            return false;
+        }
+    }
+
+    // 先改成 .stage- 開頭再刪。載入過的 DLL 被這個程式鎖到結束，刪不完的留著，下次 Prepare 刪掉，不會被當成插件
+    private void Remove(string folderName)
+    {
+        var trash = Path.Combine(_plugins, TemporaryName(StagePrefix, folderName));
+        try
+        {
+            _move(Path.Combine(_plugins, folderName), trash);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _log.Write(LogSource, ex);
+            return;
+        }
+
+        TryDelete(trash);
+    }
 
     private static PluginPackageException SameIdProblem(string name) => new($"已經裝了識別碼相同的插件「{name}」，沒有安裝");
 
@@ -366,7 +574,7 @@ public sealed class PluginInstaller
             try
             {
                 // Stage 用說明檔的資料夾名稱建立資料夾，對不起來的不是 Stage 放的，不知道要裝到哪裡
-                if (PluginManifest.ReadFrom(folder) is { } manifest && manifest.Folder == name)
+                if (PluginManifest.ReadFrom(folder) is { } manifest && manifest.MainName == name)
                 {
                     queued.Add(new Queued(new PendingInstall(name, manifest.Name, manifest.Version), manifest.Id));
                     continue;
@@ -484,7 +692,7 @@ public sealed class PluginInstaller
         }
     }
 
-    // 刪不掉的話下次 ApplyPending 再刪
+    // 刪不掉的話記到 log，下次啟動時 ApplyPending 或 Prepare 再刪
     private void TryDelete(string folder)
     {
         try

@@ -50,7 +50,7 @@ public static class PluginPacker
         // 主程式把沒有填的 MinimumHostVersion 當成沒有下限，說明檔一定要有值
         var manifest = new PluginManifest(folderName, info.Id, info.Name, info.Version, info.MinimumHostVersion ?? new Version(0, 0));
 
-        // 資料夾名稱或識別碼不合規則的話，Parse 會拒絕，不要打出使用者裝不起來的檔案
+        // 資料夾名稱就是說明檔的主檔名稱。主檔名稱或識別碼不合規則的話，Parse 會拒絕，不要打出使用者裝不起來的檔案
         try
         {
             PluginManifest.Parse(manifest.ToJson());

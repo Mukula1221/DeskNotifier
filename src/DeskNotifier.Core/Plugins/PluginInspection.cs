@@ -37,39 +37,57 @@ internal static class PluginInspection
     {
         var usable = new List<InspectedPlugin>();
         var broken = new List<BrokenPlugin>();
-        foreach (var (folderName, plugin, error) in loaded)
+        foreach (var plugin in loaded)
         {
-            var folder = DisplayText.Clean(folderName, MaxNameLength) is { Length: > 0 } cleaned ? cleaned : "（沒有名稱）";
-            if (plugin is null)
-            {
-                log.Write(LogSource, error!);
-                broken.Add(new(folder, Problem(error!.Message + (UsesNewerContract(error) ? " 可能要更新主程式。" : ""))));
-                continue;
-            }
-
-            InspectedPlugin inspected;
-            try
-            {
-                inspected = new(folderName, plugin, plugin.Info, [.. plugin.Fields]);
-            }
-            catch (Exception ex)
-            {
-                // 插件的例外訊息是寫給找問題的人看的，只記到 log
-                log.Write($"{LogSource} {folderName}", ex);
-                broken.Add(new(folder, UsesNewerContract(ex)
-                    ? "插件用到這一版主程式沒有的功能，可能要更新主程式。"
-                    : "讀不出插件的介紹或欄位。插件發生錯誤，詳細內容在 log。"));
-                continue;
-            }
-
-            if (FindProblem(inspected, host, usable, manifestIds?.GetValueOrDefault(folderName)) is { } problem) broken.Add(new(folder, Problem(problem)));
-            else usable.Add(inspected with { Info = ForDisplay(inspected.Info) });
+            var (inspected, problem) = InspectOne(plugin, host, log, usable, manifestIds?.GetValueOrDefault(plugin.FolderName));
+            if (inspected is not null) usable.Add(inspected);
+            else broken.Add(new(ShownFolder(plugin.FolderName), problem!));
         }
 
         return (usable, broken);
     }
 
-    private static string? FindProblem(InspectedPlugin inspected, Version host, List<InspectedPlugin> usable, string? manifestId)
+    /// <summary>檢查一個載入的結果。</summary>
+    /// <param name="loaded">載入的結果。</param>
+    /// <param name="host">現在的主程式版本。</param>
+    /// <param name="log">記錄載入失敗的原因。</param>
+    /// <param name="usable">已經檢查通過的插件，識別碼和它們重複的不能用。</param>
+    /// <param name="manifestId">插件資料夾裡的說明檔寫的識別碼，插件本身的識別碼要一樣。沒有說明檔的話是 null。</param>
+    /// <returns>能用的話是檢查過的插件，不然是給使用者看的原因，整理過。</returns>
+    internal static (InspectedPlugin? Usable, string? Problem) InspectOne(
+        LoadedPlugin<INotifierPlugin> loaded, Version host, FileLog log, IReadOnlyList<InspectedPlugin> usable, string? manifestId)
+    {
+        var (folderName, plugin, error) = loaded;
+        if (plugin is null)
+        {
+            log.Write(LogSource, error!);
+            return (null, Problem(error!.Message + (UsesNewerContract(error) ? " 可能要更新主程式。" : "")));
+        }
+
+        InspectedPlugin inspected;
+        try
+        {
+            inspected = new(folderName, plugin, plugin.Info, [.. plugin.Fields]);
+        }
+        catch (Exception ex)
+        {
+            // 插件的例外訊息是寫給找問題的人看的，只記到 log
+            log.Write($"{LogSource} {folderName}", ex);
+            return (null, UsesNewerContract(ex)
+                ? "插件用到這一版主程式沒有的功能，可能要更新主程式。"
+                : "讀不出插件的介紹或欄位。插件發生錯誤，詳細內容在 log。");
+        }
+
+        return FindProblem(inspected, host, usable, manifestId) is { } problem
+            ? (null, Problem(problem))
+            : (inspected with { Info = ForDisplay(inspected.Info) }, null);
+    }
+
+    /// <summary>插件資料夾的名稱，整理過，可以直接顯示。</summary>
+    internal static string ShownFolder(string folderName) =>
+        DisplayText.Clean(folderName, MaxNameLength) is { Length: > 0 } cleaned ? cleaned : "（沒有名稱）";
+
+    private static string? FindProblem(InspectedPlugin inspected, Version host, IReadOnlyList<InspectedPlugin> usable, string? manifestId)
     {
         var info = inspected.Info;
         if (info is null) return "插件沒有提供介紹，插件發生錯誤。";

@@ -5,6 +5,7 @@ using System.IO.Compression;
 using System.Runtime.Versioning;
 using System.Text;
 using DeskKit.Core.Secrets;
+using DeskKit.Core.Storage;
 using DeskNotifier.Core.Notifications;
 using DeskNotifier.Core.Plugins;
 using DeskNotifier.Core.Plugins.Packages;
@@ -12,6 +13,7 @@ using DeskNotifier.Core.Tests;
 using DeskNotifier.PluginSdk;
 using Microsoft.Extensions.Time.Testing;
 using Microsoft.Win32;
+using PluginFolder = DeskNotifier.Core.Tests.PluginFolder;
 
 namespace DeskNotifier.App.Tests;
 
@@ -324,6 +326,225 @@ public sealed class AppServicesTests : IAsyncDisposable
         Assert.Equal("demo", Assert.Single(second.Plugins.Plugins).Info.Id);
         Assert.True(File.Exists(oldFile));
         Assert.Equal(["DemoPlugin"], second.Installer.Pending.Select(p => p.FolderName));
+    }
+
+    [Fact]
+    public void Start_LoadsTheQueuedVersion_AndDeletesTheOldFolder()
+    {
+        var folder = new PluginFolder();
+        var old = NewFolderName();
+        folder.AddDemoPlugin(folder: old);
+        var next = NewFolderName();
+        folder.Add("DemoPlugin", () => new FakePlugin { Info = Demo with { Version = new Version(0, 2, 0) } }, next);
+        WritePlugins(new InstalledPlugin("demo") { Current = Copy(old, "0.1.0"), Pending = Copy(next, "0.2.0") });
+
+        var services = Create(plugins: folder.Path);
+        services.Start();
+
+        var demo = Assert.Single(services.Plugins.Plugins);
+        Assert.Equal(new Version(0, 2, 0), demo.Info.Version);
+        Assert.Null(demo.InstallProblem);
+        Assert.Empty(services.Plugins.Broken);
+        Assert.Equal([next], Subfolders(folder));
+        Assert.Equal(new InstalledPlugin("demo") { Current = Copy(next, "0.2.0") }, Assert.Single(ReadPlugins().Plugins));
+    }
+
+    // 新版壞了就繼續用舊版，而且只試一次。使用者要更新得再從檔案安裝一次
+    [Fact]
+    public async Task Start_FallsBackToTheOldVersion_WhenTheNewOneThrows()
+    {
+        var folder = new PluginFolder();
+        var old = NewFolderName();
+        folder.AddDemoPlugin(folder: old);
+        WritePlugins(new InstalledPlugin("demo") { Current = Copy(old, "0.1.0") });
+        var secrets = new MemorySecretStore();
+        var first = Create(secrets, plugins: folder.Path);
+        first.Start();
+        await EnableDemoAsync(first, "normal");
+        await first.DisposeAsync();
+
+        var tries = 0;
+        var next = NewFolderName();
+        folder.Add("DemoPlugin", () =>
+        {
+            Interlocked.Increment(ref tries);
+            throw new InvalidOperationException("新版的建構式壞了");
+        }, next);
+        WritePlugins(new InstalledPlugin("demo") { Current = Copy(old, "0.1.0"), Pending = Copy(next, "0.2.0") });
+
+        var second = Create(secrets, plugins: folder.Path);
+        second.Start();
+
+        var demo = Assert.Single(second.Plugins.Plugins);
+        Assert.Equal(new Version(0, 1, 0), demo.Info.Version);
+        Assert.Equal("tester", demo.Values["account"]);
+        Assert.True(demo.HasSecret("password", demo.Values));
+        Assert.Matches("^示範插件 0\\.2\\.0 沒有裝上去：.*新版的建構式壞了.*。現在用的是 0\\.1\\.0，要更新請再從檔案安裝一次$", demo.InstallProblem);
+        Assert.DoesNotContain(next, demo.InstallProblem);
+        Assert.Empty(second.Plugins.Broken);
+        Assert.Equal([old], Subfolders(folder));
+        Assert.Equal(new InstalledPlugin("demo") { Current = Copy(old, "0.1.0") }, Assert.Single(ReadPlugins().Plugins));
+        await second.DisposeAsync();
+
+        var third = Create(secrets, plugins: folder.Path);
+        third.Start();
+
+        Assert.Null(Assert.Single(third.Plugins.Plugins).InstallProblem);
+        Assert.Equal(1, Volatile.Read(ref tries));
+    }
+
+    // 說明檔寫的是示範插件，DLL 裡卻是別的插件。使用者按「安裝」時看到的是示範插件，不能換成別的
+    [Fact]
+    public void Start_FallsBackToTheOldVersion_WhenTheIdsDiffer()
+    {
+        var folder = new PluginFolder();
+        var old = NewFolderName();
+        folder.AddDemoPlugin(folder: old);
+        var next = NewFolderName();
+        folder.Add("DemoPlugin", () => new FakePlugin { Info = Demo with { Id = "mail", Version = new Version(0, 2, 0) } }, next);
+        File.WriteAllText(
+            Path.Combine(folder.Path, next, PluginManifest.FileName),
+            new PluginManifest("DemoPlugin", "demo", "示範插件", new Version(0, 2, 0), new Version(0, 1, 0)).ToJson());
+        WritePlugins(new InstalledPlugin("demo") { Current = Copy(old, "0.1.0"), Pending = Copy(next, "0.2.0") });
+
+        var services = Create(plugins: folder.Path);
+        services.Start();
+
+        var demo = Assert.Single(services.Plugins.Plugins);
+        Assert.Equal(("demo", new Version(0, 1, 0)), (demo.Info.Id, demo.Info.Version));
+        Assert.Equal("示範插件 0.2.0 沒有裝上去：插件檔寫的識別碼和插件本身不同。現在用的是 0.1.0，要更新請再從檔案安裝一次", demo.InstallProblem);
+        Assert.Empty(services.Plugins.Broken);
+        Assert.Equal([old], Subfolders(folder));
+        Assert.Equal(new InstalledPlugin("demo") { Current = Copy(old, "0.1.0") }, Assert.Single(ReadPlugins().Plugins));
+    }
+
+    [Fact]
+    public void Start_NewPluginThatDoesNotLoad_IsBroken_WithItsName()
+    {
+        var folder = new PluginFolder();
+        var next = NewFolderName();
+        folder.Add("DemoPlugin", () => throw new InvalidOperationException("建構式壞了"), next);
+        WritePlugins(new InstalledPlugin("demo") { Pending = Copy(next, "0.2.0") });
+
+        var services = Create(plugins: folder.Path);
+        services.Start();
+
+        Assert.Empty(services.Plugins.Plugins);
+        var broken = Assert.Single(services.Plugins.Broken);
+        Assert.Equal("示範插件", broken.Name);
+        Assert.Matches("^示範插件 0\\.2\\.0 沒有裝上去：.*建構式壞了.*。要安裝請再從檔案安裝一次$", broken.Problem);
+        Assert.Empty(Subfolders(folder));
+        Assert.Empty(ReadPlugins().Plugins);
+    }
+
+    // 安裝到一半程式被結束，留下的資料夾要清掉。使用者自己放的資料夾不能動
+    [Fact]
+    public void Start_DeletesLeftovers_ButNotFoldersItDidNotCreate()
+    {
+        var folder = new PluginFolder();
+        folder.AddDemoPlugin("MyPlugin");
+        var unpacking = Directory.CreateDirectory(Path.Combine(folder.Path, ".stage-x"));
+        File.WriteAllText(Path.Combine(unpacking.FullName, "DemoPlugin.dll"), "解到一半");
+        folder.AddDemoPlugin(folder: NewFolderName());
+
+        var services = Create(plugins: folder.Path);
+        services.Start();
+
+        Assert.Equal(["MyPlugin"], AllSubfolders(folder));
+        var demo = Assert.Single(services.Plugins.Plugins);
+        Assert.Equal(("demo", "MyPlugin"), (demo.Info.Id, demo.FolderName));
+        Assert.Empty(services.Plugins.Broken);
+        Assert.Equal(
+            new InstalledPlugin("demo") { Current = new PluginCopy("MyPlugin", "MyPlugin", "示範插件", new Version(0, 1, 0)) },
+            Assert.Single(ReadPlugins().Plugins));
+    }
+
+    // 開發時手動放的資料夾，從檔案裝了同一個插件的新版之後，和其他舊版一樣刪掉
+    [Fact]
+    public void Start_ManuallyPlacedFolder_IsReplacedByAQueuedVersion()
+    {
+        var folder = new PluginFolder();
+        folder.AddDemoPlugin();
+        var next = NewFolderName();
+        folder.Add("DemoPlugin", () => new FakePlugin { Info = Demo with { Version = new Version(0, 2, 0) } }, next);
+        WritePlugins(new InstalledPlugin("demo")
+        {
+            Current = new PluginCopy("DemoPlugin", "DemoPlugin", "示範插件", new Version(0, 1, 0)),
+            Pending = Copy(next, "0.2.0"),
+        });
+
+        var services = Create(plugins: folder.Path);
+        services.Start();
+
+        Assert.Equal(new Version(0, 2, 0), Assert.Single(services.Plugins.Plugins).Info.Version);
+        Assert.Equal([next], Subfolders(folder));
+        Assert.Equal(new InstalledPlugin("demo") { Current = Copy(next, "0.2.0") }, Assert.Single(ReadPlugins().Plugins));
+    }
+
+    // 防毒軟體鎖著舊版，刪不掉。舊版已經不在 plugins.json，下次啟動不能又被當成插件載入
+    [Fact]
+    public async Task Start_OldFolderThatCannotBeDeleted_IsNotLoadedNextTime()
+    {
+        var folder = new PluginFolder();
+        var old = NewFolderName();
+        folder.AddDemoPlugin(folder: old);
+        var next = NewFolderName();
+        folder.Add("DemoPlugin", () => new FakePlugin { Info = Demo with { Version = new Version(0, 2, 0) } }, next);
+        WritePlugins(new InstalledPlugin("demo") { Current = Copy(old, "0.1.0"), Pending = Copy(next, "0.2.0") });
+
+        var first = Create(plugins: folder.Path);
+        using (new FileStream(Path.Combine(folder.Path, old, "DemoPlugin.dll"), FileMode.Open, FileAccess.Read, FileShare.None))
+            first.Start();
+
+        Assert.Equal(new Version(0, 2, 0), Assert.Single(first.Plugins.Plugins).Info.Version);
+        Assert.Equal(new InstalledPlugin("demo") { Current = Copy(next, "0.2.0") }, Assert.Single(ReadPlugins().Plugins));
+        await first.DisposeAsync();
+
+        var second = Create(plugins: folder.Path);
+        second.Start();
+
+        Assert.Equal(new Version(0, 2, 0), Assert.Single(second.Plugins.Plugins).Info.Version);
+        Assert.Empty(second.Plugins.Broken);
+        Assert.Equal([next], AllSubfolders(folder));
+    }
+
+    [Fact]
+    public void Start_RecordPointingToAMissingFolder_IsDropped()
+    {
+        var folder = new PluginFolder();
+        var current = NewFolderName();
+        folder.AddDemoPlugin(folder: current);
+        WritePlugins(
+            new InstalledPlugin("mail") { Current = new PluginCopy(NewFolderName(), "Mail", "信件", new Version(1, 0)) },
+            new InstalledPlugin("demo") { Current = Copy(current, "0.1.0"), Pending = Copy(NewFolderName(), "0.2.0") });
+
+        var services = Create(plugins: folder.Path);
+        services.Start();
+
+        var demo = Assert.Single(services.Plugins.Plugins);
+        Assert.Equal(new Version(0, 1, 0), demo.Info.Version);
+        Assert.Null(demo.InstallProblem);
+        Assert.Empty(services.Plugins.Broken);
+        Assert.Equal(new InstalledPlugin("demo") { Current = Copy(current, "0.1.0") }, Assert.Single(ReadPlugins().Plugins));
+    }
+
+    // plugins.json 讀不到的話不能當成沒有插件，不然從檔案裝的插件會被當成沒記錄的資料夾刪掉
+    [Fact]
+    public void UnreadablePluginList_IsExplained()
+    {
+        Directory.CreateDirectory(Data);
+        var file = Path.Combine(Data, "plugins.json");
+        File.WriteAllText(file, """{ "Plugins": [] }""");
+
+        using (new FileStream(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            var error = Assert.Throws<CannotStartException>(() => Create());
+
+            Assert.Contains("讀不到設定檔", error.Message);
+            Assert.Contains(file, error.Message);
+        }
+
+        Assert.False(File.Exists(NotificationsFile));
     }
 
     // 關程式要走「結束」的流程，由 App 處理，AppServices 只負責通知
@@ -683,6 +904,29 @@ public sealed class AppServicesTests : IAsyncDisposable
 
         services.Installer.Stage(PluginPackage.Read(stream.ToArray(), PluginManager.HostVersion));
     }
+
+    // 從插件檔裝的插件的資料夾名稱
+    private static string NewFolderName() => Guid.NewGuid().ToString("N");
+
+    // 示範插件的一份，主檔是 DemoPlugin.dll
+    private static PluginCopy Copy(string folder, string version) => new(folder, "DemoPlugin", "示範插件", Version.Parse(version));
+
+    // 測試裡的「排隊」直接寫 plugins.json，不經過 Stage
+    private void WritePlugins(params InstalledPlugin[] plugins)
+    {
+        Directory.CreateDirectory(Data);
+        PluginList().Update(_ => new InstalledPlugins(plugins));
+    }
+
+    private InstalledPlugins ReadPlugins() => PluginList().Current;
+
+    private JsonStore<InstalledPlugins> PluginList() => new(Path.Combine(Data, "plugins.json"), InstalledPlugins.Empty);
+
+    // 載入失敗的新版 DLL 被這個測試程式鎖住，要等程式結束才刪得掉，先改成開頭是 . 的名稱。這裡只列出不是 . 開頭的
+    private static string[] Subfolders(PluginFolder folder) => [.. AllSubfolders(folder).Where(name => !name.StartsWith('.'))];
+
+    private static string[] AllSubfolders(PluginFolder folder) =>
+        [.. Directory.GetDirectories(folder.Path).Select(f => Path.GetFileName(f)).Order(StringComparer.Ordinal)];
 
     private static PluginCondition PluginStateOfDemo(AppServices services) =>
         services.Plugins.Plugins.Single(p => p.ConnectionId == "demo").State.Condition;

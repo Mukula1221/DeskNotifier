@@ -10,7 +10,7 @@ namespace DeskNotifier.Core.Plugins.Packages;
 public sealed class PluginPackageException(string message) : Exception(message);
 
 /// <summary>
-/// 維護者給的插件檔（<c>.dnplugin</c>）。內容是 zip，根目錄有說明檔 <see cref="PluginManifest.FileName"/> 和主檔 <c>{資料夾名稱}.dll</c>。
+/// 維護者給的插件檔（<c>.dnplugin</c>）。內容是 zip，根目錄有說明檔 <see cref="PluginManifest.FileName"/> 和主檔 <c>{主檔名稱}.dll</c>。
 /// </summary>
 /// <remarks>
 /// 插件檔可能是別人改過的，想把檔案寫到插件資料夾外面，或大到塞滿硬碟。所以 <see cref="Read"/> 先檢查整份插件檔，
@@ -91,7 +91,7 @@ public sealed partial class PluginPackage
 
         if (PluginInspection.Full(manifest.MinimumHostVersion) > PluginInspection.Full(hostVersion))
             throw new PluginPackageException(NeedsNewerHost);
-        if (!files.Contains($"{manifest.Folder}.dll")) throw new PluginPackageException(NotAPlugin);
+        if (!files.Contains($"{manifest.MainName}.dll")) throw new PluginPackageException(NotAPlugin);
 
         return new(copy, manifest);
     }
