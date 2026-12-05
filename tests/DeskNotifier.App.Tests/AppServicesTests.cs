@@ -358,6 +358,29 @@ public sealed class AppServicesTests : IAsyncDisposable
         Assert.Equal(2, new NotificationStore(NotificationsFile, secrets, _time).Items.Count);
     }
 
+    // 一直存不進去的話，重開程式後清單會不見，看過的也可能再跳一次，所以要讓使用者看得到
+    [Fact]
+    public void UnsavedNotifications_AreShown_UntilTheNextSave()
+    {
+        var services = Create();
+        services.Start();
+        var changes = 0;
+        services.ToastProblemChanged += () => Interlocked.Increment(ref changes);
+
+        Directory.CreateDirectory(NotificationsFile);
+        services.Notifications.Publish("demo", Demo, Mail("1", "第一則"));
+        services.Notifications.Publish("demo", Demo, Mail("2", "第二則"));
+
+        Assert.Equal("通知清單存不進去，詳細內容在 log", services.ToastProblem);
+        Assert.Equal(1, Volatile.Read(ref changes));
+
+        Directory.Delete(NotificationsFile);
+        _time.Advance(TimeSpan.FromMinutes(1));
+
+        Assert.Null(services.ToastProblem);
+        Assert.Equal(2, Volatile.Read(ref changes));
+    }
+
     // 程式換了位置，或換了資料夾參數，開機啟動要跟著改。使用者在工作管理員停用的不能打開
     [Theory]
     [InlineData(true)]

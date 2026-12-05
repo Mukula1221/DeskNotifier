@@ -145,7 +145,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         private set => SetProperty(ref _brokenFiles, value);
     }
 
-    /// <summary>系統通知、通知中心或瀏覽器的問題，一行一種，和常駐圖示的說明一樣。沒有問題是 null。</summary>
+    /// <summary>系統通知、通知中心、通知清單或瀏覽器的問題，一行一種，和常駐圖示的說明一樣。沒有問題是 null。</summary>
     public string? ToastProblem
     {
         get => _toastProblem;

@@ -884,6 +884,32 @@ public sealed class NotificationStoreTests : IDisposable
         Assert.Equal(written, File.ReadAllBytes(FilePath));
     }
 
+    // 主程式靠這個知道「存不進去」的說明可以拿掉了
+    [Fact]
+    public void Saved_FollowsEveryWriteThatWorks()
+    {
+        var store = Open();
+        var saved = 0;
+        store.Saved += () => saved++;
+
+        Assert.True(store.Add("mail", Mail("1")));
+        Assert.Equal(1, saved);
+
+        BlockTheFile();
+        Assert.True(store.Add("mail", Mail("2")));
+        store.SavePending();
+        Assert.Equal(1, saved);
+
+        UnblockTheFile();
+        store.SavePending();
+        Assert.Equal(2, saved);
+
+        // 沒有要寫的就不算
+        store.SavePending();
+        Assert.False(store.Remove("mail", "gone"));
+        Assert.Equal(2, saved);
+    }
+
     [Fact]
     public void NextChange_SavesWhatCouldNotBeSavedBefore()
     {

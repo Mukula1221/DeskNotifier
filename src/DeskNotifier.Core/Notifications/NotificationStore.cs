@@ -110,6 +110,12 @@ public sealed class NotificationStore
     /// </summary>
     public event Action<Exception>? SaveFailed;
 
+    /// <summary>
+    /// 寫進檔案了，之前寫失敗的也一起存好了。什麼都沒有變、沒有寫的呼叫不會觸發。
+    /// 和 <see cref="SaveFailed"/> 一樣在呼叫的那個執行緒上觸發，handler 不要丟例外。
+    /// </summary>
+    public event Action? Saved;
+
     /// <summary>加入一則剛收到的通知。</summary>
     /// <param name="connectionId">哪一組連線收到的。</param>
     /// <param name="item">通知的內容，會原樣存起來，所以文字要先整理過。</param>
@@ -198,7 +204,12 @@ public sealed class NotificationStore
     public void SavePending()
     {
         Exception? error;
-        lock (_gate) error = _isUnsaved ? TrySave() : null;
+        lock (_gate)
+        {
+            if (!_isUnsaved) return;
+            error = TrySave();
+        }
+
         Report(error);
     }
 
@@ -218,10 +229,11 @@ public sealed class NotificationStore
         return true;
     }
 
-    // 在鎖外面呼叫：handler 可能會等另一個執行緒，而那個執行緒正在等這個鎖
+    // 寫過檔才呼叫。在鎖外面呼叫：handler 可能會等另一個執行緒，而那個執行緒正在等這個鎖
     private void Report(Exception? error)
     {
         if (error is not null) SaveFailed?.Invoke(error);
+        else Saved?.Invoke();
     }
 
     private Exception? TrySave()

@@ -141,8 +141,13 @@ public sealed class AppServices : IAsyncDisposable
             reason => $"讀不到通知清單，或加密用的金鑰存不進 Windows 認證管理員，所以沒有啟動。再啟動一次試試看。\n\n{storeFile}\n\n{reason}");
         if (_store.WasBroken) Log.Write(StoreLogSource, "通知清單壞掉了，或金鑰不見了，已經改名留著，從空的清單開始");
 
-        // handler 丟例外的話會傳給插件，FileLog 不會丟例外
-        _store.SaveFailed += error => Log.Write(StoreLogSource, error);
+        // handler 丟例外的話會傳給插件，FileLog 和 ShowProblem 不會丟例外
+        _store.SaveFailed += error =>
+        {
+            Log.Write(StoreLogSource, error);
+            ShowProblem(Problem.NotSaved, "通知清單存不進去，詳細內容在 log");
+        };
+        _store.Saved += () => Solve(Problem.NotSaved);
 
         Notifications = new NotificationCenter(_store, platform.Toasts, time);
         Notifications.Failed += OnNotificationsFailed;
@@ -160,6 +165,7 @@ public sealed class AppServices : IAsyncDisposable
         Unavailable,
         NotShown,
         CenterFailed,
+        NotSaved,
         NotWithdrawn,
         BrowserFailed,
     }
@@ -191,7 +197,7 @@ public sealed class AppServices : IAsyncDisposable
     public bool NotificationsWereBroken => _store.WasBroken;
 
     /// <summary>
-    /// 系統通知、通知中心或瀏覽器出了什麼問題，一行一種，沒有問題是 null。常駐圖示和視窗都要顯示，使用者才不會以為沒有新訊息。
+    /// 系統通知、通知中心、通知清單或瀏覽器出了什麼問題，一行一種，沒有問題是 null。常駐圖示和視窗都要顯示，使用者才不會以為沒有新訊息。
     /// 同一種呼叫下一次成功時，那一行就拿掉。
     /// </summary>
     public string? ToastProblem
