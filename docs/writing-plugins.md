@@ -462,6 +462,8 @@ public sealed class MailPlugin(Func<IMailbox> createMailbox, TimeProvider time) 
 dotnet run --project src/DeskNotifier.PluginPack -- samples/DemoPlugin/DemoPlugin.csproj --output artifacts/plugins
 ```
 
+在其他 repo 打包時，`--project` 要指到 desk-notifier 裡的 `src/DeskNotifier.PluginPack`。
+
 指令會印出插件檔的完整路徑，例如 `artifacts/plugins/DemoPlugin-0.1.0.dnplugin`。檔名是「專案名稱-版本」，版本是插件的 `Info.Version`。
 
 - 專案名稱要等於編譯出來的主檔名稱：`DemoPlugin.csproj` 要編出 `DemoPlugin.dll`。
