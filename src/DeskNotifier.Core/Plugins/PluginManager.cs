@@ -6,6 +6,7 @@ using DeskKit.Core.Text;
 using DeskKit.Core.Work;
 using DeskKit.Forms;
 using DeskNotifier.Core.Notifications;
+using DeskNotifier.Core.Plugins.Packages;
 using DeskNotifier.PluginSdk;
 
 namespace DeskNotifier.Core.Plugins;
@@ -97,7 +98,8 @@ public sealed class PluginManager : IAsyncDisposable
     public IReadOnlyList<BrokenPlugin> Broken => _broken;
 
     /// <summary>
-    /// 載入資料夾裡的插件，每個子資料夾一個。不能用的放進 <see cref="Broken"/>，例如識別碼格式不對、和別的插件重複、需要更新主程式。
+    /// 載入資料夾裡的插件，每個子資料夾一個。不能用的放進 <see cref="Broken"/>，例如識別碼格式不對、和別的插件重複、需要更新主程式，
+    /// 或是從插件檔裝的插件，識別碼和插件檔寫的不同。
     /// 還不會啟動，要呼叫 <see cref="StartEnabled"/>。資料夾讀不到時，原因也放在 <see cref="Broken"/>。
     /// </summary>
     /// <remarks>會執行插件的建構式，插件會建立畫面物件的話要在畫面執行緒呼叫。</remarks>
@@ -129,7 +131,8 @@ public sealed class PluginManager : IAsyncDisposable
                 return;
             }
 
-            var (usable, broken) = PluginInspection.Inspect(loaded, HostVersion, _log);
+            var (checkedLoaded, manifestIds) = ReadManifests(pluginsFolder, loaded);
+            var (usable, broken) = PluginInspection.Inspect(checkedLoaded, HostVersion, _log, manifestIds);
             _plugins = usable.Select(p => new PluginEntry(p.Info.Id, p, StoredConnection(p.Info.Id, p.Info.Id), _secrets, _log)).ToList();
             _broken = broken;
         }
@@ -382,6 +385,35 @@ public sealed class PluginManager : IAsyncDisposable
         {
             _busy.Release();
         }
+    }
+
+    // 從插件檔裝的插件，資料夾裡有插件檔的說明檔。讀不了說明檔的，當作載入失敗
+    private static (List<LoadedPlugin<INotifierPlugin>> Loaded, Dictionary<string, string> ManifestIds) ReadManifests(
+        string pluginsFolder, IReadOnlyList<LoadedPlugin<INotifierPlugin>> loaded)
+    {
+        var result = new List<LoadedPlugin<INotifierPlugin>>();
+        var ids = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var plugin in loaded)
+        {
+            if (plugin.Plugin is null)
+            {
+                result.Add(plugin);
+                continue;
+            }
+
+            try
+            {
+                if (PluginManifest.ReadFrom(Path.Combine(pluginsFolder, plugin.FolderName)) is { } manifest) ids[plugin.FolderName] = manifest.Id;
+                result.Add(plugin);
+            }
+            catch (Exception ex) when (ex is PluginPackageException or IOException or UnauthorizedAccessException)
+            {
+                var error = new InvalidOperationException($"插件資料夾「{plugin.FolderName}」沒有載入：讀不了「{PluginManifest.FileName}」，詳細內容在 log。", ex);
+                result.Add(plugin with { Plugin = null, Error = error });
+            }
+        }
+
+        return (result, ids);
     }
 
     private static IReadOnlyList<ConnectionSettings> Replace(IReadOnlyList<ConnectionSettings> connections, ConnectionSettings updated) =>

@@ -4,6 +4,7 @@ using DeskKit.Core.Storage;
 using DeskKit.Forms;
 using DeskNotifier.Core.Notifications;
 using DeskNotifier.Core.Plugins;
+using DeskNotifier.Core.Plugins.Packages;
 using DeskNotifier.PluginSdk;
 using Microsoft.Extensions.Time.Testing;
 
@@ -116,6 +117,62 @@ public sealed class PluginManagerTests : IAsyncDisposable
 
         Assert.Empty(manager.Plugins);
         Assert.Contains("需要更新主程式", Problem(manager, "Newer"));
+    }
+
+    [Fact]
+    public void ManifestWithAnotherId_IsNotLoaded()
+    {
+        var folder = new PluginFolder();
+        folder.AddDemoPlugin();
+        WriteManifest(folder, "DemoPlugin", new PluginManifest("DemoPlugin", "other", "示範插件", new(0, 1, 0), new(0, 1, 0)).ToJson());
+
+        var manager = Create();
+        manager.LoadAll(folder.Path);
+
+        Assert.Empty(manager.Plugins);
+        Assert.Equal("插件檔寫的識別碼和插件本身不同", Problem(manager, "DemoPlugin"));
+    }
+
+    [Fact]
+    public void FolderWithoutManifest_StillLoads()
+    {
+        var folder = new PluginFolder();
+        folder.AddDemoPlugin();
+
+        var manager = Create();
+        manager.LoadAll(folder.Path);
+
+        Assert.Equal("demo", Assert.Single(manager.Plugins).ConnectionId);
+        Assert.Empty(manager.Broken);
+    }
+
+    [Fact]
+    public void UnreadableManifest_IsListedWithAReason()
+    {
+        var folder = new PluginFolder();
+        folder.AddDemoPlugin();
+        WriteManifest(folder, "DemoPlugin", "{ 這不是 JSON");
+
+        var manager = Create();
+        manager.LoadAll(folder.Path);
+
+        Assert.Empty(manager.Plugins);
+        Assert.Contains($"讀不了「{PluginManifest.FileName}」，詳細內容在 log", Problem(manager, "DemoPlugin"));
+        Assert.Contains("這不是 Desk Notifier 的插件檔", LogText);
+    }
+
+    [Fact]
+    public void Entry_KnowsItsFolderName()
+    {
+        var folder = new PluginFolder();
+        folder.AddDemoPlugin("MyDemo");
+        WriteManifest(folder, "MyDemo", new PluginManifest("MyDemo", "demo", "示範插件", new(0, 1, 0), new(0, 1, 0)).ToJson());
+
+        var manager = Create();
+        manager.LoadAll(folder.Path);
+
+        Assert.Equal("MyDemo", Assert.Single(manager.Plugins).FolderName);
+        Assert.Empty(manager.Broken);
     }
 
     [Fact]
@@ -749,6 +806,10 @@ public sealed class PluginManagerTests : IAsyncDisposable
     }
 
     private static string Problem(PluginManager manager, string folderName) => manager.Broken.Single(b => b.FolderName == folderName).Problem;
+
+    // 從插件檔裝的插件，資料夾裡留著插件檔的說明檔
+    private static void WriteManifest(PluginFolder folder, string pluginFolder, string json) =>
+        File.WriteAllText(Path.Combine(folder.Path, pluginFolder, PluginManifest.FileName), json);
 
     private static async Task WaitUntilAsync(Func<bool> condition)
     {

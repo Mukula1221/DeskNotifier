@@ -27,6 +27,7 @@ public sealed class PluginEntry
     internal PluginEntry(string connectionId, InspectedPlugin plugin, ConnectionSettings? connection, ISecretStore secrets, FileLog log)
     {
         ConnectionId = connectionId;
+        FolderName = plugin.FolderName;
         Plugin = plugin.Plugin;
         Info = plugin.Info;
         PluginFields = plugin.Fields;
@@ -37,6 +38,11 @@ public sealed class PluginEntry
 
     /// <summary>連線的識別碼。</summary>
     public string ConnectionId { get; }
+
+    /// <summary>
+    /// 插件資料夾的實際名稱，安裝插件檔時用來找同一個資料夾的插件。沒有整理過，開發時手動放的資料夾可能有奇怪的字元，顯示前要先經過 <c>DisplayText.Clean</c>。
+    /// </summary>
+    public string FolderName { get; }
 
     /// <summary>插件本身。它的成員都是插件的程式碼，可能很慢或丟例外，要顯示的文字也要先整理。</summary>
     public INotifierPlugin Plugin { get; }

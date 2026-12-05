@@ -6,5 +6,6 @@
     <ProjectReference Include="../../../deskkit/src/DeskKit.Core/DeskKit.Core.csproj" />
     <ProjectReference Include="../DeskNotifier.PluginSdk/DeskNotifier.PluginSdk.csproj" />
     <InternalsVisibleTo Include="DeskNotifier.PluginPack" />
+    <InternalsVisibleTo Include="DeskNotifier.Core.Tests" />
   </ItemGroup>
 </Project>

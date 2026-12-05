@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -24,6 +25,9 @@ public sealed partial record PluginManifest(string Folder, string Id, string Nam
 {
     /// <summary>說明檔的名稱。</summary>
     public const string FileName = "desk-notifier-plugin.json";
+
+    /// <summary>說明檔最大幾個 byte。</summary>
+    internal const int MaxBytes = 64 * 1024;
 
     private const int Format = 1;
 
@@ -83,6 +87,39 @@ public sealed partial record PluginManifest(string Folder, string Id, string Nam
             var name = DisplayText.Clean(Text(root, "name"), PluginInspection.MaxPluginNameLength);
             return new(folder, id, name.Length > 0 ? name : id, VersionOf(root, "version"), VersionOf(root, "minimumHostVersion"));
         }
+    }
+
+    /// <summary>讀 UTF-8 的說明檔，開頭可以有 BOM。</summary>
+    /// <exception cref="PluginPackageException">看不懂說明檔，或說明檔來自比較新的版本。</exception>
+    internal static PluginManifest Parse(ReadOnlySpan<byte> utf8)
+    {
+        // 記事本存的 UTF-8 可能有 BOM
+        if (utf8.StartsWith(Encoding.UTF8.Preamble)) utf8 = utf8[Encoding.UTF8.Preamble.Length..];
+        return Parse(Encoding.UTF8.GetString(utf8));
+    }
+
+    /// <summary>讀裝好的插件資料夾裡的說明檔。從插件檔裝的插件才有，開發時手動放的資料夾沒有。</summary>
+    /// <param name="pluginFolder">插件資料夾的完整路徑。</param>
+    /// <returns>說明檔寫的內容。沒有說明檔的話是 null。</returns>
+    /// <exception cref="PluginPackageException">看不懂說明檔、說明檔太大，或來自比較新的版本。</exception>
+    /// <exception cref="IOException">讀不了說明檔。</exception>
+    /// <exception cref="UnauthorizedAccessException">沒有權限讀說明檔。</exception>
+    internal static PluginManifest? ReadFrom(string pluginFolder)
+    {
+        var buffer = new byte[MaxBytes + 1];
+        int count;
+        try
+        {
+            using var file = new FileStream(Path.Combine(pluginFolder, FileName), FileMode.Open, FileAccess.Read, FileShare.Read);
+            count = file.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false);
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return null;
+        }
+
+        if (count > MaxBytes) throw new PluginPackageException(PluginPackage.NotAPlugin);
+        return Parse(buffer.AsSpan(0, count));
     }
 
     // 資料夾名稱會變成插件資料夾的名稱，格式不對的可能寫到別的地方，或變成隱藏的資料夾。Windows 會拿掉結尾的 .

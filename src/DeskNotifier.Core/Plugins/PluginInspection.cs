@@ -9,9 +9,9 @@ namespace DeskNotifier.Core.Plugins;
 
 /// <summary>
 /// 載入好、檢查過的插件。<see cref="Info"/> 和 <see cref="Fields"/> 是載入時讀的那一份，之後不再讀插件的。
-/// 檢查通過的 <see cref="Info"/> 名稱和說明整理過。
+/// 檢查通過的 <see cref="Info"/> 名稱和說明整理過。<see cref="FolderName"/> 是插件資料夾的實際名稱，沒有整理過。
 /// </summary>
-internal sealed record InspectedPlugin(INotifierPlugin Plugin, PluginInfo Info, IReadOnlyList<SettingField> Fields);
+internal sealed record InspectedPlugin(string FolderName, INotifierPlugin Plugin, PluginInfo Info, IReadOnlyList<SettingField> Fields);
 
 /// <summary>檢查 <see cref="PluginLoader{T}"/> 載入的插件能不能用，不能用的寫出給使用者看的原因。</summary>
 internal static class PluginInspection
@@ -25,8 +25,15 @@ internal static class PluginInspection
     private const int MaxDescriptionLength = 300;
 
     /// <summary>依載入的順序檢查，識別碼一樣的留第一個。</summary>
+    /// <param name="loaded">載入的結果。</param>
+    /// <param name="host">現在的主程式版本。</param>
+    /// <param name="log">記錄載入失敗的原因。</param>
+    /// <param name="manifestIds">
+    /// 從插件檔裝的插件，資料夾名稱對應說明檔寫的識別碼。插件本身的識別碼要一樣才載入，
+    /// 不然使用者按「安裝」時看到的是一個插件，載入的卻是另一個。沒有說明檔的資料夾不用放。
+    /// </param>
     public static (List<InspectedPlugin> Usable, List<BrokenPlugin> Broken) Inspect(
-        IReadOnlyList<LoadedPlugin<INotifierPlugin>> loaded, Version host, FileLog log)
+        IReadOnlyList<LoadedPlugin<INotifierPlugin>> loaded, Version host, FileLog log, IReadOnlyDictionary<string, string>? manifestIds = null)
     {
         var usable = new List<InspectedPlugin>();
         var broken = new List<BrokenPlugin>();
@@ -43,7 +50,7 @@ internal static class PluginInspection
             InspectedPlugin inspected;
             try
             {
-                inspected = new(plugin, plugin.Info, [.. plugin.Fields]);
+                inspected = new(folderName, plugin, plugin.Info, [.. plugin.Fields]);
             }
             catch (Exception ex)
             {
@@ -55,19 +62,20 @@ internal static class PluginInspection
                 continue;
             }
 
-            if (FindProblem(inspected, host, usable) is { } problem) broken.Add(new(folder, Problem(problem)));
+            if (FindProblem(inspected, host, usable, manifestIds?.GetValueOrDefault(folderName)) is { } problem) broken.Add(new(folder, Problem(problem)));
             else usable.Add(inspected with { Info = ForDisplay(inspected.Info) });
         }
 
         return (usable, broken);
     }
 
-    private static string? FindProblem(InspectedPlugin inspected, Version host, List<InspectedPlugin> usable)
+    private static string? FindProblem(InspectedPlugin inspected, Version host, List<InspectedPlugin> usable, string? manifestId)
     {
         var info = inspected.Info;
         if (info is null) return "插件沒有提供介紹，插件發生錯誤。";
         if (!IdFormat.IsValid(info.Id))
             return $"插件的識別碼格式不對：「{DisplayText.Clean(info.Id ?? "", 70)}」。只能有小寫英文、數字和 -，最長 64 個字。";
+        if (manifestId is not null && info.Id != manifestId) return "插件檔寫的識別碼和插件本身不同";
         if (info.MinimumHostVersion is { } minimum && Full(minimum) > Full(host))
             return $"需要更新主程式。這個插件要 {minimum} 以上的版本，現在是 {host}。";
         if (FindFieldProblem(inspected.Fields) is { } fieldProblem) return $"插件的欄位有問題：{fieldProblem}。插件發生錯誤。";

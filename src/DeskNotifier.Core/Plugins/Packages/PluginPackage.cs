@@ -1,13 +1,12 @@
 using System.Buffers;
 using System.Buffers.Binary;
 using System.IO.Compression;
-using System.Text;
 using System.Text.RegularExpressions;
 
 namespace DeskNotifier.Core.Plugins.Packages;
 
 /// <summary>插件檔沒有安裝。<see cref="Exception.Message"/> 是給使用者看的原因，可以直接顯示。</summary>
-/// <param name="message">給使用者看的原因。不能放插件檔裡的文字，裡面可能藏了改變文字方向的字元。</param>
+/// <param name="message">給使用者看的原因。插件的文字要先經過 <c>DisplayText.Clean</c>，原本的文字可能藏了改變文字方向的字元。</param>
 public sealed class PluginPackageException(string message) : Exception(message);
 
 /// <summary>
@@ -30,7 +29,6 @@ public sealed partial class PluginPackage
     private const long MaxUnpackedBytes = 300L * 1024 * 1024;
     private const int MaxEntries = 5000;
     private const int MaxPathLength = 260;
-    private const int MaxManifestBytes = 64 * 1024;
 
     // zip 結尾的目錄資訊（End Of Central Directory），以及 zip64 的版本和找它用的 locator
     private const uint EndSignature = 0x06054b50;
@@ -115,7 +113,7 @@ public sealed partial class PluginPackage
         var target = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
         var parent = Path.GetDirectoryName(target) ?? throw new ArgumentException("不能解到磁碟機的根目錄。", nameof(folder));
 
-        // 先看一次，不用解完才發現。真正擋住的是後面的 Directory.Move，目的地已經存在的話會失敗
+        // 先看一次，不用解完才發現。真正擋住的是後面的改名，目的地已經存在的話會失敗
         if (Path.Exists(target)) throw new IOException($"要解壓的資料夾已經存在：{target}");
 
         var staging = Path.Combine(parent, $".{Path.GetFileName(target)}-{Guid.NewGuid():N}");
@@ -127,7 +125,7 @@ public sealed partial class PluginPackage
                 foreach (var entry in zip.Entries) Extract(entry, staging);
             }
 
-            Directory.Move(staging, target);
+            FolderMove.Move(staging, target);
         }
         catch (Exception error)
         {
@@ -246,10 +244,10 @@ public sealed partial class PluginPackage
     private static PluginManifest ReadManifest(IReadOnlyCollection<ZipArchiveEntry> entries)
     {
         var entry = entries.FirstOrDefault(e => string.Equals(Normalize(e.FullName), PluginManifest.FileName, StringComparison.OrdinalIgnoreCase));
-        if (entry is null || entry.Length > MaxManifestBytes) throw new PluginPackageException(NotAPlugin);
+        if (entry is null || entry.Length > PluginManifest.MaxBytes) throw new PluginPackageException(NotAPlugin);
 
         // 目錄寫的大小可能是假的，所以實際讀的時候也限制長度
-        var buffer = new byte[MaxManifestBytes + 1];
+        var buffer = new byte[PluginManifest.MaxBytes + 1];
         int count;
         try
         {
@@ -261,12 +259,8 @@ public sealed partial class PluginPackage
             throw new PluginPackageException(NotAPlugin);
         }
 
-        if (count > MaxManifestBytes) throw new PluginPackageException(NotAPlugin);
-
-        // 記事本存的 UTF-8 可能有 BOM
-        var text = buffer.AsSpan(0, count);
-        if (text.StartsWith(Encoding.UTF8.Preamble)) text = text[Encoding.UTF8.Preamble.Length..];
-        return PluginManifest.Parse(Encoding.UTF8.GetString(text));
+        if (count > PluginManifest.MaxBytes) throw new PluginPackageException(NotAPlugin);
+        return PluginManifest.Parse(buffer.AsSpan(0, count));
     }
 
     private static void Extract(ZipArchiveEntry entry, string root)
