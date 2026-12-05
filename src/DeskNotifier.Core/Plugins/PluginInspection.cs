@@ -1,5 +1,4 @@
 using System.Reflection;
-using System.Text.RegularExpressions;
 using DeskKit.Core.Plugins;
 using DeskKit.Core.Storage;
 using DeskKit.Core.Text;
@@ -15,7 +14,7 @@ namespace DeskNotifier.Core.Plugins;
 internal sealed record InspectedPlugin(INotifierPlugin Plugin, PluginInfo Info, IReadOnlyList<SettingField> Fields);
 
 /// <summary>檢查 <see cref="PluginLoader{T}"/> 載入的插件能不能用，不能用的寫出給使用者看的原因。</summary>
-internal static partial class PluginInspection
+internal static class PluginInspection
 {
     private const string LogSource = "插件管理";
     private const int MaxNameLength = 100;
@@ -63,15 +62,11 @@ internal static partial class PluginInspection
         return (usable, broken);
     }
 
-    // 用 \z 不用 $：$ 會接受結尾多一個換行
-    [GeneratedRegex(@"^[a-z0-9][a-z0-9-]{0,63}\z")]
-    internal static partial Regex IdFormat();
-
     private static string? FindProblem(InspectedPlugin inspected, Version host, List<InspectedPlugin> usable)
     {
         var info = inspected.Info;
         if (info is null) return "插件沒有提供介紹，插件發生錯誤。";
-        if (info.Id is null || !IdFormat().IsMatch(info.Id))
+        if (!IdFormat.IsValid(info.Id))
             return $"插件的識別碼格式不對：「{DisplayText.Clean(info.Id ?? "", 70)}」。只能有小寫英文、數字和 -，最長 64 個字。";
         if (info.MinimumHostVersion is { } minimum && Full(minimum) > Full(host))
             return $"需要更新主程式。這個插件要 {minimum} 以上的版本，現在是 {host}。";

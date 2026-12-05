@@ -315,7 +315,7 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
             {
                 // 設定已經存好了。後面的錯誤可能來自插件，訊息裡可能有外面來的文字，所以不記訊息
                 foreach (var error in ex.InnerExceptions)
-                    _services.Log.Write(LogSource, $"匯入的設定存好之後出錯。{AppServices.WithoutMessages(error)}");
+                    _services.Log.Write(LogSource, $"匯入的設定存好之後出錯。{ErrorText.WithoutMessages(error)}");
                 ShowTransfer(Done(preview, "已匯入，但是後面的步驟出錯，詳細內容在 log"), isProblem: true);
             }
         }

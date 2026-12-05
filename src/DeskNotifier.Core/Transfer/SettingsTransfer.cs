@@ -31,7 +31,6 @@ public sealed class SettingsTransfer
     private const int Format = 1;
     private const int MaxFileBytes = 1024 * 1024;
     private const int MaxNameLength = 100;
-    private const int MaxChoiceLength = 200;
     private const int MaxAddressLength = 2000;
 
     private const string NotOurFile = "這不是 Desk Notifier 的設定檔";
@@ -91,7 +90,7 @@ public sealed class SettingsTransfer
                 if (connection.KnownChoices.GetValueOrDefault(field.Key) is not { } known) continue;
                 choices[field.Key] = new JsonArray([
                     .. known.Where(c => c?.Value is not null && c.Label is not null)
-                        .Select(c => new JsonObject { ["value"] = c.Value, ["label"] = DisplayText.Clean(c.Label, MaxChoiceLength) }),
+                        .Select(c => new JsonObject { ["value"] = c.Value, ["label"] = DisplayText.Clean(c.Label, PluginEntry.MaxChoiceLength) }),
                 ]);
             }
 
@@ -219,7 +218,7 @@ public sealed class SettingsTransfer
             var selected = PluginManager.Selected(field, values);
             var names = listed.Where(c => selected.Contains(c.Value))
                 .DistinctBy(c => c.Value)
-                .Select(c => c with { Label = DisplayText.Clean(c.Label, MaxChoiceLength) })
+                .Select(c => c with { Label = DisplayText.Clean(c.Label, PluginEntry.MaxChoiceLength) })
                 .ToList();
             if (names.Count > 0) known[field.Key] = names;
         }
@@ -398,7 +397,7 @@ public sealed class SettingsTransfer
             var pluginId = item.TryGetProperty("plugin", out var pluginValue) ? Text(pluginValue) : "";
 
             // 識別碼會變成檔名，"../evil" 這種會寫到別的資料夾
-            if (!PluginInspection.IdFormat().IsMatch(id) || !PluginInspection.IdFormat().IsMatch(pluginId)) throw new ImportException(BadId);
+            if (!IdFormat.IsValid(id) || !IdFormat.IsValid(pluginId)) throw new ImportException(BadId);
 
             var name = item.TryGetProperty("name", out var nameValue) ? DisplayText.Clean(Text(nameValue), MaxNameLength) : "";
 

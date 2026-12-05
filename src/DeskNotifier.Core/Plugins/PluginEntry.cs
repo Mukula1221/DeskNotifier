@@ -12,9 +12,11 @@ namespace DeskNotifier.Core.Plugins;
 /// </summary>
 public sealed class PluginEntry
 {
+    /// <summary>選項名稱最多幾個字。插件載入的清單、存著的選項和匯出檔都用這個長度整理。</summary>
+    internal const int MaxChoiceLength = 200;
+
     private const int MaxLabelLength = 100;
     private const int MaxHelpLength = 500;
-    private const int MaxChoiceLength = 200;
 
     private readonly ISecretStore _secrets;
     private readonly FileLog _log;

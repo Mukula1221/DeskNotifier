@@ -11,6 +11,7 @@ using DeskKit.Platform;
 using DeskKit.UI;
 using DeskNotifier.App.ViewModels;
 using DeskNotifier.App.Views;
+using DeskNotifier.Core;
 
 namespace DeskNotifier.App;
 
@@ -111,11 +112,11 @@ internal sealed partial class App : Application
 
         _services = services;
         AppDomain.CurrentDomain.UnhandledException += (_, e) => services.Log.Write(
-            "程式", $"沒有處理的例外，程式要結束了。{(e.ExceptionObject is Exception error ? AppServices.WithoutMessages(error) : e.ExceptionObject.GetType().FullName)}");
+            "程式", $"沒有處理的例外，程式要結束了。{(e.ExceptionObject is Exception error ? ErrorText.WithoutMessages(error) : e.ExceptionObject.GetType().FullName)}");
 
         // 插件本來就會定時重試，只是醒來後要等比較久才連上，所以照樣啟動
         if (wakeProblem is not null)
-            services.Log.Write("主程式", $"沒辦法知道電腦醒來或網路恢復，靠插件自己重試。{AppServices.WithoutMessages(wakeProblem)}");
+            services.Log.Write("主程式", $"沒辦法知道電腦醒來或網路恢復，靠插件自己重試。{ErrorText.WithoutMessages(wakeProblem)}");
 
         // 通知跳不出來的時候，使用者要從圖示看得出來，不然會以為沒有新訊息
         if (!toasts.IsAvailable) services.ReportToastsUnavailable();
@@ -173,7 +174,7 @@ internal sealed partial class App : Application
     // 已經在結束了，再開錯誤視窗只會讓使用者以為沒有關掉，所以只記 log
     private void LogClosingFailure(Exception error)
     {
-        var details = $"關閉時出錯。{AppServices.WithoutMessages(error)}";
+        var details = $"關閉時出錯。{ErrorText.WithoutMessages(error)}";
         if (_services is { } services) services.Log.Write("主程式", details);
         else Trace.WriteLine(details);
     }
@@ -182,7 +183,7 @@ internal sealed partial class App : Application
     {
         // 還沒有 AppServices 的話自己開 log。一個資料夾只能有一個 FileLog，所以有的時候要用它的
         var log = _services?.Log ?? new FileLog(Path.Combine(folders.Data, "logs"), TimeProvider.System);
-        log.Write("主程式", $"啟動失敗。{AppServices.WithoutMessages(error)}");
+        log.Write("主程式", $"啟動失敗。{ErrorText.WithoutMessages(error)}");
     }
 
     // 事件可能在背景執行緒觸發。用 Post 不用 Invoke，關閉時等插件停下來才不會互相等
@@ -227,7 +228,7 @@ internal sealed partial class App : Application
     // 不能安靜地關掉，使用者會以為只是沒有新訊息
     private void OnUnhandledException(object? sender, DispatcherUnhandledExceptionEventArgs e)
     {
-        var details = $"畫面執行緒沒有處理的例外。{AppServices.WithoutMessages(e.Exception)}";
+        var details = $"畫面執行緒沒有處理的例外。{ErrorText.WithoutMessages(e.Exception)}";
         if (_services is { } services) services.Log.Write("畫面", details);
         else Trace.WriteLine(details);
 

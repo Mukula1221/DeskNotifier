@@ -297,7 +297,7 @@ public sealed class PluginManager : IAsyncDisposable
             throw new InvalidOperationException(PluginCall.Crashed);
         }
 
-        IReadOnlyList<FieldChoice> cleaned = [.. loaded.Select(c => new FieldChoice(c.Value, DisplayText.Clean(c.Label, 200)))];
+        IReadOnlyList<FieldChoice> cleaned = [.. loaded.Select(c => new FieldChoice(c.Value, DisplayText.Clean(c.Label, PluginEntry.MaxChoiceLength)))];
         lock (_choicesGate) _loadedChoices[(entry.ConnectionId, fieldKey)] = cleaned;
         return cleaned;
     }

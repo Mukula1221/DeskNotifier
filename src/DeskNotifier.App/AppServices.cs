@@ -4,7 +4,6 @@ using System.Net.NetworkInformation;
 using System.Runtime.Versioning;
 using System.Security;
 using System.Security.Cryptography;
-using System.Text;
 using DeskKit.Core.Secrets;
 using DeskKit.Core.Storage;
 using DeskKit.Core.Toasts;
@@ -226,7 +225,7 @@ public sealed class AppServices : IAsyncDisposable
             return;
         }
 
-        Log.Write(LogSource, $"系統通知{(call == ToastCall.Show ? "跳不出來" : "收不回來")}。{WithoutMessages(error)}");
+        Log.Write(LogSource, $"系統通知{(call == ToastCall.Show ? "跳不出來" : "收不回來")}。{ErrorText.WithoutMessages(error)}");
         ShowProblem(problem, call == ToastCall.Show ? "系統通知跳不出來" : "有通知收不回來，要到通知中心清掉");
     }
 
@@ -314,7 +313,7 @@ public sealed class AppServices : IAsyncDisposable
         catch (Exception ex)
         {
             // 執行的是通知中心的事件。丟回去的話會被當成通知中心出錯，使用者看到的說明就不對
-            Log.Write(LogSource, $"瀏覽器打不開。{WithoutMessages(ex)}");
+            Log.Write(LogSource, $"瀏覽器打不開。{ErrorText.WithoutMessages(ex)}");
             ShowProblem(Problem.BrowserFailed, "瀏覽器打不開，詳細內容在 log");
             return;
         }
@@ -324,15 +323,6 @@ public sealed class AppServices : IAsyncDisposable
 
     /// <summary>設定檔的位置。沒有這個檔案代表這個資料夾從來沒有啟動過。</summary>
     internal static string SettingsFile(AppFolders folders) => Path.Combine(folders.Data, "settings.json");
-
-    /// <summary>例外的型別、HResult 和呼叫堆疊，包含內層的例外，但是沒有訊息。訊息可能是外面來的文字，例如通知的標題。</summary>
-    internal static string WithoutMessages(Exception error)
-    {
-        var text = new StringBuilder();
-        for (Exception? current = error; current is not null; current = current.InnerException)
-            text.Append($"{current.GetType().FullName}（0x{current.HResult:X8}）{Environment.NewLine}{current.StackTrace}{Environment.NewLine}");
-        return text.ToString();
-    }
 
     private static T Open<T>(Func<T> open, Func<string, string> explain)
     {
@@ -355,7 +345,7 @@ public sealed class AppServices : IAsyncDisposable
         }
         catch (Exception ex)
         {
-            Log.Write(LogSource, $"電腦醒來後重新連線失敗。{WithoutMessages(ex)}");
+            Log.Write(LogSource, $"電腦醒來後重新連線失敗。{ErrorText.WithoutMessages(ex)}");
         }
     }
 
@@ -368,14 +358,14 @@ public sealed class AppServices : IAsyncDisposable
         }
         catch (Exception ex)
         {
-            Log.Write(StoreLogSource, $"補存通知清單失敗。{WithoutMessages(ex)}");
+            Log.Write(StoreLogSource, $"補存通知清單失敗。{ErrorText.WithoutMessages(ex)}");
         }
     }
 
     // 執行的可能是插件、timer 或畫面執行緒，所以這裡不能丟例外
     private void OnNotificationsFailed(Exception error)
     {
-        Log.Write(LogSource, $"通知中心出錯。{WithoutMessages(error)}");
+        Log.Write(LogSource, $"通知中心出錯。{ErrorText.WithoutMessages(error)}");
         ShowProblem(Problem.CenterFailed, "通知中心出錯，可能漏掉新訊息");
     }
 

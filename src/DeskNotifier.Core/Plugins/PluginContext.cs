@@ -1,5 +1,4 @@
 using System.Text;
-using System.Text.RegularExpressions;
 using DeskKit.Core.Storage;
 using DeskKit.Core.Work;
 using DeskKit.Forms;
@@ -23,7 +22,7 @@ namespace DeskNotifier.Core.Plugins;
 /// 所以 <see cref="Close"/> 返回之後，這一次執行不會再改到清單和 checkpoint。所有成員都可以從多個執行緒呼叫。
 /// </para>
 /// </remarks>
-public sealed partial class PluginContext : IPluginContext
+public sealed class PluginContext : IPluginContext
 {
     private const string LogSource = "插件";
 
@@ -170,7 +169,7 @@ public sealed partial class PluginContext : IPluginContext
         catch (Exception ex)
         {
             // 不知道訊息裡有什麼，可能有標題，所以只記型別和位置
-            Write($"略過一則通知，處理時發生 {ex.GetType()}：{ex.StackTrace}");
+            Write($"略過一則通知，處理時發生錯誤。{ErrorText.WithoutMessages(ex)}");
         }
     });
 
@@ -189,7 +188,7 @@ public sealed partial class PluginContext : IPluginContext
         }
         catch (Exception ex)
         {
-            Write($"MarkRead 沒有處理完，發生 {ex.GetType()}：{ex.StackTrace}");
+            Write($"MarkRead 沒有處理完。{ErrorText.WithoutMessages(ex)}");
         }
     });
 
@@ -213,19 +212,15 @@ public sealed partial class PluginContext : IPluginContext
         }
         catch (Exception ex)
         {
-            Write($"CatchUpFinished 沒有處理完，發生 {ex.GetType()}：{ex.StackTrace}");
+            Write($"CatchUpFinished 沒有處理完。{ErrorText.WithoutMessages(ex)}");
         }
     }
-
-    // 用 \z 不用 $：$ 會接受結尾多一個換行
-    [GeneratedRegex(@"^[a-z0-9][a-z0-9-]{0,63}\z")]
-    private static partial Regex ConnectionIdFormat();
 
     private static string CheckpointPath(string folder, string connectionId)
     {
         ArgumentException.ThrowIfNullOrEmpty(folder);
         ArgumentNullException.ThrowIfNull(connectionId);
-        if (!ConnectionIdFormat().IsMatch(connectionId))
+        if (!IdFormat.IsValid(connectionId))
             throw new ArgumentException("連線的識別碼只能有小寫英文、數字和 -，開頭不能是 -，最長 64 個字。", nameof(connectionId));
 
         return Path.Combine(folder, "checkpoints", connectionId + ".txt");
