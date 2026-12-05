@@ -395,6 +395,9 @@ public sealed class PluginManager : IAsyncDisposable
         var ids = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var plugin in loaded)
         {
+            // 開頭是 . 的是安裝插件時的暫時資料夾，刪不掉時會留著。插件檔的資料夾名稱不能以 . 開頭
+            if (plugin.FolderName.StartsWith('.')) continue;
+
             if (plugin.Plugin is null)
             {
                 result.Add(plugin);
@@ -408,7 +411,7 @@ public sealed class PluginManager : IAsyncDisposable
             }
             catch (Exception ex) when (ex is PluginPackageException or IOException or UnauthorizedAccessException)
             {
-                var error = new InvalidOperationException($"插件資料夾「{plugin.FolderName}」沒有載入：讀不了「{PluginManifest.FileName}」，詳細內容在 log。", ex);
+                var error = new InvalidOperationException($"插件資料夾「{DisplayText.Clean(plugin.FolderName, 100)}」沒有載入：讀不了說明檔，詳細內容在 log。", ex);
                 result.Add(plugin with { Plugin = null, Error = error });
             }
         }

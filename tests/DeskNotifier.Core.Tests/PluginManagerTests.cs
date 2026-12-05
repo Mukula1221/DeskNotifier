@@ -18,6 +18,9 @@ public sealed class PluginManagerTests : IAsyncDisposable
     // 改變文字方向的字元，可以讓 photo‮gpj.exe 看起來像 photoexe.jpg
     private const string Bidi = "‮";
 
+    // FileLog 寫進檔案的樣子
+    private const string EscapedBidi = @"\u202E";
+
     private static readonly SettingField[] NoteFields = [new("note", "備註", FieldKind.Text)];
 
     private readonly DirectoryInfo _data = Directory.CreateTempSubdirectory("desk-notifier-");
@@ -157,8 +160,43 @@ public sealed class PluginManagerTests : IAsyncDisposable
         manager.LoadAll(folder.Path);
 
         Assert.Empty(manager.Plugins);
-        Assert.Contains($"讀不了「{PluginManifest.FileName}」，詳細內容在 log", Problem(manager, "DemoPlugin"));
+        Assert.Equal("插件資料夾「DemoPlugin」沒有載入：讀不了說明檔，詳細內容在 log。", Problem(manager, "DemoPlugin"));
         Assert.Contains("這不是 Desk Notifier 的插件檔", LogText);
+    }
+
+    [Fact]
+    public void UnreadableManifest_CleansTheFolderNameInTheReason()
+    {
+        var folder = new PluginFolder();
+        folder.AddDemoPlugin($"Demo{Bidi}Plugin");
+        WriteManifest(folder, $"Demo{Bidi}Plugin", "{ 這不是 JSON");
+
+        var manager = Create();
+        manager.LoadAll(folder.Path);
+
+        Assert.Equal("插件資料夾「DemoPlugin」沒有載入：讀不了說明檔，詳細內容在 log。", Assert.Single(manager.Broken).Problem);
+
+        // FileLog 把改變文字方向的字元寫成看得見的跳脫寫法，出現的話代表名稱沒有先整理
+        Assert.Contains("讀不了說明檔", LogText);
+        Assert.DoesNotContain(EscapedBidi, LogText, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void FoldersStartingWithADot_AreIgnored()
+    {
+        var folder = new PluginFolder();
+        folder.AddDemoPlugin();
+
+        // 安裝插件時放到旁邊的舊版，被防毒軟體鎖住刪不掉
+        var aside = Directory.CreateDirectory(Path.Combine(folder.Path, $".old-DemoPlugin-{Guid.NewGuid():N}")).FullName;
+        File.WriteAllText(Path.Combine(aside, "DemoPlugin.dll"), "舊版");
+        using var locked = new FileStream(Path.Combine(aside, "DemoPlugin.dll"), FileMode.Open, FileAccess.Read, FileShare.None);
+
+        var manager = Create();
+        manager.LoadAll(folder.Path);
+
+        Assert.Equal("demo", Assert.Single(manager.Plugins).ConnectionId);
+        Assert.Empty(manager.Broken);
     }
 
     [Fact]

@@ -29,28 +29,36 @@ public sealed record InstallCheck(InstallKind Kind, Version? CurrentVersion);
 /// <c>{資料資料夾}/plugin-installs/{插件資料夾名稱}</c>，下次啟動、載入插件之前，<see cref="ApplyPending"/> 才搬進放插件的資料夾。
 /// </summary>
 /// <remarks>
+/// <para>
 /// <c>plugin-installs</c> 裡開頭是 <c>.</c> 的資料夾是解到一半或等著刪的，不算排隊中的安裝，<see cref="ApplyPending"/> 會刪掉。
-/// 所有成員都可以從多個執行緒呼叫。
+/// 例外是換版本時放到旁邊的舊版（<c>.old-</c> 開頭）：放插件的資料夾裡沒有完整的這個插件時，舊版是唯一的一份，會先放回去。
+/// </para>
+/// <para>所有成員都可以從多個執行緒呼叫。</para>
 /// </remarks>
 public sealed class PluginInstaller
 {
     private const string InstallsFolderName = "plugin-installs";
     private const string LogSource = "安裝插件";
     private const string NotApplied = "新版裝不上去，下次啟動會再試，詳細內容在 log";
+    private const string Damaged = "新版的檔案壞了，裝不上去，詳細內容在 log";
     private const int MaxFolderNameLength = 100;
 
-    // 換下來的舊版和跨硬碟複製的新版。plugins 資料夾裡只會刪這兩種開頭的資料夾，其他的可能是使用者自己放的
+    // 換下來的舊版和跨硬碟複製的新版。plugins 資料夾裡只會動這兩種開頭的資料夾，其他的可能是使用者自己放的
     private const string OldPrefix = ".old-";
     private const string CopyPrefix = ".new-";
+
+    // Stage 換下來的舊的排隊。跟 OldPrefix 分開，啟動時才不會把沒裝過的排隊當成舊版放進 plugins
+    private const string ReplacedPrefix = ".replaced-";
 
     private readonly string _installs;
     private readonly string _plugins;
     private readonly FileLog _log;
     private readonly Func<string, string, bool> _sameVolume;
     private readonly object _gate = new();
-    private volatile IReadOnlyList<PendingInstall> _pending;
+    private volatile IReadOnlyList<Queued> _queued;
+    private volatile IReadOnlyList<BrokenPlugin> _unreadable;
 
-    /// <summary>讀出 <c>plugin-installs</c> 裡排隊中的安裝。讀不到的記到 log，當作沒有。</summary>
+    /// <summary>讀出 <c>plugin-installs</c> 裡排隊中的安裝。讀不出來的記到 log，<see cref="ApplyPending"/> 時回報。</summary>
     /// <param name="dataFolder">程式的資料夾，<c>plugin-installs</c> 放在裡面。</param>
     /// <param name="pluginsFolder">放插件的資料夾，<see cref="PluginManager.LoadAll"/> 載入的那一個。</param>
     /// <param name="log">記錄裝不上去的原因。</param>
@@ -70,25 +78,25 @@ public sealed class PluginInstaller
         ArgumentNullException.ThrowIfNull(sameVolume);
 
         _installs = Path.Combine(Path.GetFullPath(dataFolder), InstallsFolderName);
-        _plugins = Path.GetFullPath(pluginsFolder);
+        _plugins = Path.TrimEndingDirectorySeparator(Path.GetFullPath(pluginsFolder));
         _log = log;
         _sameVolume = sameVolume;
-        _pending = ReadPending();
+        (_queued, _unreadable) = ReadPending();
     }
 
     /// <summary><see cref="Pending"/> 變了。在呼叫 <see cref="Stage"/> 或 <see cref="ApplyPending"/> 的執行緒上觸發，handler 丟的例外記到 log。</summary>
     public event Action? Changed;
 
-    /// <summary>排隊中的安裝，依資料夾名稱排序。</summary>
-    public IReadOnlyList<PendingInstall> Pending => _pending;
+    /// <summary>排隊中的安裝，依資料夾名稱排序。讀不出來的不在裡面。</summary>
+    public IReadOnlyList<PendingInstall> Pending => [.. _queued.Select(q => q.Install)];
 
-    /// <summary>按「安裝」之前檢查插件檔和已經裝好的插件會不會衝突，不寫任何檔案。</summary>
+    /// <summary>按「安裝」之前檢查插件檔和已經裝好、已經排隊的插件會不會衝突，不寫任何檔案。</summary>
     /// <param name="package">檢查過的插件檔。</param>
     /// <param name="installed">載入好的插件，<see cref="PluginManager.Plugins"/>。</param>
     /// <param name="broken">沒有載入的插件，<see cref="PluginManager.Broken"/>。</param>
     /// <returns>同一個資料夾已經有插件的話是換版本，不然是新裝。</returns>
     /// <exception cref="ArgumentNullException">任何參數是 null。</exception>
-    /// <exception cref="PluginPackageException">別的資料夾已經裝了識別碼相同的插件。</exception>
+    /// <exception cref="PluginPackageException">別的資料夾已經裝了或排了識別碼相同的插件。</exception>
     public InstallCheck Check(PluginPackage package, IReadOnlyList<PluginEntry> installed, IReadOnlyList<BrokenPlugin> broken)
     {
         ArgumentNullException.ThrowIfNull(package);
@@ -97,7 +105,11 @@ public sealed class PluginInstaller
 
         var manifest = package.Manifest;
         if (installed.FirstOrDefault(e => e.Info.Id == manifest.Id && !IsSameFolder(e.FolderName, manifest.Folder)) is { } sameId)
-            throw new PluginPackageException($"已經裝了識別碼相同的插件「{sameId.Info.Name}」，沒有安裝");
+            throw SameIdProblem(sameId.Info.Name);
+
+        // 兩個都排進去的話，重新啟動後只有一個載入得了
+        if (_queued.FirstOrDefault(q => q.Id == manifest.Id && !IsSameFolder(q.Install.FolderName, manifest.Folder)) is { } queued)
+            throw SameIdProblem(queued.Install.Name);
 
         if (installed.FirstOrDefault(e => IsSameFolder(e.FolderName, manifest.Folder)) is { } current)
             return new InstallCheck(InstallKind.Replace, current.Info.Version);
@@ -132,7 +144,7 @@ public sealed class PluginInstaller
 
                 try
                 {
-                    Swap(unpacked, Path.Combine(_installs, manifest.Folder), _installs);
+                    Swap(unpacked, Path.Combine(_installs, manifest.Folder), _installs, ReplacedPrefix);
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
@@ -146,7 +158,9 @@ public sealed class PluginInstaller
                 throw;
             }
 
-            _pending = Sorted([.. _pending.Where(p => !IsSameFolder(p.FolderName, manifest.Folder)), new PendingInstall(manifest.Folder, manifest.Name, manifest.Version)]);
+            var added = new Queued(new PendingInstall(manifest.Folder, manifest.Name, manifest.Version), manifest.Id);
+            _queued = Sorted([.. _queued.Where(q => !IsSameFolder(q.Install.FolderName, manifest.Folder)), added]);
+            _unreadable = [.. _unreadable.Where(b => !IsSameFolder(b.FolderName, manifest.Folder))];
         }
 
         RaiseChanged();
@@ -154,9 +168,10 @@ public sealed class PluginInstaller
 
     /// <summary>
     /// 把排隊中的安裝搬進放插件的資料夾，換掉舊版。程式啟動時、<see cref="PluginManager.LoadAll"/> 之前呼叫，那時候插件的 DLL 還沒被鎖住。
-    /// 搬不動的話舊版維持原樣，新版留著下次啟動再試。也會刪掉上次留下的暫時資料夾，刪不掉的記到 log。
+    /// 搬不動的話舊版維持原樣，新版留著下次啟動再試。
+    /// 也會處理上次留下的暫時資料夾：沒裝好的舊版放回去，其他的刪掉，刪不掉的記到 log。
     /// </summary>
-    /// <returns>換不上去的插件，原因可以直接顯示，要放進「插件」畫面的沒有載入清單。</returns>
+    /// <returns>換不上去和讀不出來的排隊，依資料夾名稱排序。原因可以直接顯示，要放進「插件」畫面的沒有載入清單。</returns>
     public IReadOnlyList<BrokenPlugin> ApplyPending()
     {
         var failed = new List<BrokenPlugin>();
@@ -166,34 +181,44 @@ public sealed class PluginInstaller
             RemoveLeftovers();
 
             var sameVolume = _sameVolume(_installs, _plugins);
-            var waiting = new List<PendingInstall>();
-            foreach (var pending in _pending)
+            var waiting = new List<Queued>();
+            foreach (var queued in _queued)
             {
+                var folderName = queued.Install.FolderName;
                 try
                 {
-                    Apply(pending.FolderName, sameVolume);
+                    Apply(folderName, sameVolume);
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
-                    _log.Write($"{LogSource} {pending.FolderName}", ex);
-                    failed.Add(new BrokenPlugin(pending.FolderName, NotApplied));
-                    waiting.Add(pending);
+                    _log.Write($"{LogSource} {folderName}", ex);
+                    failed.Add(new BrokenPlugin(folderName, NotApplied));
+                    waiting.Add(queued);
                 }
             }
 
-            changed = waiting.Count != _pending.Count;
-            _pending = waiting;
+            changed = waiting.Count != _queued.Count;
+            _queued = waiting;
+            failed.AddRange(_unreadable);
         }
 
         if (changed) RaiseChanged();
-        return failed;
+        return [.. failed.OrderBy(b => b.FolderName, StringComparer.OrdinalIgnoreCase)];
     }
 
     // Windows 的資料夾名稱不分大小寫
     private static bool IsSameFolder(string first, string second) => string.Equals(first, second, StringComparison.OrdinalIgnoreCase);
 
-    private static List<PendingInstall> Sorted(IEnumerable<PendingInstall> pending) =>
-        [.. pending.OrderBy(p => p.FolderName, StringComparer.OrdinalIgnoreCase)];
+    private static PluginPackageException SameIdProblem(string name) => new($"已經裝了識別碼相同的插件「{name}」，沒有安裝");
+
+    private static List<Queued> Sorted(IEnumerable<Queued> queued) =>
+        [.. queued.OrderBy(q => q.Install.FolderName, StringComparer.OrdinalIgnoreCase)];
+
+    private static string Shown(string folderName) =>
+        DisplayText.Clean(folderName, MaxFolderNameLength) is { Length: > 0 } cleaned ? cleaned : "（沒有名稱）";
+
+    // 主檔在不在。改名是一次完成的，所以有主檔的資料夾就是一份完整的插件
+    private static bool HasMainFile(string folder, string folderName) => File.Exists(Path.Combine(folder, $"{folderName}.dll"));
 
     private static void Unpack(PluginPackage package, string folder)
     {
@@ -216,7 +241,7 @@ public sealed class PluginInstaller
 
         if (sameVolume)
         {
-            Swap(queued, target, _installs);
+            Swap(queued, target, _installs, OldPrefix);
             return;
         }
 
@@ -225,7 +250,7 @@ public sealed class PluginInstaller
         FolderMove.Copy(queued, copy);
         try
         {
-            Swap(copy, target, _plugins);
+            Swap(copy, target, _plugins, OldPrefix);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -250,12 +275,12 @@ public sealed class PluginInstaller
     }
 
     // 把 source 換到 target。target 原本有東西的話先改名到 asideFolder，source 搬不過去就改回來。三個位置要在同一顆硬碟
-    private void Swap(string source, string target, string asideFolder)
+    private void Swap(string source, string target, string asideFolder, string asidePrefix)
     {
         string? old = null;
         if (Directory.Exists(target))
         {
-            old = Path.Combine(asideFolder, $"{OldPrefix}{Path.GetFileName(target)}-{Guid.NewGuid():N}");
+            old = Path.Combine(asideFolder, $"{asidePrefix}{Path.GetFileName(target)}-{Guid.NewGuid():N}");
             FolderMove.Move(target, old);
         }
 
@@ -272,6 +297,7 @@ public sealed class PluginInstaller
         if (old is not null) TryDelete(old);
     }
 
+    // 改不回去的話，下次 ApplyPending 會先把它放回去
     private void MoveBack(string old, string target)
     {
         try
@@ -284,49 +310,106 @@ public sealed class PluginInstaller
         }
     }
 
-    private IReadOnlyList<PendingInstall> ReadPending()
+    private (IReadOnlyList<Queued> Queued, IReadOnlyList<BrokenPlugin> Unreadable) ReadPending()
     {
         string[] folders;
         try
         {
-            if (!Directory.Exists(_installs)) return [];
+            if (!Directory.Exists(_installs)) return ([], []);
             folders = Directory.GetDirectories(_installs);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             _log.Write(LogSource, ex);
-            return [];
+            return ([], [new BrokenPlugin(InstallsFolderName, NotApplied)]);
         }
 
-        var pending = new List<PendingInstall>();
+        var queued = new List<Queued>();
+        var unreadable = new List<BrokenPlugin>();
         foreach (var folder in folders)
         {
             var name = Path.GetFileName(folder);
             if (name.StartsWith('.')) continue;
 
-            var shownName = DisplayText.Clean(name, MaxFolderNameLength);
+            var shownName = Shown(name);
             try
             {
                 // Stage 用說明檔的資料夾名稱建立資料夾，對不起來的不是 Stage 放的，不知道要裝到哪裡
                 if (PluginManifest.ReadFrom(folder) is { } manifest && manifest.Folder == name)
-                    pending.Add(new PendingInstall(name, manifest.Name, manifest.Version));
-                else
-                    _log.Write(LogSource, $"「{shownName}」不是插件檔解出來的資料夾，不會安裝。");
+                {
+                    queued.Add(new Queued(new PendingInstall(name, manifest.Name, manifest.Version), manifest.Id));
+                    continue;
+                }
+
+                _log.Write(LogSource, $"排隊的「{shownName}」沒有說明檔，或說明檔寫的資料夾名稱不同，不會安裝。");
+                unreadable.Add(new BrokenPlugin(shownName, Damaged));
             }
-            catch (Exception ex) when (ex is PluginPackageException or IOException or UnauthorizedAccessException)
+            catch (PluginPackageException ex)
             {
                 _log.Write($"{LogSource} {shownName}", ex);
+                unreadable.Add(new BrokenPlugin(shownName, ex.Message == PluginPackage.NewerFormat ? ex.Message : Damaged));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _log.Write($"{LogSource} {shownName}", ex);
+                unreadable.Add(new BrokenPlugin(shownName, NotApplied));
             }
         }
 
-        return Sorted(pending);
+        return (Sorted(queued), unreadable);
     }
 
     private void RemoveLeftovers()
     {
-        foreach (var folder in Folders(_installs, name => name.StartsWith('.'))) TryDelete(folder);
-        foreach (var folder in Folders(_plugins, name => name.StartsWith(OldPrefix, StringComparison.Ordinal) || name.StartsWith(CopyPrefix, StringComparison.Ordinal)))
-            TryDelete(folder);
+        foreach (var aside in Folders(_installs, IsOldVersion).Concat(Folders(_plugins, IsOldVersion))) RestoreOrDelete(aside);
+        foreach (var folder in Folders(_installs, name => name.StartsWith('.') && !IsOldVersion(name))) TryDelete(folder);
+        foreach (var folder in Folders(_plugins, name => name.StartsWith(CopyPrefix, StringComparison.Ordinal))) TryDelete(folder);
+
+        static bool IsOldVersion(string name) => name.StartsWith(OldPrefix, StringComparison.Ordinal);
+    }
+
+    // 放到旁邊的舊版，名稱是 .old-{插件資料夾名稱}-{亂數}。換版本中途失敗或當掉時，它可能是這個插件唯一完整的一份
+    private void RestoreOrDelete(string aside)
+    {
+        var name = Path.GetFileName(aside);
+        var dash = name.LastIndexOf('-');
+        var folderName = dash > OldPrefix.Length ? name[OldPrefix.Length..dash] : "";
+        var target = Path.Combine(_plugins, folderName);
+
+        // 名稱是 .. 這類的話，會指到 plugins 外面
+        var isInsidePlugins = folderName.Length > 0 && string.Equals(Path.GetDirectoryName(Path.GetFullPath(target)), _plugins, StringComparison.OrdinalIgnoreCase);
+        if (!isInsidePlugins || !HasMainFile(aside, folderName) || HasMainFile(target, folderName))
+        {
+            TryDelete(aside);
+            return;
+        }
+
+        if (Path.Exists(target))
+        {
+            // 不知道 plugins 裡那一份是什麼，兩邊都不動，交給使用者看 log
+            _log.Write(LogSource, $"「{Shown(folderName)}」的資料夾不完整，換版本前的舊版留在 {aside}。");
+            return;
+        }
+
+        try
+        {
+            Directory.CreateDirectory(_plugins);
+            if (_sameVolume(aside, _plugins))
+            {
+                FolderMove.Move(aside, target);
+            }
+            else
+            {
+                FolderMove.Copy(aside, target);
+                TryDelete(aside);
+            }
+
+            _log.Write(LogSource, $"上次換版本沒有完成，「{Shown(folderName)}」的舊版放回去了。");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _log.Write(LogSource, ex);
+        }
     }
 
     private IEnumerable<string> Folders(string parent, Func<string, bool> isWanted)
@@ -371,4 +454,7 @@ public sealed class PluginInstaller
             }
         }
     }
+
+    // 識別碼只有 Check 用得到，不放進公開的 PendingInstall
+    private sealed record Queued(PendingInstall Install, string Id);
 }

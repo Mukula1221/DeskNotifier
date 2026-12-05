@@ -12,6 +12,8 @@ namespace DeskNotifier.Core.Tests;
 public sealed class PluginInstallerTests : IAsyncDisposable
 {
     private const string NotApplied = "新版裝不上去，下次啟動會再試，詳細內容在 log";
+    private const string Damaged = "新版的檔案壞了，裝不上去，詳細內容在 log";
+    private const string NewerFormat = "這個插件檔來自比較新的版本，請先更新程式";
 
     // 只有測試失敗時才會等這麼久
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
@@ -90,7 +92,7 @@ public sealed class PluginInstallerTests : IAsyncDisposable
     public void StagingTheSameFolderAgain_ReplacesTheQueuedOne()
     {
         var installer = Create();
-        installer.Stage(Package("0.1.0", ("only-in-0.1.txt", "x")));
+        installer.Stage(Package("0.1.0", extra: [("only-in-0.1.txt", "x")]));
 
         installer.Stage(Package("0.2.0"));
 
@@ -143,6 +145,127 @@ public sealed class PluginInstallerTests : IAsyncDisposable
     }
 
     [Fact]
+    public void Apply_WhenTheNewVersionCannotMoveIn_PutsTheOldVersionBack()
+    {
+        InstallOldVersion();
+        var installer = Create();
+        installer.Stage(Package("0.2.0"));
+
+        // 像防毒軟體開著剛寫好的新版檔案
+        using (LockQueuedFile())
+        {
+            Assert.Equal([new BrokenPlugin("DemoPlugin", NotApplied)], installer.ApplyPending());
+
+            Assert.Equal("0.1.0", VersionOnDisk());
+            Assert.True(File.Exists(Path.Combine(Installed, "old.txt")));
+            Assert.Equal([Installed], Directory.GetFileSystemEntries(PluginsFolder));
+            Assert.Equal([Path.Combine(InstallsFolder, "DemoPlugin")], Directory.GetFileSystemEntries(InstallsFolder));
+        }
+
+        Assert.Empty(Create().ApplyPending());
+        Assert.Equal("0.2.0", VersionOnDisk());
+    }
+
+    [Fact]
+    public void Apply_RestoresTheOldVersion_LeftAsideBeforeACrash()
+    {
+        InstallOldVersion();
+        Create().Stage(Package("0.2.0"));
+
+        // 舊版改名放到旁邊之後、新版搬進去之前，程式當掉了
+        Directory.Move(Installed, Path.Combine(InstallsFolder, $".old-DemoPlugin-{Guid.NewGuid():N}"));
+
+        // 這次新版還是搬不進去，舊版一定要回到原位
+        using (LockQueuedFile())
+        {
+            Assert.Equal([new BrokenPlugin("DemoPlugin", NotApplied)], Create().ApplyPending());
+
+            Assert.Equal("0.1.0", VersionOnDisk());
+            Assert.True(File.Exists(Path.Combine(Installed, "old.txt")));
+            Assert.Equal([Path.Combine(InstallsFolder, "DemoPlugin")], Directory.GetFileSystemEntries(InstallsFolder));
+        }
+
+        Assert.Empty(Create().ApplyPending());
+        Assert.Equal("0.2.0", VersionOnDisk());
+    }
+
+    [Fact]
+    public void Apply_DeletesTheOldVersionLeftAside_WhenTheInstallIsComplete()
+    {
+        InstallOldVersion();
+        var aside = Directory.CreateDirectory(Path.Combine(InstallsFolder, $".old-DemoPlugin-{Guid.NewGuid():N}"));
+        File.WriteAllText(Path.Combine(aside.FullName, "DemoPlugin.dll"), "更舊的版本");
+        File.WriteAllText(Path.Combine(aside.FullName, "version.txt"), "0.0.1");
+
+        Assert.Empty(Create().ApplyPending());
+
+        Assert.Equal("0.1.0", VersionOnDisk());
+        Assert.Empty(Directory.GetFileSystemEntries(InstallsFolder));
+    }
+
+    [Fact]
+    public void UnreadableQueuedInstall_IsReported_AndNotApplied()
+    {
+        QueueFolder("NoManifest", null);
+        QueueFolder("Mismatch", new PluginManifest("Other", "other", "別的插件", new(0, 1, 0), Host).ToJson());
+        QueueFolder("Newer", """{ "format": 2 }""");
+        QueueFolder("Locked", new PluginManifest("Locked", "locked", "鎖住的插件", new(0, 1, 0), Host).ToJson());
+
+        IReadOnlyList<BrokenPlugin> broken;
+        using (new FileStream(Path.Combine(InstallsFolder, "Locked", PluginManifest.FileName), FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            var installer = Create();
+            Assert.Empty(installer.Pending);
+            broken = installer.ApplyPending();
+        }
+
+        Assert.Equal(
+            [new BrokenPlugin("Locked", NotApplied), new BrokenPlugin("Mismatch", Damaged), new BrokenPlugin("Newer", NewerFormat), new BrokenPlugin("NoManifest", Damaged)],
+            broken);
+        Assert.False(Directory.Exists(PluginsFolder));
+        Assert.Equal(4, Directory.GetDirectories(InstallsFolder).Length);
+        Assert.Contains("Mismatch", LogText);
+        Assert.Contains("NoManifest", LogText);
+    }
+
+    [Fact]
+    public void Check_SameIdAsAQueuedInstallInAnotherFolder_IsRejected()
+    {
+        var installer = Create();
+        installer.Stage(Package("0.1.0", "示範插件二", folder: "DemoCopy"));
+
+        var error = Assert.Throws<PluginPackageException>(() => installer.Check(Package("0.1.0"), [], []));
+
+        Assert.Equal("已經裝了識別碼相同的插件「示範插件二」，沒有安裝", error.Message);
+        Assert.Equal(InstallKind.New, Create().Check(Package("0.1.0", folder: "DemoCopy"), [], []).Kind);
+    }
+
+    [Fact]
+    public async Task FolderMove_WaitsForABriefLock()
+    {
+        var source = Directory.CreateDirectory(Path.Combine(_root.FullName, "source"));
+        var target = Path.Combine(_root.FullName, "target");
+        var file = new FileStream(Path.Combine(source.FullName, "busy.txt"), FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        var release = Task.Run(async () =>
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(300), TestContext.Current.CancellationToken);
+            await file.DisposeAsync();
+        }, TestContext.Current.CancellationToken);
+
+        try
+        {
+            FolderMove.Move(source.FullName, target);
+        }
+        finally
+        {
+            await release.WaitAsync(Patience, TestContext.Current.CancellationToken);
+        }
+
+        Assert.True(File.Exists(Path.Combine(target, "busy.txt")));
+        Assert.False(Directory.Exists(source.FullName));
+    }
+
+    [Fact]
     public void Check_NewPlugin_IsNew()
     {
         var folder = new PluginFolder();
@@ -180,7 +303,7 @@ public sealed class PluginInstallerTests : IAsyncDisposable
         folder.AddDemoPlugin("DemoCopy");
         var manager = Load(folder.Path);
 
-        var error = Assert.Throws<PluginPackageException>(() => Create().Check(Package("0.1.0"), manager.Plugins, manager.Broken));
+        var error = Assert.Throws<PluginPackageException>(() => Create().Check(Package("0.1.0", "示範插件二"), manager.Plugins, manager.Broken));
 
         Assert.Equal("已經裝了識別碼相同的插件「示範插件」，沒有安裝", error.Message);
     }
@@ -244,6 +367,17 @@ public sealed class PluginInstallerTests : IAsyncDisposable
 
     private string VersionOnDisk() => File.ReadAllText(Path.Combine(Installed, "version.txt"));
 
+    private FileStream LockQueuedFile() =>
+        new(Path.Combine(InstallsFolder, "DemoPlugin", "version.txt"), FileMode.Open, FileAccess.Read, FileShare.None);
+
+    // 放一個不是 Stage 建立的排隊資料夾。manifest 是 null 的話沒有說明檔
+    private void QueueFolder(string name, string? manifest)
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(InstallsFolder, name)).FullName;
+        File.WriteAllBytes(Path.Combine(folder, $"{name}.dll"), DemoDll.Value);
+        if (manifest is not null) File.WriteAllText(Path.Combine(folder, PluginManifest.FileName), manifest);
+    }
+
     // 每呼叫一次就是重開一次程式
     private PluginInstaller Create() => new(DataFolder, PluginsFolder, _log);
 
@@ -263,16 +397,17 @@ public sealed class PluginInstallerTests : IAsyncDisposable
     }
 
     // version.txt 寫的是插件檔的版本，看得出資料夾裡是哪一版
-    private static PluginPackage Package(string version, params (string Name, string Text)[] extra)
+    private static PluginPackage Package(
+        string version, string name = "示範插件", string folder = "DemoPlugin", (string Name, string Text)[]? extra = null)
     {
-        var manifest = new PluginManifest("DemoPlugin", "demo", "示範插件", Version.Parse(version), Host);
+        var manifest = new PluginManifest(folder, "demo", name, Version.Parse(version), Host);
         using var stream = new MemoryStream();
         using (var zip = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
         {
             Add(zip, PluginManifest.FileName, Encoding.UTF8.GetBytes(manifest.ToJson()));
-            Add(zip, "DemoPlugin.dll", DemoDll.Value);
+            Add(zip, $"{folder}.dll", DemoDll.Value);
             Add(zip, "version.txt", Encoding.UTF8.GetBytes(version));
-            foreach (var (name, text) in extra) Add(zip, name, Encoding.UTF8.GetBytes(text));
+            foreach (var (entry, text) in extra ?? []) Add(zip, entry, Encoding.UTF8.GetBytes(text));
         }
 
         return PluginPackage.Read(stream.ToArray(), Host);
