@@ -467,7 +467,6 @@ dotnet run --project src/DeskNotifier.PluginPack -- samples/DemoPlugin/DemoPlugi
 - 專案名稱要等於編譯出來的主檔名稱：`DemoPlugin.csproj` 要編出 `DemoPlugin.dll`。
 - 打包時會載入插件，用主程式安裝時的同一套檢查看過。識別碼格式不對、需要比現在新的主程式、載入不了，都不會產生插件檔，指令印出原因，結束碼不是 0。
 - 插件的識別碼、名稱、版本和 `MinimumHostVersion` 都從 `Info` 讀，不用另外寫說明檔。
-- 打包時載入的 DLL 在指令結束前都被鎖住，所以暫存資料夾刪不掉，指令會印出路徑，可以自己刪。
 
 使用者在「插件」畫面按「從檔案安裝…」，選這個檔就好。
 

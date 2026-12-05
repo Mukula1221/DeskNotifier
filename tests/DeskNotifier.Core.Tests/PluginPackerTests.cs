@@ -33,6 +33,7 @@ public sealed class PluginPackerTests : IDisposable
         Assert.Equal(Path.Combine(_output.FullName, "DemoPlugin-0.1.0.dnplugin"), path);
         var package = PluginPackage.Read(File.ReadAllBytes(path), Host);
         Assert.Equal(("DemoPlugin", "demo", "示範插件"), (package.Manifest.Folder, package.Manifest.Id, package.Manifest.Name));
+        Assert.Equal([path], _output.GetFiles("*", SearchOption.AllDirectories).Select(file => file.FullName));
     }
 
     [Fact]
@@ -68,7 +69,7 @@ public sealed class PluginPackerTests : IDisposable
 
         try
         {
-            var error = Assert.ThrowsAny<Exception>(() => PluginPacker.Pack(broken, _output.FullName, Host));
+            var error = Assert.Throws<InvalidOperationException>(() => PluginPacker.Pack(broken, _output.FullName, Host));
 
             Assert.Contains("Broken.dll", error.Message);
             Assert.Empty(_output.GetFiles("*", SearchOption.AllDirectories));
@@ -82,7 +83,7 @@ public sealed class PluginPackerTests : IDisposable
     [Fact]
     public void PluginThatNeedsANewerHost_IsNotPacked()
     {
-        var error = Assert.ThrowsAny<Exception>(() => PluginPacker.Pack(DemoPublishFolder(), _output.FullName, new Version(0, 0, 1)));
+        var error = Assert.Throws<InvalidOperationException>(() => PluginPacker.Pack(DemoPublishFolder(), _output.FullName, new Version(0, 0, 1)));
 
         Assert.Contains("需要更新主程式", error.Message);
         Assert.Empty(_output.GetFiles("*", SearchOption.AllDirectories));
@@ -93,7 +94,7 @@ public sealed class PluginPackerTests : IDisposable
     {
         var publish = DemoPublishFolder(p => File.WriteAllText(Path.Combine(p, PluginManifest.FileName), "{}"));
 
-        var error = Assert.ThrowsAny<Exception>(() => PluginPacker.Pack(publish, _output.FullName, Host));
+        var error = Assert.Throws<InvalidOperationException>(() => PluginPacker.Pack(publish, _output.FullName, Host));
 
         Assert.Contains(PluginManifest.FileName, error.Message);
         Assert.Empty(_output.GetFiles("*", SearchOption.AllDirectories));
@@ -122,6 +123,57 @@ public sealed class PluginPackerTests : IDisposable
             Assert.DoesNotContain(':', name);
             Assert.DoesNotContain("..", name.Split('/'));
         });
+    }
+
+    [Fact]
+    public void FailedPack_DoesNotCreateTheOutputFolder()
+    {
+        var output = Path.Combine(_output.FullName, "not-yet");
+
+        Assert.Throws<InvalidOperationException>(() => PluginPacker.Pack(DemoPublishFolder(), output, new Version(0, 0, 1)));
+
+        Assert.False(Directory.Exists(output));
+    }
+
+    [Fact]
+    public void PluginWithoutAVersion_IsNotPacked()
+    {
+        var folder = new PluginFolder();
+        folder.Add("NoVersion", () => new FakePlugin { Info = new("no-version", "沒版本", "", null!, new Version(0, 1, 0), "M0 0", "#000000") });
+        var output = Path.Combine(_output.FullName, "out");
+
+        var error = Assert.Throws<InvalidOperationException>(() => PluginPacker.Pack(Path.Combine(folder.Path, "NoVersion"), output, Host));
+
+        Assert.Contains("Info.Version", error.Message);
+        Assert.False(Directory.Exists(output));
+    }
+
+    [Fact]
+    public void PluginWithoutAMinimumHostVersion_IsPackedWithZero()
+    {
+        var folder = new PluginFolder();
+        folder.Add("NoMinimum", () => new FakePlugin { Info = new("no-minimum", "沒下限", "", new Version(1, 2), null!, "M0 0", "#000000") });
+
+        var path = PluginPacker.Pack(Path.Combine(folder.Path, "NoMinimum"), _output.FullName, Host);
+
+        Assert.Equal(new Version(0, 0), PluginPackage.Read(File.ReadAllBytes(path), Host).Manifest.MinimumHostVersion);
+    }
+
+    [Fact]
+    public void PackageTheUserCouldNotInstall_IsNotWritten()
+    {
+        // 路徑超過 260 字，主程式安裝時會拒絕
+        var deep = DemoPublishFolder(p =>
+        {
+            var folder = Path.Combine(p, new string('a', 70), new string('b', 70), new string('c', 70), new string('d', 70));
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(Path.Combine(folder, "x.txt"), "x");
+        });
+
+        var error = Assert.Throws<InvalidOperationException>(() => PluginPacker.Pack(deep, _output.FullName, Host));
+
+        Assert.StartsWith("打好的插件檔使用者裝不起來：", error.Message);
+        Assert.Empty(_output.GetFiles("*", SearchOption.AllDirectories));
     }
 
     private PluginPackage Packed(string publishFolder) =>

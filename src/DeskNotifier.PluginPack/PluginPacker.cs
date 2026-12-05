@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Text;
 using DeskKit.Core.Plugins;
 using DeskKit.Core.Storage;
+using DeskKit.Core.Text;
 using DeskKit.Forms;
 using DeskNotifier.Core.Plugins;
 using DeskNotifier.Core.Plugins.Packages;
@@ -31,8 +32,7 @@ public static class PluginPacker
     /// <returns>寫好的插件檔的完整路徑，檔名是 <c>{資料夾名稱}-{版本}.dnplugin</c>。</returns>
     /// <exception cref="ArgumentException">任何路徑是 null 或空字串。</exception>
     /// <exception cref="ArgumentNullException"><paramref name="hostVersion"/> 是 null。</exception>
-    /// <exception cref="InvalidOperationException">插件不能打包，<see cref="Exception.Message"/> 是原因。</exception>
-    /// <exception cref="PluginPackageException">打好的插件檔使用者裝不起來。</exception>
+    /// <exception cref="InvalidOperationException">插件不能打包，或打好的插件檔使用者裝不起來。<see cref="Exception.Message"/> 是原因。</exception>
     /// <exception cref="IOException">讀不到資料夾，或寫不進輸出的資料夾。</exception>
     public static string Pack(string publishFolder, string outputFolder, Version hostVersion)
     {
@@ -45,7 +45,10 @@ public static class PluginPacker
         var parent = Path.GetDirectoryName(source) ?? throw new InvalidOperationException("不能打包磁碟機的根目錄。");
 
         var info = Inspect(parent, folderName, hostVersion);
-        var manifest = new PluginManifest(folderName, info.Id, info.Name, info.Version, info.MinimumHostVersion);
+        if (info.Version is null) throw new InvalidOperationException("插件的 Info.Version 沒有填，沒有打包。");
+
+        // 主程式把沒有填的 MinimumHostVersion 當成沒有下限，說明檔一定要有值
+        var manifest = new PluginManifest(folderName, info.Id, info.Name, info.Version, info.MinimumHostVersion ?? new Version(0, 0));
 
         // 資料夾名稱或識別碼不合規則的話，Parse 會拒絕，不要打出使用者裝不起來的檔案
         try
@@ -55,17 +58,37 @@ public static class PluginPacker
         catch (PluginPackageException)
         {
             throw new InvalidOperationException(
-                $"資料夾名稱「{folderName}」或識別碼「{info.Id}」的格式不對。資料夾名稱只能有英文、數字、. _ -，最長 64 個字。");
+                $"資料夾名稱「{DisplayText.Clean(folderName, 100)}」或識別碼「{DisplayText.Clean(info.Id, 70)}」的格式不對。資料夾名稱只能有英文、數字、. _ -，最長 64 個字。");
         }
 
         var bytes = Zip(source, manifest);
 
-        // 全部檢查過才寫檔
-        PluginPackage.Read(bytes, hostVersion);
+        // 全部檢查過才寫檔。Read 的訊息是寫給安裝的使用者看的，維護者要知道是打包的檔案有問題
+        try
+        {
+            PluginPackage.Read(bytes, hostVersion);
+        }
+        catch (PluginPackageException ex)
+        {
+            throw new InvalidOperationException($"打好的插件檔使用者裝不起來：{ex.Message}");
+        }
 
         Directory.CreateDirectory(outputFolder);
         var path = Path.Combine(Path.GetFullPath(outputFolder), $"{folderName}-{info.Version}.{Extension}");
-        File.WriteAllBytes(path, bytes);
+
+        // 寫到一半失敗的話，不會留下殘缺的插件檔，也不會蓋掉舊的
+        var temp = $"{path}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            File.WriteAllBytes(temp, bytes);
+            File.Move(temp, path, overwrite: true);
+        }
+        catch
+        {
+            File.Delete(temp);
+            throw;
+        }
+
         return path;
     }
 
@@ -73,7 +96,7 @@ public static class PluginPacker
     private static PluginInfo Inspect(string parent, string folderName, Version hostVersion)
     {
         var loaded = new PluginLoader<INotifierPlugin>(typeof(FieldValues).Assembly).LoadAll(parent).SingleOrDefault(p => p.FolderName == folderName)
-            ?? throw new InvalidOperationException($"找不到插件資料夾「{folderName}」。");
+            ?? throw new InvalidOperationException($"找不到插件資料夾「{DisplayText.Clean(folderName, 100)}」。");
 
         // PluginInspection 要有 log 才能記錄載入失敗的原因，原因本身會放在 Broken，所以 log 用完就刪
         var logFolder = Directory.CreateTempSubdirectory("desk-notifier-pack-log-");
