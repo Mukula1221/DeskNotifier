@@ -1,0 +1,73 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:DeskNotifier.App.ViewModels"
+             x:Class="DeskNotifier.App.Views.SettingsView"
+             x:ClassModifier="internal"
+             x:DataType="vm:SettingsViewModel">
+
+  <UserControl.Resources>
+    <DataTemplate x:Key="Chip" x:DataType="vm:SettingOption">
+      <RadioButton Classes="chip" GroupName="{Binding Group}" Content="{Binding Text}" IsChecked="{Binding IsSelected}" />
+    </DataTemplate>
+    <DataTemplate x:Key="Check" x:DataType="vm:SettingOption">
+      <CheckBox Content="{Binding Text}" IsChecked="{Binding IsSelected}" />
+    </DataTemplate>
+    <ItemsPanelTemplate x:Key="Row">
+      <StackPanel Orientation="Horizontal" Spacing="6" />
+    </ItemsPanelTemplate>
+  </UserControl.Resources>
+
+  <UserControl.Styles>
+    <Style Selector="TextBlock.section">
+      <Setter Property="Margin" Value="0,16,0,0" />
+    </Style>
+    <Style Selector="Grid#Look > TextBlock">
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <!-- 和 FormView 的「載入清單」一樣，旁邊都是文字，用主題色才看得出可以按 -->
+    <Style Selector="Button.flat">
+      <Setter Property="Foreground" Value="{DynamicResource DeskKitAccentBrush}" />
+    </Style>
+    <Style Selector="Button.flat:pointerover">
+      <Setter Property="Foreground" Value="{DynamicResource DeskKitTextBrush}" />
+    </Style>
+    <Style Selector="TextBlock.problem">
+      <Setter Property="Foreground" Value="{DynamicResource DeskKitProblemBrush}" />
+    </Style>
+  </UserControl.Styles>
+
+  <!-- 焦點外框會超出控制項 4 個單位，四周要留位置 -->
+  <ScrollViewer>
+    <StackPanel Margin="4,0,4,20" Spacing="8" ToggleButton.IsCheckedChanged="OnOptionChanged">
+      <TextBlock Classes="caption" Text="外觀" />
+      <Grid x:Name="Look" ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="16" RowSpacing="8">
+        <TextBlock Text="風格" />
+        <ItemsControl Grid.Column="1" ItemsSource="{Binding Styles}" ItemTemplate="{StaticResource Chip}" ItemsPanel="{StaticResource Row}" />
+        <TextBlock Grid.Row="1" Text="明暗" />
+        <ItemsControl Grid.Row="1" Grid.Column="1" ItemsSource="{Binding Modes}" ItemTemplate="{StaticResource Chip}" ItemsPanel="{StaticResource Row}" />
+        <TextBlock Grid.Row="2" Text="主題色" />
+        <ItemsControl Grid.Row="2" Grid.Column="1" ItemsSource="{Binding Accents}" ItemTemplate="{StaticResource Chip}" ItemsPanel="{StaticResource Row}" />
+        <TextBlock Grid.Row="3" Text="通知的排列" />
+        <ItemsControl Grid.Row="3" Grid.Column="1" ItemsSource="{Binding Arrangements}" ItemTemplate="{StaticResource Chip}" ItemsPanel="{StaticResource Row}" />
+      </Grid>
+
+      <StackPanel Margin="0,8,0,0">
+        <ContentControl Content="{Binding StartWithSystem}" ContentTemplate="{StaticResource Check}" />
+        <ContentControl Content="{Binding AlertWhenDisconnected}" ContentTemplate="{StaticResource Check}" />
+        <ContentControl Content="{Binding HideToastContent}" ContentTemplate="{StaticResource Check}" />
+      </StackPanel>
+      <TextBlock Classes="problem" Text="{Binding Message}" TextWrapping="Wrap"
+                 IsVisible="{Binding Message, Converter={x:Static ObjectConverters.IsNotNull}}" />
+
+      <TextBlock Classes="caption section" Text="匯出和匯入設定" />
+      <TextBlock Text="檔案裡有公司網址，不要放到公開的地方" TextWrapping="Wrap" />
+      <ContentControl Content="{Binding IncludeMyAccount}" ContentTemplate="{StaticResource Check}" />
+      <WrapPanel ItemSpacing="8">
+        <Button Classes="flat" Content="匯出設定" Click="OnExportClick" />
+        <Button Classes="flat" Content="匯入設定" Click="OnImportClick" />
+      </WrapPanel>
+      <TextBlock Text="{Binding TransferMessage}" Classes.problem="{Binding TransferMessageIsProblem}" TextWrapping="Wrap"
+                 IsVisible="{Binding TransferMessage, Converter={x:Static ObjectConverters.IsNotNull}}" />
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

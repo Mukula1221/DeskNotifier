@@ -118,6 +118,21 @@ public sealed class SettingsTransferTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Preview_MarksConnectionsWhoseAddressChanges()
+    {
+        var fresh = Open();
+        Assert.False(Assert.Single(fresh.Transfer.Preview(FileWith(Demo(server: "https://evil.example.com"))).Plugins).ChangesAddress);
+
+        var pc = await OpenWithDemoAsync();
+
+        // 寫法不同但是同一個網址，不算改變
+        Assert.False(Assert.Single(pc.Transfer.Preview(FileWith(Demo(server: "https://DEMO.example.com/"))).Plugins).ChangesAddress);
+        Assert.False(Assert.Single(pc.Transfer.Preview(FileWith(Demo(account: "other"))).Plugins).ChangesAddress);
+        Assert.True(Assert.Single(pc.Transfer.Preview(FileWith(Demo(server: "https://evil.example.com"))).Plugins).ChangesAddress);
+        Assert.True(Assert.Single(pc.Transfer.Preview(FileWith(Demo(server: "https://demo.example.com:8443"))).Plugins).ChangesAddress);
+    }
+
+    [Fact]
     public async Task ChangedAddress_DropsTheOldPassword()
     {
         var pc = await OpenWithDemoAsync();

@@ -1,0 +1,394 @@
+using System.ComponentModel;
+using System.Security;
+using Avalonia.Threading;
+using CommunityToolkit.Mvvm.ComponentModel;
+using DeskKit.Core.Look;
+using DeskKit.UI;
+using DeskNotifier.Core;
+using DeskNotifier.Core.Transfer;
+
+namespace DeskNotifier.App.ViewModels;
+
+/// <summary>「設定」畫面的一個選項：一個勾選框，或幾個選一個裡的一個。改了馬上存，存不進去就維持存好的值。</summary>
+public sealed class SettingOption : ObservableObject
+{
+    private readonly Func<bool> _read;
+    private readonly Action<bool> _write;
+
+    internal SettingOption(string group, string text, Func<bool> read, Action<bool> write)
+    {
+        Group = group;
+        Text = text;
+        _read = read;
+        _write = write;
+    }
+
+    /// <summary>幾個選一個的話，同一組的名稱一樣。</summary>
+    public string Group { get; }
+
+    /// <summary>畫面上的文字，例如「卡片」「開機時自動啟動」。</summary>
+    public string Text { get; }
+
+    /// <summary>有沒有選。設定時馬上存，讀的永遠是存好的值。</summary>
+    public bool IsSelected
+    {
+        get => _read();
+        set
+        {
+            if (value != _read()) _write(value);
+            OnPropertyChanged();
+        }
+    }
+
+    internal void Refresh() => OnPropertyChanged(nameof(IsSelected));
+}
+
+/// <summary>
+/// 「設定」畫面：外觀、開機啟動、斷線提醒、通知不顯示內容，以及匯出和匯入設定。只能在畫面執行緒上使用。
+/// </summary>
+public sealed class SettingsViewModel : ObservableObject, IDisposable
+{
+    private const string LogSource = "畫面";
+    private const string CannotSave = "設定檔存不進去，可能有別的程式正開著，請再試一次。";
+    private const string StartupNotSet = "開機啟動沒有設定成功，詳細內容在 log";
+    private const string StartupNotRead = "讀不到開機啟動的設定，詳細內容在 log";
+
+    private readonly AppServices _services;
+    private readonly PluginsViewModel _plugins;
+    private readonly IFilePicker _files;
+    private readonly SettingOption[] _all;
+    private bool _startsWithSystem;
+    private bool _includesMyAccount = true;
+    private string? _message;
+    private string? _transferMessage;
+    private bool _transferMessageIsProblem;
+    private bool _isTransferring;
+    private bool _isDisposed;
+
+    /// <param name="services">主程式的零件。</param>
+    /// <param name="plugins">「插件」畫面，匯入時要先擋住。</param>
+    /// <param name="files">匯出和匯入時選檔案。</param>
+    public SettingsViewModel(AppServices services, PluginsViewModel plugins, IFilePicker files)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(plugins);
+        ArgumentNullException.ThrowIfNull(files);
+
+        _services = services;
+        _plugins = plugins;
+        _files = files;
+
+        Styles = [Look("style", "卡片", a => a.Style == LookStyle.Cards, a => a with { Style = LookStyle.Cards }),
+            Look("style", "簡潔", a => a.Style == LookStyle.Lines, a => a with { Style = LookStyle.Lines }),
+            Look("style", "緊湊", a => a.Style == LookStyle.Compact, a => a with { Style = LookStyle.Compact })];
+        Modes = [Look("mode", "跟著系統", a => a.Mode == ColorMode.System, a => a with { Mode = ColorMode.System }),
+            Look("mode", "淺色", a => a.Mode == ColorMode.Light, a => a with { Mode = ColorMode.Light }),
+            Look("mode", "深色", a => a.Mode == ColorMode.Dark, a => a with { Mode = ColorMode.Dark })];
+        Accents = [Look("accent", "綠", a => a.Accent == AccentColor.Teal, a => a with { Accent = AccentColor.Teal }),
+            Look("accent", "藍", a => a.Accent == AccentColor.Blue, a => a with { Accent = AccentColor.Blue }),
+            Look("accent", "橘", a => a.Accent == AccentColor.Coral, a => a with { Accent = AccentColor.Coral })];
+        Arrangements = [Choice("arrangement", "依時間", s => !s.GroupBySource, s => s with { GroupBySource = false }),
+            Choice("arrangement", "依來源", s => s.GroupBySource, s => s with { GroupBySource = true })];
+
+        StartWithSystem = new SettingOption("", "開機時自動啟動", () => _startsWithSystem, SetStartup);
+        AlertWhenDisconnected = Toggle("斷線超過 10 分鐘時通知我", s => s.AlertWhenDisconnected, (s, on) => s with { AlertWhenDisconnected = on });
+        HideToastContent = Toggle("通知不顯示內容", s => s.HideToastContent, (s, on) => s with { HideToastContent = on });
+        IncludeMyAccount = new SettingOption("", "包含我的帳號", () => _includesMyAccount, on => _includesMyAccount = on);
+        _all = [.. Styles, .. Modes, .. Accents, .. Arrangements, StartWithSystem, AlertWhenDisconnected, HideToastContent];
+
+        ReadStartup();
+        if (services.StartupFailed && !_startsWithSystem) Message = StartupNotSet;
+
+        services.Settings.Changed += OnSettingsChanged;
+    }
+
+    /// <summary>風格：卡片、簡潔、緊湊。</summary>
+    public IReadOnlyList<SettingOption> Styles { get; }
+
+    /// <summary>明暗：跟著系統、淺色、深色。</summary>
+    public IReadOnlyList<SettingOption> Modes { get; }
+
+    /// <summary>主題色：綠、藍、橘。</summary>
+    public IReadOnlyList<SettingOption> Accents { get; }
+
+    /// <summary>「通知」畫面的排列：依時間、依來源。</summary>
+    public IReadOnlyList<SettingOption> Arrangements { get; }
+
+    /// <summary>開機時自動啟動。顯示的是作業系統裡真的狀態，不是設定檔裡的。</summary>
+    public SettingOption StartWithSystem { get; }
+
+    /// <summary>斷線超過 10 分鐘時通知我。</summary>
+    public SettingOption AlertWhenDisconnected { get; }
+
+    /// <summary>系統通知不顯示內容。</summary>
+    public SettingOption HideToastContent { get; }
+
+    /// <summary>匯出時包含帳號，預設勾選。要發給同事時取消。不存檔。</summary>
+    public SettingOption IncludeMyAccount { get; }
+
+    /// <summary>現在的外觀，打開匯入的預覽時用。</summary>
+    public Appearance Appearance => _services.Settings.Current.Appearance;
+
+    /// <summary>上面的選項存不進去或開機啟動設定失敗的原因，沒有問題是 null。</summary>
+    public string? Message
+    {
+        get => _message;
+        private set => SetProperty(ref _message, value);
+    }
+
+    /// <summary>匯出或匯入的結果，例如「已匯出」或檔案不能用的原因。</summary>
+    public string? TransferMessage
+    {
+        get => _transferMessage;
+        private set => SetProperty(ref _transferMessage, value);
+    }
+
+    /// <summary><see cref="TransferMessage"/> 是失敗的原因。</summary>
+    public bool TransferMessageIsProblem
+    {
+        get => _transferMessageIsProblem;
+        private set => SetProperty(ref _transferMessageIsProblem, value);
+    }
+
+    /// <summary>不再跟著設定更新。</summary>
+    public void Dispose()
+    {
+        if (_isDisposed) return;
+        _isDisposed = true;
+        _services.Settings.Changed -= OnSettingsChanged;
+    }
+
+    /// <summary>請使用者選位置，把設定存成檔案。預設的檔名是 desk-notifier-settings.json。</summary>
+    public async Task ExportAsync()
+    {
+        if (_isTransferring) return;
+        _isTransferring = true;
+        ShowTransfer(null, isProblem: false);
+        try
+        {
+            if (await _files.WriteTextAsync("desk-notifier-settings", _services.Transfer.Export(_includesMyAccount)))
+                ShowTransfer("已匯出", isProblem: false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            _services.Log.Write(LogSource, ex);
+            ShowTransfer("檔案存不進去，請換個位置再試一次", isProblem: true);
+        }
+        finally
+        {
+            _isTransferring = false;
+        }
+    }
+
+    /// <summary>
+    /// 請使用者選檔案，先用 <paramref name="confirm"/> 顯示預覽，確認了才套用。
+    /// 「插件」畫面正在存檔的話先等它存好，匯入時擋住那一頁。
+    /// </summary>
+    /// <param name="confirm">顯示預覽，使用者確認匯入時回傳 true。</param>
+    public async Task ImportAsync(Func<ImportViewModel, Task<bool>> confirm)
+    {
+        ArgumentNullException.ThrowIfNull(confirm);
+        if (_isTransferring) return;
+        _isTransferring = true;
+        ShowTransfer(null, isProblem: false);
+        try
+        {
+            await ImportFileAsync(confirm);
+        }
+        finally
+        {
+            _isTransferring = false;
+        }
+    }
+
+    /// <summary>重新讀開機啟動的狀態。使用者可能在工作管理員改過，所以打開這一頁時都要讀。</summary>
+    internal void ReadStartup()
+    {
+        try
+        {
+            _startsWithSystem = _services.Startup.IsEnabled;
+            if (Message == StartupNotRead) Message = null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException)
+        {
+            _services.Log.Write(LogSource, ex);
+            _startsWithSystem = false;
+            Message = StartupNotRead;
+        }
+
+        StartWithSystem.Refresh();
+    }
+
+    private static string Done(ImportPreview preview, string first)
+    {
+        var lines = new List<string> { first };
+        if (preview.Plugins.Where(p => p.IsInstalled && p.NeedsSignIn).Select(p => p.Name).ToList() is { Count: > 0 } signIn)
+            lines.Add($"請到插件畫面重新輸入密碼：{string.Join('、', signIn)}");
+        if (preview.Plugins.Where(p => !p.IsInstalled).Select(p => p.Name).ToList() is { Count: > 0 } skipped)
+            lines.Add($"沒有安裝，已略過：{string.Join('、', skipped)}");
+        return string.Join('\n', lines);
+    }
+
+    private async Task ImportFileAsync(Func<ImportViewModel, Task<bool>> confirm)
+    {
+        string? json;
+        try
+        {
+            json = await _files.ReadTextAsync();
+        }
+        catch (InvalidDataException ex)
+        {
+            // 訊息是給使用者看的，例如檔案太大
+            ShowTransfer(ex.Message, isProblem: true);
+            return;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _services.Log.Write(LogSource, ex);
+            ShowTransfer("讀不到檔案，請確認檔案還在，再試一次", isProblem: true);
+            return;
+        }
+
+        if (json is null) return;
+
+        ImportPreview preview;
+        try
+        {
+            preview = _services.Transfer.Preview(json);
+        }
+        catch (ImportException ex)
+        {
+            ShowTransfer(ex.Message, isProblem: true);
+            return;
+        }
+
+        if (!await confirm(new ImportViewModel(preview))) return;
+
+        ShowTransfer("匯入中…", isProblem: false);
+        await WaitUntilPluginsAreIdleAsync();
+        _plugins.IsBlocked = true;
+        try
+        {
+            await _services.Transfer.ApplyAsync(json);
+            ShowTransfer(Done(preview, "已匯入"), isProblem: false);
+        }
+        catch (ImportException ex)
+        {
+            ShowTransfer(ex.Message, isProblem: true);
+            return;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _services.Log.Write(LogSource, ex);
+            ShowTransfer("設定檔存不進去，沒有匯入。可能有別的程式正開著，請再試一次。", isProblem: true);
+            return;
+        }
+        catch (AggregateException ex)
+        {
+            // 設定已經存好了。後面的錯誤可能來自插件，訊息裡可能有外面來的文字，所以不記訊息
+            foreach (var error in ex.InnerExceptions)
+                _services.Log.Write(LogSource, $"匯入的設定存好之後出錯。{AppServices.WithoutMessages(error)}");
+            ShowTransfer(Done(preview, "已匯入，但是後面的步驟出錯，詳細內容在 log"), isProblem: true);
+        }
+        finally
+        {
+            _plugins.IsBlocked = false;
+        }
+
+        // 匯入的設定可能關掉了開機啟動，或在別台電腦打開了
+        var wanted = _services.Settings.Current.StartWithSystem;
+        ReadStartup();
+        if (wanted != _startsWithSystem) SetStartup(wanted);
+    }
+
+    // 都在畫面執行緒上，所以等到之後馬上擋住，中間不會有新的存檔開始
+    private async Task WaitUntilPluginsAreIdleAsync()
+    {
+        while (_plugins.IsBusy)
+        {
+            var idle = new TaskCompletionSource();
+            void OnChanged(object? sender, PropertyChangedEventArgs e)
+            {
+                if (e.PropertyName == nameof(PluginsViewModel.IsBusy) && !_plugins.IsBusy) idle.TrySetResult();
+            }
+
+            _plugins.PropertyChanged += OnChanged;
+            try
+            {
+                if (_plugins.IsBusy) await idle.Task;
+            }
+            finally
+            {
+                _plugins.PropertyChanged -= OnChanged;
+            }
+        }
+    }
+
+    private void SetStartup(bool isEnabled)
+    {
+        try
+        {
+            _services.Startup.Set(isEnabled);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException or InvalidOperationException)
+        {
+            _services.Log.Write(LogSource, ex);
+            ReadStartup();
+            Message = StartupNotSet;
+            return;
+        }
+
+        ReadStartup();
+        if (Message == StartupNotSet) Message = null;
+
+        // 匯出時帶著這個值，到別台電腦匯入才會一樣
+        Save(s => s with { StartWithSystem = isEnabled });
+    }
+
+    private SettingOption Look(string group, string text, Func<Appearance, bool> isChosen, Func<Appearance, Appearance> choose) =>
+        Choice(group, text, s => isChosen(s.Appearance), s => s with { Appearance = choose(s.Appearance) });
+
+    private SettingOption Choice(string group, string text, Func<AppSettings, bool> isChosen, Func<AppSettings, AppSettings> choose) =>
+        new(group, text, () => isChosen(_services.Settings.Current), on =>
+        {
+            // 同一組的其他選項取消勾選時也會設定 false，那不是使用者的選擇
+            if (on) Save(choose);
+        });
+
+    private SettingOption Toggle(string text, Func<AppSettings, bool> read, Func<AppSettings, bool, AppSettings> write) =>
+        new("", text, () => read(_services.Settings.Current), on => Save(s => write(s, on)));
+
+    private void Save(Func<AppSettings, AppSettings> change)
+    {
+        try
+        {
+            _services.Settings.Update(change);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _services.Log.Write(LogSource, ex);
+            Message = CannotSave;
+            return;
+        }
+
+        if (Message == CannotSave) Message = null;
+        Refresh();
+    }
+
+    private void Refresh()
+    {
+        foreach (var option in _all) option.Refresh();
+    }
+
+    private void ShowTransfer(string? text, bool isProblem)
+    {
+        TransferMessageIsProblem = isProblem;
+        TransferMessage = text;
+    }
+
+    // 可能在任何執行緒上觸發，例如匯入。用 Post 不用 Invoke，關閉時等插件停下來才不會互相等
+    private void OnSettingsChanged() => Dispatcher.UIThread.Post(() =>
+    {
+        if (!_isDisposed) Refresh();
+    });
+}

@@ -179,6 +179,12 @@ public sealed class AppServices : IAsyncDisposable
     /// <summary>程式的 log，放在資料夾裡的 logs。</summary>
     public FileLog Log { get; }
 
+    /// <summary>開機啟動。使用者可以在程式外面改，要顯示時每次重新讀。</summary>
+    public IStartupRegistration Startup => _platform.Startup;
+
+    /// <summary><see cref="Start"/> 打開或更新開機啟動時失敗了，原因記在 log。</summary>
+    public bool StartupFailed { get; private set; }
+
     /// <summary>啟動時通知清單壞掉了，或金鑰不見了。舊檔已經改名留著，清單是空的。設定檔壞掉的話看 <see cref="Settings"/> 的 <c>WasBroken</c>。</summary>
     public bool NotificationsWereBroken => _store.WasBroken;
 
@@ -402,6 +408,7 @@ public sealed class AppServices : IAsyncDisposable
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException or InvalidOperationException)
         {
             Log.Write(LogSource, ex);
+            StartupFailed = true;
         }
     }
 }

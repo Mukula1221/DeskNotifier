@@ -240,12 +240,29 @@ public sealed class SettingsTransfer
                 throw new ImportException($"{plugin.Info.Name}的「{label}」：{problem.Message}，檔案可能被改過");
             }
 
-            var uri = new FieldValues(values, _ => null).Url(field.Key);
-            addresses.Add(DisplayText.Clean(new UriBuilder(uri) { Host = uri.IdnHost }.Uri.AbsoluteUri, MaxAddressLength));
+            addresses.Add(Shown(new FieldValues(values, _ => null).Url(field.Key)));
         }
 
         return addresses;
     }
+
+    // 現在存的網址不一定檢查過，設定檔可能被改過，所以不能丟例外。看不懂的照原樣比
+    private static List<string> CurrentAddresses(PluginEntry plugin, IReadOnlyDictionary<string, string> values) =>
+    [
+        .. plugin.PluginFields.Where(f => f.Kind == FieldKind.Url && !string.IsNullOrWhiteSpace(values[f.Key])).Select(f =>
+        {
+            try
+            {
+                return Uri.TryCreate(values[f.Key], UriKind.Absolute, out var uri) ? Shown(uri) : values[f.Key];
+            }
+            catch (UriFormatException)
+            {
+                return values[f.Key];
+            }
+        }),
+    ];
+
+    private static string Shown(Uri uri) => DisplayText.Clean(new UriBuilder(uri) { Host = uri.IdnHost }.Uri.AbsoluteUri, MaxAddressLength);
 
     // 換了伺服器、帳號或插件，舊的密碼就用不到了。插件換掉時新舊名稱可能一樣，所以一律刪。
     // 舊插件沒有安裝的話，看不出哪些欄位是密碼，沒辦法刪
@@ -280,7 +297,7 @@ public sealed class SettingsTransfer
             var plugin = installed.FirstOrDefault(e => e.ConnectionId == connection.Id && e.Info.Id == connection.PluginId);
             if (plugin is null)
             {
-                plugins.Add(new(connection.PluginId, connection.Name ?? connection.PluginId, false, false, false, []));
+                plugins.Add(new(connection.PluginId, connection.Name ?? connection.PluginId, false, false, false, false, []));
                 continue;
             }
 
@@ -299,7 +316,9 @@ public sealed class SettingsTransfer
 
             var needsSignIn = (stored is not null && !isSamePlugin) || plugin.PluginFields.Any(
                 f => f.Kind == FieldKind.Secret && f.IsRequired && f.IsVisible(values) && !plugin.HasSecret(f.Key, values));
-            plugins.Add(new(connection.PluginId, plugin.Info.Name, true, stored is not null, needsSignIn, addresses));
+            var changesAddress = stored is not null
+                && (!isSamePlugin || !CurrentAddresses(plugin, Values(plugin.PluginFields, stored.Values ?? new Dictionary<string, string>(), null)).SequenceEqual(addresses));
+            plugins.Add(new(connection.PluginId, plugin.Info.Name, true, stored is not null, needsSignIn, changesAddress, addresses));
         }
 
         return new(file.Options, connections, oldSecrets, plugins);

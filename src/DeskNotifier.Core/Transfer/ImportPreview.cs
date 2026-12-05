@@ -8,9 +8,10 @@ namespace DeskNotifier.Core.Transfer;
 /// </param>
 /// <param name="ReplacesSettings">會蓋掉這台電腦現有的連線設定。</param>
 /// <param name="NeedsSignIn">匯入之後要重新輸入密碼，例如換了伺服器或帳號，或這台電腦還沒存過密碼。</param>
+/// <param name="ChangesAddress">會蓋掉現有的設定，而且網址和現在的不一樣。還沒有設定過的連線是 false。</param>
 /// <param name="Addresses">這組連線會連到的網址，整理過，主機名稱用實際連線的寫法，看起來像別的字母的主機也分得出來。</param>
 public sealed record ImportedPlugin(
-    string PluginId, string Name, bool IsInstalled, bool ReplacesSettings, bool NeedsSignIn, IReadOnlyList<string> Addresses);
+    string PluginId, string Name, bool IsInstalled, bool ReplacesSettings, bool NeedsSignIn, bool ChangesAddress, IReadOnlyList<string> Addresses);
 
 /// <summary>匯入檔的內容，照檔案裡的順序。</summary>
 /// <param name="Plugins">檔案裡的每一組連線。</param>

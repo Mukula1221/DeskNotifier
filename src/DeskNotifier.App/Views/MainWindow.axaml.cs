@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using DeskKit.UI;
 using DeskKit.UI.Look;
 using DeskNotifier.App.ViewModels;
 
@@ -12,10 +13,11 @@ internal sealed partial class MainWindow : Window
 
     /// <param name="services">主程式的零件。</param>
     /// <param name="time">「5 分鐘前」這類文字用這個時間。</param>
-    public MainWindow(AppServices services, TimeProvider time)
+    /// <param name="files">匯出和匯入設定時選檔案，null 的話用作業系統選擇檔案的視窗。測試傳假的進來。</param>
+    public MainWindow(AppServices services, TimeProvider time, IFilePicker? files = null)
     {
         InitializeComponent();
-        ViewModel = new MainViewModel(services, time);
+        ViewModel = new MainViewModel(services, time, files ?? new FilePicker(this, "設定檔", "json"));
         DataContext = ViewModel;
 
         // 一定要在 InitializeComponent 之後，不然顏色可能會不見，而且沒有錯誤訊息
@@ -33,6 +35,9 @@ internal sealed partial class MainWindow : Window
             if (e.Property != IsVisibleProperty) return;
             ViewModel.Notifications.IsShown = IsVisible;
             ViewModel.Plugins.IsWindowShown = IsVisible;
+
+            // 視窗收起來的時候，使用者可能在工作管理員改了開機啟動
+            if (IsVisible && ViewModel.ShowsSettings) ViewModel.Settings.ReadStartup();
         };
     }
 

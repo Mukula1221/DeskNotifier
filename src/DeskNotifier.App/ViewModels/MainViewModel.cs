@@ -2,6 +2,7 @@ using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DeskKit.Core.Look;
+using DeskKit.UI;
 
 namespace DeskNotifier.App.ViewModels;
 
@@ -40,7 +41,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     /// <param name="services">主程式的零件。</param>
     /// <param name="time">「5 分鐘前」這類文字用這個時間。</param>
-    public MainViewModel(AppServices services, TimeProvider time)
+    /// <param name="files">匯出和匯入設定時選檔案。</param>
+    public MainViewModel(AppServices services, TimeProvider time, IFilePicker files)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(time);
@@ -48,6 +50,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _services = services;
         Notifications = new NotificationsViewModel(services.Notifications, services.Plugins, services.Settings, time);
         Plugins = new PluginsViewModel(services.Plugins, services.Settings, services.Log);
+        Settings = new SettingsViewModel(services, Plugins, files);
         DismissWelcomeCommand = new RelayCommand(DismissWelcome);
         DismissBrokenFilesCommand = new RelayCommand(() => BrokenFiles = null);
 
@@ -68,6 +71,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     /// <summary>「插件」畫面。</summary>
     public PluginsViewModel Plugins { get; }
 
+    /// <summary>「設定」畫面。</summary>
+    public SettingsViewModel Settings { get; }
+
     /// <summary>現在在哪一頁。</summary>
     public Page CurrentPage
     {
@@ -76,6 +82,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             if (!SetProperty(ref _currentPage, value)) return;
             Plugins.IsPageShown = value == Page.Plugins;
+            if (value == Page.Settings) Settings.ReadStartup();
             OnPropertyChanged(nameof(ShowsNotifications));
             OnPropertyChanged(nameof(ShowsPlugins));
             OnPropertyChanged(nameof(ShowsSettings));
@@ -155,6 +162,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _services.ToastProblemChanged -= OnToastProblemChanged;
         Notifications.Dispose();
         Plugins.Dispose();
+        Settings.Dispose();
     }
 
     private void Choose(Page page, bool isChosen)

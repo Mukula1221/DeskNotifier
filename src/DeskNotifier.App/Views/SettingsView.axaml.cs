@@ -1,0 +1,36 @@
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Interactivity;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using DeskNotifier.App.ViewModels;
+
+namespace DeskNotifier.App.Views;
+
+/// <summary>「設定」畫面，<c>DataContext</c> 是 <see cref="SettingsViewModel"/>。</summary>
+internal sealed partial class SettingsView : UserControl
+{
+    public SettingsView() => InitializeComponent();
+
+    private async void OnExportClick(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is SettingsViewModel page) await page.ExportAsync();
+    }
+
+    private async void OnImportClick(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not SettingsViewModel page || TopLevel.GetTopLevel(this) is not Window owner) return;
+        await page.ImportAsync(preview => new ImportDialog(preview, page.Appearance).ShowDialog<bool>(owner));
+    }
+
+    // 存不進去時 SettingOption 維持存好的值，但是選項已經自己勾起來了。綁定不會把同樣的值再送一次，所以要在這裡改回去。
+    // 等勾選全部改完再改，不然同一組的其他選項會又被取消
+    private void OnOptionChanged(object? sender, RoutedEventArgs e) => Dispatcher.UIThread.Post(() =>
+    {
+        foreach (var option in this.GetVisualDescendants().OfType<ToggleButton>())
+        {
+            if (option.DataContext is SettingOption setting && option.IsChecked != setting.IsSelected)
+                option.SetCurrentValue(ToggleButton.IsCheckedProperty, setting.IsSelected);
+        }
+    });
+}

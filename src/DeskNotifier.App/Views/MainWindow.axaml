@@ -129,8 +129,9 @@
         <Panel x:Name="Plugins" IsVisible="{Binding ShowsPlugins}">
           <views:PluginsView DataContext="{Binding Plugins}" />
         </Panel>
-        <!-- 設定這一頁在之後的步驟加上 -->
-        <Panel x:Name="Settings" IsVisible="{Binding ShowsSettings}" />
+        <Panel x:Name="Settings" IsVisible="{Binding ShowsSettings}">
+          <views:SettingsView DataContext="{Binding Settings}" />
+        </Panel>
       </Panel>
     </DockPanel>
   </DockPanel>

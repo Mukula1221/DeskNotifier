@@ -1,4 +1,5 @@
 using DeskKit.Platform;
+using DeskKit.UI;
 
 namespace DeskNotifier.App.Tests;
 
@@ -8,6 +9,9 @@ internal sealed class FakeStartup : IStartupRegistration
     private readonly List<bool> _sets = [];
 
     public bool IsEnabled { get; set; }
+
+    /// <summary>不是 null 的話，<see cref="Set"/> 丟這個例外，什麼都不改。</summary>
+    public Exception? Failure { get; set; }
 
     public IReadOnlyList<bool> Sets
     {
@@ -19,8 +23,38 @@ internal sealed class FakeStartup : IStartupRegistration
 
     public void Set(bool isEnabled)
     {
+        if (Failure is { } failure) throw failure;
         lock (_sets) _sets.Add(isEnabled);
         IsEnabled = isEnabled;
+    }
+}
+
+/// <summary>假的選擇檔案視窗，測試不能打開真的視窗。讀檔時給 <see cref="ToRead"/>，寫入的內容記下來。</summary>
+internal sealed class FakeFilePicker : IFilePicker
+{
+    /// <summary>使用者選的檔案內容，null 代表按了取消。</summary>
+    public string? ToRead { get; set; }
+
+    /// <summary>不是 null 的話，讀檔時丟這個例外。</summary>
+    public Exception? ReadFailure { get; set; }
+
+    /// <summary>不是 null 的話，寫檔時丟這個例外。</summary>
+    public Exception? WriteFailure { get; set; }
+
+    /// <summary>寫檔時使用者按了取消。</summary>
+    public bool CancelsWriting { get; set; }
+
+    /// <summary>每一次寫入的建議檔名和內容。</summary>
+    public List<(string Name, string Text)> Written { get; } = [];
+
+    public Task<string?> ReadTextAsync() => ReadFailure is { } failure ? Task.FromException<string?>(failure) : Task.FromResult(ToRead);
+
+    public Task<bool> WriteTextAsync(string suggestedName, string text)
+    {
+        if (WriteFailure is { } failure) return Task.FromException<bool>(failure);
+        if (CancelsWriting) return Task.FromResult(false);
+        Written.Add((suggestedName, text));
+        return Task.FromResult(true);
     }
 }
 
