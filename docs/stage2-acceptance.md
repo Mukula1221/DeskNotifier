@@ -6,17 +6,22 @@
 
 ## 打包和啟動
 
-需要 .NET 10 SDK，`deskkit` 放在 repo 旁邊，和 README 寫的一樣。在 repo 的根目錄執行：
+需要 .NET 10 SDK，`deskkit` 放在 repo 旁邊，和 README 寫的一樣。打開 PowerShell，在 repo 的根目錄打包主程式和示範插件：
 
-```bash
+```powershell
 dotnet publish src/DeskNotifier.App -c Release -r win-x64 --self-contained -o artifacts/app-win
-dotnet publish samples/DemoPlugin -c Release -o artifacts/app-win/plugins/DemoPlugin
-./artifacts/app-win/DeskNotifier.exe --data-folder artifacts/demo-data --plugin-folder artifacts/app-win/plugins
+dotnet publish samples/DemoPlugin -c Release -o "$env:LOCALAPPDATA\DeskNotifier\plugins\DemoPlugin"
 ```
 
-- 打包結果有 242 個檔案，共 205 MB。電腦不用另外裝 .NET 就能執行。
-- `--data-folder` 讓這一份用自己的設定和密碼，不會動到平常用的那一份。
-- 每次重開都用第三行的指令。PowerShell 和 Git Bash 都可以。
+啟動，每次重開也用這一行：
+
+```powershell
+.\artifacts\app-win\DeskNotifier.exe
+```
+
+- 這次用預設的資料夾 `%LOCALAPPDATA%\DeskNotifier`，示範插件放在它底下的 `plugins`。不加資料夾參數，開機啟動和點舊通知重新啟動的才會是同一份。
+- 這一版還沒有正式安裝。之前用預設資料夾試過的話，先照最後的「驗收完要清掉的東西」清一次，第 1 項才看得到第一次打開的說明。
+- 打包結果有 242 個檔案，共 205 MB。電腦不用另外裝 .NET 就能用。
 
 打包結果掃過一次，沒有這台電腦的 Windows 帳號、家目錄、repo 路徑和公司資訊。UTF-8 和 UTF-16 都找了，也找了短檔名和各種斜線的寫法。
 
@@ -30,7 +35,9 @@ dotnet publish samples/DemoPlugin -c Release -o artifacts/app-win/plugins/DemoPl
 | working set | 約 117–119 MB |
 | private bytes | 約 48–49 MB |
 
-量法：用打包好的執行檔加 `--background` 啟動，資料夾換成暫存的。啟動後每 10 秒記一次，記了 2 分半，數字在 30 秒後就穩定了。量完時清單裡有 8 則通知。
+量法：用打包好的程式加 `--background`（只常駐，不打開視窗）啟動，資料夾換成暫存的。啟動後每 10 秒記一次，記了 2 分半，數字在 30 秒後就穩定了。量完時清單裡有 8 則通知。
+
+這裡的數字和上面的檔案數、大小，都是程式改名成 `DeskNotifier.exe` 之前量的。改名只換了檔名，之後沒有再量一次。
 
 ## 驗收項目
 
@@ -50,12 +57,12 @@ dotnet publish samples/DemoPlugin -c Release -o artifacts/app-win/plugins/DemoPl
 
 3. **一次來很多則**
    - 做：「模擬狀況」改成「一次來 5 則」，按「儲存」。
-   - 預期：前 3 則會先跳出來。第 4 則來的時候，前面的收回去，換成一則合併的通知。最後只剩那一則合併的通知，「通知」畫面的清單有 5 則。
+   - 預期：最後只剩一則合併的通知「有 5 則新通知」，「通知」畫面的清單多了這 5 則。5 則幾乎同時到，前面幾則可能一閃就換成合併的那一則，來不及看到。
    - 結果：
 
 4. **補漏**
    - 做：「模擬狀況」改成「每次連上都補 7 則漏掉的」，按「儲存」。
-   - 預期：跳出「你不在時有 5 封新信、2 則私訊」。
+   - 預期：跳出「你不在時有 5 封新信、2 則私訊」。點這則通知會打開「通知」畫面。之後示範插件照樣每 20 秒送一封信，這是正常的。
    - 結果：
 
 5. **連不上**
@@ -64,8 +71,8 @@ dotnet publish samples/DemoPlugin -c Release -o artifacts/app-win/plugins/DemoPl
    - 結果：
 
 6. **登入失敗**
-   - 做：「模擬狀況」改成「登入失敗」，按「儲存」，等 2 分鐘。
-   - 預期：跳出「示範插件 需要重新登入」，狀態是「需要重新登入」。等的這段時間沒有再跳通知，也沒有自己重試。
+   - 做：「模擬狀況」改成「登入失敗」，按「儲存」，等 2 分鐘。登入失敗會馬上停下來，等 2 分鐘是要確認它沒有自己重試。
+   - 預期：馬上跳出「示範插件 需要重新登入」，狀態是「需要重新登入」。等的這段時間沒有再跳通知，狀態也沒有變成「連線中」。點這則通知會打開「插件」畫面，選到示範插件。
    - 結果：
 
 7. **插件一直出錯**
@@ -79,8 +86,8 @@ dotnet publish samples/DemoPlugin -c Release -o artifacts/app-win/plugins/DemoPl
    - 結果：
 
 9. **關掉視窗**
-   - 做：按視窗右上角的 X 關掉視窗，再執行一次啟動指令。
-   - 預期：關掉後常駐圖示還在。再執行一次，打開的是同一個視窗，不會多一個常駐圖示。
+   - 做：按視窗右上角的 X 關掉視窗，再用啟動指令開一次。
+   - 預期：關掉後常駐圖示還在。再開一次，打開的是同一個視窗，不會多一個常駐圖示。
    - 結果：
 
 10. **開機啟動**
@@ -121,8 +128,54 @@ dotnet publish samples/DemoPlugin -c Release -o artifacts/app-win/plugins/DemoPl
 
 ## 驗收完要清掉的東西
 
-`artifacts/demo-data` 這一份會在系統裡留下設定，名稱是 `DeskNotifier-` 加 8 個英文和數字：
+這一版會在系統裡留下設定，名稱都是 `DeskNotifier`。先從常駐圖示的選單按「結束」，程式還開著的話，有些東西刪不掉，或會被程式寫回去。下面的指令都在 PowerShell 裡貼上，一次一段，順序照著做。
 
-- 開機啟動：關掉前先到「設定」畫面關掉「開機時自動啟動」。
-- 密碼：到控制台的「認證管理員」→「Windows 認證」，在「一般認證」刪掉以這個名稱開頭的項目。
-- 資料：刪掉 `artifacts/demo-data` 資料夾。
+確認程式已經關了，這一行沒有印出任何東西才往下做：
+
+```powershell
+Get-Process DeskNotifier -ErrorAction SilentlyContinue
+```
+
+刪掉資料夾，裡面有設定、通知清單、log 和示範插件：
+
+```powershell
+Remove-Item -Path "$env:LOCALAPPDATA\DeskNotifier" -Recurse -Force -ErrorAction SilentlyContinue
+```
+
+刪掉 Windows 認證管理員裡的密碼和清單的金鑰，名稱都是 `DeskNotifier/` 開頭：
+
+```powershell
+cmdkey /list | Select-String 'target=(DeskNotifier/.*)$' | ForEach-Object { cmdkey "/delete:$($_.Matches[0].Groups[1].Value)" }
+```
+
+刪掉開機啟動：
+
+```powershell
+Remove-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'DeskNotifier' -ErrorAction SilentlyContinue
+```
+
+刪掉工作管理員「啟動應用程式」記下的開關：
+
+```powershell
+Remove-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run' -Name 'DeskNotifier' -ErrorAction SilentlyContinue
+```
+
+刪掉點通知時用來叫起程式的登記。要在下一段之前做，因為登記的位置寫在下一段要刪的地方：
+
+```powershell
+$clsid = (Get-ItemProperty -Path 'HKCU:\Software\Classes\AppUserModelId\DeskNotifier' -ErrorAction SilentlyContinue).CustomActivator; if ($clsid) { Remove-Item -Path "HKCU:\Software\Classes\CLSID\$clsid" -Recurse }
+```
+
+刪掉系統通知認得這支程式的名稱：
+
+```powershell
+Remove-Item -Path 'HKCU:\Software\Classes\AppUserModelId\DeskNotifier' -Recurse -ErrorAction SilentlyContinue
+```
+
+刪掉 Windows「通知」設定裡這支程式的開關：
+
+```powershell
+Remove-Item -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\DeskNotifier' -Recurse -ErrorAction SilentlyContinue
+```
+
+最後刪掉打包結果 `artifacts/app-win`。
