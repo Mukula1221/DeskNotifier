@@ -150,6 +150,24 @@ public sealed class AppServicesTests : IAsyncDisposable
         Assert.Equal(AppFolders.FromArguments([]), AppFolders.FromArguments([argument]));
     }
 
+    // 程式被強制結束後點舊的通知，Windows 只帶 -Embedding 啟動。資料夾不一樣的那一份留下的通知，會叫起平常那一份。
+    // 平常那一份從來沒用過的話，這不是使用者要的，什麼都不能建立：設定、金鑰、開機啟動、常駐圖示
+    [Fact]
+    public void ClickBeforeTheFirstStart_IsIgnored()
+    {
+        var folders = new AppFolders(Data, PluginFolder.WithDemoPlugin);
+
+        Assert.True(Program.IsClickBeforeFirstStart(["-Embedding"], folders));
+        Assert.True(Program.IsClickBeforeFirstStart(["-embedding"], folders));
+        Assert.False(Program.IsClickBeforeFirstStart([], folders));
+        Assert.False(Program.IsClickBeforeFirstStart(["--background"], folders));
+        Assert.False(Directory.Exists(Data));
+
+        // 用過一次之後，點舊的通知就要打開
+        Create().Start();
+        Assert.False(Program.IsClickBeforeFirstStart(["-Embedding"], folders));
+    }
+
     [Fact]
     public void UnreadableSettings_AreExplained_AndNotOverwritten()
     {

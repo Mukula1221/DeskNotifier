@@ -124,7 +124,7 @@ public sealed class AppServices : IAsyncDisposable
         _time = time;
         Log = new FileLog(Path.Combine(folders.Data, "logs"), time);
 
-        var settingsFile = Path.Combine(folders.Data, "settings.json");
+        var settingsFile = SettingsFile(folders);
         _isFirstStart = !File.Exists(settingsFile);
         Settings = Open(
             () =>
@@ -315,6 +315,9 @@ public sealed class AppServices : IAsyncDisposable
 
         Solve(Problem.BrowserFailed);
     }
+
+    /// <summary>設定檔的位置。沒有這個檔案代表這個資料夾從來沒有啟動過。</summary>
+    internal static string SettingsFile(AppFolders folders) => Path.Combine(folders.Data, "settings.json");
 
     /// <summary>例外的型別、HResult 和呼叫堆疊，包含內層的例外，但是沒有訊息。訊息可能是外面來的文字，例如通知的標題。</summary>
     internal static string WithoutMessages(Exception error)
