@@ -475,6 +475,25 @@ public sealed class PluginsViewTests : IDisposable
         Assert.DoesNotContain(DetailTexts(page), t => t.StartsWith("設定檔存不進去", StringComparison.Ordinal));
     });
 
+    // 「設定」畫面和匯入都用同一句，使用者才知道是同一件事
+    [Fact]
+    public Task Save_ThatCannotBeSaved_UsesTheSameWordsAsTheSettingsPage() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync();
+        var window = desk.Window;
+        var page = ShowPage(window);
+        Type(window, Input<TextBox>(page, "帳號（必填）"), "tester");
+        Type(window, Input<TextBox>(page, "密碼（必填）"), FakePassword);
+
+        using (new FileStream(Path.Combine(Data, "settings.json"), FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Click(window, ButtonWith(page, "儲存"));
+            await HeadlessApp.Until(() => DetailTexts(page).Any(t => t.Contains("設定檔存不進去", StringComparison.Ordinal)), "設定檔存不進去，畫面上沒有說");
+        }
+
+        Assert.Contains(DetailTexts(page), t => t.Contains("設定檔存不進去，可能有別的程式正開著，請再試一次。", StringComparison.Ordinal));
+    });
+
     // 匯入設定時，「設定」畫面會擋住這一頁，匯入完再換成新的設定
     [Fact]
     public Task BlockedPage_CannotBeUsed_AndShowsNewSettingsAfterwards() => HeadlessApp.RunAsync(async () =>

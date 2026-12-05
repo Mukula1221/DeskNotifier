@@ -260,7 +260,7 @@ public sealed class PluginDetailViewModel : ObservableObject, IDisposable
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             _log.Write(LogSource, ex);
-            Problem = "設定檔存不進去，可能有別的程式正開著，請再試一次。";
+            Problem = SettingsMessages.NotSaved;
         }
         finally
         {

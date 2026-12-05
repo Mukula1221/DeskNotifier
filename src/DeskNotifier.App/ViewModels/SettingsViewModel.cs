@@ -49,7 +49,7 @@ public sealed class SettingOption : ObservableObject
 public sealed class SettingsViewModel : ObservableObject, IDisposable
 {
     private const string LogSource = "畫面";
-    private const string CannotSave = "設定檔存不進去，可能有別的程式正開著，請再試一次。";
+    private const string CannotSave = SettingsMessages.NotSaved;
     private const string StartupNotSet = "開機啟動沒有設定成功，詳細內容在 log";
     private const string StartupNotRead = "讀不到開機啟動的設定，詳細內容在 log";
     private const string Importing = "匯入中…";
@@ -308,7 +308,7 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 _services.Log.Write(LogSource, ex);
-                ShowTransfer("設定檔存不進去，沒有匯入。可能有別的程式正開著，請再試一次。", isProblem: true);
+                ShowTransfer(SettingsMessages.NotSavedSoNotImported, isProblem: true);
                 return;
             }
             catch (AggregateException ex)

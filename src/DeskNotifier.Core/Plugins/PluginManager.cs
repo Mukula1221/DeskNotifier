@@ -494,7 +494,7 @@ public sealed class PluginManager : IAsyncDisposable
         {
             _log.Write(LogSource, ex);
             StartAgain(entry);
-            return [SaveProblem("設定檔存不進去，可能有別的程式正開著，請再按一次儲存。")];
+            return [SaveProblem(SettingsMessages.NotSaved)];
         }
 
         entry.Apply(updated);
