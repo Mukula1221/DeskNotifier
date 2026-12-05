@@ -20,8 +20,8 @@ internal static class PluginInspection
     private const int MaxNameLength = 100;
     private const int MaxProblemLength = 500;
 
-    // 和通知上的插件名稱一樣長
-    private const int MaxPluginNameLength = 50;
+    /// <summary>插件名稱整理後最長幾個字，和通知上的插件名稱一樣長。插件檔的說明檔裡的名稱也用這個長度。</summary>
+    internal const int MaxPluginNameLength = 50;
     private const int MaxDescriptionLength = 300;
 
     /// <summary>依載入的順序檢查，識別碼一樣的留第一個。</summary>
@@ -114,7 +114,7 @@ internal static class PluginInspection
         Description = DisplayText.Clean(info.Description ?? "", MaxDescriptionLength),
     };
 
-    // 1.0 和 1.0.0.0 要算一樣
-    private static Version Full(Version version) =>
+    /// <summary>補滿四段的版本，比較的時候 1.0 和 1.0.0.0 才會算一樣。</summary>
+    internal static Version Full(Version version) =>
         new(version.Major, version.Minor, Math.Max(version.Build, 0), Math.Max(version.Revision, 0));
 }

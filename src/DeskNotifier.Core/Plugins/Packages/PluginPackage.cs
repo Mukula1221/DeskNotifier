@@ -1,0 +1,257 @@
+using System.Buffers;
+using System.IO.Compression;
+using System.Text;
+using System.Text.RegularExpressions;
+using DeskKit.Core.Text;
+
+namespace DeskNotifier.Core.Plugins.Packages;
+
+/// <summary>插件檔沒有安裝。<see cref="Exception.Message"/> 是給使用者看的原因，可以直接顯示。</summary>
+/// <param name="message">給使用者看的原因。不能放插件檔裡的文字，裡面可能藏了改變文字方向的字元。</param>
+public sealed class PluginPackageException(string message) : Exception(message);
+
+/// <summary>
+/// 維護者給的插件檔（<c>.dnplugin</c>）。內容是 zip，根目錄有說明檔 <see cref="PluginManifest.FileName"/> 和主檔 <c>{資料夾名稱}.dll</c>。
+/// </summary>
+/// <remarks>
+/// 插件檔可能是別人改過的，想把檔案寫到插件資料夾外面，或大到塞滿硬碟。所以 <see cref="Read"/> 先檢查整份插件檔，
+/// 有一個項目不對就整份不裝。檢查只讀 zip 的目錄和說明檔，不解壓、不寫檔，也不執行插件的程式。
+/// 可以從多個執行緒呼叫。
+/// </remarks>
+public sealed partial class PluginPackage
+{
+    internal const string NotAPlugin = "這不是 Desk Notifier 的插件檔";
+    internal const string NewerFormat = "這個插件檔來自比較新的版本，請先更新程式";
+    private const string NeedsNewerHost = "需要更新主程式才能安裝這個插件";
+    private const string UnsafePath = "插件檔裡有不安全的路徑，沒有安裝";
+    private const string TooLarge = "插件檔太大，沒有安裝";
+
+    private const int MaxFileBytes = 100 * 1024 * 1024;
+    private const long MaxUnpackedBytes = 300L * 1024 * 1024;
+    private const int MaxEntries = 5000;
+    private const int MaxPathLength = 260;
+    private const int MaxManifestBytes = 64 * 1024;
+
+    // Unix 的檔案模式放在 ExternalAttributes 的高 16 位元
+    private const int UnixFileType = 0xF000;
+    private const int UnixSymbolicLink = 0xA000;
+
+    // Windows 檔名不能有的字元。macOS 也用同一份，同一個插件檔在兩邊的結果才會一樣
+    private static readonly SearchValues<char> ForbiddenCharacters =
+        SearchValues.Create([.. Enumerable.Range(0, 32).Select(c => (char)c), '"', '<', '>', '|', ':', '*', '?', '\\']);
+
+    // Read 還不知道要解到哪裡，用一個假的資料夾檢查路徑。只算字串，不會碰到這個資料夾
+    private static readonly string CheckRoot = Path.Combine(Path.GetTempPath(), "desk-notifier-package-check");
+
+    private readonly byte[] _bytes;
+
+    private PluginPackage(byte[] bytes, PluginManifest manifest)
+    {
+        _bytes = bytes;
+        Manifest = manifest;
+    }
+
+    /// <summary>說明檔的內容。名稱整理過，最長 50 個字，整理完沒有字的話是識別碼。</summary>
+    public PluginManifest Manifest { get; }
+
+    /// <summary>檢查插件檔，讀出說明檔。只讀說明檔和檔案清單，不解壓、不寫檔。</summary>
+    /// <param name="bytes">插件檔的內容。會複製一份，之後改了陣列也不影響 <see cref="ExtractTo"/>。</param>
+    /// <param name="hostVersion">現在的主程式版本。</param>
+    /// <returns>檢查過的插件檔。</returns>
+    /// <exception cref="ArgumentNullException">任何參數是 null。</exception>
+    /// <exception cref="PluginPackageException">
+    /// 插件檔不能裝，例如不是 zip、沒有說明檔或主檔、路徑不安全、有連結、太大、說明檔來自比較新的版本、需要比較新的主程式。
+    /// </exception>
+    public static PluginPackage Read(byte[] bytes, Version hostVersion)
+    {
+        ArgumentNullException.ThrowIfNull(bytes);
+        ArgumentNullException.ThrowIfNull(hostVersion);
+
+        if (bytes.Length > MaxFileBytes) throw new PluginPackageException(TooLarge);
+
+        // 呼叫的人之後改了陣列，解壓的還是檢查過的那一份
+        var copy = bytes.ToArray();
+        using var zip = Open(copy);
+        var files = CheckEntries(zip.Entries);
+        var manifest = ReadManifest(zip.Entries);
+
+        if (PluginInspection.Full(manifest.MinimumHostVersion) > PluginInspection.Full(hostVersion))
+            throw new PluginPackageException(NeedsNewerHost);
+        if (!files.Contains($"{manifest.Folder}.dll")) throw new PluginPackageException(NotAPlugin);
+
+        var name = DisplayText.Clean(manifest.Name, PluginInspection.MaxPluginNameLength);
+        return new(copy, manifest with { Name = name.Length > 0 ? name : manifest.Id });
+    }
+
+    /// <summary>把插件檔解到 <paramref name="folder"/>。失敗的話刪掉 <paramref name="folder"/>，不留下解到一半的檔案。</summary>
+    /// <param name="folder">要解到哪裡，必須還不存在。上層的資料夾不存在的話會建立。</param>
+    /// <exception cref="ArgumentNullException"><paramref name="folder"/> 是 null。</exception>
+    /// <exception cref="IOException"><paramref name="folder"/> 已經存在，這時候不會動它。或是寫不進硬碟。</exception>
+    /// <exception cref="UnauthorizedAccessException">沒有權限寫進 <paramref name="folder"/>。</exception>
+    /// <exception cref="PluginPackageException">解開的檔案比 zip 目錄寫的大，插件檔被改過。</exception>
+    /// <exception cref="InvalidDataException">插件檔的內容壞掉。</exception>
+    /// <exception cref="AggregateException">解壓失敗，<paramref name="folder"/> 也刪不掉。第一個是解壓的錯誤，第二個是刪除的錯誤。</exception>
+    public void ExtractTo(string folder)
+    {
+        ArgumentNullException.ThrowIfNull(folder);
+
+        var root = Path.GetFullPath(folder);
+        if (Path.Exists(root)) throw new IOException($"要解壓的資料夾已經存在：{root}");
+
+        Directory.CreateDirectory(root);
+        try
+        {
+            using var zip = new ZipArchive(new MemoryStream(_bytes, writable: false), ZipArchiveMode.Read);
+            foreach (var entry in zip.Entries) Extract(entry, root);
+        }
+        catch (Exception error)
+        {
+            try
+            {
+                Directory.Delete(root, recursive: true);
+            }
+            catch (Exception cleanup)
+            {
+                throw new AggregateException("插件檔解壓失敗，解到一半的資料夾也刪不掉。", error, cleanup);
+            }
+
+            throw;
+        }
+    }
+
+    private static ZipArchive Open(byte[] bytes)
+    {
+        ZipArchive? zip = null;
+        try
+        {
+            zip = new ZipArchive(new MemoryStream(bytes, writable: false), ZipArchiveMode.Read);
+
+            // 讀 Entries 時丟的例外，和建構式丟的一樣當成不是插件檔
+            _ = zip.Entries;
+            return zip;
+        }
+        catch (Exception ex)
+        {
+            zip?.Dispose();
+            if (ex is InvalidDataException) throw new PluginPackageException(NotAPlugin);
+            throw;
+        }
+    }
+
+    // 回傳不是資料夾的項目的路徑，用 / 分開
+    private static HashSet<string> CheckEntries(IReadOnlyCollection<ZipArchiveEntry> entries)
+    {
+        if (entries.Count > MaxEntries) throw new PluginPackageException(TooLarge);
+
+        // 名稱不分大小寫：Windows 上 a.dll 和 A.DLL 是同一個檔案，後一個會蓋掉前一個
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var files = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        long total = 0;
+        foreach (var entry in entries)
+        {
+            var name = Normalize(entry.FullName);
+            if (name.Length > MaxPathLength || !IsSafe(name) || IsLink(entry) || !names.Add(name.TrimEnd('/')))
+                throw new PluginPackageException(UnsafePath);
+
+            // 用減的比，目錄寫的大小再大都不會溢位
+            if (entry.Length < 0 || entry.Length > MaxUnpackedBytes - total) throw new PluginPackageException(TooLarge);
+            total += entry.Length;
+
+            if (!name.EndsWith('/')) files.Add(name);
+        }
+
+        return files;
+    }
+
+    private static PluginManifest ReadManifest(IReadOnlyCollection<ZipArchiveEntry> entries)
+    {
+        var entry = entries.FirstOrDefault(e => string.Equals(Normalize(e.FullName), PluginManifest.FileName, StringComparison.OrdinalIgnoreCase));
+        if (entry is null || entry.Length > MaxManifestBytes) throw new PluginPackageException(NotAPlugin);
+
+        // 目錄寫的大小可能是假的，所以實際讀的時候也限制長度
+        var buffer = new byte[MaxManifestBytes + 1];
+        int count;
+        try
+        {
+            using var data = entry.Open();
+            count = data.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false);
+        }
+        catch (InvalidDataException)
+        {
+            throw new PluginPackageException(NotAPlugin);
+        }
+
+        if (count > MaxManifestBytes) throw new PluginPackageException(NotAPlugin);
+
+        // 記事本存的 UTF-8 可能有 BOM
+        var text = buffer.AsSpan(0, count);
+        if (text.StartsWith(Encoding.UTF8.Preamble)) text = text[Encoding.UTF8.Preamble.Length..];
+        return PluginManifest.Parse(Encoding.UTF8.GetString(text));
+    }
+
+    private static void Extract(ZipArchiveEntry entry, string root)
+    {
+        var name = Normalize(entry.FullName);
+
+        // Read 檢查過了。寫檔之前再算一次實際的位置，前面的規則漏掉什麼也不會寫到外面
+        var path = PathInside(root, name) ?? throw new PluginPackageException(UnsafePath);
+        if (name.EndsWith('/'))
+        {
+            Directory.CreateDirectory(path);
+            return;
+        }
+
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+
+        // Windows 開一個是資料夾的路徑會丟 UnauthorizedAccessException，看起來像權限不夠，其實是插件檔裡的檔案和資料夾同名
+        if (Directory.Exists(path)) throw new IOException("插件檔裡有一個檔案和資料夾同名，解不開。");
+
+        using var source = entry.Open();
+        using var target = new FileStream(path, FileMode.CreateNew, FileAccess.Write);
+
+        // 目錄寫的大小可能是假的。每個項目最多寫到它說的大小，加起來就不會超過 Read 檢查過的上限
+        var buffer = new byte[81920];
+        long written = 0;
+        int read;
+        while ((read = source.Read(buffer)) > 0)
+        {
+            written += read;
+            if (written > entry.Length) throw new PluginPackageException(TooLarge);
+            target.Write(buffer, 0, read);
+        }
+    }
+
+    // zip 規定用 /，但是 Windows 做的 zip 可能用 \，Windows 解壓時兩個都當成資料夾的分隔
+    private static string Normalize(string name) => name.Replace('\\', '/');
+
+    private static bool IsSafe(string name)
+    {
+        if (name.Length == 0 || name[0] == '/') return false;
+
+        var segments = (name.EndsWith('/') ? name[..^1] : name).Split('/');
+        return segments.All(IsSafeSegment) && PathInside(CheckRoot, name) is not null;
+    }
+
+    // Windows 會拿掉結尾的 . 和空白，a.dll. 和 a.dll 會寫到同一個檔案，躲過重複名稱的檢查
+    // : 在 Windows 是磁碟機代號或 alternate data stream
+    private static bool IsSafeSegment(string segment) =>
+        segment.Length > 0
+        && segment is not ("." or "..")
+        && !segment.EndsWith('.') && !segment.EndsWith(' ')
+        && !segment.AsSpan().ContainsAny(ForbiddenCharacters)
+        && !DeviceName().IsMatch(segment.Split('.')[0].TrimEnd(' '));
+
+    private static bool IsLink(ZipArchiveEntry entry) => ((entry.ExternalAttributes >> 16) & UnixFileType) == UnixSymbolicLink;
+
+    // 回傳 name 在 root 裡面的完整路徑，跑到 root 外面或就是 root 的話回傳 null
+    private static string? PathInside(string root, string name)
+    {
+        var prefix = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root)) + Path.DirectorySeparatorChar;
+        var full = Path.GetFullPath(Path.Combine(prefix, name));
+        return full.Length > prefix.Length && full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ? full : null;
+    }
+
+    // Windows 把這些名稱當成裝置，不管副檔名是什麼，寫進去的資料不會變成檔案
+    [GeneratedRegex(@"^(CON|PRN|AUX|NUL|COM[0-9¹²³]|LPT[0-9¹²³])\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex DeviceName();
+}

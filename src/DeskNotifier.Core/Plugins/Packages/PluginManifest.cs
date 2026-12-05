@@ -1,0 +1,106 @@
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using System.Text.Unicode;
+
+namespace DeskNotifier.Core.Plugins.Packages;
+
+/// <summary>
+/// 插件檔的說明檔，放在 zip 根目錄，名稱是 <see cref="FileName"/>。寫的是插件要裝進哪個資料夾、識別碼、名稱和版本。
+/// </summary>
+/// <param name="Folder">插件的資料夾名稱，主檔是 zip 根目錄的 <c>{Folder}.dll</c>。<see cref="Parse"/> 檢查過格式。</param>
+/// <param name="Id">插件的識別碼，<see cref="Parse"/> 檢查過格式。</param>
+/// <param name="Name">插件的名稱。<see cref="Parse"/> 不整理，顯示之前要經過 <c>DisplayText.Clean</c>，或用 <see cref="PluginPackage.Manifest"/> 整理好的。</param>
+/// <param name="Version">插件的版本。</param>
+/// <param name="MinimumHostVersion">插件需要的主程式版本，比這個舊的主程式不能安裝。</param>
+public sealed partial record PluginManifest(string Folder, string Id, string Name, Version Version, Version MinimumHostVersion)
+{
+    /// <summary>說明檔的名稱。</summary>
+    public const string FileName = "desk-notifier-plugin.json";
+
+    private const int Format = 1;
+
+    private static readonly JsonSerializerOptions WriteOptions = new()
+    {
+        WriteIndented = true,
+        // 預設會把中文寫成 \uXXXX，維護者打開檔案看不懂
+        Encoder = JavaScriptEncoder.Create(UnicodeRanges.All),
+    };
+
+    /// <summary>寫成說明檔的內容，format 是 1。</summary>
+    /// <returns>JSON 格式的說明檔。</returns>
+    public string ToJson() => new JsonObject
+    {
+        ["format"] = Format,
+        ["folder"] = Folder,
+        ["id"] = Id,
+        ["name"] = Name,
+        ["version"] = Version.ToString(),
+        ["minimumHostVersion"] = MinimumHostVersion.ToString(),
+    }.ToJsonString(WriteOptions);
+
+    /// <summary>讀說明檔。不認得的欄位略過。</summary>
+    /// <param name="json">說明檔的內容。</param>
+    /// <returns>說明檔寫的內容，資料夾名稱和識別碼檢查過格式。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="json"/> 是 null。</exception>
+    /// <exception cref="PluginPackageException">看不懂說明檔，或說明檔來自比較新的版本。</exception>
+    public static PluginManifest Parse(string json)
+    {
+        ArgumentNullException.ThrowIfNull(json);
+
+        JsonDocument document;
+        try
+        {
+            // 同一個欄位寫兩次的話，不同的程式可能讀到不同的那一個
+            document = JsonDocument.Parse(json, new JsonDocumentOptions { AllowDuplicateProperties = false });
+        }
+        // 檢查重複時，欄位名稱只剩一半的 surrogate 會丟 InvalidOperationException
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+        {
+            throw NotAPlugin();
+        }
+
+        using (document)
+        {
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("format", out var format)) throw NotAPlugin();
+            if (format.ValueKind != JsonValueKind.Number || !format.TryGetInt32(out var version) || version < Format) throw NotAPlugin();
+
+            // 新的格式可能換掉其他欄位，所以先看 format
+            if (version > Format) throw new PluginPackageException(PluginPackage.NewerFormat);
+
+            var folder = Text(root, "folder");
+            var id = Text(root, "id");
+            if (!IsFolderName(folder) || !IdFormat.IsValid(id)) throw NotAPlugin();
+
+            return new(folder, id, Text(root, "name"), VersionOf(root, "version"), VersionOf(root, "minimumHostVersion"));
+        }
+    }
+
+    // 資料夾名稱會變成插件資料夾的名稱，格式不對的可能寫到別的地方，或變成隱藏的資料夾。Windows 會拿掉結尾的 .
+    private static bool IsFolderName(string name) => FolderPattern().IsMatch(name) && !name.EndsWith('.');
+
+    private static PluginPackageException NotAPlugin() => new(PluginPackage.NotAPlugin);
+
+    private static Version VersionOf(JsonElement root, string name) =>
+        Version.TryParse(Text(root, name), out var version) ? version : throw NotAPlugin();
+
+    private static string Text(JsonElement root, string name)
+    {
+        if (!root.TryGetProperty(name, out var value) || value.ValueKind != JsonValueKind.String) throw NotAPlugin();
+        try
+        {
+            return value.GetString()!;
+        }
+        // 只剩一半的 surrogate 變不成 string
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
+        {
+            throw NotAPlugin();
+        }
+    }
+
+    // 用 \z 不用 $：$ 會接受結尾多一個換行
+    [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\z")]
+    private static partial Regex FolderPattern();
+}
