@@ -1,0 +1,374 @@
+using System.Collections.Concurrent;
+using DeskKit.Core.Secrets;
+using DeskNotifier.Core.Notifications;
+using DeskNotifier.Core.Plugins;
+using DeskNotifier.Core.Tests;
+using DeskNotifier.PluginSdk;
+using Microsoft.Extensions.Time.Testing;
+
+namespace DeskNotifier.App.Tests;
+
+public sealed class AppServicesTests : IAsyncDisposable
+{
+    // 只有測試失敗時才會等這麼久
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
+
+    private static readonly PluginInfo Demo = new(
+        "demo", "示範插件", "測試用", new Version(0, 1, 0), new Version(0, 1, 0), "M4 4h16v12H7l-3 4z", "#7E57C2");
+
+    private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory("desk-notifier-app-");
+    private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 12, 3, 10, 0, 0, TimeSpan.Zero));
+    private readonly FakeToastService _toasts = new();
+    private readonly FakeStartup _startup = new();
+    private readonly FakeWakeMonitor _wake = new();
+    private readonly ConcurrentQueue<Uri> _opened = new();
+    private readonly List<AppServices> _services = [];
+
+    private static CancellationToken TestToken => TestContext.Current.CancellationToken;
+
+    private string Data => Path.Combine(_root.FullName, "data");
+
+    private string NotificationsFile => Path.Combine(Data, "notifications.dat");
+
+    // 讀的時候 FileLog 可能正在寫，所以要允許別人同時寫
+    private string LogText => !Directory.Exists(Path.Combine(Data, "logs")) ? "" : string.Join('\n', Directory.GetFiles(Path.Combine(Data, "logs"), "*.log").Select(file =>
+    {
+        using var reader = new StreamReader(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+        return reader.ReadToEnd();
+    }));
+
+    public async ValueTask DisposeAsync()
+    {
+        foreach (var services in _services) await services.DisposeAsync().AsTask().WaitAsync(Patience);
+        WhenNobodyHoldsTheFile(() => _root.Delete(recursive: true));
+    }
+
+    [Fact]
+    public async Task WholeFlow_FromPluginToToastToBrowser()
+    {
+        var services = Create();
+        services.Start();
+
+        await EnableDemoAsync(services, "burst");
+        await Until(() => services.Notifications.Unseen.Count == 5, "示範插件的 5 則沒有進清單");
+        Assert.Contains("show item|demo|demo-1", _toasts.Calls);
+
+        _toasts.Click("item|demo|demo-1");
+
+        await Until(() => !_opened.IsEmpty, "點了通知沒有打開瀏覽器");
+        Assert.Equal([new Uri("https://demo.example.com/messages/1")], _opened);
+        Assert.Equal(4, services.Notifications.Unseen.Count);
+    }
+
+    [Fact]
+    public async Task ComingBack_ReconnectsAllPlugins()
+    {
+        var services = Create();
+        services.Start();
+        await EnableDemoAsync(services, "catch-up");
+        await Until(() => services.Notifications.Unseen.Count == 7 && CatchUpToasts() == 1, "第一次連上沒有補上漏掉的");
+        Assert.Equal(PluginCondition.Ok, PluginStateOfDemo(services));
+
+        _wake.ComeBack();
+
+        // 示範插件每次連上都會補 7 則，所以多了 7 則就是重新連線過，而且補漏的通知又跳了一次
+        await Until(() => services.Notifications.Unseen.Count == 14 && CatchUpToasts() == 2, "醒來之後沒有重新連線並補上漏掉的");
+    }
+
+    [Fact]
+    public void AnotherDataFolder_HasItsOwnInstanceName()
+    {
+        var normal = AppFolders.FromArguments([]);
+        var trial = Path.Combine(_root.FullName, "trial");
+        var other = AppFolders.FromArguments(["--data-folder", trial]);
+
+        Assert.Equal(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DeskNotifier"), normal.Data);
+        Assert.Equal(Path.Combine(normal.Data, "plugins"), normal.Plugins);
+        Assert.Equal("DeskNotifier", normal.InstanceName);
+
+        Assert.Equal(trial, other.Data);
+        Assert.Equal(Path.Combine(trial, "plugins"), other.Plugins);
+        Assert.Matches("^DeskNotifier-[0-9a-f]{8}$", other.InstanceName);
+        Assert.NotEqual(other.InstanceName, AppFolders.FromArguments(["--data-folder", trial + "2"]).InstanceName);
+
+        // 參數可以換位置，只換插件的資料夾還是同一份資料，要用同一個名稱，才不會兩個一起改同一份設定
+        var plugins = Path.Combine(_root.FullName, "plugins");
+        var swapped = AppFolders.FromArguments(["--plugin-folder", plugins, "--data-folder", trial]);
+        Assert.Equal(new AppFolders(trial, plugins), swapped);
+        Assert.Equal(other.InstanceName, swapped.InstanceName);
+        Assert.Equal("DeskNotifier", AppFolders.FromArguments(["--plugin-folder", plugins]).InstanceName);
+
+        // 同一個資料夾的不同寫法，Windows 上是同一份資料
+        Assert.Equal(other.InstanceName, AppFolders.FromArguments(["--data-folder", trial.ToUpperInvariant() + Path.DirectorySeparatorChar]).InstanceName);
+        Assert.Equal("DeskNotifier", AppFolders.FromArguments(["--data-folder", normal.Data]).InstanceName);
+    }
+
+    [Fact]
+    public void AnotherDataFolder_IsAlsoUsedWhenStartingWithWindows()
+    {
+        var trial = Path.Combine(_root.FullName, "有 空白");
+        var plugins = Path.Combine(_root.FullName, "plugins");
+
+        Assert.Equal("--background", AppFolders.FromArguments([]).StartupArguments);
+        Assert.Equal($"--background --data-folder \"{trial}\"", AppFolders.FromArguments(["--data-folder", trial]).StartupArguments);
+        Assert.Equal(
+            $"--background --data-folder \"{trial}\" --plugin-folder \"{plugins}\"",
+            AppFolders.FromArguments(["--data-folder", trial, "--plugin-folder", plugins]).StartupArguments);
+    }
+
+    [Theory]
+    [InlineData("--data-folder")]
+    [InlineData("--plugin-folder")]
+    public void FolderArgument_WithoutAFolder_IsExplained(string argument)
+    {
+        var error = Assert.Throws<ArgumentException>(() => AppFolders.FromArguments([argument]));
+
+        Assert.Contains(argument, error.Message);
+    }
+
+    [Theory]
+    [InlineData("--background")]
+    [InlineData("-Embedding")]
+    public void SomeStarts_DoNotOpenTheWindow(string argument)
+    {
+        Assert.True(Program.OpensWindow([]));
+        Assert.False(Program.OpensWindow([argument]));
+        Assert.False(Program.OpensWindow(["--data-folder", _root.FullName, argument]));
+
+        // 不能當成錯誤的參數
+        Assert.Equal(AppFolders.FromArguments([]), AppFolders.FromArguments([argument]));
+    }
+
+    [Fact]
+    public void UnreadableSettings_AreExplained_AndNotOverwritten()
+    {
+        Directory.CreateDirectory(Data);
+        var file = Path.Combine(Data, "settings.json");
+        const string content = """{ "HideToastContent": true }""";
+        File.WriteAllText(file, content);
+
+        using (new FileStream(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            var error = Assert.Throws<CannotStartException>(() => Create());
+
+            Assert.Contains("讀不到設定檔", error.Message);
+            Assert.Contains(file, error.Message);
+        }
+
+        Assert.Equal(content, File.ReadAllText(file));
+        Assert.Equal([file], Directory.GetFiles(Data));
+    }
+
+    [Fact]
+    public void KeyThatCannotBeSaved_IsExplained()
+    {
+        var error = Assert.Throws<CannotStartException>(() => Create(secrets: new ForgetfulSecretStore()));
+
+        Assert.Contains("金鑰", error.Message);
+        Assert.False(File.Exists(NotificationsFile));
+    }
+
+    [Fact]
+    public async Task Closing_TakesAtMost10Seconds_EvenIfAPluginHangs()
+    {
+        var first = HangingPlugin("hangs");
+        var second = HangingPlugin("hangs-too");
+        var folder = new PluginFolder();
+        folder.Add("Hangs", () => first);
+        folder.Add("HangsToo", () => second);
+        var services = Create(plugins: folder.Path);
+        services.Start();
+        await services.Plugins.SetEnabledAsync("hangs", true);
+        await services.Plugins.SetEnabledAsync("hangs-too", true);
+        var firstRun = await first.NextRunAsync();
+        var secondRun = await second.NextRunAsync();
+
+        // 使用者停用一個卡住的插件，等不到它停下來就按「結束」。插件管理要先等停用做完，才會開始停別的
+        var disabling = services.Plugins.SetEnabledAsync("hangs", false);
+        await Until(() => firstRun.Token.IsCancellationRequested, "停用沒有要求插件停下來");
+        _time.Advance(TimeSpan.FromSeconds(5));
+
+        var closing = services.DisposeAsync().AsTask();
+        _time.Advance(TimeSpan.FromSeconds(9.9));
+        await Task.Delay(TimeSpan.FromMilliseconds(200), TestToken);
+        Assert.False(closing.IsCompleted, "插件還有時間停下來，不該這麼快就放棄");
+        _time.Advance(TimeSpan.FromSeconds(0.1));
+
+        await closing.WaitAsync(Patience, TestToken);
+        await Until(() => secondRun.Token.IsCancellationRequested, "關閉時沒有要求插件停下來");
+        await disabling.WaitAsync(Patience, TestToken);
+    }
+
+    [Fact]
+    public async Task HideToastContent_FollowsTheSettings()
+    {
+        var services = Create();
+        Assert.False(services.Notifications.HideContent);
+
+        services.Settings.Update(s => s with { HideToastContent = true });
+        Assert.True(services.Notifications.HideContent);
+
+        await services.DisposeAsync();
+        Assert.True(Create().Notifications.HideContent);
+    }
+
+    // 例外訊息可能是外面來的文字，例如系統通知把標題放進訊息裡
+    [Fact]
+    public async Task ProblemInTheNotificationCenter_IsLoggedWithoutContent_AndShown()
+    {
+        var services = Create();
+        services.Start();
+        var changes = 0;
+        services.ToastProblemChanged += () => Interlocked.Increment(ref changes);
+        _toasts.BeforeCall = _ => throw new InvalidOperationException("跳不出來：機密標題");
+
+        services.Notifications.Publish("demo", Demo, Mail("1", "機密標題"));
+
+        await Until(() => services.ToastProblem is not null, "通知中心出錯，使用者看不出來");
+        Assert.Equal(1, Volatile.Read(ref changes));
+        Assert.Contains(nameof(InvalidOperationException), LogText);
+        Assert.DoesNotContain("機密", LogText);
+    }
+
+    [Fact]
+    public void ToastProblem_IsLoggedWithoutText_AndShown()
+    {
+        var services = Create();
+        var changes = 0;
+        services.ToastProblemChanged += () => changes++;
+        Assert.Null(services.ToastProblem);
+
+        services.ReportToastProblem(new InvalidOperationException("系統拒絕：機密標題"));
+
+        Assert.False(string.IsNullOrWhiteSpace(services.ToastProblem));
+        Assert.Equal(1, changes);
+        Assert.Contains(nameof(InvalidOperationException), LogText);
+        Assert.DoesNotContain("機密", LogText);
+    }
+
+    [Fact]
+    public async Task UnsavedNotifications_AreLogged_AndSavedEveryMinute_AndBeforeClosing()
+    {
+        var secrets = new MemorySecretStore();
+        var services = Create(secrets);
+        services.Start();
+
+        Directory.CreateDirectory(NotificationsFile);
+        services.Notifications.Publish("demo", Demo, Mail("1", "第一則"));
+        Assert.Contains("通知清單", LogText);
+        Assert.DoesNotContain("第一則", LogText);
+
+        Directory.Delete(NotificationsFile);
+        _time.Advance(TimeSpan.FromMinutes(1));
+        Assert.Single(new NotificationStore(NotificationsFile, secrets, _time).Items);
+
+        WhenNobodyHoldsTheFile(() => File.Delete(NotificationsFile));
+        Directory.CreateDirectory(NotificationsFile);
+        services.Notifications.Publish("demo", Demo, Mail("2", "第二則"));
+        Directory.Delete(NotificationsFile);
+        await services.DisposeAsync();
+
+        Assert.Equal(2, new NotificationStore(NotificationsFile, secrets, _time).Items.Count);
+    }
+
+    // 程式換了位置，或換了資料夾參數，開機啟動要跟著改。使用者在工作管理員停用的不能打開
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void StartingWithWindows_GetsTheCurrentArguments_OnlyWhenEnabled(bool isEnabled)
+    {
+        _startup.IsEnabled = isEnabled;
+
+        Create().Start();
+
+        bool[] expected = isEnabled ? [true] : [];
+        Assert.Equal(expected, _startup.Sets);
+    }
+
+    [Fact]
+    public void OnlyHttpsAddresses_AreOpened()
+    {
+        var services = Create();
+
+        services.OpenInBrowser(new Uri("http://demo.example.com/messages/1"));
+        services.OpenInBrowser(new Uri("file:///C:/Windows/notepad.exe"));
+        services.OpenInBrowser(new Uri("https://demo.example.com/messages/2"));
+
+        Assert.Equal([new Uri("https://demo.example.com/messages/2")], _opened);
+        Assert.Contains("https", LogText);
+    }
+
+    private AppServices Create(ISecretStore? secrets = null, string? plugins = null)
+    {
+        var platform = new PlatformServices(secrets ?? new MemorySecretStore(), _toasts, _startup, _wake) { OpenBrowser = _opened.Enqueue };
+        var services = new AppServices(new AppFolders(Data, plugins ?? PluginFolder.WithDemoPlugin), platform, _time);
+        _services.Add(services);
+        return services;
+    }
+
+    private static async Task EnableDemoAsync(AppServices services, string scenario)
+    {
+        var values = new Dictionary<string, string>
+        {
+            ["server"] = "https://demo.example.com", ["login"] = "password", ["account"] = "tester", ["scenario"] = scenario,
+        };
+        Assert.Empty(await services.Plugins.SaveAsync("demo", values, new Dictionary<string, string> { ["password"] = "not-a-real-password" }));
+        await services.Plugins.SetEnabledAsync("demo", true);
+    }
+
+    private static PluginCondition PluginStateOfDemo(AppServices services) =>
+        services.Plugins.Plugins.Single(p => p.ConnectionId == "demo").State.Condition;
+
+    private int CatchUpToasts() => _toasts.Calls.Count(c => c == "show catch-up");
+
+    private static FakePlugin HangingPlugin(string id) => new()
+    {
+        Info = new PluginInfo(id, "卡住的插件", "測試用", new Version(1, 0), new Version(0, 1), "M4 4h16v12H7l-3 4z", "#7E57C2"),
+        IgnoresCancellation = true,
+    };
+
+    private NotificationItem Mail(string id, string title) =>
+        new(id, title, "內文", _time.GetUtcNow(), new Uri($"https://demo.example.com/messages/{id}"), new NotificationKind("封", "新信"), IsCatchUp: false);
+
+    private static async Task Until(Func<bool> condition, string because)
+    {
+        var giveUp = Environment.TickCount64 + (long)Patience.TotalMilliseconds;
+        while (!condition())
+        {
+            Assert.True(Environment.TickCount64 < giveUp, because);
+            await Task.Delay(TimeSpan.FromMilliseconds(20), TestToken);
+        }
+    }
+
+    // 防毒軟體還在掃剛寫好的檔案時，不能刪，會丟例外。等掃完再做一次
+    private static void WhenNobodyHoldsTheFile(Action act)
+    {
+        var giveUp = Environment.TickCount64 + (long)Patience.TotalMilliseconds;
+        while (true)
+        {
+            try
+            {
+                act();
+                return;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && Environment.TickCount64 < giveUp)
+            {
+                Thread.Sleep(20);
+            }
+        }
+    }
+
+    // 寫進去的東西讀不回來，像 Windows 認證管理員同時被別的程式寫入時漏掉
+    private sealed class ForgetfulSecretStore : ISecretStore
+    {
+        public string? Read(string name) => null;
+
+        public void Write(string name, string value)
+        {
+        }
+
+        public void Delete(string name)
+        {
+        }
+    }
+}

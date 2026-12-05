@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+    <ProjectReference Include="../../samples/DemoPlugin/DemoPlugin.csproj" OutputItemType="DemoPluginOutput" />
+    <ProjectReference Include="../../src/DeskNotifier.App/DeskNotifier.App.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- 和 Core 的測試用同一份假的系統通知和假插件，規則改了只要改一個地方 -->
+    <Compile Include="../DeskNotifier.Core.Tests/FakePlugin.cs" Link="Shared/FakePlugin.cs" />
+    <Compile Include="../DeskNotifier.Core.Tests/FakeToastService.cs" Link="Shared/FakeToastService.cs" />
+    <Compile Include="../DeskNotifier.Core.Tests/PluginFolder.cs" Link="Shared/PluginFolder.cs" />
+  </ItemGroup>
+  <!-- 整個流程要從資料夾載入示範插件，和主程式一樣。從自己的輸出資料夾拿，不用猜 DemoPlugin 輸出到哪裡 -->
+  <Target Name="CopyDemoPlugin" AfterTargets="Build">
+    <ItemGroup>
+      <DemoPluginFile Include="%(DemoPluginOutput.RootDir)%(DemoPluginOutput.Directory)**" />
+    </ItemGroup>
+    <Copy SourceFiles="@(DemoPluginFile)" DestinationFiles="@(DemoPluginFile->'$(OutDir)plugins/DemoPlugin/%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+  </Target>
+</Project>

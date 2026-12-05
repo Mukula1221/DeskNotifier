@@ -1,0 +1,89 @@
+using System.Security.Cryptography;
+using System.Text;
+
+namespace DeskNotifier.App;
+
+/// <summary>程式的資料夾：設定、通知、log 放在 <see cref="Data"/>，插件放在 <see cref="Plugins"/>。</summary>
+/// <param name="Data">放設定、通知、checkpoint 和 log 的資料夾，完整路徑。</param>
+/// <param name="Plugins">放插件的資料夾，完整路徑。</param>
+public sealed record AppFolders(string Data, string Plugins)
+{
+    private const string AppName = "DeskNotifier";
+    private const string DataArgument = "--data-folder";
+    private const string PluginsArgument = "--plugin-folder";
+
+    private static readonly string DefaultData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppName);
+
+    /// <summary>
+    /// 從啟動參數決定資料夾。<c>--data-folder</c> 和 <c>--plugin-folder</c> 後面接資料夾，可以換位置。
+    /// 預設是 LocalApplicationData/DeskNotifier 和它底下的 plugins，換了資料夾沒有指定插件的話，用新資料夾底下的 plugins。
+    /// 其他參數不理會，例如 <c>--background</c> 和 Windows 點通知時加的 <c>-Embedding</c>。
+    /// </summary>
+    /// <param name="args">啟動參數。</param>
+    /// <returns>要用的資料夾。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="args"/> 是 null。</exception>
+    /// <exception cref="ArgumentException">資料夾的參數後面沒有接資料夾，或路徑不正確。訊息可以直接給使用者看。</exception>
+    public static AppFolders FromArguments(string[] args)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+
+        string? data = null;
+        string? plugins = null;
+        for (var i = 0; i < args.Length; i++)
+        {
+            var argument = args[i];
+            if (argument is not (DataArgument or PluginsArgument)) continue;
+            if (i + 1 >= args.Length || args[i + 1].Length == 0)
+                throw new ArgumentException($"啟動參數 {argument} 後面要接資料夾。", nameof(args));
+
+            i++;
+            if (argument == DataArgument) data = FullPath(argument, args[i]);
+            else plugins = FullPath(argument, args[i]);
+        }
+
+        data ??= DefaultData;
+        return new AppFolders(data, plugins ?? Path.Combine(data, "plugins"));
+    }
+
+    /// <summary>
+    /// 只開一個、Windows 認證管理員、開機啟動和系統通知用的名稱。預設的資料夾是 <c>DeskNotifier</c>，
+    /// 換了資料夾就加上路徑的 SHA-256 前 8 個字，所以試用的那一份不會動到平常用的密碼和設定，兩份也可以同時執行。
+    /// </summary>
+    public string InstanceName => IsDefault(Data) ? AppName : $"{AppName}-{Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(Comparable(Data))))[..8]}";
+
+    /// <summary>開機啟動要帶的參數：<c>--background</c>，換過的資料夾也要帶上，不然開機啟動的會是平常那一份。</summary>
+    public string StartupArguments
+    {
+        get
+        {
+            var arguments = new StringBuilder("--background");
+            if (!IsDefault(Data)) arguments.Append($" {DataArgument} {Quote(Data)}");
+            if (Comparable(Plugins) != Comparable(Path.Combine(Data, "plugins"))) arguments.Append($" {PluginsArgument} {Quote(Plugins)}");
+            return arguments.ToString();
+        }
+    }
+
+    private static string FullPath(string argument, string folder)
+    {
+        try
+        {
+            return Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            throw new ArgumentException($"啟動參數 {argument} 的資料夾不正確：{folder}", nameof(folder), ex);
+        }
+    }
+
+    private static bool IsDefault(string data) => Comparable(data) == Comparable(DefaultData);
+
+    // Windows 的路徑不分大小寫，同一個資料夾換個寫法也要算同一份資料
+    private static string Comparable(string folder)
+    {
+        var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
+        return OperatingSystem.IsWindows() ? full.ToUpperInvariant() : full;
+    }
+
+    // 引號前面的反斜線會被當成跳脫字元，所以結尾的反斜線要多一個，例如 D:\ 寫成 "D:\\"
+    private static string Quote(string folder) => $"\"{folder}{(folder.EndsWith('\\') ? "\\" : "")}\"";
+}

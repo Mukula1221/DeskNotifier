@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <Description>Desk Notifier 的主程式：啟動、常駐圖示和畫面。</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Desktop" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../deskkit/src/DeskKit.Platform/DeskKit.Platform.csproj" />
+    <ProjectReference Include="../../../deskkit/src/DeskKit.UI/DeskKit.UI.csproj" />
+    <ProjectReference Include="../DeskNotifier.Core/DeskNotifier.Core.csproj" />
+    <InternalsVisibleTo Include="DeskNotifier.App.Tests" />
+  </ItemGroup>
+</Project>

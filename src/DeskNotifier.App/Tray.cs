@@ -1,0 +1,55 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Media;
+using DeskKit.UI;
+
+namespace DeskNotifier.App;
+
+/// <summary>工作列右邊的常駐圖示。正常是綠底鈴鐺，有異常是橘底驚嘆號，右下角是還沒看的數量。只能在畫面執行緒上使用。</summary>
+internal sealed class Tray : IDisposable
+{
+    private const string Bell = "M6 17V11a6 6 0 0 1 12 0v6l2 2H4z M10 21.5h4";
+    private const string Exclamation = "M12 4.5v10 M12 19.5h.01";
+
+    // 白色的圖案要看得清楚，所以都用深一點的顏色
+    private static readonly Color Normal = Color.Parse("#0F6E56");
+    private static readonly Color Problem = Color.Parse("#C2410C");
+
+    private readonly TrayIcon _icon;
+    private TrayAppearance? _shown;
+
+    /// <param name="app">圖示屬於哪個程式。</param>
+    /// <param name="open">按左鍵或選「打開」。</param>
+    /// <param name="exit">選「結束」。</param>
+    public Tray(Application app, Action open, Action exit)
+    {
+        var openItem = new NativeMenuItem("打開");
+        openItem.Click += (_, _) => open();
+        var exitItem = new NativeMenuItem("結束");
+        exitItem.Click += (_, _) => exit();
+
+        var menu = new NativeMenu();
+        menu.Items.Add(openItem);
+        menu.Items.Add(exitItem);
+
+        // 還沒有圖案，等第一次 Show 才出現
+        _icon = new TrayIcon { Menu = menu, IsVisible = false };
+        _icon.Clicked += (_, _) => open();
+        TrayIcon.SetIcons(app, new TrayIcons { _icon });
+    }
+
+    /// <summary>換成新的樣子。和現在一樣就不重畫。</summary>
+    public void Show(TrayAppearance appearance)
+    {
+        if (appearance == _shown) return;
+
+        using (var picture = BadgeIcon.Draw(appearance.HasProblem ? Problem : Normal, appearance.HasProblem ? Exclamation : Bell, appearance.Badge))
+            _icon.Icon = new WindowIcon(picture);
+        _icon.ToolTipText = appearance.ToolTip;
+        _icon.IsVisible = true;
+        _shown = appearance;
+    }
+
+    /// <summary>從工作列拿掉。沒有拿掉的話，程式結束後圖示會留到滑鼠移過去才消失。</summary>
+    public void Dispose() => _icon.Dispose();
+}

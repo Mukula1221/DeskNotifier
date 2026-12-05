@@ -3,6 +3,8 @@
   <Folder Name="/deskkit/">
     <Project Path="../deskkit/src/DeskKit.Core/DeskKit.Core.csproj" />
     <Project Path="../deskkit/src/DeskKit.Forms/DeskKit.Forms.csproj" />
+    <Project Path="../deskkit/src/DeskKit.Platform/DeskKit.Platform.csproj" />
+    <Project Path="../deskkit/src/DeskKit.UI/DeskKit.UI.csproj" />
   </Folder>
   <Folder Name="/probe/">
     <Project Path="probe/ConnectionProbe/ConnectionProbe.csproj" />
@@ -15,12 +17,14 @@
     <Project Path="samples/DemoPlugin/DemoPlugin.csproj" />
   </Folder>
   <Folder Name="/src/">
+    <Project Path="src/DeskNotifier.App/DeskNotifier.App.csproj" />
     <Project Path="src/DeskNotifier.Core/DeskNotifier.Core.csproj" />
     <Project Path="src/DeskNotifier.PluginSdk/DeskNotifier.PluginSdk.csproj" />
     <Project Path="src/DeskNotifier.PluginSdk.Testing/DeskNotifier.PluginSdk.Testing.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Architecture.Tests/Architecture.Tests.csproj" />
+    <Project Path="tests/DeskNotifier.App.Tests/DeskNotifier.App.Tests.csproj" />
     <Project Path="tests/DeskNotifier.Core.Tests/DeskNotifier.Core.Tests.csproj" />
   </Folder>
 </Solution>

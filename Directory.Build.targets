@@ -10,6 +10,8 @@
   <ItemGroup>
     <NeededDeskKit Include="DeskKit.Core" />
     <NeededDeskKit Include="DeskKit.Forms" />
+    <NeededDeskKit Include="DeskKit.Platform" />
+    <NeededDeskKit Include="DeskKit.UI" />
   </ItemGroup>
 
   <!--
