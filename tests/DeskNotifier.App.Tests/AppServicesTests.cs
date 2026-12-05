@@ -1,8 +1,11 @@
 using System.Collections.Concurrent;
+using System.IO.Compression;
 using System.Runtime.Versioning;
+using System.Text;
 using DeskKit.Core.Secrets;
 using DeskNotifier.Core.Notifications;
 using DeskNotifier.Core.Plugins;
+using DeskNotifier.Core.Plugins.Packages;
 using DeskNotifier.Core.Tests;
 using DeskNotifier.PluginSdk;
 using Microsoft.Extensions.Time.Testing;
@@ -166,6 +169,97 @@ public sealed class AppServicesTests : IAsyncDisposable
         // 用過一次之後，點舊的通知就要打開
         Create().Start();
         Assert.False(Program.IsClickBeforeFirstStart(["-Embedding"], folders));
+    }
+
+    // 使用者按了「重新啟動」，就是要看到程式，所以不能照開機啟動那樣只常駐
+    [Theory]
+    [InlineData(new[] { "-Embedding" }, new string[0])]
+    [InlineData(new[] { "--background" }, new string[0])]
+    [InlineData(new[] { "--data-folder", "D:\\x" }, new[] { "--data-folder", "D:\\x" })]
+    [InlineData(new[] { "--background", "--data-folder", "D:\\有 空白", "-embedding", "--plugin-folder", "D:\\p" }, new[] { "--data-folder", "D:\\有 空白", "--plugin-folder", "D:\\p" })]
+    public void RestartArguments_OpenTheWindow_AndKeepTheFolders(string[] args, string[] expected)
+    {
+        var restart = Program.RestartArguments(args);
+
+        Assert.Equal(expected, restart);
+        Assert.True(Program.OpensWindow(restart));
+        Assert.Equal(AppFolders.FromArguments(args), AppFolders.FromArguments(restart));
+    }
+
+    // 這時候舊的已經關好了，丟例外只會讓 Windows 跳出程式當掉的視窗
+    [Fact]
+    public void RestartThatCannotStart_IsLogged()
+    {
+        var folders = new AppFolders(Data, PluginFolder.WithDemoPlugin);
+
+        Program.StartAgain(Path.Combine(_root.FullName, "不存在.exe"), ["--background"], folders);
+        Program.StartAgain(null, [], folders);
+
+        Assert.Equal(2, LogText.Split("重新啟動失敗").Length - 1);
+        Assert.Contains(nameof(System.ComponentModel.Win32Exception), LogText);
+        Assert.Contains(nameof(InvalidOperationException), LogText);
+    }
+
+    // 使用者按了「安裝」之後，沒按「重新啟動」，而是從常駐圖示按「結束」再打開，新版一樣要裝好
+    [Fact]
+    public async Task Start_AppliesPendingInstalls_BeforeLoadingPlugins()
+    {
+        var folder = new PluginFolder();
+        var first = Create(plugins: folder.Path);
+        first.Start();
+        QueueDemoPlugin(first);
+        Assert.Empty(first.Plugins.Plugins);
+        await first.DisposeAsync();
+
+        var second = Create(plugins: folder.Path);
+        second.Start();
+
+        Assert.Equal("demo", Assert.Single(second.Plugins.Plugins).Info.Id);
+        Assert.Empty(second.Plugins.Broken);
+        Assert.Empty(second.Installer.Pending);
+    }
+
+    // 舊版被防毒軟體開著，換不掉。舊版照常載入，「插件」畫面看得到新版為什麼沒裝上去
+    [Fact]
+    public async Task InstallThatCannotBeApplied_IsListedAsBroken()
+    {
+        var folder = new PluginFolder();
+        folder.AddDemoPlugin();
+        var oldFile = Path.Combine(folder.Path, "DemoPlugin", "old.txt");
+        File.WriteAllText(oldFile, "舊版才有的檔案");
+
+        // 不呼叫 Start，不然載入的 DLL 會鎖住資料夾，就不是在測防毒軟體了
+        var first = Create(plugins: folder.Path);
+        QueueDemoPlugin(first);
+        await first.DisposeAsync();
+
+        // 「插件」畫面收到 Changed 才會重讀清單，第一次通知時就要看得到
+        var second = Create(plugins: folder.Path);
+        var seen = new ConcurrentQueue<IReadOnlyList<BrokenPlugin>>();
+        second.Plugins.Changed += () => seen.Enqueue(second.Plugins.Broken);
+        using (new FileStream(oldFile, FileMode.Open, FileAccess.Read, FileShare.None))
+            second.Start();
+
+        BrokenPlugin[] expected = [new BrokenPlugin("DemoPlugin", "新版裝不上去，下次啟動會再試，詳細內容在 log")];
+        Assert.Equal(expected, second.Plugins.Broken);
+        Assert.True(seen.TryPeek(out var firstSeen), "載入插件後沒有通知");
+        Assert.Equal(expected, firstSeen);
+        Assert.Equal("demo", Assert.Single(second.Plugins.Plugins).Info.Id);
+        Assert.True(File.Exists(oldFile));
+        Assert.Equal(["DemoPlugin"], second.Installer.Pending.Select(p => p.FolderName));
+    }
+
+    // 關程式要走「結束」的流程，由 App 處理，AppServices 只負責通知
+    [Fact]
+    public void RequestRestart_RaisesTheEvent()
+    {
+        var services = Create();
+        var raised = 0;
+        services.RestartRequested += () => raised++;
+
+        services.RequestRestart();
+
+        Assert.Equal(1, raised);
     }
 
     [Fact]
@@ -496,6 +590,21 @@ public sealed class AppServicesTests : IAsyncDisposable
         };
         Assert.Empty(await services.Plugins.SaveAsync("demo", values, new Dictionary<string, string> { ["password"] = "not-a-real-password" }));
         await services.Plugins.SetEnabledAsync("demo", true);
+    }
+
+    // 像使用者在「插件」畫面選了示範插件的插件檔，按了「安裝」
+    private static void QueueDemoPlugin(AppServices services)
+    {
+        var manifest = new PluginManifest("DemoPlugin", "demo", "示範插件", new Version(0, 1, 0), new Version(0, 1, 0));
+        using var stream = new MemoryStream();
+        using (var zip = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            using (var entry = zip.CreateEntry(PluginManifest.FileName).Open()) entry.Write(Encoding.UTF8.GetBytes(manifest.ToJson()));
+            foreach (var file in Directory.GetFiles(Path.Combine(PluginFolder.WithDemoPlugin, "DemoPlugin")))
+                zip.CreateEntryFromFile(file, Path.GetFileName(file));
+        }
+
+        services.Installer.Stage(PluginPackage.Read(stream.ToArray(), PluginManager.HostVersion));
     }
 
     private static PluginCondition PluginStateOfDemo(AppServices services) =>

@@ -37,6 +37,9 @@ internal sealed partial class App : Application
     /// <summary>啟動時要不要打開視窗，由 <see cref="Program"/> 在畫面準備好之前設定。</summary>
     public static bool OpensWindow { get; set; }
 
+    /// <summary>使用者要重新啟動。程式關好、<see cref="Program"/> 放掉 <see cref="SingleInstance"/> 之後，才啟動新的一份。</summary>
+    public static bool RestartRequested { get; private set; }
+
     /// <summary>使用者又啟動一次時呼叫，在背景執行緒。這時候可能還在啟動，那就記下來，啟動完再打開視窗。</summary>
     public static void ShowWindowFromAnotherStart()
     {
@@ -122,6 +125,13 @@ internal sealed partial class App : Application
         if (!toasts.IsAvailable) services.ReportToastsUnavailable();
 
         _tray = new Tray(this, ShowWindow, () => desktop.Shutdown());
+
+        // 走跟「結束」一樣的流程，插件和通知清單才會好好收掉。事件可能不在畫面執行緒上觸發
+        services.RestartRequested += () => Dispatcher.UIThread.Post(() =>
+        {
+            RestartRequested = true;
+            desktop.Shutdown();
+        });
         services.Notifications.Changed += UpdateTrayLater;
         services.Plugins.Changed += UpdateTrayLater;
         services.ToastProblemChanged += UpdateTrayLater;

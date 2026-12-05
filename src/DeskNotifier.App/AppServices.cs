@@ -11,6 +11,7 @@ using DeskKit.Platform;
 using DeskNotifier.Core;
 using DeskNotifier.Core.Notifications;
 using DeskNotifier.Core.Plugins;
+using DeskNotifier.Core.Plugins.Packages;
 using DeskNotifier.Core.Transfer;
 
 namespace DeskNotifier.App;
@@ -155,6 +156,7 @@ public sealed class AppServices : IAsyncDisposable
         Settings.Changed += () => Notifications.HideContent = Settings.Current.HideToastContent;
 
         Plugins = new PluginManager(Settings, platform.Secrets, Notifications, Log, folders.Data, time);
+        Installer = new PluginInstaller(folders.Data, folders.Plugins, Log);
         Transfer = new SettingsTransfer(Settings, Plugins, platform.Secrets);
     }
 
@@ -177,6 +179,9 @@ public sealed class AppServices : IAsyncDisposable
 
     /// <summary>插件管理。</summary>
     public PluginManager Plugins { get; }
+
+    /// <summary>從插件檔安裝插件。按「安裝」只會排隊，<see cref="Start"/> 載入插件之前才換上去。</summary>
+    public PluginInstaller Installer { get; }
 
     /// <summary>匯出和匯入設定。</summary>
     public SettingsTransfer Transfer { get; }
@@ -210,6 +215,12 @@ public sealed class AppServices : IAsyncDisposable
     /// <summary><see cref="ToastProblem"/> 變了。可能在任何執行緒上觸發，要更新畫面的話自己切換到畫面執行緒，而且不要同步等。</summary>
     public event Action? ToastProblemChanged;
 
+    /// <summary>使用者要重新啟動程式，例如裝好插件之後。在呼叫 <see cref="RequestRestart"/> 的執行緒上觸發。</summary>
+    public event Action? RestartRequested;
+
+    /// <summary>觸發 <see cref="RestartRequested"/>。只負責通知，關掉程式和啟動新的一份由畫面那一層做。</summary>
+    public void RequestRestart() => RestartRequested?.Invoke();
+
     /// <summary>
     /// 一次系統通知的呼叫做完了。失敗的話記到 log，但是不記例外的訊息，因為裡面可能有通知的標題。
     /// 成功的話拿掉同一種呼叫之前的問題。接 <see cref="ToastWatch"/>。
@@ -237,7 +248,8 @@ public sealed class AppServices : IAsyncDisposable
     }
 
     /// <summary>
-    /// 載入插件並啟動啟用的連線，開始處理電腦醒來和定時存檔。第一次執行時打開開機啟動。
+    /// 換上排隊中的安裝，再載入插件並啟動啟用的連線，開始處理電腦醒來和定時存檔。第一次執行時打開開機啟動。
+    /// 換不上去的放進插件管理的 <c>Broken</c>。
     /// 在畫面執行緒呼叫一次，因為插件的建構式可能會建立畫面物件。
     /// </summary>
     /// <exception cref="ObjectDisposedException">已經呼叫過 <see cref="DisposeAsync"/>。</exception>
@@ -245,7 +257,8 @@ public sealed class AppServices : IAsyncDisposable
     {
         lock (_gate) ObjectDisposedException.ThrowIf(_isDisposed, this);
 
-        Plugins.LoadAll(_folders.Plugins);
+        // 插件的 DLL 載入後就被鎖住，要在 LoadAll 之前換
+        Plugins.LoadAll(_folders.Plugins, Installer.ApplyPending());
         Plugins.StartEnabled();
         _platform.Wake.CameBack += OnCameBack;
 

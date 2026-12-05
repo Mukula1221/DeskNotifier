@@ -1,6 +1,9 @@
+using System.Diagnostics;
 using Avalonia;
 using Avalonia.Labs.Notifications;
+using DeskKit.Core.Storage;
 using DeskKit.Platform;
+using DeskNotifier.Core;
 
 namespace DeskNotifier.App;
 
@@ -44,14 +47,19 @@ internal static class Program
             return Run(args, folders: null);
         }
 
+        int exitCode;
         using (instance)
         {
             if (instance is null) return 0;
 
             App.Folders = folders;
             App.OpensWindow = OpensWindow(args);
-            return Run(args, folders);
+            exitCode = Run(args, folders);
         }
+
+        // 要等 SingleInstance 放掉才啟動，不然新的那一份會以為已經有一份在執行，把視窗交給這一份就結束
+        if (App.RestartRequested) StartAgain(Environment.ProcessPath, args, folders);
+        return exitCode;
     }
 
     // Avalonia 的設計工具用這個方法建立程式
@@ -61,13 +69,43 @@ internal static class Program
     /// 這次啟動要不要打開視窗。開機啟動帶 <c>--background</c>，只常駐。程式當掉後使用者點舊的通知，Windows 用 <c>-Embedding</c> 啟動，
     /// 接著觸發點擊，由點擊決定要開網頁還是清單。
     /// </summary>
-    internal static bool OpensWindow(string[] args) => !args.Any(a => a == "--background") && !IsStartedByClick(args);
+    internal static bool OpensWindow(string[] args) => !args.Any(HidesWindow);
+
+    /// <summary>重新啟動時給新的那一份的參數：拿掉 <c>-Embedding</c> 和 <c>--background</c>，打開視窗，其他照舊。</summary>
+    internal static string[] RestartArguments(string[] args) => [.. args.Where(a => !HidesWindow(a))];
 
     /// <summary>Windows 因為點了舊的通知而啟動，但是這個資料夾從來沒有啟動過。</summary>
     internal static bool IsClickBeforeFirstStart(string[] args, AppFolders folders) =>
         IsStartedByClick(args) && !File.Exists(AppServices.SettingsFile(folders));
 
-    private static bool IsStartedByClick(string[] args) => args.Any(a => a.Equals("-Embedding", StringComparison.OrdinalIgnoreCase));
+    /// <summary>
+    /// 用 <see cref="RestartArguments"/> 啟動新的一份。這一份已經關好了，沒有畫面可以說明，所以啟動失敗只記到 log，不丟例外。
+    /// </summary>
+    /// <param name="executable">程式的完整路徑，平常是 <see cref="Environment.ProcessPath"/>，可能是 null。</param>
+    /// <param name="args">這一份的啟動參數。</param>
+    /// <param name="folders">程式的資料夾，log 寫在裡面。</param>
+    internal static void StartAgain(string? executable, string[] args, AppFolders folders)
+    {
+        try
+        {
+            if (executable is null) throw new InvalidOperationException("不知道程式的位置。");
+
+            var start = new ProcessStartInfo(executable) { UseShellExecute = false };
+            foreach (var argument in RestartArguments(args)) start.ArgumentList.Add(argument);
+            using var process = Process.Start(start);
+        }
+        catch (Exception error)
+        {
+            // AppServices 已經收掉了。一個資料夾只能有一個 FileLog，這時候沒有別人在寫
+            new FileLog(Path.Combine(folders.Data, "logs"), TimeProvider.System).Write("主程式", $"重新啟動失敗。{ErrorText.WithoutMessages(error)}");
+        }
+    }
+
+    private static bool IsStartedByClick(string[] args) => args.Any(IsClick);
+
+    private static bool HidesWindow(string argument) => argument == "--background" || IsClick(argument);
+
+    private static bool IsClick(string argument) => argument.Equals("-Embedding", StringComparison.OrdinalIgnoreCase);
 
     private static int Run(string[] args, AppFolders? folders)
     {

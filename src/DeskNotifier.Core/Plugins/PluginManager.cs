@@ -104,10 +104,13 @@ public sealed class PluginManager : IAsyncDisposable
     /// </summary>
     /// <remarks>會執行插件的建構式，插件會建立畫面物件的話要在畫面執行緒呼叫。</remarks>
     /// <param name="pluginsFolder">放插件的資料夾，不存在的話沒有插件。</param>
+    /// <param name="notInstalled">
+    /// 也要放進 <see cref="Broken"/> 的插件，例如 <see cref="PluginInstaller.ApplyPending"/> 換不上去的新版。資料夾名稱和原因要整理過。
+    /// </param>
     /// <exception cref="ArgumentException"><paramref name="pluginsFolder"/> 是 null 或空字串。</exception>
     /// <exception cref="InvalidOperationException">已經呼叫過一次。</exception>
     /// <exception cref="ObjectDisposedException">已經呼叫過 <see cref="DisposeAsync"/>。</exception>
-    public void LoadAll(string pluginsFolder)
+    public void LoadAll(string pluginsFolder, IReadOnlyList<BrokenPlugin>? notInstalled = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(pluginsFolder);
 
@@ -127,14 +130,16 @@ public sealed class PluginManager : IAsyncDisposable
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 _log.Write(LogSource, ex);
-                _broken = [new BrokenPlugin(DisplayText.Clean(Path.GetFileName(Path.TrimEndingDirectorySeparator(pluginsFolder)), 100), "讀不了放插件的資料夾，詳細內容在 log。")];
+                _broken = WithNotInstalled(
+                    [new BrokenPlugin(DisplayText.Clean(Path.GetFileName(Path.TrimEndingDirectorySeparator(pluginsFolder)), 100), "讀不了放插件的資料夾，詳細內容在 log。")],
+                    notInstalled);
                 return;
             }
 
             var (checkedLoaded, manifestIds) = ReadManifests(pluginsFolder, loaded);
             var (usable, broken) = PluginInspection.Inspect(checkedLoaded, HostVersion, _log, manifestIds);
             _plugins = usable.Select(p => new PluginEntry(p.Info.Id, p, StoredConnection(p.Info.Id, p.Info.Id), _secrets, _log)).ToList();
-            _broken = broken;
+            _broken = WithNotInstalled(broken, notInstalled);
         }
         finally
         {
@@ -418,6 +423,10 @@ public sealed class PluginManager : IAsyncDisposable
 
         return (result, ids);
     }
+
+    // PluginLoader 依資料夾名稱 Ordinal 排序，併進來的也照同樣的順序
+    private static List<BrokenPlugin> WithNotInstalled(IReadOnlyList<BrokenPlugin> broken, IReadOnlyList<BrokenPlugin>? notInstalled) =>
+        [.. broken.Concat(notInstalled ?? []).OrderBy(b => b.FolderName, StringComparer.Ordinal)];
 
     private static IReadOnlyList<ConnectionSettings> Replace(IReadOnlyList<ConnectionSettings> connections, ConnectionSettings updated) =>
         connections.Any(c => c.ConnectionId == updated.ConnectionId)
