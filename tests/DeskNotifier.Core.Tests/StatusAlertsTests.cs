@@ -147,6 +147,31 @@ public sealed class StatusAlertsTests : IDisposable
         Assert.Equal(0, _toasts.ShownCount);
     }
 
+    // 例如使用者重新輸入密碼之後連上了，「需要重新登入」不能還留在通知中心
+    [Fact]
+    public void Recovering_WithdrawsTheAlert()
+    {
+        Update(PluginCondition.SignInNeeded, "帳號或密碼錯誤");
+        Update(PluginCondition.Connecting);
+        Assert.Single(_toasts.Visible);
+
+        Update(PluginCondition.Ok);
+        Assert.Empty(_toasts.Visible);
+
+        Update(PluginCondition.Unreachable, "連不到主機");
+        Advance(TimeSpan.FromMinutes(10));
+        Assert.Single(_toasts.Visible);
+
+        Update(PluginCondition.Disabled);
+        Assert.Empty(_toasts.Visible);
+
+        // 沒有跳過就不用收
+        var calls = _toasts.Calls.Count;
+        Update(PluginCondition.Ok);
+        Update(PluginCondition.Disabled);
+        Assert.Equal(calls, _toasts.Calls.Count);
+    }
+
     [Fact]
     public void AfterDispose_NothingIsShown()
     {

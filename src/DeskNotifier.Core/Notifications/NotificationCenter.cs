@@ -292,6 +292,17 @@ public sealed class NotificationCenter : IDisposable
         Decide(() => _outputs.Add(() => _toasts.Show(toast)));
     }
 
+    /// <summary>收回 <see cref="ShowStatus"/> 跳的那則，例如連線恢復了。沒有跳過也可以呼叫。</summary>
+    /// <param name="id">和 <see cref="ShowStatus"/> 的 id 一樣。</param>
+    /// <exception cref="ArgumentNullException"><paramref name="id"/> 是 null。</exception>
+    /// <exception cref="ArgumentException"><paramref name="id"/> 是空字串。</exception>
+    public void WithdrawStatus(string id)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(id);
+
+        Decide(() => _outputs.Add(() => _toasts.Withdraw(StatusPrefix + id)));
+    }
+
     /// <summary>
     /// 不再跳通知，也不再觸發事件。還在等的，下次啟動時在清單裡。已經跳出來的不會收回。
     /// 不等正在執行的 handler，所以可以在 handler 裡呼叫。可以重複呼叫。

@@ -1284,6 +1284,19 @@ public sealed class NotificationCenterTests : IDisposable
     }
 
     [Fact]
+    public void WithdrawStatus_TakesItOffTheScreen()
+    {
+        _center.ShowStatus("mail", "信箱 需要重新登入", "帳號或密碼錯誤");
+        PublishMail(1);
+
+        _center.WithdrawStatus("mail");
+
+        Assert.Equal(["item|mail|1"], VisibleIds);
+        Assert.Throws<ArgumentException>(() => _center.WithdrawStatus(""));
+        Assert.Throws<ArgumentNullException>(() => _center.WithdrawStatus(null!));
+    }
+
+    [Fact]
     public void InvalidArguments_AreRejected()
     {
         Assert.Throws<ArgumentNullException>(() => new NotificationCenter(null!, _toasts, _time));

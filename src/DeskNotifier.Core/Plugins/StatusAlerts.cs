@@ -11,6 +11,7 @@ namespace DeskNotifier.Core.Plugins;
 /// <list type="bullet">
 /// <item>連不上滿 10 分鐘跳一次，同一次斷線只跳一次。重試時短暫變成連線中不算恢復，要變成正常或停用才算。設定可以關掉。</item>
 /// <item>需要重新登入、出錯已停止馬上跳，設定關掉也跳，因為不處理就再也收不到通知。</item>
+/// <item>變成正常或停用時，收回跳過的那則。</item>
 /// </list>
 /// <para>每組連線最多一則，新的換掉舊的。所有成員都可以從多個執行緒呼叫。</para>
 /// </remarks>
@@ -59,6 +60,7 @@ public sealed class StatusAlerts : IDisposable
 
         var name = DisplayText.Clean(plugin.Name ?? "", MaxNameLength) is { Length: > 0 } cleaned ? cleaned : "插件";
         string? title = null;
+        var withdraws = false;
         Disconnection? started = null;
         Connection connection;
 
@@ -89,13 +91,19 @@ public sealed class StatusAlerts : IDisposable
                     if (isNew) title = $"{name} 出錯，已經停止";
                     break;
                 default:
+                    // 正常或停用，之前的提醒已經不對了
                     connection.EndDisconnection();
+                    withdraws = connection.HasAlert;
+                    connection.HasAlert = false;
                     break;
             }
+
+            if (title is not null) connection.HasAlert = true;
         }
 
         if (started is not null) StartTimer(connectionId, connection, started);
         if (title is not null) _center.ShowStatus(connectionId, title, state.Reason ?? "");
+        if (withdraws) _center.WithdrawStatus(connectionId);
     }
 
     /// <summary>不再跳任何通知。已經跳出來的不會收回。可以重複呼叫。</summary>
@@ -131,7 +139,16 @@ public sealed class StatusAlerts : IDisposable
             (name, reason) = (connection.Name, connection.Reason);
         }
 
-        if (_alertWhenDisconnected()) _center.ShowStatus(connectionId, $"{name} 已經 10 分鐘連不上", reason);
+        if (!_alertWhenDisconnected()) return;
+
+        lock (_gate)
+        {
+            // 問設定的時候可能剛好恢復了
+            if (_isDisposed || connection.Disconnection != disconnection) return;
+            connection.HasAlert = true;
+        }
+
+        _center.ShowStatus(connectionId, $"{name} 已經 10 分鐘連不上", reason);
     }
 
     private sealed class Connection
@@ -145,6 +162,9 @@ public sealed class StatusAlerts : IDisposable
 
         // 連不上之後到恢復之前都是同一個，恢復時是 null
         public Disconnection? Disconnection { get; set; }
+
+        // 跳過提醒還沒收回，恢復時要收
+        public bool HasAlert { get; set; }
 
         public void EndDisconnection()
         {
