@@ -454,6 +454,23 @@ public sealed class MailPlugin(Func<IMailbox> createMailbox, TimeProvider time) 
 
 主程式怎麼保護使用者，寫在 [SECURITY.md](../SECURITY.md)。
 
+## 打包
+
+插件寫好之後，一行指令打包成插件檔，交給使用者：
+
+```text
+dotnet run --project src/DeskNotifier.PluginPack -- samples/DemoPlugin/DemoPlugin.csproj --output artifacts/plugins
+```
+
+指令會印出插件檔的完整路徑，例如 `artifacts/plugins/DemoPlugin-0.1.0.dnplugin`。檔名是「專案名稱-版本」，版本是插件的 `Info.Version`。
+
+- 專案名稱要等於編譯出來的主檔名稱：`DemoPlugin.csproj` 要編出 `DemoPlugin.dll`。
+- 打包時會載入插件，用主程式安裝時的同一套檢查看過。識別碼格式不對、需要比現在新的主程式、載入不了，都不會產生插件檔，指令印出原因，結束碼不是 0。
+- 插件的識別碼、名稱、版本和 `MinimumHostVersion` 都從 `Info` 讀，不用另外寫說明檔。
+- 打包時載入的 DLL 在指令結束前都被鎖住，所以暫存資料夾刪不掉，指令會印出路徑，可以自己刪。
+
+使用者在「插件」畫面按「從檔案安裝…」，選這個檔就好。
+
 ## 約定以後怎麼變
 
 約定是 `DeskNotifier.PluginSdk` 和 `DeskKit.Forms` 的公開型別。有插件之後只會增加，不會改掉舊的，所以舊插件不用重新編譯：

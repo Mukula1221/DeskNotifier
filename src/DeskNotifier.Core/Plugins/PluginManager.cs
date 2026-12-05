@@ -33,7 +33,8 @@ public sealed class PluginManager : IAsyncDisposable
     private const string LogSource = "插件管理";
     private const string NoPassword = "還沒輸入密碼";
 
-    private static readonly Version HostVersion = typeof(PluginManager).Assembly.GetName().Version ?? new Version(0, 0);
+    /// <summary>現在的主程式版本。插件的 <c>MinimumHostVersion</c> 和插件檔的說明檔都和它比較。</summary>
+    public static Version HostVersion { get; } = typeof(PluginManager).Assembly.GetName().Version ?? new Version(0, 0);
 
     private readonly JsonStore<AppSettings> _settings;
     private readonly ISecretStore _secrets;
