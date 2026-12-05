@@ -6,7 +6,7 @@ Desk Notifier 是常駐在桌面右下角的小程式，把各個服務的新內
 - 電腦關機、睡眠或斷網的時候漏掉的，恢復後會補上，合併成一則通知。
 - 密碼和 token 存在作業系統的密碼庫，不會寫進設定檔和 log。
 
-> **還在開發，還沒有發布，現在不能拿來用。** 目前完成的是插件的約定、檢查插件的工具和一個示範插件。常駐圖示、通知和設定畫面還沒有做。
+> **還在開發，還沒有發布，現在不能拿來用。** Windows 版的主程式做好了：常駐圖示、系統通知，以及「通知」「插件」「設定」三個畫面。插件現在只有送假通知的示範插件，信箱和聊天的插件還沒做。自己編譯來試的步驟在 [docs/stage2-acceptance.md](docs/stage2-acceptance.md)。
 >
 > 先做 Windows 11，之後才做 macOS。
 
@@ -35,7 +35,8 @@ dotnet test --solution DeskNotifier.slnx
 
 | 資料夾 | 內容 |
 |---|---|
-| `src/DeskNotifier.Core` | 主程式不含畫面的部分：設定的內容，以及還沒看的通知 |
+| `src/DeskNotifier.App` | 主程式的執行檔：啟動、常駐圖示和畫面 |
+| `src/DeskNotifier.Core` | 主程式不含畫面的部分：設定、通知清單、執行插件、匯出和匯入 |
 | `src/DeskNotifier.PluginSdk` | 主程式和插件之間的約定，以及寫插件用的基底類別 |
 | `src/DeskNotifier.PluginSdk.Testing` | 檢查插件有沒有遵守約定的工具 |
 | `samples/DemoPlugin` | 示範插件，送假的通知，不連到任何主機 |
@@ -50,5 +51,6 @@ dotnet test --solution DeskNotifier.slnx
 - [設計文件](docs/superpowers/specs/2026-12-03-desk-notifier-design.md)：要解決什麼問題、畫面長什麼樣子、為什麼這樣設計。
 - [主程式的計畫](docs/superpowers/plans/2026-12-03-stage2-main-app.md)：接下來要做什麼，分成哪些步驟。
 - [開工前的試驗結果](docs/stage1-results.md)。
+- [第二階段驗收項目](docs/stage2-acceptance.md)：怎麼打包、啟動，以及要一項一項確認的操作。
 
 授權是 [MIT](LICENSE)。
