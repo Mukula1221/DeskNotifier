@@ -36,7 +36,7 @@ internal sealed partial class PluginsView : UserControl
 
         // 安裝時整頁擋住，焦點跟著不見。回到「從檔案安裝…」，用鍵盤的人才不用從頭再走一次
         if (owner.FocusManager is { } focus && focus.GetFocusedElement() is null)
-            this.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Content as string == "從檔案安裝…" && b.IsEffectivelyVisible)?.Focus(method);
+            this.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Name == "InstallButton" && b.IsEffectivelyVisible)?.Focus(method);
     }
 
     private void OnRestartAppClick(object? sender, RoutedEventArgs e)

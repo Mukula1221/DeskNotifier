@@ -31,7 +31,7 @@
     <!-- 有沒有插件都要看得到，兩個地方用同一份 -->
     <DataTemplate x:Key="Install" x:DataType="vm:PluginsViewModel">
       <StackPanel Spacing="4">
-        <Button Classes="flat" Content="從檔案安裝…" Click="OnInstallClick" />
+        <Button x:Name="InstallButton" Classes="flat" Content="從檔案安裝…" Click="OnInstallClick" />
         <TextBlock Classes="problem" Text="{Binding InstallProblem}" TextWrapping="Wrap"
                    IsVisible="{Binding InstallProblem, Converter={x:Static ObjectConverters.IsNotNull}}" />
       </StackPanel>
@@ -43,7 +43,7 @@
             IsVisible="{Binding PendingInstalls, Converter={x:Static ObjectConverters.IsNotNull}}">
       <DockPanel>
         <Button DockPanel.Dock="Right" Classes="flat" Content="重新啟動" Click="OnRestartAppClick" />
-        <TextBlock Text="{Binding PendingInstalls}" />
+        <TextBlock Text="{Binding PendingInstalls}" TextWrapping="Wrap" />
       </DockPanel>
     </Border>
 

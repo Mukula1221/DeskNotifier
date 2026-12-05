@@ -23,7 +23,7 @@ dotnet run --project src/DeskNotifier.PluginPack -- samples/DemoPlugin/DemoPlugi
 
 - 這次用預設的資料夾 `%LOCALAPPDATA%\DeskNotifier`，裝好的插件放在它底下的 `plugins`。不加資料夾參數，開機啟動和點舊通知重新啟動的才會是同一份。
 - 這一版還沒有正式安裝。之前用預設資料夾試過的話，先照最後的「驗收完要清掉的東西」清一次，第 1 項才看得到第一次打開的說明。
-- 打包結果有 242 個檔案，共 205 MB。電腦不用另外裝 .NET 就能用。
+- 打包結果有 236 個檔案，共 205 MB。電腦不用另外裝 .NET 就能用。
 
 打包結果掃過一次，沒有這台電腦的 Windows 帳號、家目錄、repo 路徑和公司資訊。UTF-8 和 UTF-16 都找了，也找了短檔名和各種斜線的寫法。
 
@@ -39,7 +39,7 @@ dotnet run --project src/DeskNotifier.PluginPack -- samples/DemoPlugin/DemoPlugi
 
 量法：用打包好的程式加 `--background`（只常駐，不打開視窗）啟動，資料夾換成暫存的。啟動後每 10 秒記一次，記了 2 分半，數字在 30 秒後就穩定了。量完時清單裡有 8 則通知。
 
-這裡的數字和上面的檔案數、大小，都是程式改名成 `DeskNotifier.exe` 之前量的。改名只換了檔名，之後沒有再量一次。
+這裡的記憶體數字是程式改名成 `DeskNotifier.exe` 之前量的。改名只換了檔名，之後沒有再量一次。上面的檔案數和大小是 2026-12-05 加上「從檔案安裝」之後重新量的。
 
 ## 驗收項目
 

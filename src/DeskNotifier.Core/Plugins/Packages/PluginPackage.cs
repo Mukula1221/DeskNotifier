@@ -19,11 +19,15 @@ public sealed class PluginPackageException(string message) : Exception(message);
 /// </remarks>
 public sealed partial class PluginPackage
 {
-    internal const string NotAPlugin = "這不是 Desk Notifier 的插件檔";
+    /// <summary>不是插件檔，或插件檔壞掉時給使用者看的原因。</summary>
+    public const string NotAPlugin = "這不是 Desk Notifier 的插件檔";
+
+    /// <summary>插件檔或解開後超過上限時給使用者看的原因。</summary>
+    public const string TooLarge = "插件檔太大，沒有安裝";
+
     internal const string NewerFormat = "這個插件檔來自比較新的版本，請先更新程式";
     private const string NeedsNewerHost = "需要更新主程式才能安裝這個插件";
     private const string UnsafePath = "插件檔裡有不安全的路徑，沒有安裝";
-    private const string TooLarge = "插件檔太大，沒有安裝";
 
     private const int MaxFileBytes = 100 * 1024 * 1024;
     private const long MaxUnpackedBytes = 300L * 1024 * 1024;

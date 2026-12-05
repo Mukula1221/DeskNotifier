@@ -741,9 +741,153 @@ public sealed class PluginsViewTests : IDisposable
 
         Click(window, ButtonWith(page, InstallText));
 
-        await HeadlessApp.Until(() => ProblemTexts(page).Contains("檔案太大，最多只能 100 MB。"), "太大的檔案沒有說原因");
+        // 和插件檔解開太大的時候同一句話，使用者才看得出是同一件事
+        await HeadlessApp.Until(() => ProblemTexts(page).Contains("插件檔太大，沒有安裝"), "太大的檔案沒有說原因");
+        Assert.DoesNotContain("檔案太大，最多只能 100 MB。", Texts(page));
         Assert.Empty(window.OwnedWindows);
         Assert.False(window.ViewModel.Plugins.IsBlocked);
+    });
+
+    [Fact]
+    public Task FileThatCannotBeRead_IsExplained() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync();
+        var window = desk.Window;
+        var page = ShowPage(window);
+        desk.Files.ReadFailure = new IOException("測試用的讀檔失敗");
+
+        Click(window, ButtonWith(page, InstallText));
+
+        await HeadlessApp.Until(() => ProblemTexts(page).Contains("讀不到檔案，請確認檔案還在，再試一次"), "讀不到檔案沒有說原因");
+        Assert.Empty(window.OwnedWindows);
+        Assert.False(window.ViewModel.Plugins.IsBlocked);
+    });
+
+    [Fact]
+    public Task InstallThatCannotBeWritten_SaysSo_AndLogsItOnce() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync();
+        var window = desk.Window;
+        var page = ShowPage(window);
+
+        // plugin-installs 是檔案的話，裡面建不了資料夾，Stage 會丟 IOException
+        Directory.CreateDirectory(Data);
+        File.WriteAllText(Installs, "不是資料夾");
+        desk.Files.ToReadBytes = PluginFile("0.2.0");
+
+        Click(window, ButtonWith(page, InstallText));
+        var dialog = await DialogAsync(window);
+        Click(dialog, ButtonWith(dialog, "安裝"));
+
+        await HeadlessApp.Until(() => ProblemTexts(page).Contains("插件存不進去，詳細內容在 log"), "存不進去沒有說原因");
+        Assert.False(PendingBar(page).IsEffectivelyVisible);
+        Assert.False(window.ViewModel.Plugins.IsBlocked);
+
+        // PluginInstaller 已經記過了，畫面不再記一次
+        var log = LogLines();
+        Assert.Single(log, l => l.Contains("[安裝插件]", StringComparison.Ordinal));
+        Assert.DoesNotContain(log, l => l.Contains("[畫面]", StringComparison.Ordinal));
+    });
+
+    [Fact]
+    public Task InstallWithBrokenCompressedData_IsExplained_AndLogged() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync();
+        var window = desk.Window;
+        var page = ShowPage(window);
+        desk.Files.ToReadBytes = PluginFile("0.2.0", withBrokenEntry: true);
+
+        // 檢查只讀 zip 的目錄，壓縮資料壞掉要到解開時才知道，所以還是會問
+        Click(window, ButtonWith(page, InstallText));
+        var dialog = await DialogAsync(window);
+        Click(dialog, ButtonWith(dialog, "安裝"));
+
+        await HeadlessApp.Until(() => ProblemTexts(page).Contains(NotAPlugin), "壓縮資料壞掉沒有說原因");
+        Assert.False(PendingBar(page).IsEffectivelyVisible);
+        Assert.Contains(LogLines(), l => l.Contains("[畫面]", StringComparison.Ordinal) && l.Contains(nameof(InvalidDataException), StringComparison.Ordinal));
+    });
+
+    // 匯入設定的規矩：「插件」畫面正在存檔時先等它存好再擋住。不然存好的結果會在解開時被清掉
+    [Fact]
+    public Task Install_WaitsUntilTheSaveEnds_AndKeepsItsMessage() => HeadlessApp.RunAsync(async () =>
+    {
+        var mail = new FakePlugin
+        {
+            Info = Mail,
+            Fields = [new SettingField("server", "信箱網址", FieldKind.Url) { IsRequired = true, Default = "https://mail.example.com" }],
+            IgnoresCancellation = true,
+        };
+        var folder = new PluginFolder();
+        folder.Add("Mail", () => mail);
+        await using var desk = await OpenAsync(folder, services => services.Plugins.SetEnabledAsync("mail", true));
+        await mail.NextRunAsync();
+        var window = desk.Window;
+        var page = ShowPage(window);
+        var plugins = window.ViewModel.Plugins;
+        desk.Files.ToReadBytes = PluginFile("0.1.0");
+
+        Replace(window, Input<TextBox>(page, "信箱網址（必填）"), "https://other.example.com");
+        Click(window, ButtonWith(page, "儲存"));
+        Assert.True(plugins.IsBusy);
+
+        try
+        {
+            Click(window, ButtonWith(page, InstallText));
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.False(plugins.IsBlocked);
+            Assert.Empty(window.OwnedWindows);
+        }
+        finally
+        {
+            // 插件不理會取消，要等 10 秒才放棄它。上面失敗時也要推進時間，不然關程式時會一直等假的時間
+            mail.IgnoresCancellation = false;
+            _time.Advance(TimeSpan.FromSeconds(10));
+        }
+
+        var dialog = await DialogAsync(window);
+        Assert.True(plugins.IsBlocked);
+        Assert.Contains("已儲存", DetailTexts(page));
+
+        Click(dialog, ButtonWith(dialog, "取消"));
+        await HeadlessApp.Until(() => window.OwnedWindows.Count == 0 && !plugins.IsBlocked, "按了取消，確認視窗沒有關掉");
+        Assert.Contains("已儲存", DetailTexts(page));
+        Assert.Equal("https://other.example.com", Input<TextBox>(page, "信箱網址（必填）").Text);
+    });
+
+    [Fact]
+    public Task Import_WaitsUntilTheInstallEnds() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync();
+        var window = desk.Window;
+        var page = ShowPage(window);
+        var plugins = window.ViewModel.Plugins;
+        var choosing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        desk.Files.ReadGate = choosing.Task;
+        desk.Files.ToReadBytes = PluginFile("0.2.0");
+
+        Click(window, ButtonWith(page, InstallText));
+        await HeadlessApp.Until(() => plugins.IsBusy && plugins.IsBlocked, "按了從檔案安裝，沒有開始安裝");
+
+        // 使用者還在選插件檔，就到「設定」畫面按「匯入設定」
+        desk.SettingsFiles.ToRead = desk.Services.Transfer.Export(includeIdentity: true);
+        Click(window, window.FindControl<RadioButton>("SettingsPage")!);
+        var settings = window.GetVisualDescendants().OfType<SettingsView>().Single();
+        Click(window, ButtonWith(settings, "匯入設定"));
+        await HeadlessApp.Until(() => Texts(settings).Contains("匯入中…"), "沒有說正在匯入");
+        Assert.Empty(window.OwnedWindows);
+
+        choosing.SetResult();
+        var install = await DialogAsync(window);
+        Click(install, ButtonWith(install, "安裝"));
+
+        await HeadlessApp.Until(() => window.OwnedWindows.Count == 1 && window.OwnedWindows[0] is ImportDialog, "安裝做完之後沒有開始匯入");
+        Assert.Equal(["DemoPlugin"], desk.Services.Installer.Pending.Select(p => p.FolderName));
+        Assert.True(plugins.IsBlocked);
+
+        var import = window.OwnedWindows[0];
+        Click(import, ButtonWith(import, "取消"));
+        await HeadlessApp.Until(() => window.OwnedWindows.Count == 0 && !plugins.IsBlocked && !plugins.IsBusy, "匯入沒有結束");
     });
 
     [Fact]
@@ -887,9 +1031,13 @@ public sealed class PluginsViewTests : IDisposable
             "按了安裝沒有排進去");
     }
 
-    /// <summary>示範插件的插件檔，和維護者打包出來的一樣，說明檔寫 <paramref name="version"/>。</summary>
-    private static byte[] PluginFile(string version)
+    /// <summary>
+    /// 示範插件的插件檔，和維護者打包出來的一樣，說明檔寫 <paramref name="version"/>。
+    /// <paramref name="withBrokenEntry"/> 的話多一個壓縮資料壞掉的項目，目錄和標頭都正常，要解開時才會發現。
+    /// </summary>
+    private static byte[] PluginFile(string version, bool withBrokenEntry = false)
     {
+        const string broken = "broken.txt";
         var manifest = new PluginManifest("DemoPlugin", "demo", "示範插件", Version.Parse(version), new Version(0, 1, 0));
         using var stream = new MemoryStream();
         using (var zip = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
@@ -897,9 +1045,33 @@ public sealed class PluginsViewTests : IDisposable
             using (var entry = zip.CreateEntry(PluginManifest.FileName).Open()) entry.Write(Encoding.UTF8.GetBytes(manifest.ToJson()));
             foreach (var file in Directory.GetFiles(Path.Combine(PluginFolder.WithDemoPlugin, "DemoPlugin")))
                 zip.CreateEntryFromFile(file, Path.GetFileName(file));
+            if (withBrokenEntry)
+            {
+                using var entry = zip.CreateEntry(broken, CompressionLevel.Optimal).Open();
+                entry.Write(Encoding.UTF8.GetBytes(new string('x', 1000)));
+            }
         }
 
-        return stream.ToArray();
+        var bytes = stream.ToArray();
+        if (!withBrokenEntry) return bytes;
+
+        // 0xFF 是 deflate 不存在的區塊種類，解壓時丟 InvalidDataException。本機標頭 30 byte 之後接檔名和 extra 欄位，再來才是壓縮資料
+        var name = Encoding.UTF8.GetBytes(broken);
+        for (var at = 0; at + 30 + name.Length <= bytes.Length; at++)
+        {
+            if (bytes[at] != 0x50 || bytes[at + 1] != 0x4B || bytes[at + 2] != 3 || bytes[at + 3] != 4) continue;
+            if (!bytes.AsSpan(at + 30, name.Length).SequenceEqual(name)) continue;
+            bytes[at + 30 + BitConverter.ToUInt16(bytes, at + 26) + BitConverter.ToUInt16(bytes, at + 28)] = 0xFF;
+            return bytes;
+        }
+
+        throw new InvalidOperationException($"插件檔裡找不到 {broken}。");
+    }
+
+    private List<string> LogLines()
+    {
+        var folder = Path.Combine(Data, "logs");
+        return Directory.Exists(folder) ? [.. Directory.GetFiles(folder, "*.log").SelectMany(File.ReadAllLines)] : [];
     }
 
     // 用螢幕報讀程式會讀到的名稱找，所以找得到就代表名稱是對的
@@ -1016,12 +1188,15 @@ public sealed class PluginsViewTests : IDisposable
         if (before is not null) await before(services);
 
         var files = new FakeFilePicker();
-        var window = new MainWindow(services, _time, pluginFiles: files);
+        var settingsFiles = new FakeFilePicker();
+        var window = new MainWindow(services, _time, settingsFiles, files);
         window.Show();
-        return new Desk(services, window, files);
+        return new Desk(services, window, files, settingsFiles);
     }
 
-    private sealed record Desk(AppServices Services, MainWindow Window, FakeFilePicker Files) : IAsyncDisposable
+    /// <param name="Files">「從檔案安裝…」選的插件檔。</param>
+    /// <param name="SettingsFiles">「設定」畫面匯入、匯出的設定檔。</param>
+    private sealed record Desk(AppServices Services, MainWindow Window, FakeFilePicker Files, FakeFilePicker SettingsFiles) : IAsyncDisposable
     {
         public async ValueTask DisposeAsync()
         {

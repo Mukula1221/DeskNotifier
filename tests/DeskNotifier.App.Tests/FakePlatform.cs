@@ -52,7 +52,15 @@ internal sealed class FakeFilePicker : IFilePicker
 
     public Task<string?> ReadTextAsync() => ReadFailure is { } failure ? Task.FromException<string?>(failure) : Task.FromResult(ToRead);
 
-    public Task<byte[]?> ReadBytesAsync() => ReadFailure is { } failure ? Task.FromException<byte[]?>(failure) : Task.FromResult(ToReadBytes);
+    /// <summary>不是 null 的話，讀二進位檔要等這個 task 完成，像使用者還開著選擇檔案的視窗。</summary>
+    public Task? ReadGate { get; set; }
+
+    public async Task<byte[]?> ReadBytesAsync()
+    {
+        if (ReadGate is { } gate) await gate;
+        if (ReadFailure is { } failure) throw failure;
+        return ToReadBytes;
+    }
 
     public Task<bool> WriteTextAsync(string suggestedName, string text)
     {

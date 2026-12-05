@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using Avalonia.Media;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -79,13 +80,12 @@ public sealed class PluginItemViewModel : ObservableObject
 /// 插件的狀態變了就跟著變。只能在畫面執行緒上使用。
 /// </summary>
 /// <remarks>
-/// 匯入設定會換掉連線的設定，不能和這一頁的存檔同時做。匯入前先等 <see cref="IsBusy"/> 變成 false，
-/// 再把 <see cref="IsBlocked"/> 設成 true，匯入完設回 false，表單會換成新的設定。
+/// 匯入設定會換掉連線的設定，不能和這一頁的存檔、安裝同時做。匯入前先用 <see cref="WaitUntilIdleAsync"/> 等 <see cref="IsBusy"/> 變成 false，
+/// 再把 <see cref="IsBlocked"/> 設成 true，匯入完設回 false，表單會換成新的設定。「從檔案安裝…」也照這個做法。
 /// </remarks>
 public sealed class PluginsViewModel : ObservableObject, IDisposable
 {
     private const string LogSource = "畫面";
-    private const string NotAPlugin = "這不是 Desk Notifier 的插件檔";
 
     private readonly AppServices _services;
     private readonly PluginManager _plugins;
@@ -170,7 +170,7 @@ public sealed class PluginsViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
-    /// 存檔、啟用或停用正在進行，結束時變回 false 並觸發 <c>PropertyChanged</c>。匯入設定要等這個變成 false 才能開始。
+    /// 存檔、啟用、停用或從檔案安裝正在進行，結束時變回 false 並觸發 <c>PropertyChanged</c>。匯入設定要等這個變成 false 才能開始。
     /// </summary>
     public bool IsBusy => _working > 0;
 
@@ -252,7 +252,8 @@ public sealed class PluginsViewModel : ObservableObject, IDisposable
 
     /// <summary>
     /// 「從檔案安裝…」：請使用者選插件檔，檢查過再用 <paramref name="confirm"/> 問，按了「安裝」才排進去，重新啟動後裝好。
-    /// 不能裝的原因放在 <see cref="InstallProblem"/>。讀檔、檢查和排隊的時候整頁擋住。
+    /// 不能裝的原因放在 <see cref="InstallProblem"/>。和匯入設定一樣，先等存檔做完，讀檔、檢查和排隊的時候再整頁擋住，
+    /// 這段時間也算在 <see cref="IsBusy"/> 裡，匯入設定會等它裝好。
     /// </summary>
     /// <param name="confirm">顯示確認視窗，使用者按「安裝」時回傳 true。</param>
     public async Task InstallAsync(Func<InstallViewModel, Task<bool>> confirm)
@@ -262,14 +263,28 @@ public sealed class PluginsViewModel : ObservableObject, IDisposable
 
         _isInstalling = true;
         InstallProblem = null;
-        IsBlocked = true;
         try
         {
-            InstallProblem = await InstallFileAsync(confirm);
+            // 存檔做完前就擋住的話，解開時表單會換成存好的設定，存檔的結果訊息就不見了
+            await WaitUntilIdleAsync();
+
+            // 匯入不算在 IsBusy 裡，等的時候匯入可能已經擋住整頁，這次就不做
+            if (_isBlocked) return;
+
+            WorkStarted();
+            IsBlocked = true;
+            try
+            {
+                InstallProblem = await InstallFileAsync(confirm);
+            }
+            finally
+            {
+                IsBlocked = false;
+                WorkEnded();
+            }
         }
         finally
         {
-            IsBlocked = false;
             _isInstalling = false;
         }
     }
@@ -308,7 +323,7 @@ public sealed class PluginsViewModel : ObservableObject, IDisposable
         if (Items.FirstOrDefault(i => i.Entry?.ConnectionId == connectionId) is { } item) Select(item);
     }
 
-    /// <summary>存檔、啟用或停用開始了，結束時要呼叫 <see cref="WorkEnded"/>。</summary>
+    /// <summary>存檔、啟用、停用或從檔案安裝開始了，結束時要呼叫 <see cref="WorkEnded"/>。</summary>
     internal void WorkStarted()
     {
         if (_working++ == 0) OnPropertyChanged(nameof(IsBusy));
@@ -317,6 +332,31 @@ public sealed class PluginsViewModel : ObservableObject, IDisposable
     internal void WorkEnded()
     {
         if (--_working == 0) OnPropertyChanged(nameof(IsBusy));
+    }
+
+    /// <summary>等到 <see cref="IsBusy"/> 是 false。回來之後到下一個 await 之前，不會有新的存檔開始，可以接著設定 <see cref="IsBlocked"/>。</summary>
+    internal async Task WaitUntilIdleAsync()
+    {
+        // await 之後的程式不在 PropertyChanged 裡面接著跑，存檔的程式才能先做完。
+        // 晚一點跑的話中間可能又開始新的存檔，所以迴圈再檢查一次。最後一次檢查到擋住之間沒有 await，不會再有新的存檔開始
+        while (IsBusy)
+        {
+            var idle = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            void OnChanged(object? sender, PropertyChangedEventArgs e)
+            {
+                if (e.PropertyName == nameof(IsBusy) && !IsBusy) idle.TrySetResult();
+            }
+
+            PropertyChanged += OnChanged;
+            try
+            {
+                if (IsBusy) await idle.Task;
+            }
+            finally
+            {
+                PropertyChanged -= OnChanged;
+            }
+        }
     }
 
     private void Show(PluginItemViewModel? item)
@@ -344,15 +384,15 @@ public sealed class PluginsViewModel : ObservableObject, IDisposable
         {
             bytes = await _files.ReadBytesAsync();
         }
-        catch (InvalidDataException ex)
+        catch (InvalidDataException)
         {
-            // 訊息是給使用者看的，例如檔案太大
-            return ex.Message;
+            // 選擇器只在檔案超過 100 MB 時丟這個。和插件檔解開太大用同一句話，使用者才看得出是同一件事
+            return PluginPackage.TooLarge;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             _log.Write(LogSource, ex);
-            return "讀不到檔案，請確認檔案還在，再試一次";
+            return SettingsMessages.FileNotRead;
         }
 
         if (bytes is null) return null;
@@ -384,7 +424,7 @@ public sealed class PluginsViewModel : ObservableObject, IDisposable
         {
             // 壓縮的資料壞了，檢查時只讀目錄看不出來
             _log.Write(LogSource, ex);
-            return NotAPlugin;
+            return PluginPackage.NotAPlugin;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

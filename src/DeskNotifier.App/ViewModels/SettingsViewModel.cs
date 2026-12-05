@@ -1,4 +1,3 @@
-using System.ComponentModel;
 using System.Security;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -256,7 +255,7 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             _services.Log.Write(LogSource, ex);
-            ShowTransfer("讀不到檔案，請確認檔案還在，再試一次", isProblem: true);
+            ShowTransfer(SettingsMessages.FileNotRead, isProblem: true);
             return;
         }
 
@@ -276,8 +275,8 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
 
     private async Task PreviewAndApplyAsync(string json, Func<ImportViewModel, Task<bool>> confirm)
     {
-        // 先等「插件」畫面存好再擋住，使用者確認的預覽和實際套用的才會是同一份設定
-        await WaitUntilPluginsAreIdleAsync();
+        // 先等「插件」畫面存好、裝好再擋住，使用者確認的預覽和實際套用的才會是同一份設定
+        await _plugins.WaitUntilIdleAsync();
         var before = _services.Settings.Current;
         _plugins.IsBlocked = true;
         try
@@ -327,30 +326,6 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         // 只有檔案真的改了這個選項才動系統的設定。Set(true) 會解除使用者在工作管理員的停用
         var wanted = _services.Settings.Current.StartWithSystem;
         if (wanted != before.StartWithSystem) SetStartup(wanted);
-    }
-
-    private async Task WaitUntilPluginsAreIdleAsync()
-    {
-        // await 之後的程式不在 PropertyChanged 裡面接著跑，存檔的程式才能先做完。
-        // 晚一點跑的話中間可能又開始新的存檔，所以迴圈再檢查一次。最後一次檢查到擋住之間沒有 await，不會再有新的存檔開始
-        while (_plugins.IsBusy)
-        {
-            var idle = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            void OnChanged(object? sender, PropertyChangedEventArgs e)
-            {
-                if (e.PropertyName == nameof(PluginsViewModel.IsBusy) && !_plugins.IsBusy) idle.TrySetResult();
-            }
-
-            _plugins.PropertyChanged += OnChanged;
-            try
-            {
-                if (_plugins.IsBusy) await idle.Task;
-            }
-            finally
-            {
-                _plugins.PropertyChanged -= OnChanged;
-            }
-        }
     }
 
     private void SetStartup(bool isEnabled)
