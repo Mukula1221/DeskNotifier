@@ -382,7 +382,7 @@ public sealed class AppServicesTests : IAsyncDisposable
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "開機啟動只有 Windows 版");
         var folders = AppFolders.FromArguments(["--data-folder", Path.Combine(_root.FullName, Guid.NewGuid().ToString("N"))]);
-        const string executable = @"C:\DeskNotifierTest\DeskNotifier.App.exe";
+        const string executable = @"C:\DeskNotifierTest\DeskNotifier.exe";
 
         var platform = PlatformServices.ForWindows(folders, _toasts, executable, out var wakeProblem);
         try

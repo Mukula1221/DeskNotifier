@@ -1,6 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
+    <!-- 使用者在工作管理員和開機啟動看到的名稱 -->
+    <AssemblyName>DeskNotifier</AssemblyName>
     <Description>Desk Notifier 的主程式：啟動、常駐圖示和畫面。</Description>
   </PropertyGroup>
   <ItemGroup>

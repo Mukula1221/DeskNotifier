@@ -11,10 +11,9 @@
 ```bash
 dotnet publish src/DeskNotifier.App -c Release -r win-x64 --self-contained -o artifacts/app-win
 dotnet publish samples/DemoPlugin -c Release -o artifacts/app-win/plugins/DemoPlugin
-./artifacts/app-win/DeskNotifier.App.exe --data-folder artifacts/demo-data --plugin-folder artifacts/app-win/plugins
+./artifacts/app-win/DeskNotifier.exe --data-folder artifacts/demo-data --plugin-folder artifacts/app-win/plugins
 ```
 
-- 執行檔的名稱是 `DeskNotifier.App.exe`，不是計畫寫的 `DeskNotifier.exe`。
 - 打包結果有 242 個檔案，共 205 MB。電腦不用另外裝 .NET 就能執行。
 - `--data-folder` 讓這一份用自己的設定和密碼，不會動到平常用的那一份。
 - 每次重開都用第三行的指令。PowerShell 和 Git Bash 都可以。
@@ -51,7 +50,7 @@ dotnet publish samples/DemoPlugin -c Release -o artifacts/app-win/plugins/DemoPl
 
 3. **一次來很多則**
    - 做：「模擬狀況」改成「一次來 5 則」，按「儲存」。
-   - 預期：只跳一則合併的通知，「通知」畫面的清單有 5 則。
+   - 預期：前 3 則會先跳出來。第 4 則來的時候，前面的收回去，換成一則合併的通知。最後只剩那一則合併的通知，「通知」畫面的清單有 5 則。
    - 結果：
 
 4. **補漏**
@@ -100,7 +99,7 @@ dotnet publish samples/DemoPlugin -c Release -o artifacts/app-win/plugins/DemoPl
     - 結果：
 
 13. **程式被強制結束後點通知**
-    - 做：跳出通知後，打開工作管理員，在「詳細資料」找到 `DeskNotifier.App.exe` 並結束工作。再到 Windows 的通知中心點那則通知。
+    - 做：跳出通知後，打開工作管理員，在「詳細資料」找到 `DeskNotifier.exe` 並結束工作。再到 Windows 的通知中心點那則通知。
     - 預期：程式重新啟動，並打開那則的網頁或「通知」畫面。
     - 結果：
 
