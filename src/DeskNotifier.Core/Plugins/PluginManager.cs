@@ -108,7 +108,7 @@ public sealed class PluginManager : IAsyncDisposable
     /// <remarks>會執行插件的建構式，插件會建立畫面物件的話要在畫面執行緒呼叫。</remarks>
     /// <param name="candidates">要載入的插件，<see cref="PluginInstaller.Prepare"/> 的結果。識別碼重複的留前面的。</param>
     /// <param name="notInstalled">
-    /// 也要放進 <see cref="Broken"/> 的插件，例如 <see cref="PluginInstaller.ApplyPending"/> 換不上去的新版。名稱和原因要整理過。
+    /// 也要放進 <see cref="Broken"/> 的插件，例如 <see cref="PluginInstaller.PrepareProblems"/>。名稱和原因要整理過。
     /// </param>
     /// <returns>每個插件一筆，順序和 <paramref name="candidates"/> 一樣，交給 <see cref="PluginInstaller.Commit"/>。</returns>
     /// <exception cref="ArgumentNullException"><paramref name="candidates"/> 是 null。</exception>

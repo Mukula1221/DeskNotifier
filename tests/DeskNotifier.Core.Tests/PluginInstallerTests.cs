@@ -1,4 +1,6 @@
+using System.ComponentModel;
 using System.IO.Compression;
+using System.Runtime.InteropServices;
 using System.Text;
 using DeskKit.Core.Secrets;
 using DeskKit.Core.Storage;
@@ -7,15 +9,12 @@ using DeskNotifier.Core.Plugins;
 using DeskNotifier.Core.Plugins.Packages;
 using DeskNotifier.PluginSdk;
 using Microsoft.Extensions.Time.Testing;
+using Microsoft.Win32.SafeHandles;
 
 namespace DeskNotifier.Core.Tests;
 
 public sealed class PluginInstallerTests : IAsyncDisposable
 {
-    private const string NotApplied = "新版裝不上去，下次啟動會再試，詳細內容在 log";
-    private const string Damaged = "新版的檔案壞了，裝不上去，詳細內容在 log";
-    private const string NewerFormat = "這個插件檔來自比較新的版本，請先更新程式";
-
     // 只有測試失敗時才會等這麼久
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
 
@@ -35,8 +34,6 @@ public sealed class PluginInstallerTests : IAsyncDisposable
     private string DataFolder => Path.Combine(_root.FullName, "data");
 
     private string PluginsFolder => Path.Combine(_root.FullName, "plugins");
-
-    private string InstallsFolder => Path.Combine(DataFolder, "plugin-installs");
 
     private string LogFolder => Path.Combine(_root.FullName, "logs");
 
@@ -62,7 +59,7 @@ public sealed class PluginInstallerTests : IAsyncDisposable
     }
 
     [Fact]
-    public void Stage_ThenApply_PutsThePluginIntoThePluginsFolder()
+    public void Stage_PutsTheFilesInANewFolderUnderPlugins_AndQueuesThem()
     {
         var installer = Create();
         var changes = 0;
@@ -70,177 +67,118 @@ public sealed class PluginInstallerTests : IAsyncDisposable
 
         installer.Stage(Package("0.1.0"));
 
-        Assert.Equal([new PendingInstall("DemoPlugin", "示範插件", new Version(0, 1, 0))], installer.Pending);
-        Assert.False(Directory.Exists(Installed));
+        var folder = Assert.Single(Directory.GetDirectories(PluginsFolder));
+        var name = Path.GetFileName(folder);
+        Assert.Matches("^[0-9a-f]{32}$", name);
+        Assert.True(File.Exists(Path.Combine(folder, "DemoPlugin.dll")));
+        Assert.True(File.Exists(Path.Combine(folder, PluginManifest.FileName)));
+        Assert.Equal([new PendingInstall("demo", "示範插件", new Version(0, 1, 0))], installer.Pending);
+        Assert.Equal(new InstalledPlugin("demo") { Pending = Copy(folder, "0.1.0") }, Assert.Single(PluginList().Current.Plugins));
         Assert.Equal(1, changes);
-
-        Assert.Empty(installer.ApplyPending());
-
-        Assert.True(File.Exists(Path.Combine(Installed, "DemoPlugin.dll")));
-        Assert.True(File.Exists(Path.Combine(Installed, PluginManifest.FileName)));
-        Assert.Empty(Directory.GetFileSystemEntries(InstallsFolder));
-        Assert.Empty(installer.Pending);
-        Assert.Equal(2, changes);
     }
 
     [Fact]
-    public void Pending_IsKept_AfterRestart()
-    {
-        Create().Stage(Package("0.2.0"));
-
-        Assert.Equal([new PendingInstall("DemoPlugin", "示範插件", new Version(0, 2, 0))], Create().Pending);
-    }
-
-    [Fact]
-    public void StagingTheSameFolderAgain_ReplacesTheQueuedOne()
+    public void Stage_SameIdAgain_ReplacesTheQueuedCopy_AndDeletesIt()
     {
         var installer = Create();
-        installer.Stage(Package("0.1.0", extra: [("only-in-0.1.txt", "x")]));
-
         installer.Stage(Package("0.2.0"));
+        var first = Assert.Single(Directory.GetDirectories(PluginsFolder));
 
-        var expected = new PendingInstall("DemoPlugin", "示範插件", new Version(0, 2, 0));
-        Assert.Equal([expected], installer.Pending);
-        Assert.Equal([expected], Create().Pending);
-        Assert.Equal([Path.Combine(InstallsFolder, "DemoPlugin")], Directory.GetFileSystemEntries(InstallsFolder));
-        Assert.False(File.Exists(Path.Combine(InstallsFolder, "DemoPlugin", "only-in-0.1.txt")));
+        installer.Stage(Package("0.3.0"));
+
+        Assert.Equal([new PendingInstall("demo", "示範插件", new Version(0, 3, 0))], installer.Pending);
+        var second = Assert.Single(Directory.GetDirectories(PluginsFolder));
+        Assert.NotEqual(first, second);
+        Assert.Equal("0.3.0", File.ReadAllText(Path.Combine(second, "version.txt")));
+        Assert.Equal(new InstalledPlugin("demo") { Pending = Copy(second, "0.3.0") }, Assert.Single(PluginList().Current.Plugins));
     }
 
+    // 手動放的資料夾裝的插件，plugins.json 已經有一筆。新版排進同一筆，手動放的資料夾還是現在用的那一份
     [Fact]
-    public void Apply_ReplacesTheOldVersion_AndKeepsNoOldFiles()
-    {
-        InstallOldVersion();
-
-        var installer = Create();
-        installer.Stage(Package("0.2.0"));
-        Assert.Empty(installer.ApplyPending());
-
-        Assert.Equal("0.2.0", VersionOnDisk());
-        Assert.False(File.Exists(Path.Combine(Installed, "old.txt")));
-        Assert.Equal([Installed], Directory.GetFileSystemEntries(PluginsFolder));
-        Assert.Empty(Directory.GetFileSystemEntries(InstallsFolder));
-    }
-
-    [Fact]
-    public void Apply_WhenTheOldFolderIsLocked_KeepsTheOldVersion()
+    public void Stage_ManuallyPlacedPlugin_QueuesIntoItsOwnRecord()
     {
         InstallOldVersion();
         var installer = Create();
-        installer.Stage(Package("0.2.0"));
-        var expected = new PendingInstall("DemoPlugin", "示範插件", new Version(0, 2, 0));
+        var info = new PluginInfo("demo", "示範插件", "測試用", new Version(0, 1, 0), Host, "M4 4h16v12H7l-3 4z", "#7E57C2");
+        installer.Commit([new CandidateResult(Assert.Single(installer.Prepare()), true, null, info)]);
 
-        // 像防毒軟體開著舊版的檔案
-        using (new FileStream(Path.Combine(Installed, "old.txt"), FileMode.Open, FileAccess.Read, FileShare.None))
-        {
-            Assert.Equal([new BrokenPlugin("DemoPlugin", NotApplied)], installer.ApplyPending());
-
-            Assert.Equal("0.1.0", VersionOnDisk());
-            Assert.True(File.Exists(Path.Combine(Installed, "DemoPlugin.dll")));
-            Assert.Equal([expected], installer.Pending);
-            Assert.Equal([expected], Create().Pending);
-            Assert.Equal([Installed], Directory.GetFileSystemEntries(PluginsFolder));
-            Assert.Contains("DemoPlugin", LogText);
-        }
-
-        // 下次啟動再試一次就換得上去
-        Assert.Empty(Create().ApplyPending());
-        Assert.Equal("0.2.0", VersionOnDisk());
-    }
-
-    [Fact]
-    public void Apply_WhenTheNewVersionCannotMoveIn_PutsTheOldVersionBack()
-    {
-        InstallOldVersion();
-        var installer = Create();
         installer.Stage(Package("0.2.0"));
 
-        // 像防毒軟體開著剛寫好的新版檔案
-        using (LockQueuedFile())
-        {
-            Assert.Equal([new BrokenPlugin("DemoPlugin", NotApplied)], installer.ApplyPending());
-
-            Assert.Equal("0.1.0", VersionOnDisk());
-            Assert.True(File.Exists(Path.Combine(Installed, "old.txt")));
-            Assert.Equal([Installed], Directory.GetFileSystemEntries(PluginsFolder));
-            Assert.Equal([Path.Combine(InstallsFolder, "DemoPlugin")], Directory.GetFileSystemEntries(InstallsFolder));
-        }
-
-        Assert.Empty(Create().ApplyPending());
-        Assert.Equal("0.2.0", VersionOnDisk());
-    }
-
-    [Fact]
-    public void Apply_RestoresTheOldVersion_LeftAsideBeforeACrash()
-    {
-        InstallOldVersion();
-        Create().Stage(Package("0.2.0"));
-
-        // 舊版改名放到旁邊之後、新版搬進去之前，程式當掉了
-        Directory.Move(Installed, Path.Combine(InstallsFolder, $".old-DemoPlugin-{Guid.NewGuid():N}"));
-
-        // 這次新版還是搬不進去，舊版一定要回到原位
-        using (LockQueuedFile())
-        {
-            Assert.Equal([new BrokenPlugin("DemoPlugin", NotApplied)], Create().ApplyPending());
-
-            Assert.Equal("0.1.0", VersionOnDisk());
-            Assert.True(File.Exists(Path.Combine(Installed, "old.txt")));
-            Assert.Equal([Path.Combine(InstallsFolder, "DemoPlugin")], Directory.GetFileSystemEntries(InstallsFolder));
-        }
-
-        Assert.Empty(Create().ApplyPending());
-        Assert.Equal("0.2.0", VersionOnDisk());
-    }
-
-    [Fact]
-    public void Apply_DeletesTheOldVersionLeftAside_WhenTheInstallIsComplete()
-    {
-        InstallOldVersion();
-        var aside = Directory.CreateDirectory(Path.Combine(InstallsFolder, $".old-DemoPlugin-{Guid.NewGuid():N}"));
-        File.WriteAllText(Path.Combine(aside.FullName, "DemoPlugin.dll"), "更舊的版本");
-        File.WriteAllText(Path.Combine(aside.FullName, "version.txt"), "0.0.1");
-
-        Assert.Empty(Create().ApplyPending());
-
-        Assert.Equal("0.1.0", VersionOnDisk());
-        Assert.Empty(Directory.GetFileSystemEntries(InstallsFolder));
-    }
-
-    [Fact]
-    public void UnreadableQueuedInstall_IsReported_AndNotApplied()
-    {
-        QueueFolder("NoManifest", null);
-        QueueFolder("Mismatch", new PluginManifest("Other", "other", "別的插件", new(0, 1, 0), Host).ToJson());
-        QueueFolder("Newer", """{ "format": 2 }""");
-        QueueFolder("Locked", new PluginManifest("Locked", "locked", "鎖住的插件", new(0, 1, 0), Host).ToJson());
-
-        IReadOnlyList<BrokenPlugin> broken;
-        using (new FileStream(Path.Combine(InstallsFolder, "Locked", PluginManifest.FileName), FileMode.Open, FileAccess.Read, FileShare.None))
-        {
-            var installer = Create();
-            Assert.Empty(installer.Pending);
-            broken = installer.ApplyPending();
-        }
-
+        var queued = Assert.Single(Directory.GetDirectories(PluginsFolder), f => f != Installed);
         Assert.Equal(
-            [new BrokenPlugin("Locked", NotApplied), new BrokenPlugin("Mismatch", Damaged), new BrokenPlugin("Newer", NewerFormat), new BrokenPlugin("NoManifest", Damaged)],
-            broken);
-        Assert.False(Directory.Exists(PluginsFolder));
-        Assert.Equal(4, Directory.GetDirectories(InstallsFolder).Length);
-        Assert.Contains("Mismatch", LogText);
-        Assert.Contains("NoManifest", LogText);
+            new InstalledPlugin("demo") { Current = new PluginCopy("DemoPlugin", "DemoPlugin", "示範插件", new Version(0, 1, 0)), Pending = Copy(queued, "0.2.0") },
+            Assert.Single(PluginList().Current.Plugins));
     }
 
     [Fact]
-    public void Check_SameIdAsAQueuedInstallInAnotherFolder_IsRejected()
+    public void Stage_LeavesNothing_WhenWritingFails()
+    {
+        // plugins 是檔案的話，裡面建不了資料夾
+        File.WriteAllText(PluginsFolder, "不是資料夾");
+        Directory.CreateDirectory(DataFolder);
+        PluginList().Update(_ => new InstalledPlugins([new InstalledPlugin("mail") { Current = new PluginCopy(NewFolderName(), "Mail", "信件", new Version(1, 0)) }]));
+        var before = File.ReadAllText(PluginListPath);
+        var installer = Create();
+
+        var error = Assert.Throws<PluginInstallException>(() => installer.Stage(Package("0.1.0")));
+
+        Assert.Equal("插件存不進去，詳細內容在 log", error.Message);
+        Assert.IsAssignableFrom<IOException>(error.InnerException);
+        Assert.Equal("不是資料夾", File.ReadAllText(PluginsFolder));
+        Assert.Equal([DataFolder, LogFolder], Directory.GetDirectories(_root.FullName).Order(StringComparer.Ordinal));
+        Assert.Empty(Directory.GetDirectories(DataFolder));
+        Assert.Equal(before, File.ReadAllText(PluginListPath));
+        Assert.Empty(installer.Pending);
+        Assert.Contains(nameof(IOException), LogText);
+    }
+
+    // 解好了，plugins.json 卻存不進去：解好的資料夾也要拿掉，不然下次啟動前都是沒記錄的資料夾
+    [Fact]
+    public void Stage_LeavesNothing_WhenThePluginListCannotBeSaved()
+    {
+        Directory.CreateDirectory(DataFolder);
+        PluginList().Update(_ => new InstalledPlugins([]));
+        var before = File.ReadAllText(PluginListPath);
+        var installer = Create();
+
+        PluginInstallException error;
+        using (new FileStream(PluginListPath, FileMode.Open, FileAccess.Read, FileShare.None))
+            error = Assert.Throws<PluginInstallException>(() => installer.Stage(Package("0.1.0")));
+
+        // Windows 換掉開著的檔案時回的是拒絕存取，不是檔案使用中
+        Assert.IsType<UnauthorizedAccessException>(error.InnerException);
+        Assert.StartsWith("插件存不進去", error.Message);
+        Assert.Empty(Directory.GetDirectories(PluginsFolder));
+        Assert.Equal(before, File.ReadAllText(PluginListPath));
+        Assert.Empty(installer.Pending);
+    }
+
+    // 解好的資料夾被別的程式開著，例如檔案總管或防毒軟體，改不了名
+    [Fact]
+    public void Stage_LockedFile_SaysWhyInChinese()
+    {
+        var installer = new PluginInstaller(DataFolder, PluginsFolder, _log, (source, target) =>
+        {
+            using var held = Path.GetFileName(source).StartsWith(PluginInstaller.StagePrefix, StringComparison.Ordinal) ? OpenFolder(source) : null;
+            FolderMove.Move(source, target);
+        });
+
+        var error = Assert.Throws<PluginInstallException>(() => installer.Stage(Package("0.1.0")));
+
+        Assert.Equal("插件存不進去：檔案被其他程式使用中，可能是防毒軟體", error.Message);
+        Assert.Equal(unchecked((int)0x80070020), error.InnerException!.HResult);
+        Assert.Empty(Directory.GetFileSystemEntries(PluginsFolder));
+        Assert.Empty(installer.Pending);
+    }
+
+    [Fact]
+    public void Pending_IsReadBackByANewInstaller()
     {
         var installer = Create();
-        installer.Stage(Package("0.1.0", "示範插件二", folder: "DemoCopy"));
+        installer.Stage(Package("0.2.0"));
 
-        var error = Assert.Throws<PluginPackageException>(() => installer.Check(Package("0.1.0"), [], []));
-
-        Assert.Equal("已經裝了識別碼相同的插件「示範插件二」，沒有安裝", error.Message);
-        Assert.Equal(InstallKind.New, Create().Check(Package("0.1.0", folder: "DemoCopy"), [], []).Kind);
+        Assert.Equal([new PendingInstall("demo", "示範插件", new Version(0, 2, 0))], installer.Pending);
+        Assert.Equal(installer.Pending, Create().Pending);
     }
 
     [Fact]
@@ -280,211 +218,50 @@ public sealed class PluginInstallerTests : IAsyncDisposable
         Assert.Equal(new InstallCheck(InstallKind.New, null), check);
     }
 
+    // 資料夾名稱和主檔名稱都和插件檔不同，識別碼一樣就是同一個插件
     [Fact]
-    public void Check_SameFolder_IsReplace_WithTheCurrentVersion()
+    public void Check_SameIdAsInstalled_IsAReplace_WithItsVersion()
     {
-        var manager = Load(PluginFolder.WithDemoPlugin);
+        var folder = new PluginFolder();
+        folder.AddDemoPlugin("DemoCopy");
+        var manager = Load(folder.Path);
         var current = Assert.Single(manager.Plugins).Info.Version;
 
-        var check = Create().Check(Package("0.2.0"), manager.Plugins, manager.Broken);
+        var check = Create().Check(Package("0.2.0", "示範插件二"), manager.Plugins, manager.Broken);
 
         Assert.Equal(new InstallCheck(InstallKind.Replace, current), check);
     }
 
     [Fact]
-    public void Check_SameFolderAsABrokenPlugin_IsReplace()
-    {
-        var check = Create().Check(Package("0.2.0"), [], [new BrokenPlugin("DemoPlugin", "讀不了主檔")]);
-
-        Assert.Equal(new InstallCheck(InstallKind.Replace, null), check);
-    }
-
-    [Fact]
-    public void Check_SameIdInAnotherFolder_IsRejected()
+    public void Check_SameNameDifferentId_IsNew()
     {
         var folder = new PluginFolder();
-        folder.AddDemoPlugin("DemoCopy");
+        folder.Add("DemoPlugin", () => new FakePlugin { Info = new FakePlugin().Info with { Id = "other", Name = "示範插件", MinimumHostVersion = Host } });
         var manager = Load(folder.Path);
+        Assert.Equal("示範插件", Assert.Single(manager.Plugins).Info.Name);
+        BrokenPlugin[] broken = [new("示範插件", "讀不了主檔"), new("DemoPlugin", "讀不了主檔")];
 
-        var error = Assert.Throws<PluginPackageException>(() => Create().Check(Package("0.1.0", "示範插件二"), manager.Plugins, manager.Broken));
+        var check = Create().Check(Package("0.1.0"), manager.Plugins, broken);
 
-        Assert.Equal("已經裝了識別碼相同的插件「示範插件」，沒有安裝", error.Message);
+        Assert.Equal(new InstallCheck(InstallKind.New, null), check);
     }
 
+    // 沒有載入的插件不在 installed 裡，要看 plugins.json。現在用的那一份不知道版本，或還沒有現在用的那一份時是 null
     [Fact]
-    public void Stage_ThatFails_LeavesNothingBehind()
+    public void Check_SameIdAsAQueuedOrRecordedPlugin_IsAReplace()
     {
-        Directory.CreateDirectory(DataFolder);
-        File.WriteAllText(InstallsFolder, "不是資料夾");
         var installer = Create();
-
-        Assert.ThrowsAny<IOException>(() => installer.Stage(Package("0.1.0")));
-
-        Assert.Equal("不是資料夾", File.ReadAllText(InstallsFolder));
-        Assert.Equal([InstallsFolder], Directory.GetFileSystemEntries(DataFolder));
-        Assert.False(Directory.Exists(PluginsFolder));
-        Assert.Empty(installer.Pending);
-    }
-
-    [Fact]
-    public void Apply_RemovesTemporaryFoldersLeftByACrash()
-    {
-        var unfinished = Directory.CreateDirectory(Path.Combine(InstallsFolder, ".DemoPlugin-0123456789abcdef"));
-        File.WriteAllText(Path.Combine(unfinished.FullName, "DemoPlugin.dll"), "解到一半");
-        Directory.CreateDirectory(Path.Combine(InstallsFolder, ".old-DemoPlugin-0123456789abcdef"));
-        var installer = Create();
-
-        Assert.Empty(installer.Pending);
-        Assert.Empty(installer.ApplyPending());
-
-        Assert.Empty(Directory.GetFileSystemEntries(InstallsFolder));
-        Assert.False(Directory.Exists(PluginsFolder));
-    }
-
-    [Fact]
-    public void Apply_WhenThePluginsFolderIsOnAnotherDrive_CopiesTheNewVersion()
-    {
-        var installer = new PluginInstaller(DataFolder, PluginsFolder, _log, sameVolume: (_, _) => false);
-        installer.Stage(Package("0.1.0"));
-        Assert.Empty(installer.ApplyPending());
-        File.WriteAllText(Path.Combine(Installed, "old.txt"), "舊版才有的檔案");
-
         installer.Stage(Package("0.2.0"));
-        Assert.Empty(installer.ApplyPending());
 
-        Assert.Equal("0.2.0", VersionOnDisk());
-        Assert.False(File.Exists(Path.Combine(Installed, "old.txt")));
-        Assert.Equal([Installed], Directory.GetFileSystemEntries(PluginsFolder));
-        Assert.Empty(Directory.GetFileSystemEntries(InstallsFolder));
-        Assert.Empty(installer.Pending);
+        Assert.Equal(new InstallCheck(InstallKind.Replace, null), installer.Check(Package("0.3.0"), [], []));
+
+        PluginList().Update(_ => new InstalledPlugins(
+            [new InstalledPlugin("demo") { Current = new PluginCopy(NewFolderName(), "DemoPlugin", "示範插件", new Version(0, 1, 0)) }]));
+
+        Assert.Equal(new InstallCheck(InstallKind.Replace, new Version(0, 1, 0)), Create().Check(Package("0.3.0"), [], []));
     }
 
-    [Fact]
-    public void Apply_LeftoverStagingFolder_OfAFolderStartingWithOld_IsNotRestoredAsAnotherPlugin()
-    {
-        var installer = Create();
-        installer.Stage(Package("0.1.0", folder: "old-foo", extra: [("foo.dll", "插件 foo 的主檔")]));
-
-        // 解壓好、還沒改成排隊的名稱就當掉了
-        Directory.Move(Path.Combine(InstallsFolder, "old-foo"), Path.Combine(InstallsFolder, PluginInstaller.TemporaryName(PluginInstaller.StagePrefix, "old-foo")));
-
-        Assert.Empty(Create().ApplyPending());
-
-        Assert.False(Directory.Exists(Path.Combine(PluginsFolder, "foo")));
-        Assert.Empty(Directory.GetFileSystemEntries(InstallsFolder));
-        Assert.DoesNotContain("放回去", LogText);
-    }
-
-    [Fact]
-    public void Apply_PutsBackTheQueuedInstall_LeftAsideByAFailedStage()
-    {
-        Create().Stage(Package("0.1.0"));
-
-        // 再排 0.2.0 時，0.1.0 改名到旁邊之後，新的搬不進來，舊的也改不回去
-        Directory.Move(Path.Combine(InstallsFolder, "DemoPlugin"), Path.Combine(InstallsFolder, $".replaced-DemoPlugin-{Guid.NewGuid():N}"));
-
-        var installer = Create();
-        Assert.Equal([new PendingInstall("DemoPlugin", "示範插件", new Version(0, 1, 0))], installer.Pending);
-        Assert.Empty(installer.ApplyPending());
-
-        Assert.Equal("0.1.0", VersionOnDisk());
-        Assert.Empty(Directory.GetFileSystemEntries(InstallsFolder));
-        Assert.Contains("「DemoPlugin」原本排隊的那一份放回去了", LogText);
-    }
-
-    [Fact]
-    public void Apply_KeepsTheReplacedQueuedInstall_WhenItCannotBePutBack()
-    {
-        Create().Stage(Package("0.1.0"));
-        var aside = Path.Combine(InstallsFolder, $".replaced-DemoPlugin-{Guid.NewGuid():N}");
-        Directory.Move(Path.Combine(InstallsFolder, "DemoPlugin"), aside);
-
-        var installer = new PluginInstaller(DataFolder, PluginsFolder, _log, FolderMove.SameVolume, (source, target) =>
-        {
-            if (source == aside) throw new IOException("像防毒軟體鎖著");
-            FolderMove.Move(source, target);
-        });
-        Assert.Empty(installer.Pending);
-        Assert.Empty(installer.ApplyPending());
-
-        // 這是 0.1.0 唯一的一份，下次啟動再放回去
-        Assert.True(File.Exists(Path.Combine(aside, "DemoPlugin.dll")));
-        Assert.Equal([new PendingInstall("DemoPlugin", "示範插件", new Version(0, 1, 0))], Create().Pending);
-    }
-
-    [Fact]
-    public void Apply_DeletesTheReplacedQueuedInstall_WhenAnotherOneIsQueued()
-    {
-        var staging = Create();
-        staging.Stage(Package("0.1.0"));
-        Directory.Move(Path.Combine(InstallsFolder, "DemoPlugin"), Path.Combine(InstallsFolder, $".replaced-DemoPlugin-{Guid.NewGuid():N}"));
-        staging.Stage(Package("0.2.0"));
-
-        var installer = Create();
-        Assert.Equal([new PendingInstall("DemoPlugin", "示範插件", new Version(0, 2, 0))], installer.Pending);
-        Assert.Empty(installer.ApplyPending());
-
-        Assert.Equal("0.2.0", VersionOnDisk());
-        Assert.Empty(Directory.GetFileSystemEntries(InstallsFolder));
-    }
-
-    [Fact]
-    public void Apply_WhenThePluginsFolderIsAJunctionToAnotherDrive_CopiesTheNewVersion()
-    {
-        var installer = new PluginInstaller(DataFolder, PluginsFolder, _log, FolderMove.SameVolume, MoveAcrossJunction);
-        installer.Stage(Package("0.1.0"));
-        Assert.Empty(installer.ApplyPending());
-        File.WriteAllText(Path.Combine(Installed, "old.txt"), "舊版才有的檔案");
-
-        installer.Stage(Package("0.2.0"));
-        Assert.Empty(installer.ApplyPending());
-
-        Assert.Equal("0.2.0", VersionOnDisk());
-        Assert.False(File.Exists(Path.Combine(Installed, "old.txt")));
-        Assert.Equal([Installed], Directory.GetFileSystemEntries(PluginsFolder));
-        Assert.Empty(Directory.GetFileSystemEntries(InstallsFolder));
-    }
-
-    [Fact]
-    public void Apply_RestoresTheOldVersion_ThroughAJunctionToAnotherDrive()
-    {
-        LeaveOldVersionAside();
-
-        Assert.Empty(new PluginInstaller(DataFolder, PluginsFolder, _log, FolderMove.SameVolume, MoveAcrossJunction).ApplyPending());
-
-        Assert.Equal("0.0.1", VersionOnDisk());
-        Assert.Empty(Directory.GetFileSystemEntries(InstallsFolder));
-        Assert.Contains("放回去", LogText);
-    }
-
-    [Fact]
-    public void Apply_RestoresTheOldVersion_WhenThePluginsFolderIsOnAnotherDrive()
-    {
-        LeaveOldVersionAside();
-
-        Assert.Empty(new PluginInstaller(DataFolder, PluginsFolder, _log, sameVolume: (_, _) => false, MoveBetweenDrives).ApplyPending());
-
-        Assert.Equal("0.0.1", VersionOnDisk());
-        Assert.Empty(Directory.GetFileSystemEntries(InstallsFolder));
-        Assert.Contains("放回去", LogText);
-    }
-
-    [Fact]
-    public void Apply_KeepsBothCopies_WhenThePluginFolderHasNoMainFile()
-    {
-        var aside = LeaveOldVersionAside();
-        Directory.CreateDirectory(Installed);
-        File.WriteAllText(Path.Combine(Installed, "unknown.txt"), "不知道是什麼");
-
-        Assert.Empty(Create().ApplyPending());
-
-        // 不知道 plugins 裡那一份是什麼，不能蓋掉，舊版也不能刪
-        Assert.Equal([Path.Combine(Installed, "unknown.txt")], Directory.GetFileSystemEntries(Installed));
-        Assert.True(File.Exists(Path.Combine(aside, "DemoPlugin.dll")));
-        Assert.Contains("資料夾不完整", LogText);
-    }
-
-    // ApplyPending 換版本時放到旁邊的資料夾，可能是唯一完整的一份，不能刪，也不能當成插件載入
+    // 開頭是 . 的資料夾不是安裝流程建的，不知道是什麼，不能刪，也不能當成插件載入
     [Fact]
     public void Prepare_SkipsOtherFoldersStartingWithADot_AndKeepsThem()
     {
@@ -525,7 +302,7 @@ public sealed class PluginInstallerTests : IAsyncDisposable
         Assert.Equal([entry], PluginList().Current.Plugins);
     }
 
-    // ApplyPending 在同一個資料夾裡換版本，所以每次啟動都要重新記下載入的是哪一版
+    // 開發時會直接換掉手動放的資料夾裡的檔案，所以每次啟動都要重新記下載入的是哪一版
     [Fact]
     public void Commit_UpdatesTheManuallyPlacedFolder_EveryStart_OnlyWhenItChanged()
     {
@@ -695,52 +472,30 @@ public sealed class PluginInstallerTests : IAsyncDisposable
     private static PluginCopy Copy(string folder, string version, string name = "示範插件") =>
         new(Path.GetFileName(folder), "DemoPlugin", name, Version.Parse(version));
 
-    // 換版本時放到旁邊的舊版 0.0.1，plugins 裡還沒有這個插件
-    private string LeaveOldVersionAside()
-    {
-        var aside = Directory.CreateDirectory(Path.Combine(InstallsFolder, $".old-DemoPlugin-{Guid.NewGuid():N}")).FullName;
-        File.WriteAllBytes(Path.Combine(aside, "DemoPlugin.dll"), DemoDll.Value);
-        File.WriteAllText(Path.Combine(aside, "version.txt"), "0.0.1");
-        return aside;
-    }
+    private static string NewFolderName() => Guid.NewGuid().ToString("N");
 
-    // plugins 是指到別顆硬碟的 junction：路徑的磁碟機代號一樣，搬進搬出 plugins 時 Windows 卻回 ERROR_NOT_SAME_DEVICE
-    private void MoveAcrossJunction(string source, string target) =>
-        MoveWithinOneDrive(source, target, new IOException("系統無法將檔案移到不同的磁碟機。", unchecked((int)0x80070011)));
-
-    // plugins 在另一顆硬碟：Directory.Move 看到磁碟機代號不同就丟 IOException
-    private void MoveBetweenDrives(string source, string target) =>
-        MoveWithinOneDrive(source, target, new IOException("來源和目的地的磁碟機不同，不能搬。"));
-
-    private void MoveWithinOneDrive(string source, string target, IOException acrossDrives)
-    {
-        if (IsInPlugins(source) != IsInPlugins(target)) throw acrossDrives;
-        FolderMove.Move(source, target);
-
-        bool IsInPlugins(string path) => Path.GetFullPath(path).StartsWith(PluginsFolder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
-    }
-
-    // 裝好 0.1.0，再放一個新版沒有的檔案
+    // 手動放的示範插件 0.1.0，再放一個新版沒有的檔案
     private void InstallOldVersion()
     {
-        var installer = Create();
-        installer.Stage(Package("0.1.0"));
-        Assert.Empty(installer.ApplyPending());
+        Directory.CreateDirectory(Installed);
+        File.WriteAllBytes(Path.Combine(Installed, "DemoPlugin.dll"), DemoDll.Value);
+        File.WriteAllText(Path.Combine(Installed, "version.txt"), "0.1.0");
         File.WriteAllText(Path.Combine(Installed, "old.txt"), "舊版才有的檔案");
     }
 
-    private string VersionOnDisk() => File.ReadAllText(Path.Combine(Installed, "version.txt"));
-
-    private FileStream LockQueuedFile() =>
-        new(Path.Combine(InstallsFolder, "DemoPlugin", "version.txt"), FileMode.Open, FileAccess.Read, FileShare.None);
-
-    // 放一個不是 Stage 建立的排隊資料夾。manifest 是 null 的話沒有說明檔
-    private void QueueFolder(string name, string? manifest)
+    // 像檔案總管開著這個資料夾：拿著資料夾本身，不讓別人刪除或改名。.NET 的 API 開不了資料夾
+    private static SafeFileHandle OpenFolder(string folder)
     {
-        var folder = Directory.CreateDirectory(Path.Combine(InstallsFolder, name)).FullName;
-        File.WriteAllBytes(Path.Combine(folder, $"{name}.dll"), DemoDll.Value);
-        if (manifest is not null) File.WriteAllText(Path.Combine(folder, PluginManifest.FileName), manifest);
+        const uint genericRead = 0x80000000;
+        const uint backupSemantics = 0x02000000;
+        var handle = CreateFileW(folder, genericRead, FileShare.ReadWrite, 0, FileMode.Open, backupSemantics, 0);
+        if (handle.IsInvalid) throw new Win32Exception(Marshal.GetLastPInvokeError());
+        return handle;
     }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern SafeFileHandle CreateFileW(string name, uint access, FileShare share, nint security, FileMode mode, uint flags, nint template);
 
     // 每呼叫一次就是重開一次程式
     private PluginInstaller Create() => new(DataFolder, PluginsFolder, _log);
@@ -763,17 +518,15 @@ public sealed class PluginInstallerTests : IAsyncDisposable
     }
 
     // version.txt 寫的是插件檔的版本，看得出資料夾裡是哪一版
-    private static PluginPackage Package(
-        string version, string name = "示範插件", string folder = "DemoPlugin", (string Name, string Text)[]? extra = null)
+    private static PluginPackage Package(string version, string name = "示範插件")
     {
-        var manifest = new PluginManifest(folder, "demo", name, Version.Parse(version), Host);
+        var manifest = new PluginManifest("DemoPlugin", "demo", name, Version.Parse(version), Host);
         using var stream = new MemoryStream();
         using (var zip = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
         {
             Add(zip, PluginManifest.FileName, Encoding.UTF8.GetBytes(manifest.ToJson()));
-            Add(zip, $"{folder}.dll", DemoDll.Value);
+            Add(zip, "DemoPlugin.dll", DemoDll.Value);
             Add(zip, "version.txt", Encoding.UTF8.GetBytes(version));
-            foreach (var (entry, text) in extra ?? []) Add(zip, entry, Encoding.UTF8.GetBytes(text));
         }
 
         return PluginPackage.Read(stream.ToArray(), Host);

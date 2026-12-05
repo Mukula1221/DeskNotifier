@@ -253,8 +253,8 @@ public sealed class AppServices : IAsyncDisposable
     }
 
     /// <summary>
-    /// 換上排隊中的安裝，整理放插件的資料夾，再載入插件並啟動啟用的連線，開始處理電腦醒來和定時存檔。第一次執行時打開開機啟動。
-    /// 換不上去的，和列不出放插件的資料夾，都放進插件管理的 <c>Broken</c>。排隊的新版載入失敗時改用舊版，下次啟動不再試。
+    /// 整理放插件的資料夾，再載入插件並啟動啟用的連線，開始處理電腦醒來和定時存檔。第一次執行時打開開機啟動。
+    /// 有排隊的新版時先試新版，載入失敗時改用舊版，下次啟動不再試。列不出放插件的資料夾時，原因放進插件管理的 <c>Broken</c>。
     /// 在畫面執行緒呼叫一次，因為插件的建構式可能會建立畫面物件。
     /// </summary>
     /// <exception cref="ObjectDisposedException">已經呼叫過 <see cref="DisposeAsync"/>。</exception>
@@ -262,10 +262,8 @@ public sealed class AppServices : IAsyncDisposable
     {
         lock (_gate) ObjectDisposedException.ThrowIf(_isDisposed, this);
 
-        // 插件的 DLL 載入後就被鎖住，要在 LoadAll 之前換
-        var notApplied = Installer.ApplyPending();
         var candidates = Installer.Prepare();
-        var results = Plugins.LoadAll(candidates, [.. notApplied, .. Installer.PrepareProblems]);
+        var results = Plugins.LoadAll(candidates, Installer.PrepareProblems);
         Installer.Commit(results);
         Plugins.StartEnabled();
         _platform.Wake.CameBack += OnCameBack;

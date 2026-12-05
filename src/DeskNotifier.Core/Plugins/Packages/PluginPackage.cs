@@ -117,10 +117,18 @@ public sealed partial class PluginPackage
         var target = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
         var parent = Path.GetDirectoryName(target) ?? throw new ArgumentException("不能解到磁碟機的根目錄。", nameof(folder));
 
-        // 先看一次，不用解完才發現。真正擋住的是後面的改名，目的地已經存在的話會失敗
-        if (Path.Exists(target)) throw new IOException($"要解壓的資料夾已經存在：{target}");
+        ExtractTo(target, Path.Combine(parent, $".{Path.GetFileName(target)}-{Guid.NewGuid():N}"), FolderMove.Move);
+    }
 
-        var staging = Path.Combine(parent, $".{Path.GetFileName(target)}-{Guid.NewGuid():N}");
+    /// <summary>和 <see cref="ExtractTo(string)"/> 一樣，暫時資料夾的位置和改名的方式由呼叫的人決定。</summary>
+    /// <param name="folder">要解到哪裡，必須還不存在。</param>
+    /// <param name="staging">暫時資料夾，要和 <paramref name="folder"/> 在同一個資料夾裡。</param>
+    /// <param name="move">把 <paramref name="staging"/> 改名成 <paramref name="folder"/>。</param>
+    internal void ExtractTo(string folder, string staging, Action<string, string> move)
+    {
+        // 先看一次，不用解完才發現。真正擋住的是後面的改名，目的地已經存在的話會失敗
+        if (Path.Exists(folder)) throw new IOException($"要解壓的資料夾已經存在：{folder}");
+
         Directory.CreateDirectory(staging);
         try
         {
@@ -129,7 +137,7 @@ public sealed partial class PluginPackage
                 foreach (var entry in zip.Entries) Extract(entry, staging);
             }
 
-            FolderMove.Move(staging, target);
+            move(staging, folder);
         }
         catch (Exception error)
         {

@@ -298,34 +298,32 @@ public sealed class AppServicesTests : IAsyncDisposable
         Assert.Empty(second.Installer.Pending);
     }
 
-    // 舊版被防毒軟體開著，換不掉。舊版照常載入，「插件」畫面看得到新版為什麼沒裝上去
+    // 從檔案裝了新版，下次啟動就換成新版，舊版的資料夾刪掉
     [Fact]
-    public async Task InstallThatCannotBeApplied_IsListedAsBroken()
+    public async Task InstallThenRestart_LoadsTheNewVersion()
     {
         var folder = new PluginFolder();
-        folder.AddDemoPlugin();
-        var oldFile = Path.Combine(folder.Path, "DemoPlugin", "old.txt");
-        File.WriteAllText(oldFile, "舊版才有的檔案");
-
-        // 不呼叫 Start，不然載入的 DLL 會鎖住資料夾，就不是在測防毒軟體了
+        var old = InstalledDemo(folder, "0.1.0");
+        WritePlugins(new InstalledPlugin("demo") { Current = Copy(old, "0.1.0") });
         var first = Create(plugins: folder.Path);
-        QueueDemoPlugin(first);
+        first.Start();
+        Assert.Equal(old, Assert.Single(first.Plugins.Plugins).FolderName);
+
+        QueueDemoPlugin(first, "0.2.0");
+        Assert.Equal([new PendingInstall("demo", "示範插件", new Version(0, 2, 0))], first.Installer.Pending);
         await first.DisposeAsync();
 
-        // 「插件」畫面收到 Changed 才會重讀清單，第一次通知時就要看得到
         var second = Create(plugins: folder.Path);
-        var seen = new ConcurrentQueue<IReadOnlyList<BrokenPlugin>>();
-        second.Plugins.Changed += () => seen.Enqueue(second.Plugins.Broken);
-        using (new FileStream(oldFile, FileMode.Open, FileAccess.Read, FileShare.None))
-            second.Start();
+        second.Start();
 
-        BrokenPlugin[] expected = [new BrokenPlugin("DemoPlugin", "新版裝不上去，下次啟動會再試，詳細內容在 log")];
-        Assert.Equal(expected, second.Plugins.Broken);
-        Assert.True(seen.TryPeek(out var firstSeen), "載入插件後沒有通知");
-        Assert.Equal(expected, firstSeen);
-        Assert.Equal("demo", Assert.Single(second.Plugins.Plugins).Info.Id);
-        Assert.True(File.Exists(oldFile));
-        Assert.Equal(["DemoPlugin"], second.Installer.Pending.Select(p => p.FolderName));
+        var next = Assert.Single(Subfolders(folder), name => name != old);
+        var demo = Assert.Single(second.Plugins.Plugins);
+        Assert.Equal(next, demo.FolderName);
+        Assert.Null(demo.InstallProblem);
+        Assert.Empty(second.Plugins.Broken);
+        Assert.Empty(second.Installer.Pending);
+        Assert.Equal(new InstalledPlugin("demo") { Current = Copy(next, "0.2.0") }, Assert.Single(ReadPlugins().Plugins));
+        Assert.Equal([next], Subfolders(folder));
     }
 
     [Fact]
@@ -965,9 +963,9 @@ public sealed class AppServicesTests : IAsyncDisposable
     }
 
     // 像使用者在「插件」畫面選了示範插件的插件檔，按了「安裝」
-    private static void QueueDemoPlugin(AppServices services)
+    private static void QueueDemoPlugin(AppServices services, string version = "0.1.0")
     {
-        var manifest = new PluginManifest("DemoPlugin", "demo", "示範插件", new Version(0, 1, 0), new Version(0, 1, 0));
+        var manifest = new PluginManifest("DemoPlugin", "demo", "示範插件", Version.Parse(version), new Version(0, 1, 0));
         using var stream = new MemoryStream();
         using (var zip = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
         {

@@ -426,10 +426,10 @@ public sealed class PluginsViewModel : ObservableObject, IDisposable
             _log.Write(LogSource, ex);
             return PluginPackage.NotAPlugin;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (PluginInstallException ex)
         {
             // Stage 已經記到 log 了
-            return "插件存不進去，詳細內容在 log";
+            return ex.Message;
         }
     }
 
