@@ -23,6 +23,7 @@ namespace DeskNotifier.Core.Transfer;
 /// <para>
 /// 檔案裡列到的連線，設定整組換成檔案的內容，只有檔案裡沒有的身分欄位（例如帳號）沿用現在的值，
 /// 所以別人匯出時沒有包含帳號的檔案，匯入之後還是自己的帳號和密碼。沒有列到的連線、這台電腦沒有安裝的插件都不動。
+/// 顯示名稱也一樣：檔案裡沒有 <c>displayName</c> 的話（例如舊版匯出的檔案），沿用現在的。
 /// </para>
 /// <para>可以從多個執行緒呼叫，但是同一時間只能有一個 <see cref="ApplyAsync"/>，也不要和存連線設定同時進行。</para>
 /// </remarks>
@@ -99,6 +100,9 @@ public sealed class SettingsTransfer
                 ["id"] = entry.ConnectionId,
                 ["plugin"] = entry.Info.Id,
                 ["name"] = entry.Info.Name,
+
+                // 沒改過名稱也寫，寫 null。匯入時才分得出「用插件自己的名稱」和「舊版的檔案沒有這一項」
+                ["displayName"] = PluginManager.StoredName(connection.DisplayName ?? ""),
                 ["isEnabled"] = connection.IsEnabled,
                 ["values"] = values,
                 ["choices"] = choices,
@@ -236,7 +240,7 @@ public sealed class SettingsTransfer
             if (FormRules.Check([field with { IsRequired = false, VisibleWhen = null }], values, _ => true) is [var problem, ..])
             {
                 var label = plugin.Fields.Single(f => f.Key == field.Key).Label;
-                throw new ImportException($"{plugin.Info.Name}的「{label}」：{problem.Message}，檔案可能被改過");
+                throw new ImportException($"{plugin.DisplayName}的「{label}」：{problem.Message}，檔案可能被改過");
             }
 
             addresses.Add(Shown(new FieldValues(values, _ => null).Url(field.Key)));
@@ -309,6 +313,7 @@ public sealed class SettingsTransfer
             connections.Add(new(connection.Id, connection.PluginId, connection.IsEnabled, values)
             {
                 KnownChoices = Choices(plugin.PluginFields, connection.Choices, values),
+                DisplayName = connection.HasDisplayName ? connection.DisplayName : isSamePlugin ? stored!.DisplayName : null,
             });
 
             if (stored is not null) oldSecrets.AddRange(OldSecrets(stored, installed, connection.PluginId, values));
@@ -317,7 +322,7 @@ public sealed class SettingsTransfer
                 f => f.Kind == FieldKind.Secret && f.IsRequired && f.IsVisible(values) && !plugin.HasSecret(f.Key, values));
             var changesAddress = stored is not null
                 && (!isSamePlugin || !CurrentAddresses(plugin, Values(plugin.PluginFields, stored.Values ?? new Dictionary<string, string>(), null)).SequenceEqual(addresses));
-            plugins.Add(new(connection.PluginId, plugin.Info.Name, true, stored is not null, needsSignIn, changesAddress, addresses));
+            plugins.Add(new(connection.PluginId, plugin.DisplayName, true, stored is not null, needsSignIn, changesAddress, addresses));
         }
 
         return new(file.Options, connections, oldSecrets, plugins);
@@ -326,9 +331,12 @@ public sealed class SettingsTransfer
     private sealed record ImportPlan(
         AppSettings Options, IReadOnlyList<ConnectionSettings> Connections, IReadOnlyList<string> OldSecrets, IReadOnlyList<ImportedPlugin> Plugins);
 
-    /// <summary>匯入檔的一組連線，識別碼檢查過格式，名稱整理過。值和選項還沒有照插件的欄位挑過。</summary>
+    /// <summary>
+    /// 匯入檔的一組連線，識別碼檢查過格式，名稱和顯示名稱整理過。值和選項還沒有照插件的欄位挑過。
+    /// <see cref="HasDisplayName"/> 是 false 代表檔案裡沒有這一項。
+    /// </summary>
     private sealed record FileConnection(
-        string Id, string PluginId, string? Name, bool IsEnabled,
+        string Id, string PluginId, string? Name, bool HasDisplayName, string? DisplayName, bool IsEnabled,
         IReadOnlyDictionary<string, string> Values, IReadOnlyDictionary<string, IReadOnlyList<FieldChoice>> Choices);
 
     /// <summary>讀匯入檔。型別不對、重複的欄位或連線都算壞掉，不認得的欄位略過。</summary>
@@ -400,6 +408,8 @@ public sealed class SettingsTransfer
             if (!IdFormat.IsValid(id) || !IdFormat.IsValid(pluginId)) throw new ImportException(BadId);
 
             var name = item.TryGetProperty("name", out var nameValue) ? DisplayText.Clean(Text(nameValue), MaxNameLength) : "";
+            var hasDisplayName = item.TryGetProperty("displayName", out var displayValue);
+            var displayName = hasDisplayName && displayValue.ValueKind != JsonValueKind.Null ? PluginManager.StoredName(Text(displayValue)) : null;
 
             var values = new Dictionary<string, string>();
             if (item.TryGetProperty("values", out var valuesObject))
@@ -413,7 +423,7 @@ public sealed class SettingsTransfer
                 foreach (var property in Properties(choicesObject)) choices[property.Name] = ReadChoices(property.Value);
             }
 
-            return new(id, pluginId, name.Length > 0 ? name : null, Flag(item, "isEnabled", false), values, choices);
+            return new(id, pluginId, name.Length > 0 ? name : null, hasDisplayName, displayName, Flag(item, "isEnabled", false), values, choices);
         }
 
         private static List<FieldChoice> ReadChoices(JsonElement list)

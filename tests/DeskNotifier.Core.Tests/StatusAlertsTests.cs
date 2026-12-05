@@ -2,14 +2,13 @@ using DeskKit.Core.Secrets;
 using DeskKit.Core.Toasts;
 using DeskNotifier.Core.Notifications;
 using DeskNotifier.Core.Plugins;
-using DeskNotifier.PluginSdk;
 using Microsoft.Extensions.Time.Testing;
 
 namespace DeskNotifier.Core.Tests;
 
 public sealed class StatusAlertsTests : IDisposable
 {
-    private static readonly PluginInfo MailPlugin = new("mail", "信​箱", "說明", new Version(1, 0), new Version(1, 0), "M4 4h16v12H7l-3 4z", "#7E57C2");
+    private const string MailPlugin = "信​箱";
 
     private readonly DirectoryInfo _folder = Directory.CreateTempSubdirectory("desk-notifier-");
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 12, 3, 10, 0, 0, TimeSpan.Zero));

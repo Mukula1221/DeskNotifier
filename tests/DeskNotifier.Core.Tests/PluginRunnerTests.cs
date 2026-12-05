@@ -20,7 +20,7 @@ public sealed class PluginRunnerTests : IAsyncDisposable
 
     private static readonly DateTimeOffset Start = new(2026, 12, 3, 10, 0, 0, TimeSpan.Zero);
     private static readonly FieldValues Values = new(new Dictionary<string, string>(), _ => null);
-    private static readonly PluginInfo ChatPlugin = new("chat", "聊天室", "說明", new Version(1, 0), new Version(1, 0), "M4 4h16v12H7l-3 4z", "#7E57C2");
+    private const string ChatPlugin = "聊天室";
 
     private readonly DirectoryInfo _folder = Directory.CreateTempSubdirectory("desk-notifier-");
     private readonly FakeTimeProvider _time = new(Start);
@@ -483,7 +483,7 @@ public sealed class PluginRunnerTests : IAsyncDisposable
     public void BadConnectionId_IsRejected(string connectionId)
     {
         Assert.ThrowsAny<ArgumentException>(() => PluginContext.ForgetCheckpoint(_folder.FullName, connectionId));
-        Assert.ThrowsAny<ArgumentException>(() => new PluginContext(connectionId, new FakePlugin().Info, Values, _folder.FullName, _center, _log, new NoSignal()));
+        Assert.ThrowsAny<ArgumentException>(() => new PluginContext(connectionId, () => "假插件", Values, _folder.FullName, _center, _log, new NoSignal()));
     }
 
     private static NotificationItem Mail(int number) => new(
@@ -500,7 +500,7 @@ public sealed class PluginRunnerTests : IAsyncDisposable
     private PluginRunner Create(FakePlugin plugin)
     {
         var runner = new PluginRunner(
-            plugin, signal => new PluginContext("fake", plugin.Info, Values, _folder.FullName, _center, _log, signal), _log, _time);
+            plugin, signal => new PluginContext("fake", () => plugin.Info.Name, Values, _folder.FullName, _center, _log, signal), _log, _time);
         _runners.Add(runner);
         return runner;
     }

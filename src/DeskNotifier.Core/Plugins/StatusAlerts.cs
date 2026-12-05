@@ -1,6 +1,5 @@
 using DeskKit.Core.Text;
 using DeskNotifier.Core.Notifications;
-using DeskNotifier.PluginSdk;
 
 namespace DeskNotifier.Core.Plugins;
 
@@ -48,17 +47,17 @@ public sealed class StatusAlerts : IDisposable
 
     /// <summary>一組連線的狀態變了。一樣的狀態再傳一次不會再跳。</summary>
     /// <param name="connectionId">哪一組連線。</param>
-    /// <param name="plugin">哪個插件，名稱會顯示在通知上。</param>
+    /// <param name="name">插件的名稱，整理過，例如 <see cref="PluginEntry.DisplayName"/>。會顯示在通知上。</param>
     /// <param name="state">新的狀態。</param>
     /// <exception cref="ArgumentNullException">任何參數是 null。</exception>
     /// <exception cref="ArgumentException"><paramref name="connectionId"/> 是空字串。</exception>
-    public void Update(string connectionId, PluginInfo plugin, PluginState state)
+    public void Update(string connectionId, string name, PluginState state)
     {
         ArgumentException.ThrowIfNullOrEmpty(connectionId);
-        ArgumentNullException.ThrowIfNull(plugin);
+        ArgumentNullException.ThrowIfNull(name);
         ArgumentNullException.ThrowIfNull(state);
 
-        var name = DisplayText.Clean(plugin.Name ?? "", MaxNameLength) is { Length: > 0 } cleaned ? cleaned : "插件";
+        name = DisplayText.Clean(name, MaxNameLength) is { Length: > 0 } cleaned ? cleaned : "插件";
         string? title = null;
         var withdraws = false;
         Disconnection? started = null;

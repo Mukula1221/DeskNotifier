@@ -27,7 +27,7 @@ public sealed class PluginContext : IPluginContext
     private const string LogSource = "插件";
 
     private readonly string _connectionId;
-    private readonly PluginInfo _info;
+    private readonly Func<string> _name;
     private readonly string _checkpointPath;
     private readonly NotificationCenter _center;
     private readonly FileLog _log;
@@ -39,7 +39,10 @@ public sealed class PluginContext : IPluginContext
 
     /// <summary>準備給一次執行用。不會讀寫檔案。</summary>
     /// <param name="connectionId">哪一組連線，會變成檔名，只能是小寫英文、數字和 <c>-</c>。</param>
-    /// <param name="info">插件的介紹，名稱會顯示在通知上。</param>
+    /// <param name="name">
+    /// 讀插件現在的名稱，例如 <see cref="PluginEntry.DisplayName"/>，整理過，會顯示在通知上。每次送通知都讀一次，改了名稱不用重新啟動，下一則就用新的。
+    /// 要很快返回，不能丟例外。
+    /// </param>
     /// <param name="values">使用者存好的設定。</param>
     /// <param name="folder">程式的資料夾，checkpoint 放在裡面的 <c>checkpoints</c>。</param>
     /// <param name="center">收通知的地方。</param>
@@ -48,16 +51,16 @@ public sealed class PluginContext : IPluginContext
     /// <exception cref="ArgumentNullException">任何參數是 null。</exception>
     /// <exception cref="ArgumentException"><paramref name="connectionId"/> 的格式不對，或 <paramref name="folder"/> 是空字串。</exception>
     public PluginContext(
-        string connectionId, PluginInfo info, FieldValues values, string folder, NotificationCenter center, FileLog log, IWorkSignal signal)
+        string connectionId, Func<string> name, FieldValues values, string folder, NotificationCenter center, FileLog log, IWorkSignal signal)
     {
-        ArgumentNullException.ThrowIfNull(info);
+        ArgumentNullException.ThrowIfNull(name);
         ArgumentNullException.ThrowIfNull(values);
         ArgumentNullException.ThrowIfNull(center);
         ArgumentNullException.ThrowIfNull(log);
         ArgumentNullException.ThrowIfNull(signal);
 
         _connectionId = connectionId;
-        _info = info;
+        _name = name;
         Values = values;
         _checkpointPath = CheckpointPath(folder, connectionId);
         _center = center;
@@ -159,7 +162,7 @@ public sealed class PluginContext : IPluginContext
 
         try
         {
-            _center.Publish(_connectionId, _info, item);
+            _center.Publish(_connectionId, _name(), item);
         }
         catch (ArgumentException ex)
         {
@@ -202,7 +205,7 @@ public sealed class PluginContext : IPluginContext
     });
 
     // 以下兩個是主程式自己呼叫的，關掉之後也要有作用：停用或放棄時要告訴通知中心不會再補了
-    internal void StartCatchUp() => _center.CatchUpStarted(_connectionId, _info);
+    internal void StartCatchUp() => _center.CatchUpStarted(_connectionId, _name());
 
     internal void FinishCatchUp()
     {

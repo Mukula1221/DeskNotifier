@@ -166,7 +166,7 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
     }
 
     private static string NameOf(string connectionId, Dictionary<string, PluginEntry> plugins) =>
-        plugins.TryGetValue(connectionId, out var plugin) ? plugin.Info.Name : connectionId;
+        plugins.TryGetValue(connectionId, out var plugin) ? plugin.DisplayName : connectionId;
 
     private void Refresh()
     {

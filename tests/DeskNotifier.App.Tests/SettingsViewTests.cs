@@ -320,7 +320,7 @@ public sealed class SettingsViewTests : IDisposable
             Assert.True(desk.Services.Settings.Current.HideToastContent);
 
             // 不用重開，下一則通知就只寫哪個插件有幾則
-            var demo = DemoOf(desk).Info;
+            var demo = DemoOf(desk).DisplayName;
             desk.Services.Notifications.Publish("demo", demo, new NotificationItem(
                 "1", "同事 A", "測試環境好了，可以看了", _time.GetUtcNow(), new Uri("https://demo.example.com/1"), new NotificationKind("則", "私訊"), IsCatchUp: false));
 
@@ -545,7 +545,8 @@ public sealed class SettingsViewTests : IDisposable
 
         Click(window, window.FindControl<RadioButton>("PluginsPage")!);
         var plugins = window.GetVisualDescendants().OfType<PluginsView>().Single();
-        var server = plugins.GetVisualDescendants().OfType<TextBox>().Single(t => t.IsEffectivelyVisible);
+        var server = plugins.GetVisualDescendants().OfType<TextBox>()
+            .Single(t => t.IsEffectivelyVisible && AutomationProperties.GetName(t) == "信箱網址（必填）");
         server.Focus();
         server.SelectAll();
         window.KeyTextInput("https://other.example.com");

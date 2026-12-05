@@ -16,13 +16,14 @@ namespace DeskNotifier.App.ViewModels;
 public sealed class PluginItemViewModel : ObservableObject
 {
     private readonly PluginsViewModel _page;
+    private string _name;
     private string _status;
 
     internal PluginItemViewModel(PluginsViewModel page, PluginEntry entry)
     {
         _page = page;
         Entry = entry;
-        Name = entry.Info.Name;
+        _name = entry.DisplayName;
         Icon = PluginLook.Of(entry.Info.Icon, entry.Info.AccentColor).Icon;
         _status = entry.State.Label;
     }
@@ -31,14 +32,20 @@ public sealed class PluginItemViewModel : ObservableObject
     {
         _page = page;
         Broken = broken;
-        Name = broken.Name;
+        _name = broken.Name;
         Problem = broken.Problem;
         Icon = PluginLook.Of(null, null).Icon;
         _status = "沒有載入";
     }
 
-    /// <summary>插件的名稱，整理過。沒有載入的從插件檔裝的是說明檔的名稱，手動放的資料夾是資料夾名稱。</summary>
-    public string Name { get; }
+    /// <summary>
+    /// 插件的名稱，整理過。載入好的是顯示名稱。沒有載入的從插件檔裝的是說明檔的名稱，手動放的資料夾是資料夾名稱。
+    /// </summary>
+    public string Name
+    {
+        get => _name;
+        private set => SetProperty(ref _name, value);
+    }
 
     /// <summary>插件的圖示，讀不懂或沒有載入的用鈴鐺。</summary>
     public Geometry Icon { get; }
@@ -69,7 +76,9 @@ public sealed class PluginItemViewModel : ObservableObject
 
     internal void Refresh()
     {
-        if (Entry is not null) Status = Entry.State.Label;
+        if (Entry is null) return;
+        Name = Entry.DisplayName;
+        Status = Entry.State.Label;
     }
 
     internal void ShowSelection() => OnPropertyChanged(nameof(IsSelected));
@@ -127,7 +136,10 @@ public sealed class PluginsViewModel : ObservableObject, IDisposable
         _pendingInstalls = DescribePending();
     }
 
-    /// <summary>左欄的插件，載入好的在前面。插件的狀態變了只更新文字，不會換掉項目，鍵盤的焦點才會留著。</summary>
+    /// <summary>
+    /// 左欄的插件，載入好的在前面，依顯示名稱排序。插件的狀態變了只更新文字，不會換掉項目，鍵盤的焦點才會留著。
+    /// 改了顯示名稱、順序跟著變的話，整份重建。
+    /// </summary>
     public ObservableCollection<PluginItemViewModel> Items { get; } = [];
 
     /// <summary>有任何插件，包含沒有載入的。</summary>
@@ -293,7 +305,7 @@ public sealed class PluginsViewModel : ObservableObject, IDisposable
     public void Restart()
     {
         if (_isBlocked) return;
-        if (Detail?.Form.HasChanges == true)
+        if (Detail?.HasChanges == true)
         {
             SetPending(null, asksBeforeRestart: true);
             return;
@@ -308,7 +320,7 @@ public sealed class PluginsViewModel : ObservableObject, IDisposable
         if (ReferenceEquals(item, _selected) || _isBlocked) return;
 
         // 左欄的選項已經自己勾起來了，PluginsView 會把它改回 IsSelected
-        if (Detail?.Form.HasChanges == true)
+        if (Detail?.HasChanges == true)
         {
             SetPending(item);
             return;
@@ -452,7 +464,7 @@ public sealed class PluginsViewModel : ObservableObject, IDisposable
         var broken = _plugins.Broken;
         if (!ReferenceEquals(plugins, _knownPlugins) || !ReferenceEquals(broken, _knownBroken))
         {
-            // 插件只在啟動時載入一次，清單幾乎不會換。換了的話整份重建，選到的插件還在就留著
+            // 插件只在啟動時載入一次，只有改了顯示名稱、順序跟著變時才換清單。換了的話整份重建，選到的插件還在就留著
             _knownPlugins = plugins;
             _knownBroken = broken;
             var selectedEntry = _selected?.Entry;

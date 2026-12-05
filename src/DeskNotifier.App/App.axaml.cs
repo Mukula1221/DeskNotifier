@@ -208,7 +208,7 @@ internal sealed partial class App : Application
     {
         if (_services is not { } services || _tray is not { } tray) return;
 
-        var plugins = services.Plugins.Plugins.Select(p => (p.Info.Name, p.State)).ToList();
+        var plugins = services.Plugins.Plugins.Select(p => (p.DisplayName, p.State)).ToList();
         tray.Show(TrayPresenter.Describe(services.Notifications.Unseen.Count, plugins, services.ToastProblem));
     }
 

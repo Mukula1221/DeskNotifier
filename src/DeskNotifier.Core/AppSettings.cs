@@ -19,6 +19,12 @@ public sealed record ConnectionSettings(string ConnectionId, string PluginId, bo
     /// </summary>
     public IReadOnlyDictionary<string, IReadOnlyList<FieldChoice>> KnownChoices { get; init; } = new Dictionary<string, IReadOnlyList<FieldChoice>>();
 
+    /// <summary>
+    /// 使用者取的名稱，存之前整理過，最長 50 字。沒有改過是 null，畫面用插件自己的名稱。舊的設定檔沒有這個欄位，讀出來也是 null。
+    /// 設定檔可能被改過，顯示前要再整理一次，看 <see cref="Plugins.PluginEntry.DisplayName"/>。
+    /// </summary>
+    public string? DisplayName { get; init; }
+
     /// <summary>刻意不列出填的值，不小心寫進 log 才不會洩漏網址和帳號。</summary>
     public override string ToString() => $"ConnectionSettings（{ConnectionId}，{Values.Count} 個欄位）";
 }

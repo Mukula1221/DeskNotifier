@@ -15,6 +15,9 @@ public sealed class PluginEntry
     /// <summary>選項名稱最多幾個字。插件載入的清單、存著的選項和匯出檔都用這個長度整理。</summary>
     internal const int MaxChoiceLength = 200;
 
+    /// <summary>顯示名稱最多幾個字。存檔、讀設定檔和匯入都用這個長度整理。</summary>
+    internal const int MaxDisplayNameLength = 50;
+
     private const int MaxLabelLength = 100;
     private const int MaxHelpLength = 500;
 
@@ -73,6 +76,12 @@ public sealed class PluginEntry
     /// <see cref="PluginInfo.Icon"/> 和 <see cref="PluginInfo.AccentColor"/> 是要解讀的值，維持插件給的樣子，讀不懂時用一般的圖示和顏色。
     /// </summary>
     public PluginInfo Info { get; }
+
+    /// <summary>
+    /// 畫面、狀態清單和通知上用的名稱：使用者改過的名稱，沒改過是 <see cref="PluginInfo.Name"/>。整理過，可以直接顯示。
+    /// 存好新的名稱之後跟著變。
+    /// </summary>
+    public string DisplayName => _saved.DisplayName;
 
     /// <summary>插件給的欄位，沒有整理過。算密碼的名稱和檢查表單都用這一份。</summary>
     internal IReadOnlyList<SettingField> PluginFields { get; }
@@ -138,7 +147,10 @@ public sealed class PluginEntry
         var values = PluginFields.Where(f => f.Kind != FieldKind.Secret)
             .ToDictionary(f => f.Key, f => connection?.Values?.GetValueOrDefault(f.Key) ?? f.Default);
         var fields = PluginFields.Select(f => ForDisplay(f, connection?.KnownChoices.GetValueOrDefault(f.Key) ?? [])).ToList();
-        _saved = new Saved(connection, values, fields);
+
+        // 存的時候整理過，但是設定檔可能被改過
+        var name = DisplayText.Clean(connection?.DisplayName ?? "", MaxDisplayNameLength) is { Length: > 0 } cleaned ? cleaned : Info.Name;
+        _saved = new Saved(connection, values, fields, name);
     }
 
     /// <summary>沒有在執行時的狀態，例如還沒輸入密碼。</summary>
@@ -164,5 +176,5 @@ public sealed class PluginEntry
 
     private static FieldChoice Clean(FieldChoice choice) => choice with { Label = DisplayText.Clean(choice.Label, MaxChoiceLength) };
 
-    private sealed record Saved(ConnectionSettings? Connection, IReadOnlyDictionary<string, string> Values, IReadOnlyList<SettingField> Fields);
+    private sealed record Saved(ConnectionSettings? Connection, IReadOnlyDictionary<string, string> Values, IReadOnlyList<SettingField> Fields, string DisplayName);
 }

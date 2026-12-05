@@ -91,7 +91,10 @@ public sealed class PluginManager : IAsyncDisposable
     /// </summary>
     public event Action? Changed;
 
-    /// <summary>載入好的插件，順序和 <see cref="LoadAll"/> 收到的一樣。</summary>
+    /// <summary>
+    /// 載入好的插件，依 <see cref="PluginEntry.DisplayName"/> 照目前的語系排序，名稱一樣的依識別碼排。
+    /// 顯示名稱改了，順序跟著變的話，換成新的一份清單。
+    /// </summary>
     public IReadOnlyList<PluginEntry> Plugins => _plugins;
 
     /// <summary>沒有載入的插件和原因，依名稱排序。</summary>
@@ -169,7 +172,7 @@ public sealed class PluginManager : IAsyncDisposable
                 results.Add(new(candidate, false, problem));
             }
 
-            _plugins = usable.Select((p, i) => new PluginEntry(p.Info.Id, p, StoredConnection(p.Info.Id, p.Info.Id), _secrets, _log, installProblems[i])).ToList();
+            _plugins = Sorted(usable.Select((p, i) => new PluginEntry(p.Info.Id, p, StoredConnection(p.Info.Id, p.Info.Id), _secrets, _log, installProblems[i])));
             _broken = WithNotInstalled(broken, notInstalled);
             return results;
         }
@@ -248,6 +251,9 @@ public sealed class PluginManager : IAsyncDisposable
     /// <param name="connectionId">哪一組連線。</param>
     /// <param name="values">畫面上的值，不含密碼。沒有給的欄位用預設值，插件沒有的欄位不存。</param>
     /// <param name="secrets">使用者這次有輸入的密碼。沒有輸入的沿用存過的，看不到的欄位不存。</param>
+    /// <param name="displayName">
+    /// 使用者取的名稱，整理過再存，最長 50 字。null 代表不改。空字串、只有空白或整理完是空的，代表恢復成插件自己的名稱。
+    /// </param>
     /// <returns>
     /// 空的清單代表存好了。有問題的話照欄位列出，什麼都沒有變。
     /// 存檔失敗也回傳問題，<see cref="FieldProblem.FieldKey"/> 是空字串，這時候設定還是舊的。
@@ -256,7 +262,7 @@ public sealed class PluginManager : IAsyncDisposable
     /// <exception cref="ArgumentException">沒有這組連線。</exception>
     /// <exception cref="ObjectDisposedException">已經呼叫過 <see cref="DisposeAsync"/>。</exception>
     public async Task<IReadOnlyList<FieldProblem>> SaveAsync(
-        string connectionId, IReadOnlyDictionary<string, string> values, IReadOnlyDictionary<string, string> secrets)
+        string connectionId, IReadOnlyDictionary<string, string> values, IReadOnlyDictionary<string, string> secrets, string? displayName = null)
     {
         ArgumentNullException.ThrowIfNull(connectionId);
         ArgumentNullException.ThrowIfNull(values);
@@ -266,7 +272,7 @@ public sealed class PluginManager : IAsyncDisposable
         try
         {
             ObjectDisposedException.ThrowIf(_isDisposed, this);
-            return await SaveLockedAsync(Find(connectionId), values, secrets).ConfigureAwait(false);
+            return await SaveLockedAsync(Find(connectionId), values, secrets, displayName).ConfigureAwait(false);
         }
         finally
         {
@@ -356,7 +362,7 @@ public sealed class PluginManager : IAsyncDisposable
             .ToList();
 
         // Reconnect 返回時新的一次已經開始了，所以要先全部登記，最快補完的那一組才不會自己先跳
-        foreach (var (entry, _) in active) _center.CatchUpStarted(entry.ConnectionId, entry.Info);
+        foreach (var (entry, _) in active) _center.CatchUpStarted(entry.ConnectionId, entry.DisplayName);
         foreach (var (entry, runner) in active)
         {
             // 剛好停下來的不會再補，不告訴通知中心的話，別的連線要白等 30 秒
@@ -395,6 +401,7 @@ public sealed class PluginManager : IAsyncDisposable
                 _center.ForgetConnection(entry.ConnectionId);
             }
 
+            SortAgain();
             StartAll(_plugins.Where(e => e.Connection?.IsEnabled == true));
         }
         finally
@@ -497,6 +504,14 @@ public sealed class PluginManager : IAsyncDisposable
 
     private static ConnectionSettings NewConnection(PluginEntry entry) => new(entry.ConnectionId, entry.Info.Id, false, entry.Values);
 
+    private static List<PluginEntry> Sorted(IEnumerable<PluginEntry> entries) =>
+        [.. entries.OrderBy(e => e.DisplayName, StringComparer.CurrentCulture).ThenBy(e => e.ConnectionId, StringComparer.Ordinal)];
+
+    /// <summary>存進設定檔的顯示名稱：整理過，最長 50 字。整理完是空的就是 null，代表用插件自己的名稱。</summary>
+    /// <remarks>存 null 不存插件的名稱，插件新版本改了名稱，畫面才會跟著變。</remarks>
+    internal static string? StoredName(string displayName) =>
+        DisplayText.Clean(displayName, PluginEntry.MaxDisplayNameLength) is { Length: > 0 } cleaned ? cleaned : null;
+
     // 補上預設值，拿掉密碼和插件沒有的欄位
     private static Dictionary<string, string> Complete(IReadOnlyList<SettingField> fields, IReadOnlyDictionary<string, string> values) =>
         fields.Where(f => f.Kind != FieldKind.Secret).ToDictionary(f => f.Key, f => values.GetValueOrDefault(f.Key) ?? f.Default);
@@ -558,7 +573,7 @@ public sealed class PluginManager : IAsyncDisposable
     }
 
     private async Task<IReadOnlyList<FieldProblem>> SaveLockedAsync(
-        PluginEntry entry, IReadOnlyDictionary<string, string> values, IReadOnlyDictionary<string, string> secrets)
+        PluginEntry entry, IReadOnlyDictionary<string, string> values, IReadOnlyDictionary<string, string> secrets, string? displayName)
     {
         var fields = entry.PluginFields;
         var newValues = Complete(fields, values);
@@ -592,7 +607,13 @@ public sealed class PluginManager : IAsyncDisposable
             }
         }
 
-        var updated = (entry.Connection ?? NewConnection(entry)) with { Values = newValues, KnownChoices = KnownChoices(entry, newValues) };
+        var connection = entry.Connection ?? NewConnection(entry);
+        var updated = connection with
+        {
+            Values = newValues,
+            KnownChoices = KnownChoices(entry, newValues),
+            DisplayName = displayName is null ? connection.DisplayName : StoredName(displayName),
+        };
         try
         {
             _settings.Update(s => s with { Connections = Replace(s.Connections, updated) });
@@ -605,6 +626,7 @@ public sealed class PluginManager : IAsyncDisposable
         }
 
         entry.Apply(updated);
+        SortAgain();
         if (isAnotherAccount) _center.ForgetConnection(entry.ConnectionId);
 
         // 要等設定存好才能刪，不然存不成功的時候，舊的設定會少了密碼
@@ -687,6 +709,13 @@ public sealed class PluginManager : IAsyncDisposable
         }
     }
 
+    // 只能在 _busy 裡面呼叫。順序沒變就留著同一份清單，畫面看到同一份才不會重建左欄，鍵盤的焦點才會留著
+    private void SortAgain()
+    {
+        var sorted = Sorted(_plugins);
+        if (!sorted.SequenceEqual(_plugins)) _plugins = sorted;
+    }
+
     // 啟用的才啟動。存檔失敗時用舊的設定恢復執行
     private void StartAgain(PluginEntry entry)
     {
@@ -702,7 +731,7 @@ public sealed class PluginManager : IAsyncDisposable
             if (FindStartProblem(entry) is { } problem)
             {
                 entry.ShowState(problem);
-                _alerts.Update(entry.ConnectionId, entry.Info, problem);
+                _alerts.Update(entry.ConnectionId, entry.DisplayName, problem);
                 continue;
             }
 
@@ -714,7 +743,7 @@ public sealed class PluginManager : IAsyncDisposable
         }
 
         // 先全部登記再開始。不然最快的那一組補完時，通知中心還不知道有別的連線要等，會各跳一則
-        foreach (var (entry, _) in starting) _center.CatchUpStarted(entry.ConnectionId, entry.Info);
+        foreach (var (entry, _) in starting) _center.CatchUpStarted(entry.ConnectionId, entry.DisplayName);
         foreach (var (_, runner) in starting) runner.Start();
     }
 
@@ -737,7 +766,7 @@ public sealed class PluginManager : IAsyncDisposable
         if (FormRules.Check(entry.PluginFields, values, secrets.ContainsKey).Any(p => entry.PluginFields.Any(f => f.Key == p.FieldKey && f.Kind == FieldKind.Secret)))
             throw new PluginSignInException(NoPassword);
 
-        return new PluginContext(entry.ConnectionId, entry.Info, new FieldValues(values, key => secrets.GetValueOrDefault(key)), _folder, _center, _log, signal);
+        return new PluginContext(entry.ConnectionId, () => entry.DisplayName, new FieldValues(values, key => secrets.GetValueOrDefault(key)), _folder, _center, _log, signal);
     }
 
     // 停掉之後才送來的舊狀態不算，不然會蓋掉新的
@@ -745,7 +774,7 @@ public sealed class PluginManager : IAsyncDisposable
     {
         if (!ReferenceEquals(entry.Runner, runner)) return;
 
-        _alerts.Update(entry.ConnectionId, entry.Info, runner.State);
+        _alerts.Update(entry.ConnectionId, entry.DisplayName, runner.State);
         RaiseChanged();
     }
 
@@ -756,7 +785,7 @@ public sealed class PluginManager : IAsyncDisposable
         entry.Runner = null;
         entry.ShowState(new PluginState(PluginCondition.Disabled));
         if (runner is not null) await runner.DisposeAsync().ConfigureAwait(false);
-        _alerts.Update(entry.ConnectionId, entry.Info, entry.State);
+        _alerts.Update(entry.ConnectionId, entry.DisplayName, entry.State);
     }
 
     // 每個 handler 分開呼叫，一個壞掉時其他的還是收得到

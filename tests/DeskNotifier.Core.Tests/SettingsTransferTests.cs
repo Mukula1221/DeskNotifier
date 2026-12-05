@@ -97,6 +97,35 @@ public sealed class SettingsTransferTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task ExportThenImport_KeepsTheDisplayName()
+    {
+        var first = Open();
+        Assert.Empty(await first.Manager.SaveAsync("demo", DemoValues(), Password("s3cret"), "公司的聊天室"));
+        var exported = first.Transfer.Export(includeIdentity: false);
+
+        var second = Open();
+        await second.Transfer.ApplyAsync(exported);
+
+        Assert.Equal("公司的聊天室", second.Demo.DisplayName);
+        Assert.Equal("公司的聊天室", second.Settings.Current.Connections.Single().DisplayName);
+        Assert.Equal("公司的聊天室", Assert.Single(second.Transfer.Preview(exported).Plugins).Name);
+
+        // 檔案裡的名稱整理過才存。舊版匯出的檔案沒有顯示名稱，沿用現在的
+        var edited = Demo();
+        edited["displayName"] = $"聊天{Bidi}室";
+        await second.Transfer.ApplyAsync(FileWith(edited));
+        Assert.Equal("聊天室", second.Settings.Current.Connections.Single().DisplayName);
+        await second.Transfer.ApplyAsync(FileWith(Demo()));
+        Assert.Equal("聊天室", second.Demo.DisplayName);
+
+        // 沒改過名稱的匯出後還是插件自己的名稱
+        Assert.Empty(await first.Manager.SaveAsync("demo", DemoValues(), Password("s3cret"), ""));
+        await second.Transfer.ApplyAsync(first.Transfer.Export(includeIdentity: false));
+        Assert.Equal("示範插件", second.Demo.DisplayName);
+        Assert.Null(second.Settings.Current.Connections.Single().DisplayName);
+    }
+
+    [Fact]
     public void Preview_ShowsEveryAddress()
     {
         var pc = Open();

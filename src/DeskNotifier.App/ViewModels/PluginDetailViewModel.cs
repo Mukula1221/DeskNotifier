@@ -2,6 +2,7 @@ using System.ComponentModel;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using DeskKit.Core.Storage;
+using DeskKit.Forms;
 using DeskKit.UI.Forms;
 using DeskNotifier.Core;
 using DeskNotifier.Core.Plugins;
@@ -9,12 +10,13 @@ using DeskNotifier.Core.Plugins;
 namespace DeskNotifier.App.ViewModels;
 
 /// <summary>
-/// 「插件」畫面右欄：一個插件的說明、狀態、連線設定，以及啟用、停用、重新啟動、測試連線和儲存。只能在畫面執行緒上使用。
+/// 「插件」畫面右欄：一個插件的說明、狀態、顯示名稱、連線設定，以及啟用、停用、重新啟動、測試連線和儲存。只能在畫面執行緒上使用。
 /// </summary>
 public sealed class PluginDetailViewModel : ObservableObject, IDisposable
 {
     private const string LogSource = "畫面";
     private const string Testing = "測試中…";
+    private const string NameKey = "name";
 
     private readonly PluginEntry _entry;
     private readonly PluginManager _plugins;
@@ -23,7 +25,9 @@ public sealed class PluginDetailViewModel : ObservableObject, IDisposable
     private readonly PluginsViewModel _page;
 
     private FormModel _form;
+    private FormModel _nameForm;
     private CancellationTokenSource? _testing;
+    private string _name = "";
     private string _status = "";
     private bool _isInUse;
     private bool _canRestart;
@@ -40,16 +44,21 @@ public sealed class PluginDetailViewModel : ObservableObject, IDisposable
         _settings = settings;
         _log = log;
         _page = page;
-        Name = entry.Info.Name;
         Description = entry.Info.Description;
         Icon = PluginLook.Of(entry.Info.Icon, entry.Info.AccentColor).Icon;
         _form = CreateForm();
         _form.PropertyChanged += OnFormChanged;
+        _nameForm = CreateNameForm();
+        _nameForm.PropertyChanged += OnFormChanged;
         Refresh();
     }
 
-    /// <summary>插件的名稱，整理過。</summary>
-    public string Name { get; }
+    /// <summary>插件的顯示名稱，整理過。存好新的名稱之後跟著變。</summary>
+    public string Name
+    {
+        get => _name;
+        private set => SetProperty(ref _name, value);
+    }
 
     /// <summary>插件的說明，整理過。</summary>
     public string Description { get; }
@@ -66,6 +75,19 @@ public sealed class PluginDetailViewModel : ObservableObject, IDisposable
             _form.PropertyChanged -= OnFormChanged;
             SetProperty(ref _form, value);
             _form.PropertyChanged += OnFormChanged;
+            OnPropertyChanged(nameof(CanSave));
+        }
+    }
+
+    /// <summary>「顯示名稱」的表單，放在連線設定的上面，和連線設定一起儲存。存好、放棄修改或匯入之後換成新的一份。</summary>
+    public FormModel NameForm
+    {
+        get => _nameForm;
+        private set
+        {
+            _nameForm.PropertyChanged -= OnFormChanged;
+            SetProperty(ref _nameForm, value);
+            _nameForm.PropertyChanged += OnFormChanged;
             OnPropertyChanged(nameof(CanSave));
         }
     }
@@ -128,8 +150,11 @@ public sealed class PluginDetailViewModel : ObservableObject, IDisposable
         }
     }
 
-    /// <summary>有改過而且沒有在儲存，「儲存」和「放棄修改」才能按。</summary>
-    public bool CanSave => _form.HasChanges && !_isSaving;
+    /// <summary>連線設定或顯示名稱有改過而且沒有在儲存，「儲存」和「放棄修改」才能按。</summary>
+    public bool CanSave => HasChanges && !_isSaving;
+
+    /// <summary>連線設定或顯示名稱有還沒存的修改。</summary>
+    internal bool HasChanges => _form.HasChanges || _nameForm.HasChanges;
 
     /// <summary>
     /// 檢查並儲存。有問題就顯示在欄位下面，什麼都不存。存好之後清掉輸入過的密碼，換成新的表單，啟用中的插件會用新的設定重新連線。
@@ -139,13 +164,14 @@ public sealed class PluginDetailViewModel : ObservableObject, IDisposable
         if (!CanSave || _page.IsBlocked) return;
 
         var form = _form;
+        var displayName = _nameForm.HasChanges ? _nameForm.Values[NameKey] : null;
         Message = null;
         IsSaving = true;
         _page.WorkStarted();
-        IReadOnlyList<DeskKit.Forms.FieldProblem> problems;
+        IReadOnlyList<FieldProblem> problems;
         try
         {
-            problems = await _plugins.SaveAsync(_entry.ConnectionId, form.Values, form.TypedSecrets);
+            problems = await _plugins.SaveAsync(_entry.ConnectionId, form.Values, form.TypedSecrets, displayName);
         }
         finally
         {
@@ -162,6 +188,7 @@ public sealed class PluginDetailViewModel : ObservableObject, IDisposable
 
         form.ForgetTypedSecrets();
         Form = CreateForm();
+        NameForm = CreateNameForm();
         ShowMessage("已儲存", isProblem: false);
         Refresh();
     }
@@ -208,6 +235,7 @@ public sealed class PluginDetailViewModel : ObservableObject, IDisposable
         CancelTest();
         _form.ForgetTypedSecrets();
         Form = CreateForm();
+        NameForm = CreateNameForm();
         Message = null;
         Problem = null;
         Refresh();
@@ -232,6 +260,7 @@ public sealed class PluginDetailViewModel : ObservableObject, IDisposable
     internal void Refresh()
     {
         var state = _entry.State;
+        Name = _entry.DisplayName;
         Status = state.Reason is { } reason ? $"{state.Label}：{reason}" : state.Label;
         CanRestart = state.Condition == PluginCondition.Stopped;
         IsInUse = _settings.Current.Connections.Any(c => c.ConnectionId == _entry.ConnectionId && c.PluginId == _entry.Info.Id && c.IsEnabled);
@@ -245,6 +274,7 @@ public sealed class PluginDetailViewModel : ObservableObject, IDisposable
         CancelTest();
         _form.ForgetTypedSecrets();
         _form.PropertyChanged -= OnFormChanged;
+        _nameForm.PropertyChanged -= OnFormChanged;
     }
 
     private async Task SetEnabledAsync(bool isEnabled)
@@ -280,6 +310,13 @@ public sealed class PluginDetailViewModel : ObservableObject, IDisposable
             (key, cancelled) => _plugins.LoadChoicesAsync(_entry.ConnectionId, key, form!.Values, form.TypedSecrets, cancelled));
         return form;
     }
+
+    // 只有一個文字欄位，沒有密碼也沒有清單
+    private FormModel CreateNameForm() => new(
+        [new SettingField(NameKey, "顯示名稱", FieldKind.Text) { Default = _entry.Info.Name }],
+        new Dictionary<string, string> { [NameKey] = _entry.DisplayName },
+        (_, _) => false,
+        (_, _) => Task.FromResult<IReadOnlyList<FieldChoice>>([]));
 
     private void ShowMessage(string text, bool isProblem)
     {

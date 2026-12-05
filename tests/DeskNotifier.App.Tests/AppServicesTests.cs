@@ -715,7 +715,7 @@ public sealed class AppServicesTests : IAsyncDisposable
         services.ToastProblemChanged += () => Interlocked.Increment(ref changes);
         _toasts.BeforeCall = _ => throw new InvalidOperationException("跳不出來：機密標題");
 
-        services.Notifications.Publish("demo", Demo, Mail("1", "機密標題"));
+        services.Notifications.Publish("demo", Demo.Name, Mail("1", "機密標題"));
 
         await Until(() => services.ToastProblem is not null, "通知中心出錯，使用者看不出來");
         Assert.Equal(1, Volatile.Read(ref changes));
@@ -805,7 +805,7 @@ public sealed class AppServicesTests : IAsyncDisposable
         services.Start();
 
         Directory.CreateDirectory(NotificationsFile);
-        services.Notifications.Publish("demo", Demo, Mail("1", "第一則"));
+        services.Notifications.Publish("demo", Demo.Name, Mail("1", "第一則"));
         Assert.Contains("通知清單", LogText);
         Assert.DoesNotContain("第一則", LogText);
 
@@ -815,7 +815,7 @@ public sealed class AppServicesTests : IAsyncDisposable
 
         WhenNobodyHoldsTheFile(() => File.Delete(NotificationsFile));
         Directory.CreateDirectory(NotificationsFile);
-        services.Notifications.Publish("demo", Demo, Mail("2", "第二則"));
+        services.Notifications.Publish("demo", Demo.Name, Mail("2", "第二則"));
         Directory.Delete(NotificationsFile);
         await services.DisposeAsync();
 
@@ -832,8 +832,8 @@ public sealed class AppServicesTests : IAsyncDisposable
         services.ToastProblemChanged += () => Interlocked.Increment(ref changes);
 
         Directory.CreateDirectory(NotificationsFile);
-        services.Notifications.Publish("demo", Demo, Mail("1", "第一則"));
-        services.Notifications.Publish("demo", Demo, Mail("2", "第二則"));
+        services.Notifications.Publish("demo", Demo.Name, Mail("1", "第一則"));
+        services.Notifications.Publish("demo", Demo.Name, Mail("2", "第二則"));
 
         Assert.Equal("通知清單存不進去，詳細內容在 log", services.ToastProblem);
         Assert.Equal(1, Volatile.Read(ref changes));
@@ -919,7 +919,7 @@ public sealed class AppServicesTests : IAsyncDisposable
         await plugin.NextRunAsync();
 
         Directory.CreateDirectory(NotificationsFile);
-        services.Notifications.Publish("demo", Demo, Mail("1", "第一則"));
+        services.Notifications.Publish("demo", Demo.Name, Mail("1", "第一則"));
         Directory.Delete(NotificationsFile);
 
         // 登出時 Windows 可能等不到 10 秒就結束程式

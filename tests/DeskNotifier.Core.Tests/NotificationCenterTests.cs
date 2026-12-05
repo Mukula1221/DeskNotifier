@@ -80,7 +80,7 @@ public sealed class NotificationCenterTests : IDisposable
 
     private void PublishMail(params int[] numbers)
     {
-        foreach (var number in numbers) _center.Publish("mail", MailPlugin, Mail(number));
+        foreach (var number in numbers) _center.Publish("mail", MailPlugin.Name, Mail(number));
     }
 
     private void Publish(PluginInfo plugin, int count, bool isCatchUp)
@@ -88,13 +88,13 @@ public sealed class NotificationCenterTests : IDisposable
         for (var i = 0; i < count; i++)
         {
             var item = plugin == MailPlugin ? Mail(++_published) : Chat(++_published);
-            _center.Publish(plugin.Id, plugin, item with { IsCatchUp = isCatchUp });
+            _center.Publish(plugin.Id, plugin.Name, item with { IsCatchUp = isCatchUp });
         }
     }
 
     private void StartCatchUp(params PluginInfo[] plugins)
     {
-        foreach (var plugin in plugins) _center.CatchUpStarted(plugin.Id, plugin);
+        foreach (var plugin in plugins) _center.CatchUpStarted(plugin.Id, plugin.Name);
     }
 
     private void Advance(double seconds) => _time.Advance(TimeSpan.FromSeconds(seconds));
@@ -117,7 +117,7 @@ public sealed class NotificationCenterTests : IDisposable
     public void SameItemTwice_ShowsOnce()
     {
         PublishMail(1);
-        _center.Publish("mail", MailPlugin, Mail(1) with { Title = "改過的標題" });
+        _center.Publish("mail", MailPlugin.Name, Mail(1) with { Title = "改過的標題" });
         _center.MarkSeen("mail", "1");
         PublishMail(1);
 
@@ -131,7 +131,7 @@ public sealed class NotificationCenterTests : IDisposable
     [Fact]
     public void StrangeCharactersInTheTitle_AreRemoved()
     {
-        _center.Publish("mail", MailPlugin with { Name = "信\u200B箱\u0007" }, Mail(1) with
+        _center.Publish("mail", "信\u200B箱\u0007", Mail(1) with
         {
             Title = "photo\u202Egpj.exe\u0000\r\n第二行", Body = "a\u2066b\u0001", Kind = new NotificationKind("\u202E封", "新\u0000信"),
         });
@@ -145,7 +145,7 @@ public sealed class NotificationCenterTests : IDisposable
     public void LongTexts_AreShortened()
     {
         var text = new string('字', 100_000);
-        _center.Publish("mail", MailPlugin with { Name = text }, Mail(1) with { Title = text, Body = text, Kind = new NotificationKind(text, text) });
+        _center.Publish("mail", text, Mail(1) with { Title = text, Body = text, Kind = new NotificationKind(text, text) });
 
         var item = Assert.Single(_center.Unseen).Item;
         Assert.Equal((200, 1000, 10, 30), (item.Title.Length, item.Body.Length, item.Kind.Unit.Length, item.Kind.Name.Length));
@@ -156,23 +156,20 @@ public sealed class NotificationCenterTests : IDisposable
     [Fact]
     public void TextWithNothingVisible_IsReplaced()
     {
-        _center.Publish("mail", MailPlugin, Mail(1) with { Title = "\u202E \u200B" });
-        _center.Publish("mail", MailPlugin, Mail(2) with { Title = "", Kind = new NotificationKind("\u200B", "\u202E") });
+        _center.Publish("mail", MailPlugin.Name, Mail(1) with { Title = "\u202E \u200B" });
+        _center.Publish("mail", MailPlugin.Name, Mail(2) with { Title = "", Kind = new NotificationKind("\u200B", "\u202E") });
 
         Assert.Equal(["信箱：新信", "信箱：通知"], _toasts.Visible.Select(t => t.Title));
         Assert.Equal(["通知", "新信"], _center.Unseen.Select(i => i.Item.Title));
         Assert.Equal(new NotificationKind("則", "通知"), _center.Unseen[0].Item.Kind);
     }
 
-    [Theory]
-    [InlineData("\u202E")]
-    [InlineData(null)]
-    public void PluginWithoutAName_StillShowsItsItems(string? name)
+    [Fact]
+    public void PluginWithoutAName_StillShowsItsItems()
     {
-        var plugin = MailPlugin with { Name = name! };
-        _center.Publish("mail", plugin, Mail(1));
+        _center.Publish("mail", "\u202E", Mail(1));
         _center.HideContent = true;
-        _center.Publish("mail", plugin, Mail(2));
+        _center.Publish("mail", "\u202E", Mail(2));
 
         Assert.Equal(["show item|mail|1", "withdraw item|mail|1", "show item|mail|2"], _toasts.Calls);
         Assert.Equal(new Toast("item|mail|2", "Desk Notifier", "1 封新信"), Assert.Single(_toasts.Visible));
@@ -181,15 +178,15 @@ public sealed class NotificationCenterTests : IDisposable
     [Fact]
     public void RejectedItem_ChangesNothing()
     {
-        Assert.Throws<ArgumentException>(() => _center.Publish("mail", MailPlugin, Mail(1) with { Id = "" }));
-        Assert.Throws<ArgumentException>(() => _center.Publish("mail", MailPlugin, Mail(1) with { Title = null! }));
-        Assert.Throws<ArgumentException>(() => _center.Publish("mail", MailPlugin, Mail(1) with { Kind = null! }));
-        Assert.Throws<ArgumentException>(() => _center.Publish("mail", MailPlugin, Mail(1) with { Kind = new(null!, "新信") }));
-        var error = Assert.Throws<ArgumentException>(() => _center.Publish("mail", MailPlugin, Mail(1) with
+        Assert.Throws<ArgumentException>(() => _center.Publish("mail", MailPlugin.Name, Mail(1) with { Id = "" }));
+        Assert.Throws<ArgumentException>(() => _center.Publish("mail", MailPlugin.Name, Mail(1) with { Title = null! }));
+        Assert.Throws<ArgumentException>(() => _center.Publish("mail", MailPlugin.Name, Mail(1) with { Kind = null! }));
+        Assert.Throws<ArgumentException>(() => _center.Publish("mail", MailPlugin.Name, Mail(1) with { Kind = new(null!, "新信") }));
+        var error = Assert.Throws<ArgumentException>(() => _center.Publish("mail", MailPlugin.Name, Mail(1) with
         {
             Title = "secret", Body = "secret", OpenUri = new Uri("https://example.com/secret" + new string('x', 50_000)),
         }));
-        Assert.Throws<ArgumentNullException>(() => _center.Publish("mail", MailPlugin, null!));
+        Assert.Throws<ArgumentNullException>(() => _center.Publish("mail", MailPlugin.Name, null!));
         Assert.Throws<ArgumentNullException>(() => _center.Publish("mail", null!, Mail(1)));
 
         Assert.DoesNotContain("secret", error.ToString());
@@ -204,7 +201,7 @@ public sealed class NotificationCenterTests : IDisposable
     [Fact]
     public void ToString_HasNoContent()
     {
-        _center.Publish("mail", MailPlugin, Mail(1) with { Title = "secret", Body = "secret" });
+        _center.Publish("mail", MailPlugin.Name, Mail(1) with { Title = "secret", Body = "secret" });
 
         Assert.All([$"{_center}", $"{_center.Unseen}", $"{_center.Unseen[0]}"], text => Assert.DoesNotContain("secret", text));
     }
@@ -212,7 +209,7 @@ public sealed class NotificationCenterTests : IDisposable
     [Fact]
     public void HeldItem_ShowsAfterTheHold()
     {
-        _center.Publish("chat", ChatPlugin, Chat(1) with { HoldFor = TimeSpan.FromSeconds(3) });
+        _center.Publish("chat", ChatPlugin.Name, Chat(1) with { HoldFor = TimeSpan.FromSeconds(3) });
         Assert.Empty(_toasts.Visible);
         Assert.Empty(_center.Unseen);
         Assert.Equal(0, _changes);
@@ -235,7 +232,7 @@ public sealed class NotificationCenterTests : IDisposable
     [InlineData(true)]
     public void HeldItem_ReadMeanwhile_NeverShows(bool isSeenHere)
     {
-        _center.Publish("chat", ChatPlugin, Chat(1) with { HoldFor = TimeSpan.FromSeconds(3) });
+        _center.Publish("chat", ChatPlugin.Name, Chat(1) with { HoldFor = TimeSpan.FromSeconds(3) });
         Advance(2);
         if (isSeenHere)
             _center.MarkSeen("chat", "1");
@@ -251,7 +248,7 @@ public sealed class NotificationCenterTests : IDisposable
     [Fact]
     public void HoldFor_IsAtMostOneMinute()
     {
-        _center.Publish("chat", ChatPlugin, Chat(1) with { HoldFor = TimeSpan.MaxValue });
+        _center.Publish("chat", ChatPlugin.Name, Chat(1) with { HoldFor = TimeSpan.MaxValue });
         Advance(59);
         Assert.Empty(_center.Unseen);
 
@@ -267,10 +264,10 @@ public sealed class NotificationCenterTests : IDisposable
         var time = new UnstoppableTimeProvider();
         var store = new NotificationStore(Path.Combine(_folder.FullName, "other.dat"), _secrets, time);
         using var center = new NotificationCenter(store, _toasts, time);
-        center.CatchUpStarted("mail", MailPlugin);
-        center.CatchUpStarted("chat", ChatPlugin);
+        center.CatchUpStarted("mail", MailPlugin.Name);
+        center.CatchUpStarted("chat", ChatPlugin.Name);
 
-        center.Publish("chat", ChatPlugin, Chat(1) with { HoldFor = TimeSpan.FromSeconds(3) });
+        center.Publish("chat", ChatPlugin.Name, Chat(1) with { HoldFor = TimeSpan.FromSeconds(3) });
         center.MarkRead("chat", "1");
         time.Advance(TimeSpan.FromSeconds(3));
         Assert.Empty(_toasts.Calls);
@@ -281,7 +278,7 @@ public sealed class NotificationCenterTests : IDisposable
         time.Advance(TimeSpan.FromSeconds(20));
         center.CatchUpFinished("chat");
         Assert.Equal(1, _toasts.ShownCount);
-        center.CatchUpStarted("wiki", WikiPlugin);
+        center.CatchUpStarted("wiki", WikiPlugin.Name);
         time.Advance(TimeSpan.FromSeconds(5));
         CatchUp(4, 5);
         time.Advance(TimeSpan.FromSeconds(29));
@@ -289,7 +286,7 @@ public sealed class NotificationCenterTests : IDisposable
         time.Advance(TimeSpan.FromSeconds(1));
         Assert.Equal(2, _toasts.ShownCount);
 
-        center.Publish("chat", ChatPlugin, Chat(6) with { HoldFor = TimeSpan.FromSeconds(3) });
+        center.Publish("chat", ChatPlugin.Name, Chat(6) with { HoldFor = TimeSpan.FromSeconds(3) });
         CatchUp(7, 8);
         center.Dispose();
         time.Advance(TimeSpan.FromMinutes(5));
@@ -297,7 +294,7 @@ public sealed class NotificationCenterTests : IDisposable
 
         void CatchUp(params int[] numbers)
         {
-            foreach (var number in numbers) center.Publish("mail", MailPlugin, Mail(number) with { IsCatchUp = true });
+            foreach (var number in numbers) center.Publish("mail", MailPlugin.Name, Mail(number) with { IsCatchUp = true });
             center.CatchUpFinished("mail");
         }
     }
@@ -307,9 +304,9 @@ public sealed class NotificationCenterTests : IDisposable
     public void ClockSetBack_DoesNotHideOrRepeatAnything()
     {
         var held = TimeSpan.FromSeconds(3);
-        _center.Publish("chat", ChatPlugin, Chat(1) with { HoldFor = held });
+        _center.Publish("chat", ChatPlugin.Name, Chat(1) with { HoldFor = held });
         Advance(3);
-        _center.Publish("chat", ChatPlugin, Chat(2) with { HoldFor = held });
+        _center.Publish("chat", ChatPlugin.Name, Chat(2) with { HoldFor = held });
         Advance(1);
 
         _time.AdjustTime(Start.AddHours(-8));
@@ -321,7 +318,7 @@ public sealed class NotificationCenterTests : IDisposable
         Assert.Equal(["show item|chat|1", "show item|chat|2"], _toasts.Calls);
 
         // 新的一則會讓 NotificationStore 重新算每一則的 VisibleAt
-        _center.Publish("mail", MailPlugin, Mail(3));
+        _center.Publish("mail", MailPlugin.Name, Mail(3));
         Assert.True(_store.Items[^1].VisibleAt > _time.GetUtcNow());
         Assert.Equal(["mail 3", "chat 2", "chat 1"], UnseenIds);
         _time.Advance(TimeSpan.FromHours(1));
@@ -332,9 +329,9 @@ public sealed class NotificationCenterTests : IDisposable
     public void HeldItem_IsWaitedForAgain_AfterARestart()
     {
         PublishMail(1);
-        _center.Publish("chat", ChatPlugin, Chat(2) with { HoldFor = TimeSpan.FromSeconds(30) });
-        _center.Publish("chat", ChatPlugin, Chat(3) with { HoldFor = TimeSpan.FromSeconds(30) });
-        _center.Publish("chat", ChatPlugin, Chat(4) with { HoldFor = TimeSpan.FromSeconds(30) });
+        _center.Publish("chat", ChatPlugin.Name, Chat(2) with { HoldFor = TimeSpan.FromSeconds(30) });
+        _center.Publish("chat", ChatPlugin.Name, Chat(3) with { HoldFor = TimeSpan.FromSeconds(30) });
+        _center.Publish("chat", ChatPlugin.Name, Chat(4) with { HoldFor = TimeSpan.FromSeconds(30) });
         Advance(10);
 
         Restart();
@@ -356,11 +353,11 @@ public sealed class NotificationCenterTests : IDisposable
     [InlineData(true, "聊天室", "1 則私訊")]
     public void HeldItem_AfterARestart_ShowsThePluginName(bool isHidden, string title, string body)
     {
-        _center.Publish("chat", ChatPlugin, Chat(1) with { HoldFor = TimeSpan.FromSeconds(30) });
+        _center.Publish("chat", ChatPlugin.Name, Chat(1) with { HoldFor = TimeSpan.FromSeconds(30) });
         Restart();
         _center.HideContent = isHidden;
 
-        _center.CatchUpStarted("chat", ChatPlugin with { Name = "聊\u200B天室\u202E" });
+        _center.CatchUpStarted("chat", "聊\u200B天室\u202E");
         Assert.Empty(_toasts.Calls);
         Advance(30);
 
@@ -372,8 +369,8 @@ public sealed class NotificationCenterTests : IDisposable
     public void ItemsThatAreAlreadyVisible_AreNotShownAgain_AfterARestart()
     {
         PublishMail(1, 2);
-        _center.Publish("chat", ChatPlugin, Chat(3) with { HoldFor = TimeSpan.FromSeconds(30) });
-        _center.Publish("mail", MailPlugin, Mail(4) with { IsCatchUp = true });
+        _center.Publish("chat", ChatPlugin.Name, Chat(3) with { HoldFor = TimeSpan.FromSeconds(30) });
+        _center.Publish("mail", MailPlugin.Name, Mail(4) with { IsCatchUp = true });
         _time.Advance(TimeSpan.FromHours(1));
 
         Restart();
@@ -388,7 +385,7 @@ public sealed class NotificationCenterTests : IDisposable
     [Fact]
     public void HeldItem_WaitsAtMostOneMinute_AfterARestart_EvenIfTheClockIsWrong()
     {
-        _center.Publish("chat", ChatPlugin, Chat(1) with { HoldFor = TimeSpan.FromSeconds(30) });
+        _center.Publish("chat", ChatPlugin.Name, Chat(1) with { HoldFor = TimeSpan.FromSeconds(30) });
         _center.Dispose();
         _time.AdjustTime(Start.AddHours(-8));
         _toasts = new FakeToastService();
@@ -441,8 +438,8 @@ public sealed class NotificationCenterTests : IDisposable
     {
         for (var i = 1; i <= 3; i++)
         {
-            _center.Publish("mail", MailPlugin, Mail(i));
-            _center.Publish("chat", ChatPlugin, Chat(i));
+            _center.Publish("mail", MailPlugin.Name, Mail(i));
+            _center.Publish("chat", ChatPlugin.Name, Chat(i));
         }
 
         Assert.Equal(6, _toasts.Visible.Count);
@@ -501,7 +498,7 @@ public sealed class NotificationCenterTests : IDisposable
     [Fact]
     public void HeldItems_CountWhenTheyAppear()
     {
-        for (var i = 1; i <= 4; i++) _center.Publish("chat", ChatPlugin, Chat(i) with { HoldFor = TimeSpan.FromSeconds(30) });
+        for (var i = 1; i <= 4; i++) _center.Publish("chat", ChatPlugin.Name, Chat(i) with { HoldFor = TimeSpan.FromSeconds(30) });
         _center.MarkRead("chat", "2");
         Advance(30);
 
@@ -509,7 +506,7 @@ public sealed class NotificationCenterTests : IDisposable
         Assert.Equal(["item|chat|1", "item|chat|3", "item|chat|4"], VisibleIds);
 
         // 收到的時間差 30 秒，出現的時間只差 9 秒
-        _center.Publish("chat", ChatPlugin, Chat(5) with { HoldFor = TimeSpan.FromSeconds(9) });
+        _center.Publish("chat", ChatPlugin.Name, Chat(5) with { HoldFor = TimeSpan.FromSeconds(9) });
         Advance(9);
         Assert.Equal("有 4 則新通知", Assert.Single(_toasts.Visible).Body);
     }
@@ -854,13 +851,13 @@ public sealed class NotificationCenterTests : IDisposable
     public void CatchUp_AddsUpTheSameKind_InTheOrderThePluginsAppeared()
     {
         StartCatchUp(ChatPlugin, MailPlugin);
-        _center.CatchUpStarted("mail2", MailPlugin);
+        _center.CatchUpStarted("mail2", MailPlugin.Name);
         var mention = new NotificationKind("則", "提到你的訊息");
-        _center.Publish("chat", ChatPlugin, Chat(1) with { IsCatchUp = true });
-        _center.Publish("mail", MailPlugin, Mail(2) with { IsCatchUp = true });
-        _center.Publish("chat", ChatPlugin, Chat(3) with { IsCatchUp = true, Kind = mention });
-        _center.Publish("mail2", MailPlugin, Mail(4) with { IsCatchUp = true });
-        _center.Publish("chat", ChatPlugin, Chat(5) with { IsCatchUp = true });
+        _center.Publish("chat", ChatPlugin.Name, Chat(1) with { IsCatchUp = true });
+        _center.Publish("mail", MailPlugin.Name, Mail(2) with { IsCatchUp = true });
+        _center.Publish("chat", ChatPlugin.Name, Chat(3) with { IsCatchUp = true, Kind = mention });
+        _center.Publish("mail2", MailPlugin.Name, Mail(4) with { IsCatchUp = true });
+        _center.Publish("chat", ChatPlugin.Name, Chat(5) with { IsCatchUp = true });
         foreach (var id in (string[])["mail", "mail2", "chat"]) _center.CatchUpFinished(id);
 
         Assert.Equal("你不在時有 2 則私訊、1 則提到你的訊息、2 封新信", Assert.Single(_toasts.Visible).Body);
@@ -946,8 +943,8 @@ public sealed class NotificationCenterTests : IDisposable
     public void ItemWithAVeryLongId_CanBeClicked_AfterARestart()
     {
         var longId = new string('x', 1000);
-        _center.Publish("mail", MailPlugin, Mail(1) with { Id = longId + "1" });
-        _center.Publish("mail", MailPlugin, Mail(2) with { Id = longId + "2" });
+        _center.Publish("mail", MailPlugin.Name, Mail(1) with { Id = longId + "1" });
+        _center.Publish("mail", MailPlugin.Name, Mail(2) with { Id = longId + "2" });
 
         // 超過 200 個字的話，ToastService 重開之後就認不出來
         Assert.Equal(2, VisibleIds.Distinct().Count());
@@ -964,8 +961,8 @@ public sealed class NotificationCenterTests : IDisposable
     public void ToastId_IsShortened_OnlyWhenItIsLongerThan200()
     {
         var fits = new string('x', 200 - "item|mail|".Length);
-        _center.Publish("mail", MailPlugin, Mail(1) with { Id = fits });
-        _center.Publish("mail", MailPlugin, Mail(2) with { Id = fits + "x" });
+        _center.Publish("mail", MailPlugin.Name, Mail(1) with { Id = fits });
+        _center.Publish("mail", MailPlugin.Name, Mail(2) with { Id = fits + "x" });
 
         Assert.Equal($"item|mail|{fits}", _toasts.Visible[0].Id);
         Assert.StartsWith("item|mail|#", _toasts.Visible[1].Id);
@@ -975,9 +972,9 @@ public sealed class NotificationCenterTests : IDisposable
     [Fact]
     public void ItemWhoseIdLooksLikeAShortenedId_HasItsOwnToast()
     {
-        _center.Publish("mail", MailPlugin, Mail(1) with { Id = new string('x', 1000) });
+        _center.Publish("mail", MailPlugin.Name, Mail(1) with { Id = new string('x', 1000) });
         var shortened = _toasts.Visible[0].Id["item|mail|".Length..];
-        _center.Publish("mail", MailPlugin, Mail(2) with { Id = shortened });
+        _center.Publish("mail", MailPlugin.Name, Mail(2) with { Id = shortened });
 
         Assert.Equal(2, _toasts.Visible.Count);
         _toasts.Click(_toasts.Visible[1].Id);
@@ -994,7 +991,7 @@ public sealed class NotificationCenterTests : IDisposable
     [InlineData("", UriKind.Relative)]
     public void ItemWithAnUnsafeAddress_OpensTheList_InsteadOfTheBrowser(string address, UriKind kind)
     {
-        _center.Publish("mail", MailPlugin, Mail(1) with { OpenUri = new Uri(address, kind) });
+        _center.Publish("mail", MailPlugin.Name, Mail(1) with { OpenUri = new Uri(address, kind) });
 
         _toasts.Click("item|mail|1");
         Assert.Equal(1, _listRequests);
@@ -1037,8 +1034,8 @@ public sealed class NotificationCenterTests : IDisposable
     [Fact]
     public void HiddenContent_AppliesToCatchUpAndHeldItems()
     {
-        _center.Publish("chat", ChatPlugin, Chat(1) with { HoldFor = TimeSpan.FromSeconds(3) });
-        _center.Publish("mail", MailPlugin, Mail(2) with { IsCatchUp = true });
+        _center.Publish("chat", ChatPlugin.Name, Chat(1) with { HoldFor = TimeSpan.FromSeconds(3) });
+        _center.Publish("mail", MailPlugin.Name, Mail(2) with { IsCatchUp = true });
         _center.HideContent = true;
         _center.CatchUpFinished("mail");
         Advance(3);
@@ -1086,11 +1083,11 @@ public sealed class NotificationCenterTests : IDisposable
     [Fact]
     public void MarkAllSeen_WithdrawsWhatWasShown()
     {
-        _center.CatchUpStarted("mail2", MailPlugin);
+        _center.CatchUpStarted("mail2", MailPlugin.Name);
         Publish(MailPlugin, count: 4, isCatchUp: false);
         Publish(ChatPlugin, count: 2, isCatchUp: false);
-        _center.Publish("mail2", MailPlugin, Mail(7) with { IsCatchUp = true });
-        _center.Publish("mail2", MailPlugin, Mail(8) with { IsCatchUp = true });
+        _center.Publish("mail2", MailPlugin.Name, Mail(7) with { IsCatchUp = true });
+        _center.Publish("mail2", MailPlugin.Name, Mail(8) with { IsCatchUp = true });
         _center.CatchUpFinished("mail2");
         Assert.Equal(["burst|mail", "item|chat|5", "item|chat|6", "catch-up"], VisibleIds);
         var changes = _changes;
@@ -1106,7 +1103,7 @@ public sealed class NotificationCenterTests : IDisposable
     public void MarkAllSeen_KeepsHeldAndNewItems()
     {
         PublishMail(1, 2, 3, 4);
-        _center.Publish("chat", ChatPlugin, Chat(5) with { HoldFor = TimeSpan.FromSeconds(3) });
+        _center.Publish("chat", ChatPlugin.Name, Chat(5) with { HoldFor = TimeSpan.FromSeconds(3) });
         var shown = _center.Unseen;
         PublishMail(6);
         Assert.Equal("有 5 則新通知", Assert.Single(_toasts.Visible).Body);
@@ -1143,8 +1140,8 @@ public sealed class NotificationCenterTests : IDisposable
     public void ForgetConnection_WithdrawsItsToasts()
     {
         PublishMail(1, 2, 3, 4);
-        _center.Publish("chat", ChatPlugin, Chat(1));
-        _center.Publish("chat", ChatPlugin, Chat(2));
+        _center.Publish("chat", ChatPlugin.Name, Chat(1));
+        _center.Publish("chat", ChatPlugin.Name, Chat(2));
         Assert.Equal(["burst|mail", "item|chat|1", "item|chat|2"], VisibleIds);
         var changes = _changes;
 
@@ -1168,10 +1165,10 @@ public sealed class NotificationCenterTests : IDisposable
     public void ForgetConnection_DropsWhatIsStillWaiting()
     {
         StartCatchUp(MailPlugin, ChatPlugin, WikiPlugin);
-        _center.Publish("mail", MailPlugin, Mail(1) with { HoldFor = TimeSpan.FromSeconds(3) });
-        _center.Publish("mail", MailPlugin, Mail(2) with { IsCatchUp = true });
-        _center.Publish("mail", MailPlugin, Mail(3) with { IsCatchUp = true });
-        _center.Publish("chat", ChatPlugin, Chat(4) with { IsCatchUp = true });
+        _center.Publish("mail", MailPlugin.Name, Mail(1) with { HoldFor = TimeSpan.FromSeconds(3) });
+        _center.Publish("mail", MailPlugin.Name, Mail(2) with { IsCatchUp = true });
+        _center.Publish("mail", MailPlugin.Name, Mail(3) with { IsCatchUp = true });
+        _center.Publish("chat", ChatPlugin.Name, Chat(4) with { IsCatchUp = true });
         _center.CatchUpFinished("mail");
         _center.CatchUpFinished("chat");
 
@@ -1200,7 +1197,7 @@ public sealed class NotificationCenterTests : IDisposable
         // 還沒有人補完的話，不能因為忘記一組就先跳
         StartCatchUp(MailPlugin);
         Publish(MailPlugin, count: 3, isCatchUp: true);
-        _center.CatchUpStarted("chat", ChatPlugin);
+        _center.CatchUpStarted("chat", ChatPlugin.Name);
         _center.ForgetConnection("chat");
         Advance(29);
         Assert.Equal(1, _toasts.ShownCount);
@@ -1227,7 +1224,7 @@ public sealed class NotificationCenterTests : IDisposable
     [Fact]
     public void ForgetConnection_WithNothingVisible_RaisesNothing()
     {
-        _center.Publish("chat", ChatPlugin, Chat(1) with { HoldFor = TimeSpan.FromSeconds(3) });
+        _center.Publish("chat", ChatPlugin.Name, Chat(1) with { HoldFor = TimeSpan.FromSeconds(3) });
 
         _center.ForgetConnection("chat");
         _center.ForgetConnection("unknown");
@@ -1242,12 +1239,12 @@ public sealed class NotificationCenterTests : IDisposable
     {
         StartCatchUp(MailPlugin, ChatPlugin);
         PublishMail(1);
-        _center.Publish("mail", MailPlugin, Mail(2) with { HoldFor = TimeSpan.FromSeconds(3) });
-        _center.Publish("mail", MailPlugin, Mail(3) with { IsCatchUp = true });
+        _center.Publish("mail", MailPlugin.Name, Mail(2) with { HoldFor = TimeSpan.FromSeconds(3) });
+        _center.Publish("mail", MailPlugin.Name, Mail(3) with { IsCatchUp = true });
 
         _store.ForgetConnection("mail");
         Assert.Empty(_center.Unseen);
-        _center.CatchUpStarted("mail", MailPlugin);
+        _center.CatchUpStarted("mail", MailPlugin.Name);
         Assert.Empty(_toasts.Visible);
         _center.CatchUpFinished("mail");
         _center.CatchUpFinished("chat");
@@ -1302,7 +1299,7 @@ public sealed class NotificationCenterTests : IDisposable
         Assert.Throws<ArgumentNullException>(() => new NotificationCenter(null!, _toasts, _time));
         Assert.Throws<ArgumentNullException>(() => new NotificationCenter(_store, null!, _time));
         Assert.Throws<ArgumentNullException>(() => new NotificationCenter(_store, _toasts, null!));
-        Assert.Throws<ArgumentNullException>(() => _center.CatchUpStarted(null!, MailPlugin));
+        Assert.Throws<ArgumentNullException>(() => _center.CatchUpStarted(null!, MailPlugin.Name));
         Assert.Throws<ArgumentNullException>(() => _center.CatchUpStarted("mail", null!));
         Assert.Throws<ArgumentNullException>(() => _center.ForgetConnection(null!));
         Assert.Throws<ArgumentNullException>(() => _center.CatchUpFinished(null!));
@@ -1343,7 +1340,7 @@ public sealed class NotificationCenterTests : IDisposable
                     var item = Mail((pair * rounds) + round);
                     if (worker % 2 == 0)
                     {
-                        _center.Publish(connectionId, MailPlugin, item);
+                        _center.Publish(connectionId, MailPlugin.Name, item);
                     }
                     else if (round % 5 != 0)
                     {
@@ -1430,10 +1427,10 @@ public sealed class NotificationCenterTests : IDisposable
                 for (var round = 0; round < 8; round++)
                 {
                     Assert.True(together.SignalAndWait(Patience, token));
-                    _center.CatchUpStarted(connectionId, MailPlugin);
-                    _center.Publish(connectionId, MailPlugin, Mail(1));
-                    _center.Publish(connectionId, MailPlugin, Mail(2) with { IsCatchUp = true });
-                    _center.Publish(connectionId, MailPlugin, Mail(3) with { IsCatchUp = true });
+                    _center.CatchUpStarted(connectionId, MailPlugin.Name);
+                    _center.Publish(connectionId, MailPlugin.Name, Mail(1));
+                    _center.Publish(connectionId, MailPlugin.Name, Mail(2) with { IsCatchUp = true });
+                    _center.Publish(connectionId, MailPlugin.Name, Mail(3) with { IsCatchUp = true });
                     if (thread % 2 == 0) _center.CatchUpFinished(connectionId);
                     _center.ForgetConnection(connectionId);
                 }
@@ -1590,7 +1587,7 @@ public sealed class NotificationCenterTests : IDisposable
     {
         var errors = new List<Exception>();
         _center.Failed += errors.Add;
-        _center.Publish("chat", ChatPlugin, Chat(1) with { HoldFor = TimeSpan.FromSeconds(3) });
+        _center.Publish("chat", ChatPlugin.Name, Chat(1) with { HoldFor = TimeSpan.FromSeconds(3) });
         StartCatchUp(MailPlugin, WikiPlugin);
         Publish(MailPlugin, count: 2, isCatchUp: true);
         _center.CatchUpFinished("mail");
@@ -1616,7 +1613,7 @@ public sealed class NotificationCenterTests : IDisposable
         _center.Changed += () => throw new InvalidOperationException("broken handler");
 
         PublishMail(1);
-        _center.Publish("chat", ChatPlugin, Chat(2) with { HoldFor = TimeSpan.FromSeconds(3) });
+        _center.Publish("chat", ChatPlugin.Name, Chat(2) with { HoldFor = TimeSpan.FromSeconds(3) });
         Advance(3);
 
         Assert.Equal(["item|mail|1", "item|chat|2"], VisibleIds);
@@ -1632,7 +1629,7 @@ public sealed class NotificationCenterTests : IDisposable
         _center.Changed += () => throw new InvalidOperationException("broken handler");
 
         PublishMail(1);
-        _center.Publish("chat", ChatPlugin, Chat(2) with { HoldFor = TimeSpan.FromSeconds(3) });
+        _center.Publish("chat", ChatPlugin.Name, Chat(2) with { HoldFor = TimeSpan.FromSeconds(3) });
         Advance(3);
         PublishMail(3);
 
@@ -1678,8 +1675,8 @@ public sealed class NotificationCenterTests : IDisposable
     {
         StartCatchUp(MailPlugin, ChatPlugin);
         PublishMail(1);
-        _center.Publish("chat", ChatPlugin, Chat(2) with { HoldFor = TimeSpan.FromSeconds(3) });
-        _center.Publish("mail", MailPlugin, Mail(3) with { IsCatchUp = true });
+        _center.Publish("chat", ChatPlugin.Name, Chat(2) with { HoldFor = TimeSpan.FromSeconds(3) });
+        _center.Publish("mail", MailPlugin.Name, Mail(3) with { IsCatchUp = true });
         _center.CatchUpFinished("mail");
         var (calls, changes) = (_toasts.Calls.Count, _changes);
 

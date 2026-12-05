@@ -532,7 +532,7 @@ public sealed class NotificationsViewTests : IDisposable
     }
 
     private void Publish(Desk desk, PluginInfo plugin, string id, string title, string body, TimeSpan ago) =>
-        desk.Services.Notifications.Publish(plugin.Id, plugin, new NotificationItem(
+        desk.Services.Notifications.Publish(plugin.Id, plugin.Name, new NotificationItem(
             id, title, body, _time.GetUtcNow() - ago, new Uri($"https://{plugin.Id}.example.com/messages/{id}"), new NotificationKind("則", "私訊"), IsCatchUp: false));
 
     /// <summary>啟動主程式的零件，打開主視窗。和重新啟動一樣，每次都從資料夾讀設定和通知清單。</summary>

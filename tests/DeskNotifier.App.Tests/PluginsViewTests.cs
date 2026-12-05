@@ -979,6 +979,79 @@ public sealed class PluginsViewTests : IDisposable
         Assert.Contains("重新啟動後才會裝好：示範插件 0.2.0", Texts(PendingBar(page)));
     });
 
+    [Fact]
+    public Task Rename_ShowsTheNewName_InTheListAndHeading() => HeadlessApp.RunAsync(async () =>
+    {
+        // 英文名稱在每種語系的排序都一樣
+        await using var desk = await OpenAsync(Named(("alpha", "Alpha"), ("beta", "Beta")));
+        var window = desk.Window;
+        var page = ShowPage(window);
+        Assert.Equal(["Alpha", "Beta"], PluginNames(page));
+        Assert.Equal("Alpha", Input<TextBox>(page, "顯示名稱").Text);
+
+        Replace(window, Input<TextBox>(page, "顯示名稱"), "Gamma");
+        Click(window, ButtonWith(page, "儲存"));
+
+        await HeadlessApp.Until(() => PluginNames(page).SequenceEqual(["Beta", "Gamma"]), "左欄沒有換成新名稱，或沒有依新名稱排序");
+        Assert.True(PluginButton(page, "Gamma").IsChecked);
+        Assert.Contains("Gamma", Headings(page));
+        Assert.DoesNotContain("Alpha", Headings(page));
+        Assert.Contains("已儲存", Texts(page));
+        Assert.Equal("Gamma", Input<TextBox>(page, "顯示名稱").Text);
+        Assert.False(ButtonWith(page, "儲存").IsEffectivelyEnabled);
+        Assert.Equal("Gamma", desk.Services.Settings.Current.Connections.Single(c => c.ConnectionId == "alpha").DisplayName);
+    });
+
+    // Review Focus 4：識別碼不同、名稱一樣的兩個插件
+    [Fact]
+    public Task TwoPluginsWithTheSameName_AreBothListed() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync(Named(("mail-b", "郵件"), ("mail-a", "郵件")));
+        var window = desk.Window;
+        var page = ShowPage(window);
+        Assert.Equal(["郵件", "郵件"], PluginNames(page));
+
+        // 名稱一樣時依識別碼排，第二個是 mail-b
+        Click(window, PluginButtons(page).ElementAt(1));
+        Assert.Equal("mail-b", window.ViewModel.Plugins.Selected!.Entry!.ConnectionId);
+        Replace(window, Input<TextBox>(page, "顯示名稱"), "公司郵件");
+        Click(window, ButtonWith(page, "儲存"));
+
+        await HeadlessApp.Until(() => PluginNames(page).SequenceEqual(["公司郵件", "郵件"]), "左欄沒有換成新名稱");
+        Assert.True(PluginButton(page, "公司郵件").IsChecked);
+        Assert.Contains("公司郵件", Headings(page));
+        await HeadlessApp.Until(
+            () => window.ViewModel.Statuses.Select(s => s.Text).Order(StringComparer.Ordinal).SequenceEqual(["公司郵件 已停用", "郵件 已停用"]),
+            "狀態清單沒有換成新名稱");
+    });
+
+    [Fact]
+    public Task DiscardChanges_AlsoUndoesTheDisplayName() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync(DemoAndMail());
+        var window = desk.Window;
+        var page = ShowPage(window);
+        Assert.False(ButtonWith(page, "儲存").IsEffectivelyEnabled);
+
+        Replace(window, Input<TextBox>(page, "顯示名稱"), "我的示範");
+        Assert.True(ButtonWith(page, "儲存").IsEffectivelyEnabled);
+        Click(window, ButtonWith(page, "放棄修改"));
+
+        Assert.Equal("示範插件", Input<TextBox>(page, "顯示名稱").Text);
+        Assert.False(ButtonWith(page, "儲存").IsEffectivelyEnabled);
+
+        // 只改了顯示名稱，換插件也要先問
+        Replace(window, Input<TextBox>(page, "顯示名稱"), "我的示範");
+        Click(window, PluginButton(page, "信箱"));
+        Assert.Contains(AskToDiscard, Texts(page));
+        Click(window, ButtonWith(Prompt(page), "放棄修改"));
+        Click(window, PluginButton(page, "示範插件"));
+
+        Assert.Equal("示範插件", Input<TextBox>(page, "顯示名稱").Text);
+        Assert.Contains("示範插件", PluginNames(page));
+        Assert.Empty(desk.Services.Settings.Current.Connections);
+    });
+
     // 會安裝插件的測試用自己的 plugins 資料夾。共用的那一份別的測試也在用，啟動時會刪掉沒記錄的資料夾
     private static PluginFolder WithDemo()
     {
@@ -1175,6 +1248,19 @@ public sealed class PluginsViewTests : IDisposable
                 new SettingField("password", "密碼", FieldKind.Secret) { IsRequired = true },
             ],
         });
+        return folder;
+    }
+
+    // 沒有欄位的假插件，資料夾名稱照順序編號
+    private static PluginFolder Named(params (string Id, string Name)[] plugins)
+    {
+        var folder = new PluginFolder();
+        for (var i = 0; i < plugins.Length; i++)
+        {
+            var (id, name) = plugins[i];
+            folder.Add($"Plugin{i}", () => new FakePlugin { Info = Mail with { Id = id, Name = name } });
+        }
+
         return folder;
     }
 

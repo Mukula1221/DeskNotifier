@@ -159,19 +159,19 @@ public sealed class NotificationCenter : IDisposable
     /// <see cref="Dispose"/> 之後還是會存，下次啟動時在清單裡。
     /// </remarks>
     /// <param name="connectionId">哪一組連線收到的。</param>
-    /// <param name="plugin">哪個插件，名稱會顯示在通知上。</param>
+    /// <param name="name">插件的名稱，整理過，例如 <c>PluginEntry.DisplayName</c>。會顯示在通知上。</param>
     /// <param name="item">新內容。</param>
     /// <exception cref="ArgumentNullException">任何參數是 null。</exception>
     /// <exception cref="ArgumentException">
     /// <see cref="NotificationStore.Add"/> 不收這一則，例如 Id 是空的、有 null 或太大。什麼都沒有變，例外裡沒有通知的內容。
     /// </exception>
-    public void Publish(string connectionId, PluginInfo plugin, NotificationItem item)
+    public void Publish(string connectionId, string name, NotificationItem item)
     {
         ArgumentException.ThrowIfNullOrEmpty(connectionId);
-        ArgumentNullException.ThrowIfNull(plugin);
+        ArgumentNullException.ThrowIfNull(name);
         ArgumentNullException.ThrowIfNull(item);
 
-        var name = NameOf(plugin);
+        name = NameOf(name);
         var cleaned = Clean(item);
         lock (_gate) ConnectionOf(connectionId).Name = name;
         ChangeList(() => _store.Add(connectionId, cleaned));
@@ -215,14 +215,14 @@ public sealed class NotificationCenter : IDisposable
     /// 不然最快的那一組補完時，這裡還不知道有別人要等，就會各跳一則。
     /// </remarks>
     /// <param name="connectionId">哪一組連線。</param>
-    /// <param name="plugin">哪個插件，名稱會顯示在通知上。</param>
+    /// <param name="name">插件的名稱，整理過，例如 <c>PluginEntry.DisplayName</c>。會顯示在通知上。</param>
     /// <exception cref="ArgumentNullException">任何參數是 null。</exception>
-    public void CatchUpStarted(string connectionId, PluginInfo plugin)
+    public void CatchUpStarted(string connectionId, string name)
     {
         ArgumentNullException.ThrowIfNull(connectionId);
-        ArgumentNullException.ThrowIfNull(plugin);
+        ArgumentNullException.ThrowIfNull(name);
 
-        var name = NameOf(plugin);
+        name = NameOf(name);
         Decide(() =>
         {
             ConnectionOf(connectionId).Name = name;
@@ -357,8 +357,8 @@ public sealed class NotificationCenter : IDisposable
         }
     }
 
-    // 插件寫壞的話 Name 可能是 null，不能因此少一則通知
-    private static string NameOf(PluginInfo plugin) => DisplayText.Clean(plugin.Name ?? "", 50);
+    // 呼叫的人應該整理過了。再整理一次，漏掉的話通知上也不會出現改變文字方向的字元
+    private static string NameOf(string name) => DisplayText.Clean(name, 50);
 
     private static NotificationItem Clean(NotificationItem item)
     {

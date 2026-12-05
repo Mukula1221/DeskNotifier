@@ -933,6 +933,128 @@ public sealed class PluginManagerTests : IAsyncDisposable
         Assert.Equal(Enumerable.Range(1, 7).Select(n => $"demo-{n}").Order(), _center.Unseen.Select(i => i.Item.Id).Order());
     }
 
+    [Fact]
+    public async Task DisplayName_IsThePluginsName_UntilChanged()
+    {
+        var manager = LoadDemo();
+        Assert.Equal("示範插件", Demo(manager).DisplayName);
+
+        Assert.Empty(await manager.SaveAsync("demo", DemoValues(), Password("s3cret-pw")));
+        Assert.Equal("示範插件", Demo(manager).DisplayName);
+        Assert.Null(_settings.Current.Connections.Single().DisplayName);
+
+        Assert.Empty(await manager.SaveAsync("demo", DemoValues(), new Dictionary<string, string>(), "公司的聊天室"));
+        Assert.Equal("公司的聊天室", Demo(manager).DisplayName);
+        Assert.Equal("公司的聊天室", _settings.Current.Connections.Single().DisplayName);
+        Assert.Equal("示範插件", Demo(manager).Info.Name);
+
+        // 沒有給顯示名稱就不改
+        Assert.Empty(await manager.SaveAsync("demo", DemoValues(account: "hua"), Password("another-pw")));
+        Assert.Equal("公司的聊天室", Demo(manager).DisplayName);
+    }
+
+    [Fact]
+    public async Task SaveAsync_StoresTheDisplayName_CleanedAndAtMost50()
+    {
+        var manager = LoadDemo();
+        var typed = $"{Bidi}{new string('名', 60)}";
+
+        Assert.Empty(await manager.SaveAsync("demo", DemoValues(), Password("s3cret-pw"), typed));
+
+        var stored = _settings.Current.Connections.Single().DisplayName!;
+        Assert.Equal($"{new string('名', 49)}…", stored);
+        Assert.Equal(stored, Demo(manager).DisplayName);
+        await manager.DisposeAsync();
+
+        // 設定檔被改過，讀出來的也要整理
+        _settings.Update(s => s with { Connections = [s.Connections[0] with { DisplayName = typed }] });
+        _settings = OpenSettings();
+        var second = LoadDemo();
+        Assert.Equal(stored, Demo(second).DisplayName);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("​‮")]
+    public async Task SaveAsync_EmptyDisplayName_GoesBackToThePluginsName(string typed)
+    {
+        var manager = LoadDemo();
+        Assert.Empty(await manager.SaveAsync("demo", DemoValues(), Password("s3cret-pw"), "公司的聊天室"));
+
+        Assert.Empty(await manager.SaveAsync("demo", DemoValues(), new Dictionary<string, string>(), typed));
+
+        Assert.Equal("示範插件", Demo(manager).DisplayName);
+        Assert.Null(_settings.Current.Connections.Single().DisplayName);
+    }
+
+    // 手寫的舊檔：連線還沒有 DisplayName
+    [Fact]
+    public async Task OldSettingsFile_WithoutDisplayName_StillLoadsAndSaves()
+    {
+        File.WriteAllText(SettingsPath, """
+            {
+              "Connections": [
+                { "ConnectionId": "demo", "PluginId": "demo", "IsEnabled": false, "Values": { "account": "ming" } }
+              ]
+            }
+            """);
+        _settings = OpenSettings();
+        Assert.False(_settings.WasBroken);
+        Assert.Null(_settings.Current.Connections.Single().DisplayName);
+
+        var manager = LoadDemo();
+        Assert.Equal("示範插件", Demo(manager).DisplayName);
+        Assert.Equal("ming", Demo(manager).Values["account"]);
+
+        Assert.Empty(await manager.SaveAsync("demo", DemoValues(), Password("s3cret-pw"), "聊天室"));
+
+        var again = OpenSettings();
+        Assert.False(again.WasBroken);
+        Assert.Equal("聊天室", again.Current.Connections.Single().DisplayName);
+    }
+
+    [Fact]
+    public async Task Toast_UsesTheDisplayName()
+    {
+        var plugin = new FakePlugin { Info = Info("note", "筆記"), Fields = NoteFields };
+        var folder = new PluginFolder();
+        folder.Add("Note", () => plugin);
+        var manager = Create();
+        manager.LoadAll(PluginFolder.Candidates(folder.Path));
+        var values = new Dictionary<string, string> { ["note"] = "a" };
+        Assert.Empty(await manager.SaveAsync("note", values, new Dictionary<string, string>()));
+        await manager.SetEnabledAsync("note", true);
+        (await plugin.NextRunAsync()).Context.Publish(Note("1"));
+        Assert.Equal("筆記：寄件人", _toasts.Visible.Single(t => t.Id == "item|note|1").Title);
+
+        Assert.Empty(await manager.SaveAsync("note", values, new Dictionary<string, string>(), "工作筆記"));
+        (await plugin.NextRunAsync()).Context.Publish(Note("2"));
+
+        Assert.StartsWith("工作筆記：", _toasts.Visible.Single(t => t.Id == "item|note|2").Title);
+
+        static NotificationItem Note(string id) => new(
+            id, "寄件人", "主旨", new DateTimeOffset(2026, 12, 3, 9, 0, 0, TimeSpan.Zero), new Uri("https://mail.example.com/1"),
+            new NotificationKind("則", "筆記"), IsCatchUp: false);
+    }
+
+    [Fact]
+    public async Task Plugins_AreSortedByDisplayName_ThenById()
+    {
+        // 資料夾的順序和預期的順序相反，才看得出有排序
+        var folder = new PluginFolder();
+        folder.Add("A", () => new FakePlugin { Info = Info("mail-b", "Mail") });
+        folder.Add("B", () => new FakePlugin { Info = Info("mail-a", "Mail") });
+        folder.Add("C", () => new FakePlugin { Info = Info("charlie", "Charlie") });
+        var manager = Create();
+        manager.LoadAll(PluginFolder.Candidates(folder.Path));
+        Assert.Equal(["charlie", "mail-a", "mail-b"], manager.Plugins.Select(p => p.ConnectionId));
+
+        Assert.Empty(await manager.SaveAsync("mail-b", new Dictionary<string, string>(), new Dictionary<string, string>(), "Bravo"));
+
+        Assert.Equal(["mail-b", "charlie", "mail-a"], manager.Plugins.Select(p => p.ConnectionId));
+    }
+
     private static PluginInfo Info(string id, string name = "測試插件") =>
         new(id, name, "測試用", new Version(1, 0), new Version(0, 1), "M4 4h16v12H7l-3 4z", "#7E57C2");
 

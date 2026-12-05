@@ -202,7 +202,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     }
 
     private IReadOnlyList<PluginStatus> ReadStatuses() =>
-        [.. _services.Plugins.Plugins.Select(p => new PluginStatus($"{p.Info.Name} {p.State.Label}", p.State.Condition == Core.Plugins.PluginCondition.Ok, p.State.NeedsAttention))];
+        [.. _services.Plugins.Plugins.Select(p => new PluginStatus($"{p.DisplayName} {p.State.Label}", p.State.Condition == Core.Plugins.PluginCondition.Ok, p.State.NeedsAttention))];
 
     private void DismissWelcome()
     {

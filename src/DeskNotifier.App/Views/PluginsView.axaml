@@ -138,7 +138,10 @@
 
                   <!-- 焦點外框會超出控制項 4 個單位，四周要留位置 -->
                   <ScrollViewer IsEnabled="{Binding !IsSaving}">
-                    <forms:FormView DataContext="{Binding Form}" Margin="4" />
+                    <StackPanel Margin="4">
+                      <forms:FormView DataContext="{Binding NameForm}" />
+                      <forms:FormView DataContext="{Binding Form}" />
+                    </StackPanel>
                   </ScrollViewer>
                 </DockPanel>
               </DataTemplate>
