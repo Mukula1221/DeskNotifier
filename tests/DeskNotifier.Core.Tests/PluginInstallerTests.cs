@@ -1,6 +1,9 @@
 using System.ComponentModel;
 using System.IO.Compression;
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text;
 using DeskKit.Core.Secrets;
 using DeskKit.Core.Storage;
@@ -169,6 +172,66 @@ public sealed class PluginInstallerTests : IAsyncDisposable
         Assert.Equal(unchecked((int)0x80070020), error.InnerException!.HResult);
         Assert.Empty(Directory.GetFileSystemEntries(PluginsFolder));
         Assert.Empty(installer.Pending);
+    }
+
+    // 原本排隊的那一份被防毒軟體開著，刪不掉。新版照樣排好，原本那一份下次啟動再刪
+    [Fact]
+    public void Stage_ReplacedQueuedCopyThatCannotBeDeleted_IsDeletedAtTheNextStart()
+    {
+        var installer = Create();
+        installer.Stage(Package("0.2.0"));
+        var first = Assert.Single(Directory.GetDirectories(PluginsFolder));
+
+        using (new FileStream(Path.Combine(first, "version.txt"), FileMode.Open, FileAccess.Read, FileShare.None))
+            installer.Stage(Package("0.3.0"));
+
+        Assert.Equal([new PendingInstall("demo", "示範插件", new Version(0, 3, 0))], installer.Pending);
+        Assert.True(Directory.Exists(first));
+
+        Create().Prepare();
+
+        Assert.False(Directory.Exists(first));
+        Assert.Equal("0.3.0", File.ReadAllText(Path.Combine(Assert.Single(Directory.GetDirectories(PluginsFolder)), "version.txt")));
+    }
+
+    // 還沒呼叫 Prepare、plugins.json 又不見時，存進去的清單不能只有這次裝的，不然下次啟動會刪掉沒記到的插件
+    [Fact]
+    public void Stage_BeforePrepare_WithoutAPluginList_KeepsTheInstalledPlugins()
+    {
+        var mail = InstalledFolder(NewFolderName(), "mail", "1.0.0", "信件");
+
+        Create().Stage(Package("0.1.0"));
+
+        var queued = Assert.Single(Directory.GetDirectories(PluginsFolder), f => f != mail);
+        Assert.Equal(
+            [new InstalledPlugin("mail") { Current = Copy(mail, "1.0.0", "信件") }, new InstalledPlugin("demo") { Pending = Copy(queued, "0.1.0") }],
+            PluginList().Current.Plugins);
+
+        Assert.Equal(2, Create().Prepare().Count);
+        Assert.True(Directory.Exists(mail));
+    }
+
+    // plugins.json 不見，放插件的資料夾也列不出來，重建不了。這時候存進去的清單會少了裝好的插件
+    [Fact]
+    [SupportedOSPlatform("windows")]
+    public void Stage_WhenThePluginListCannotBeRebuilt_InstallsNothing()
+    {
+        var mail = InstalledFolder(NewFolderName(), "mail", "1.0.0", "信件");
+        var installer = Create();
+
+        PluginInstallException error;
+        using (DenyListing(PluginsFolder))
+        {
+            Assert.Empty(installer.Prepare());
+            Assert.NotEmpty(installer.PrepareProblems);
+            error = Assert.Throws<PluginInstallException>(() => installer.Stage(Package("0.1.0")));
+        }
+
+        Assert.Equal("插件存不進去，詳細內容在 log", error.Message);
+        Assert.False(File.Exists(PluginListPath));
+        Assert.Equal([mail], Directory.GetDirectories(PluginsFolder));
+        Assert.Empty(installer.Pending);
+        Assert.Contains("還沒從插件資料夾重建好", LogText);
     }
 
     [Fact]
@@ -458,6 +521,23 @@ public sealed class PluginInstallerTests : IAsyncDisposable
         Assert.Equal("""{ "Plugins": [ null ] }""", File.ReadAllText(PluginListPath));
     }
 
+    // 排隊的新版沒有載入，Commit 拿掉排隊。「插件」畫面要收到通知，拿掉「重新啟動後才會裝好」
+    [Fact]
+    public void Commit_DroppingAQueuedCopy_RaisesChangedOnce()
+    {
+        Create().Stage(Package("0.2.0"));
+        var installer = Create();
+        var changes = 0;
+        installer.Changed += () => changes++;
+        var candidate = Assert.Single(installer.Prepare());
+        Assert.Equal(0, changes);
+
+        installer.Commit([new CandidateResult(candidate, false, "示範插件 0.2.0 的檔案壞了，裝不上去，詳細內容在 log")]);
+
+        Assert.Empty(installer.Pending);
+        Assert.Equal(1, changes);
+    }
+
     // 從插件檔裝的資料夾：名稱是 32 個十六進位字，裡面有主檔和說明檔
     private string InstalledFolder(string name, string id, string version, string pluginName = "示範插件")
     {
@@ -491,6 +571,35 @@ public sealed class PluginInstallerTests : IAsyncDisposable
         var handle = CreateFileW(folder, genericRead, FileShare.ReadWrite, 0, FileMode.Open, backupSemantics, 0);
         if (handle.IsInvalid) throw new Win32Exception(Marshal.GetLastPInvokeError());
         return handle;
+    }
+
+    // 拿掉列出資料夾內容的權限，像防毒軟體或權限設定暫時擋住
+    [SupportedOSPlatform("windows")]
+    private static Undo DenyListing(string folder)
+    {
+        var info = new DirectoryInfo(folder);
+        var access = info.GetAccessControl();
+        var deny = new FileSystemAccessRule(WindowsIdentity.GetCurrent().User!, FileSystemRights.ListDirectory, AccessControlType.Deny);
+        access.AddAccessRule(deny);
+        info.SetAccessControl(access);
+        var undo = new Undo(() =>
+        {
+            access.RemoveAccessRule(deny);
+            info.SetAccessControl(access);
+        });
+
+        try
+        {
+            Directory.GetDirectories(folder);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return undo;
+        }
+
+        undo.Dispose();
+        Assert.Skip("這個程序不受檔案權限限制，例如從 Git Bash 啟動、開著備份權限的系統管理員。");
+        return undo;
     }
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
@@ -536,5 +645,10 @@ public sealed class PluginInstallerTests : IAsyncDisposable
     {
         using var data = zip.CreateEntry(name, CompressionLevel.Fastest).Open();
         data.Write(content);
+    }
+
+    private sealed class Undo(Action action) : IDisposable
+    {
+        public void Dispose() => action();
     }
 }

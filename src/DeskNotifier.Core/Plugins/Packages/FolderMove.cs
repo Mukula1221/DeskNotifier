@@ -7,8 +7,8 @@ internal static class FolderMove
 
     private static readonly TimeSpan Pause = TimeSpan.FromMilliseconds(250);
 
-    /// <summary>把資料夾改名，或搬到同一顆硬碟的另一個位置。失敗的話資料夾留在原地。</summary>
-    /// <exception cref="IOException"><paramref name="target"/> 已經存在、兩個位置不在同一顆硬碟，或試了幾次還是搬不動。</exception>
+    /// <summary>把資料夾改名。失敗的話資料夾留在原地。</summary>
+    /// <exception cref="IOException"><paramref name="target"/> 已經存在，或試了幾次還是改不了名。</exception>
     /// <exception cref="UnauthorizedAccessException">沒有權限，或裡面的檔案被別的程式開著，試了幾次還是一樣。</exception>
     public static void Move(string source, string target)
     {

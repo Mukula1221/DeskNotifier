@@ -141,10 +141,11 @@ public sealed class PluginInstaller
     /// 把插件檔解到放插件的資料夾裡新的 <c>{uuid}</c> 資料夾，記成 <c>plugins.json</c> 裡排隊的新版，下次啟動才載入。
     /// 先解到 <c>.stage-{uuid}</c>，全部寫好才改名。同一個識別碼已經有排隊的新版的話，換成這一份，再刪掉原本排隊的資料夾。
     /// 失敗的話不留下這次建的資料夾，<c>plugins.json</c> 也不變。
+    /// <c>plugins.json</c> 不見或壞掉、還沒重建好時（例如還沒呼叫 <see cref="Prepare"/>），先從插件資料夾裡的說明檔重建，重建不了就不安裝。
     /// </summary>
     /// <param name="package">檢查過的插件檔。</param>
     /// <exception cref="ArgumentNullException"><paramref name="package"/> 是 null。</exception>
-    /// <exception cref="PluginInstallException">寫不進硬碟，原因已經記到 log。</exception>
+    /// <exception cref="PluginInstallException">寫不進硬碟，或 <c>plugins.json</c> 重建不了，原因已經記到 log。</exception>
     /// <exception cref="PluginPackageException">解開的檔案比 zip 目錄寫的大，插件檔被改過。</exception>
     /// <exception cref="InvalidDataException">插件檔的壓縮資料壞掉。</exception>
     public void Stage(PluginPackage package)
@@ -154,6 +155,9 @@ public sealed class PluginInstaller
 
         lock (_gate)
         {
+            // 存進 plugins.json 的清單一定要記著所有從插件檔裝的資料夾，不然下次啟動 Prepare 會把沒記到的刪掉
+            var plugins = Complete() ?? throw Failed(new IOException($"{InstalledFileName} 還沒從插件資料夾重建好，列不出放插件的資料夾，沒有安裝。"));
+
             var folder = Guid.NewGuid().ToString("N");
             try
             {
@@ -165,7 +169,6 @@ public sealed class PluginInstaller
             }
 
             // 一個識別碼一筆。手動放的資料夾已經記了識別碼的話，新版排進同一筆，手動放的那一份還是現在用的
-            var plugins = Latest().ToList();
             var copy = new PluginCopy(folder, manifest.MainName, manifest.Name, manifest.Version);
             var index = plugins.FindIndex(p => p.Id == manifest.Id);
             var replaced = index >= 0 ? plugins[index].Pending?.Folder : null;
@@ -184,6 +187,7 @@ public sealed class PluginInstaller
             }
 
             _latest = plugins;
+            _rebuild = false;
 
             // 原本排隊的那一份還沒載入過，刪得掉。刪不掉的話，下次啟動 Prepare 會當成沒記錄的資料夾刪掉
             if (replaced is not null && IsInstalledFolder(replaced)) Remove(replaced);
@@ -431,6 +435,22 @@ public sealed class PluginInstaller
             _log.Write(LogSource, ex);
             return false;
         }
+    }
+
+    // plugins.json 不見或壞掉、還沒重建好的話，先從說明檔補上清單還沒記到的資料夾。列不出放插件的資料夾時是 null。
+    // 識別碼已經在清單裡的不補，plugins.json 一個識別碼只能有一筆，沒補的資料夾下次啟動 Prepare 會刪掉
+    private List<InstalledPlugin>? Complete()
+    {
+        var plugins = Latest().ToList();
+        if (!_rebuild) return plugins;
+
+        var folders = ListPlugins();
+        if (folders is null) return null;
+
+        var recorded = Recorded(plugins);
+        var ids = plugins.Select(p => p.Id).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        plugins.AddRange(Rebuilt(folders.Where(n => IsInstalledFolder(n) && !recorded.Contains(n))).Where(p => !ids.Contains(p.Id!)));
+        return plugins;
     }
 
     private void Write(List<InstalledPlugin> plugins)

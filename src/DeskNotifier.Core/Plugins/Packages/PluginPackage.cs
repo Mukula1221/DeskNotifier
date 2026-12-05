@@ -65,7 +65,7 @@ public sealed partial class PluginPackage
     public PluginManifest Manifest { get; }
 
     /// <summary>檢查插件檔，讀出說明檔。只讀說明檔、檔案清單和每個項目的標頭，不解壓、不寫檔。</summary>
-    /// <param name="bytes">插件檔的內容。會複製一份，之後改了陣列也不影響 <see cref="ExtractTo"/>。</param>
+    /// <param name="bytes">插件檔的內容。會複製一份，之後改了陣列也不影響解出來的檔案。</param>
     /// <param name="hostVersion">現在的主程式版本。</param>
     /// <returns>檢查過的插件檔。</returns>
     /// <exception cref="ArgumentNullException">任何參數是 null。</exception>
@@ -110,7 +110,7 @@ public sealed partial class PluginPackage
     /// <exception cref="PluginPackageException">解開的檔案比 zip 目錄寫的大，插件檔被改過。</exception>
     /// <exception cref="InvalidDataException">插件檔的壓縮資料壞掉。</exception>
     /// <exception cref="AggregateException">解壓失敗，暫時資料夾也刪不掉。第一個是解壓的錯誤，第二個是刪除的錯誤。</exception>
-    public void ExtractTo(string folder)
+    internal void ExtractTo(string folder)
     {
         ArgumentNullException.ThrowIfNull(folder);
 
