@@ -22,6 +22,7 @@ public sealed class NotificationCenterTests : IDisposable
     private readonly FakeTimeProvider _time = new(Start);
 
     private readonly List<string> _opened = [];
+    private readonly List<string> _statusRequests = [];
     private int _listRequests;
     private int _changes;
     private int _published;
@@ -51,6 +52,7 @@ public sealed class NotificationCenterTests : IDisposable
         _center = new NotificationCenter(_store, _toasts, _time);
         _center.OpenRequested += address => _opened.Add(address.OriginalString);
         _center.ListRequested += () => _listRequests++;
+        _center.StatusRequested += _statusRequests.Add;
         _center.Changed += () => _changes++;
     }
 
@@ -926,6 +928,7 @@ public sealed class NotificationCenterTests : IDisposable
     [InlineData("item|mail|gone")]
     [InlineData("item|mail|")]
     [InlineData("nonsense")]
+    [InlineData("status|")]
     [InlineData("")]
     public void ClickingAnOldToast_OpensTheList(string id)
     {
@@ -934,6 +937,7 @@ public sealed class NotificationCenterTests : IDisposable
         _toasts.Click(id);
 
         Assert.Equal(1, _listRequests);
+        Assert.Empty(_statusRequests);
         Assert.Empty(_opened);
         Assert.Single(_center.Unseen);
     }
@@ -1257,7 +1261,7 @@ public sealed class NotificationCenterTests : IDisposable
     }
 
     [Fact]
-    public void Status_IsShownAsIs_AndOpensTheList()
+    public void Status_IsShownAsIs_AndOpensItsConnection()
     {
         _center.HideContent = true;
         _center.ShowStatus("mail", "信箱 已經 10 分鐘連不上", "連不到主機");
@@ -1268,8 +1272,15 @@ public sealed class NotificationCenterTests : IDisposable
         Assert.Equal(0, _changes);
 
         _toasts.Click("status|mail");
-        Assert.Equal(1, _listRequests);
+        Assert.Equal(["mail"], _statusRequests);
+        Assert.Equal(0, _listRequests);
         Assert.Empty(_opened);
+
+        // 程式當掉重開之後，點的是上次跳的
+        Restart();
+        _toasts.Click("status|chat");
+        Assert.Equal(["mail", "chat"], _statusRequests);
+        Assert.Equal(0, _listRequests);
     }
 
     [Fact]

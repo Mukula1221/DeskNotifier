@@ -306,6 +306,22 @@ public sealed class NotificationsViewTests : IDisposable
             Assert.False(restarted.Window.FindControl<Control>("Welcome")!.IsEffectivelyVisible);
     });
 
+    // 點了合併的通知或補漏的通知。視窗按 X 只是收起來，上次停在別頁的話要換回來
+    [Fact]
+    public Task ListRequest_ShowsTheNotificationsPage() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open(seenWelcome: true);
+        var window = desk.Window;
+        Click(window, window.FindControl<RadioButton>("SettingsPage")!);
+        Assert.False(window.GetVisualDescendants().OfType<NotificationsView>().Single().IsEffectivelyVisible);
+
+        window.ViewModel.ShowList();
+
+        Assert.True(window.GetVisualDescendants().OfType<NotificationsView>().Single().IsEffectivelyVisible);
+        Assert.True(window.FindControl<RadioButton>("NotificationsPage")!.IsChecked);
+        Assert.False(window.FindControl<RadioButton>("SettingsPage")!.IsChecked);
+    });
+
     [Fact]
     public Task BrokenFiles_AreExplained() => HeadlessApp.RunAsync(async () =>
     {

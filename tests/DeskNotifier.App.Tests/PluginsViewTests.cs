@@ -212,6 +212,42 @@ public sealed class PluginsViewTests : IDisposable
         Assert.DoesNotContain("測試中…", Texts(page));
     });
 
+    // 點了「信箱 需要重新登入」這類通知
+    [Fact]
+    public Task StatusRequest_ShowsThatPlugin_AndAsksBeforeDiscarding() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync(DemoAndMail(), seenWelcome: true);
+        var window = desk.Window;
+        Assert.True(window.ViewModel.ShowsNotifications);
+
+        window.ViewModel.ShowConnection("mail");
+        window.UpdateLayout();
+
+        var page = window.GetVisualDescendants().OfType<PluginsView>().Single();
+        Assert.True(page.IsEffectivelyVisible);
+        Assert.True(window.FindControl<RadioButton>("PluginsPage")!.IsChecked);
+        Assert.True(PluginButton(page, "信箱").IsChecked);
+        Assert.True(HasInput(page, "信箱網址（必填）"));
+
+        // 正在改信箱的時候，點了示範插件的通知
+        Type(window, Input<TextBox>(page, "信箱網址（必填）"), "https://mail.example.com");
+        window.ViewModel.ShowConnection("demo");
+        window.UpdateLayout();
+
+        Assert.Contains(AskToDiscard, Texts(page));
+        Assert.True(PluginButton(page, "信箱").IsChecked);
+        Assert.Equal("https://mail.example.com", Input<TextBox>(page, "信箱網址（必填）").Text);
+
+        Click(window, ButtonWith(Prompt(page), "放棄修改"));
+
+        Assert.True(PluginButton(page, "示範插件").IsChecked);
+        Assert.True(HasInput(page, "Server 網址（必填）"));
+
+        // 不認得的連線就停在插件畫面，不換插件
+        window.ViewModel.ShowConnection("gone");
+        Assert.True(PluginButton(page, "示範插件").IsChecked);
+    });
+
     [Fact]
     public Task UnsavedChanges_AskBeforeLeaving() => HeadlessApp.RunAsync(async () =>
     {

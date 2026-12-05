@@ -9,6 +9,7 @@ using Avalonia.Threading;
 using DeskKit.Core.Storage;
 using DeskKit.Platform;
 using DeskKit.UI;
+using DeskNotifier.App.ViewModels;
 using DeskNotifier.App.Views;
 
 namespace DeskNotifier.App;
@@ -123,7 +124,8 @@ internal sealed partial class App : Application
         services.Notifications.Changed += UpdateTrayLater;
         services.Plugins.Changed += UpdateTrayLater;
         services.ToastProblemChanged += UpdateTrayLater;
-        services.Notifications.ListRequested += () => Dispatcher.UIThread.Post(ShowWindow);
+        services.Notifications.ListRequested += () => Dispatcher.UIThread.Post(() => ShowWindow(page => page.ShowList()));
+        services.Notifications.StatusRequested += connectionId => Dispatcher.UIThread.Post(() => ShowWindow(page => page.ShowConnection(connectionId)));
 
         services.Start();
         UpdateTray();
@@ -194,7 +196,10 @@ internal sealed partial class App : Application
         tray.Show(TrayPresenter.Describe(services.Notifications.Unseen.Count, plugins, services.ToastProblem));
     }
 
-    private void ShowWindow()
+    private void ShowWindow() => ShowWindow(null);
+
+    /// <param name="choosePage">換到哪一頁。null 的話停在上次那一頁。</param>
+    private void ShowWindow(Action<MainViewModel>? choosePage)
     {
         // 主視窗關掉只是收起來，同一個視窗留到程式結束，位置和大小才會跟上次一樣
         if (_window is null)
@@ -204,6 +209,8 @@ internal sealed partial class App : Application
             window.Closed += (_, _) => _window = null;
         }
 
+        // 不能啟動時 _window 是說明視窗，沒有頁可以換
+        if (_window is MainWindow main) choosePage?.Invoke(main.ViewModel);
         _window.Show();
         BringToFront(_window);
     }

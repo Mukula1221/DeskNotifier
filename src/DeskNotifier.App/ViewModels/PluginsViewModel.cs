@@ -224,6 +224,12 @@ public sealed class PluginsViewModel : ObservableObject, IDisposable
         Show(item);
     }
 
+    /// <summary>換到這組連線的插件，和在左欄點它一樣。不認得的連線不換。</summary>
+    internal void SelectConnection(string connectionId)
+    {
+        if (Items.FirstOrDefault(i => i.Entry?.ConnectionId == connectionId) is { } item) Select(item);
+    }
+
     /// <summary>存檔、啟用或停用開始了，結束時要呼叫 <see cref="WorkEnded"/>。</summary>
     internal void WorkStarted()
     {

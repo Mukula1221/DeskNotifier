@@ -151,6 +151,21 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     /// <summary>檔案壞掉的說明按了「知道了」。</summary>
     public IRelayCommand DismissBrokenFilesCommand { get; }
 
+    /// <summary>換到「通知」頁，例如點了合併的通知。</summary>
+    public void ShowList() => CurrentPage = Page.Notifications;
+
+    /// <summary>
+    /// 換到「插件」頁並選到這組連線的插件，例如點了「需要重新登入」的通知。
+    /// 正在改的插件還沒存的話，先問要不要放棄修改。不認得的連線只換頁。
+    /// </summary>
+    /// <param name="connectionId">哪一組連線。</param>
+    public void ShowConnection(string connectionId)
+    {
+        ArgumentNullException.ThrowIfNull(connectionId);
+        CurrentPage = Page.Plugins;
+        Plugins.SelectConnection(connectionId);
+    }
+
     /// <summary>不再跟著主程式的零件更新。</summary>
     public void Dispose()
     {

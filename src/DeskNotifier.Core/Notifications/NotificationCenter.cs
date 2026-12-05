@@ -38,6 +38,7 @@ public sealed class NotificationCenter : IDisposable
 {
     private const string AppName = "Desk Notifier";
     private const string CatchUpToastId = "catch-up";
+    private const string StatusPrefix = "status|";
     private const int MaxToastIdLength = 200;
     private const int MaxSeparateToasts = 3;
 
@@ -108,6 +109,9 @@ public sealed class NotificationCenter : IDisposable
 
     /// <summary>使用者要看通知清單，例如點了合併的通知，或要打開的那一則網址不能用。</summary>
     public event Action? ListRequested;
+
+    /// <summary>使用者點了 <see cref="ShowStatus"/> 跳的通知，參數是當時傳的 id。上次執行留下的也算。</summary>
+    public event Action<string>? StatusRequested;
 
     /// <summary>
     /// 事件的 handler 或 <see cref="IToastService"/> 丟了例外。參數就是那個例外，排在後面的動作還是照樣做完。
@@ -271,7 +275,7 @@ public sealed class NotificationCenter : IDisposable
     }
 
     /// <summary>
-    /// 跳一則和內容無關的通知，例如斷線或需要登入。不進清單，不受 <see cref="HideContent"/> 影響，點了會觸發 <see cref="ListRequested"/>。
+    /// 跳一則和內容無關的通知，例如斷線或需要登入。不進清單，不受 <see cref="HideContent"/> 影響，點了會觸發 <see cref="StatusRequested"/>。
     /// </summary>
     /// <param name="id">同一個 <paramref name="id"/> 再呼叫一次，會換掉原本那則。</param>
     /// <param name="title">標題。可以放外面來的文字，<see cref="IToastService"/> 會整理。</param>
@@ -284,7 +288,7 @@ public sealed class NotificationCenter : IDisposable
         ArgumentNullException.ThrowIfNull(title);
         ArgumentNullException.ThrowIfNull(body);
 
-        var toast = new Toast($"status|{id}", title, body);
+        var toast = new Toast(StatusPrefix + id, title, body);
         Decide(() => _outputs.Add(() => _toasts.Show(toast)));
     }
 
@@ -304,8 +308,19 @@ public sealed class NotificationCenter : IDisposable
         }
     }
 
-    private void OnClicked(string toastId) =>
+    private void OnClicked(string toastId)
+    {
+        // 狀態的 id 不是清單裡的東西，可以直接拆。上次執行留下的也要知道是哪一組連線
+        if (toastId.Length > StatusPrefix.Length && toastId.StartsWith(StatusPrefix, StringComparison.Ordinal))
+        {
+            if (_isDisposed) return;
+            var id = toastId[StatusPrefix.Length..];
+            Decide(() => Raise(StatusRequested, handler => handler(id)));
+            return;
+        }
+
         Open(_store.Items.FirstOrDefault(i => ItemToastId(i.ConnectionId, i.Item.Id) == toastId));
+    }
 
     private void Open(UnseenItem? item)
     {
