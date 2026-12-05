@@ -1,6 +1,4 @@
-using System.ComponentModel;
 using System.IO.Compression;
-using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Security.AccessControl;
 using System.Security.Principal;
@@ -12,7 +10,6 @@ using DeskNotifier.Core.Plugins;
 using DeskNotifier.Core.Plugins.Packages;
 using DeskNotifier.PluginSdk;
 using Microsoft.Extensions.Time.Testing;
-using Microsoft.Win32.SafeHandles;
 
 namespace DeskNotifier.Core.Tests;
 
@@ -162,7 +159,7 @@ public sealed class PluginInstallerTests : IAsyncDisposable
     {
         var installer = new PluginInstaller(DataFolder, PluginsFolder, _log, (source, target) =>
         {
-            using var held = Path.GetFileName(source).StartsWith(PluginInstaller.StagePrefix, StringComparison.Ordinal) ? OpenFolder(source) : null;
+            using var held = Path.GetFileName(source).StartsWith(PluginInstaller.StagePrefix, StringComparison.Ordinal) ? HeldFolder.Open(source) : null;
             FolderMove.Move(source, target);
         });
 
@@ -563,16 +560,6 @@ public sealed class PluginInstallerTests : IAsyncDisposable
         File.WriteAllText(Path.Combine(Installed, "old.txt"), "舊版才有的檔案");
     }
 
-    // 像檔案總管開著這個資料夾：拿著資料夾本身，不讓別人刪除或改名。.NET 的 API 開不了資料夾
-    private static SafeFileHandle OpenFolder(string folder)
-    {
-        const uint genericRead = 0x80000000;
-        const uint backupSemantics = 0x02000000;
-        var handle = CreateFileW(folder, genericRead, FileShare.ReadWrite, 0, FileMode.Open, backupSemantics, 0);
-        if (handle.IsInvalid) throw new Win32Exception(Marshal.GetLastPInvokeError());
-        return handle;
-    }
-
     // 拿掉列出資料夾內容的權限，像防毒軟體或權限設定暫時擋住
     [SupportedOSPlatform("windows")]
     private static Undo DenyListing(string folder)
@@ -601,10 +588,6 @@ public sealed class PluginInstallerTests : IAsyncDisposable
         Assert.Skip("這個程序不受檔案權限限制，例如從 Git Bash 啟動、開著備份權限的系統管理員。");
         return undo;
     }
-
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static extern SafeFileHandle CreateFileW(string name, uint access, FileShare share, nint security, FileMode mode, uint flags, nint template);
 
     // 每呼叫一次就是重開一次程式
     private PluginInstaller Create() => new(DataFolder, PluginsFolder, _log);

@@ -25,6 +25,30 @@
     <Style Selector="TextBlock.problem">
       <Setter Property="Foreground" Value="{DynamicResource DeskKitProblemBrush}" />
     </Style>
+    <!-- 左欄的狀態圖示。形狀放在 App.axaml，顏色只用主題色、次要文字色和錯誤色，不另外加綠色 -->
+    <Style Selector="Path.status">
+      <Setter Property="Width" Value="12" />
+      <Setter Property="Height" Value="12" />
+      <Setter Property="StrokeThickness" Value="2" />
+      <Setter Property="StrokeLineCap" Value="Round" />
+    </Style>
+    <Style Selector="Path.status.ok">
+      <Setter Property="Data" Value="{StaticResource StatusOkIcon}" />
+      <Setter Property="Fill" Value="{DynamicResource DeskKitAccentBrush}" />
+    </Style>
+    <Style Selector="Path.status.idle">
+      <Setter Property="Data" Value="{StaticResource StatusIdleIcon}" />
+      <Setter Property="Stroke" Value="{DynamicResource DeskKitSubtleBrush}" />
+      <Setter Property="StrokeThickness" Value="1.5" />
+    </Style>
+    <Style Selector="Path.status.attention">
+      <Setter Property="Data" Value="{StaticResource StatusAttentionIcon}" />
+      <Setter Property="Stroke" Value="{DynamicResource DeskKitProblemBrush}" />
+    </Style>
+    <Style Selector="Path.status.notloaded">
+      <Setter Property="Data" Value="{StaticResource StatusNotLoadedIcon}" />
+      <Setter Property="Stroke" Value="{DynamicResource DeskKitProblemBrush}" />
+    </Style>
   </UserControl.Styles>
 
   <UserControl.Resources>
@@ -62,8 +86,8 @@
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:PluginItemViewModel">
                     <RadioButton Classes="chip plugin" GroupName="plugin" IsChecked="{Binding IsSelected}">
-                      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
-                        <Viewbox Width="16" Height="16" VerticalAlignment="Top" Margin="0,2,0,0">
+                      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                        <Viewbox Width="16" Height="16" VerticalAlignment="Center">
                           <!--
                             圖示是插件給的，超出 24x24 的部分不能畫到別的地方。
                             Viewbox 把 24 縮成 16，線條跟著變細，所以畫粗一點，和左側三頁的圖示一樣粗
@@ -73,10 +97,17 @@
                                   StrokeThickness="2.5" StrokeLineCap="Round" StrokeJoin="Round" />
                           </Canvas>
                         </Viewbox>
-                        <StackPanel Grid.Column="1">
-                          <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
-                          <TextBlock Classes="caption" Text="{Binding Status}" />
-                        </StackPanel>
+                        <TextBlock Grid.Column="1" Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}"
+                                   VerticalAlignment="Center" />
+                        <!-- 有底色才整塊都能叫出 tooltip，不然只有線條上才行 -->
+                        <Border x:Name="StatusIcon" Grid.Column="2" Background="Transparent" VerticalAlignment="Center"
+                                ToolTip.Tip="{Binding StatusText}" AutomationProperties.Name="{Binding StatusText}">
+                          <Path Classes="status"
+                                Classes.ok="{Binding StatusKind, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:StatusKind.Ok}}"
+                                Classes.idle="{Binding StatusKind, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:StatusKind.Idle}}"
+                                Classes.attention="{Binding StatusKind, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:StatusKind.Attention}}"
+                                Classes.notloaded="{Binding StatusKind, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:StatusKind.NotLoaded}}" />
+                        </Border>
                       </Grid>
                     </RadioButton>
                   </DataTemplate>
@@ -123,6 +154,8 @@
 
                   <TextBlock DockPanel.Dock="Top" Text="{Binding Description}" TextWrapping="Wrap" Margin="0,0,0,8"
                              IsVisible="{Binding Description, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                  <TextBlock DockPanel.Dock="Top" Classes="problem" Text="{Binding InstallProblem}" TextWrapping="Wrap" Margin="0,0,0,8"
+                             IsVisible="{Binding InstallProblem, Converter={x:Static ObjectConverters.IsNotNull}}" />
                   <TextBlock DockPanel.Dock="Top" Classes="problem" Text="{Binding Problem}" TextWrapping="Wrap" Margin="0,0,0,8"
                              IsVisible="{Binding Problem, Converter={x:Static ObjectConverters.IsNotNull}}" />
 
@@ -150,7 +183,7 @@
               <DataTemplate DataType="vm:PluginItemViewModel">
                 <StackPanel Spacing="4">
                   <TextBlock Classes="heading" Text="{Binding Name}" ToolTip.Tip="{Binding Name}" />
-                  <TextBlock Classes="caption" Text="{Binding Status}" />
+                  <TextBlock Classes="caption" Text="{Binding StatusText}" />
                   <TextBlock Text="{Binding Problem}" TextWrapping="Wrap" Margin="0,4,0,0" />
                 </StackPanel>
               </DataTemplate>

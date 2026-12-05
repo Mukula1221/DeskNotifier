@@ -119,6 +119,12 @@ public sealed class PluginDetailViewModel : ObservableObject, IDisposable
         private set => SetProperty(ref _canRestart, value);
     }
 
+    /// <summary>
+    /// 啟動時排隊的新版沒有裝上去、繼續用這一份的說明，例如「示範插件 0.2.0 沒有裝上去：…。現在用的是 0.1.0，要更新請再從檔案安裝一次」。
+    /// 整理過。沒有的話是 null。
+    /// </summary>
+    public string? InstallProblem => _entry.InstallProblem;
+
     /// <summary>啟用、停用或重新啟動失敗的原因，沒有問題是 null。</summary>
     public string? Problem
     {
@@ -261,7 +267,7 @@ public sealed class PluginDetailViewModel : ObservableObject, IDisposable
     {
         var state = _entry.State;
         Name = _entry.DisplayName;
-        Status = state.Reason is { } reason ? $"{state.Label}：{reason}" : state.Label;
+        Status = PluginItemViewModel.Describe(state);
         CanRestart = state.Condition == PluginCondition.Stopped;
         IsInUse = _settings.Current.Connections.Any(c => c.ConnectionId == _entry.ConnectionId && c.PluginId == _entry.Info.Id && c.IsEnabled);
     }

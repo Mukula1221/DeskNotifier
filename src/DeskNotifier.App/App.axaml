@@ -2,6 +2,13 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="DeskNotifier.App.App"
              x:ClassModifier="internal">
+  <Application.Resources>
+    <!-- 插件的狀態圖示，畫在 12x12 裡。形狀都不一樣，分不出顏色的人也看得出差別 -->
+    <StreamGeometry x:Key="StatusOkIcon">M6 1a5 5 0 1 0 0 10a5 5 0 1 0 0-10z</StreamGeometry>
+    <StreamGeometry x:Key="StatusIdleIcon">M6 1.75a4.25 4.25 0 1 0 0 8.5a4.25 4.25 0 1 0 0-8.5z</StreamGeometry>
+    <StreamGeometry x:Key="StatusAttentionIcon">M6 1.5v5.5 M6 10.25v0.25</StreamGeometry>
+    <StreamGeometry x:Key="StatusNotLoadedIcon">M2.5 2.5l7 7 M9.5 2.5l-7 7</StreamGeometry>
+  </Application.Resources>
   <Application.Styles>
     <FluentTheme />
     <StyleInclude Source="avares://DeskKit.UI/Look/Styles.axaml" />

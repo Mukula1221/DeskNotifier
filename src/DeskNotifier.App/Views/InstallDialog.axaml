@@ -15,7 +15,8 @@
 
   <DockPanel Margin="24,20">
     <WrapPanel DockPanel.Dock="Bottom" ItemSpacing="8" Margin="0,8,0,0">
-      <Button Classes="primary" Content="安裝" IsDefault="True" Click="OnInstallClick" />
+      <!-- 不設 IsDefault：使用者還在讀警告時按 Enter，不能就這樣裝下去 -->
+      <Button Classes="primary" Content="安裝" Click="OnInstallClick" />
       <Button Classes="flat" Content="取消" IsCancel="True" Click="OnCancelClick" />
     </WrapPanel>
 

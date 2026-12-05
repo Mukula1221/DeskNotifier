@@ -10,12 +10,14 @@ using Avalonia.VisualTree;
 using DeskKit.Core.Look;
 using DeskKit.Core.Secrets;
 using DeskKit.Forms;
+using DeskNotifier.App.ViewModels;
 using DeskNotifier.App.Views;
 using DeskNotifier.Core.Plugins;
 using DeskNotifier.Core.Plugins.Packages;
 using DeskNotifier.Core.Tests;
 using DeskNotifier.PluginSdk;
 using Microsoft.Extensions.Time.Testing;
+using PathShape = Avalonia.Controls.Shapes.Path;
 using PluginFolder = DeskNotifier.Core.Tests.PluginFolder;
 
 namespace DeskNotifier.App.Tests;
@@ -316,7 +318,7 @@ public sealed class PluginsViewTests : IDisposable
         await SaveDemoAsync(desk.Services, "sign-in");
         await desk.Services.Plugins.SetEnabledAsync("demo", true);
 
-        await HeadlessApp.Until(() => StatusOf(page, "示範插件") == "需要重新登入", "左欄沒有顯示「需要重新登入」");
+        await HeadlessApp.Until(() => StatusOf(page, "示範插件") == "需要重新登入：帳號或密碼錯誤", "左欄沒有說「需要重新登入」和原因");
         await HeadlessApp.Until(() => DetailTexts(page).Contains("需要重新登入：帳號或密碼錯誤"), "右欄沒有說為什麼要重新登入");
     });
 
@@ -335,7 +337,7 @@ public sealed class PluginsViewTests : IDisposable
             () =>
             {
                 _time.Advance(TimeSpan.FromMinutes(1));
-                return StatusOf(page, "示範插件") == "出錯已停止";
+                return StatusOf(page, "示範插件").StartsWith("出錯已停止", StringComparison.Ordinal);
             },
             "插件一直出錯，沒有停下來");
         Assert.Contains("出錯已停止：插件發生錯誤，已經試了 5 次", DetailTexts(page));
@@ -343,7 +345,7 @@ public sealed class PluginsViewTests : IDisposable
         Click(window, ButtonWith(page, "重新啟動"));
 
         // 重新啟動之後又開始試，出錯了會等一下再試，所以是「連不上」
-        await HeadlessApp.Until(() => StatusOf(page, "示範插件") == "連不上" && !HasButton(page, "重新啟動"), "按了重新啟動，插件沒有重新開始");
+        await HeadlessApp.Until(() => StatusOf(page, "示範插件").StartsWith("連不上", StringComparison.Ordinal) && !HasButton(page, "重新啟動"), "按了重新啟動，插件沒有重新開始");
     });
 
     [Fact]
@@ -366,6 +368,94 @@ public sealed class PluginsViewTests : IDisposable
         Assert.False(HasButton(page, "儲存"));
         Assert.False(HasButton(page, "測試連線"));
         Assert.False(HasButton(page, "啟用"));
+    });
+
+    [Fact]
+    public Task StatusIcon_ShowsTheStateAsATooltip() => HeadlessApp.RunAsync(async () =>
+    {
+        var folder = new PluginFolder();
+        folder.AddDemoPlugin();
+        folder.Add("Broken", () => new FakePlugin { Info = Mail with { Id = "Bad ID" } });
+        await using var desk = await OpenAsync(folder);
+        var page = ShowPage(desk.Window);
+
+        ExpectIcon("示範插件", StatusKind.Idle, "已停用");
+        ExpectIcon("Broken", StatusKind.NotLoaded, "沒有載入");
+
+        await SaveDemoAsync(desk.Services, "sign-in");
+        await desk.Services.Plugins.SetEnabledAsync("demo", true);
+        await HeadlessApp.Until(() => KindOf("示範插件") == StatusKind.Attention, "需要重新登入沒有換成驚嘆號");
+        ExpectIcon("示範插件", StatusKind.Attention, "需要重新登入：帳號或密碼錯誤");
+
+        await SaveDemoAsync(desk.Services, "normal");
+        await HeadlessApp.Until(() => KindOf("示範插件") == StatusKind.Ok, "連上了沒有換成實心圓");
+        ExpectIcon("示範插件", StatusKind.Ok, "正常");
+
+        // 插件一直出錯，每次等一段時間再試，第 5 次就停下來
+        await SaveDemoAsync(desk.Services, "crash");
+        await HeadlessApp.Until(
+            () =>
+            {
+                _time.Advance(TimeSpan.FromMinutes(1));
+                return DemoOf(desk).State.Condition == PluginCondition.Stopped;
+            },
+            "插件一直出錯，沒有停下來");
+        await HeadlessApp.Until(() => StatusOf(page, "示範插件").StartsWith("出錯已停止", StringComparison.Ordinal), "左欄沒有換成出錯已停止");
+        ExpectIcon("示範插件", StatusKind.Attention, "出錯已停止：插件發生錯誤，已經試了 5 次");
+
+        StatusKind KindOf(string name) => Assert.IsType<PluginItemViewModel>(PluginButton(page, name).DataContext).StatusKind;
+
+        void ExpectIcon(string name, StatusKind kind, string text)
+        {
+            Assert.Equal(kind, KindOf(name));
+            var icon = StatusIcon(page, name);
+            Assert.True(icon.IsEffectivelyVisible);
+            Assert.Equal(text, ToolTip.GetTip(icon));
+            Assert.Equal(text, AutomationProperties.GetName(icon));
+
+            // 形狀和顏色照計畫：實心圓用主題色，空心圓用次要文字色，驚嘆號和叉叉用錯誤色
+            var shape = Assert.Single(icon.GetVisualDescendants().OfType<PathShape>());
+            Assert.Same(shape.FindResource($"Status{kind}Icon"), shape.Data);
+            var (brush, key) = kind switch
+            {
+                StatusKind.Ok => (shape.Fill, "DeskKitAccentBrush"),
+                StatusKind.Idle => (shape.Stroke, "DeskKitSubtleBrush"),
+                _ => (shape.Stroke, "DeskKitProblemBrush"),
+            };
+            Assert.Same(shape.FindResource(key), brush);
+        }
+    });
+
+    // Review Focus 1：新版沒有裝上去、繼續用舊版時，右欄要看得到原因
+    [Fact]
+    public Task FailedUpdate_IsExplainedInTheDetails() => HeadlessApp.RunAsync(async () =>
+    {
+        var folder = WithDemo();
+        var first = await OpenAsync(folder, before: services =>
+        {
+            services.Installer.Stage(PluginPackage.Read(PluginFile("0.2.0"), PluginManager.HostVersion));
+
+            // 新版的主檔壞了，下次啟動載入不了
+            var queued = Assert.Single(Directory.GetDirectories(folder.Path), f => Path.GetFileName(f) != "DemoPlugin");
+            File.WriteAllText(Path.Combine(queued, "DemoPlugin.dll"), "不是 DLL");
+            return Task.CompletedTask;
+        });
+        await first.DisposeAsync();
+
+        await using var desk = await OpenAsync(folder);
+        var page = ShowPage(desk.Window);
+        page.UpdateLayout();
+
+        var problem = DemoOf(desk).InstallProblem;
+        Assert.NotNull(problem);
+        Assert.StartsWith("示範插件 0.2.0 ", problem, StringComparison.Ordinal);
+        Assert.Contains(problem, ProblemTexts(page));
+        Assert.Contains(problem, DetailTexts(page));
+
+        var shown = Assert.Single(page.GetVisualDescendants().OfType<TextBlock>(), t => t.IsEffectivelyVisible && t.Text == problem);
+        var description = Assert.Single(
+            page.GetVisualDescendants().OfType<TextBlock>(), t => t.IsEffectivelyVisible && t.Text == "送假的通知，用來試用 Desk Notifier。不會連到任何主機。");
+        Assert.True(Area(shown, page).Top >= Area(description, page).Bottom, "沒有裝上去的原因不在說明下面");
     });
 
     [Fact]
@@ -575,12 +665,27 @@ public sealed class PluginsViewTests : IDisposable
         var folder = new PluginFolder();
         folder.AddDemoPlugin();
         folder.Add("Broken", () => new FakePlugin { Info = Mail with { Id = "Bad ID" } });
-        await using var desk = await OpenAsync(folder, services => SaveDemoAsync(services, "normal"), seenWelcome: true);
+
+        // 四種狀態圖示都要畫出來：示範插件正常、信箱停用、Broken 沒有載入、出錯的插件連不上
+        folder.Add("Mail", () => new FakePlugin { Info = Mail });
+        folder.Add("Failing", () => new FakePlugin
+        {
+            Info = Mail with { Id = "failing", Name = "出錯" },
+            FailsAtOnce = _ => new InvalidOperationException("測試用的錯誤"),
+        });
+        await using var desk = await OpenAsync(folder, async services =>
+        {
+            await SaveDemoAsync(services, "normal");
+            await services.Plugins.SetEnabledAsync("failing", true);
+        }, seenWelcome: true);
         var window = desk.Window;
         var page = ShowPage(window);
+        Click(window, PluginButton(page, "示範插件"));
         Click(window, ButtonWith(page, "啟用"));
         Click(window, ButtonWith(page, "測試連線"));
-        await HeadlessApp.Until(() => StatusOf(page, "示範插件") == "正常" && Texts(page).Contains("連線成功"), "插件狀態或測試結果沒有準備好");
+        await HeadlessApp.Until(
+            () => StatusOf(page, "示範插件") == "正常" && StatusOf(page, "出錯").StartsWith("連不上", StringComparison.Ordinal) && Texts(page).Contains("連線成功"),
+            "插件狀態或測試結果沒有準備好");
 
         foreach (var style in Enum.GetValues<LookStyle>())
         {
@@ -799,6 +904,30 @@ public sealed class PluginsViewTests : IDisposable
         Assert.DoesNotContain(log, l => l.Contains("[畫面]", StringComparison.Ordinal));
     });
 
+    // 像防毒軟體拿著 plugins 資料夾、不讓別人寫：裡面還建得了資料夾，解好的 .stage- 資料夾卻改不了名
+    [Fact]
+    public Task InstallThatCannotBeWritten_SaysWhy() => HeadlessApp.RunAsync(async () =>
+    {
+        var folder = new PluginFolder();
+        await using var desk = await OpenAsync(folder);
+        var window = desk.Window;
+        var page = ShowPage(window);
+        desk.Files.ToReadBytes = PluginFile("0.1.0");
+
+        Click(window, ButtonWith(page, InstallText));
+        var dialog = await DialogAsync(window);
+        using (HeldFolder.Open(folder.Path, FileShare.Read))
+        {
+            Click(dialog, ButtonWith(dialog, "安裝"));
+            await HeadlessApp.Until(() => !window.ViewModel.Plugins.IsBusy, "按了安裝一直沒有做完");
+        }
+
+        Assert.Contains("插件存不進去：檔案被其他程式使用中，可能是防毒軟體", ProblemTexts(page));
+        Assert.False(PendingBar(page).IsEffectivelyVisible);
+        Assert.Empty(desk.Services.Installer.Pending);
+        Assert.Empty(Directory.GetFileSystemEntries(folder.Path));
+    });
+
     [Fact]
     public Task InstallWithBrokenCompressedData_IsExplained_AndLogged() => HeadlessApp.RunAsync(async () =>
     {
@@ -946,8 +1075,33 @@ public sealed class PluginsViewTests : IDisposable
         Assert.False(Prompt(page).IsEffectivelyVisible);
     });
 
+    // Review Focus 5：使用者還在讀警告時按了 Enter，不能就這樣裝下去
     [Fact]
-    public Task Keyboard_CanInstall() => HeadlessApp.RunAsync(async () =>
+    public Task Enter_DoesNotInstall() => HeadlessApp.RunAsync(async () =>
+    {
+        var folder = new PluginFolder();
+        await using var desk = await OpenAsync(folder);
+        var window = desk.Window;
+        var page = ShowPage(window);
+        desk.Files.ToReadBytes = PluginFile("0.1.0");
+
+        TabTo(window, ButtonWith(page, InstallText));
+        Press(window, PhysicalKey.Enter);
+        var dialog = await DialogAsync(window);
+
+        // 只送按下去：裝了的話視窗會關掉，放開的按鍵送不進去
+        dialog.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Same(dialog, Assert.Single(window.OwnedWindows));
+        Click(dialog, ButtonWith(dialog, "取消"));
+        await HeadlessApp.Until(() => window.OwnedWindows.Count == 0 && !window.ViewModel.Plugins.IsBlocked, "按了取消，確認視窗沒有關掉");
+        Assert.Empty(Directory.GetFileSystemEntries(folder.Path));
+        Assert.Empty(desk.Services.Installer.Pending);
+    });
+
+    [Fact]
+    public Task Keyboard_CanInstall_WithTab() => HeadlessApp.RunAsync(async () =>
     {
         await using var desk = await OpenAsync(new PluginFolder());
         var window = desk.Window;
@@ -957,6 +1111,7 @@ public sealed class PluginsViewTests : IDisposable
         TabTo(window, ButtonWith(page, InstallText));
         Press(window, PhysicalKey.Enter);
         var dialog = await DialogAsync(window);
+        TabTo(dialog, ButtonWith(dialog, "安裝"));
 
         // 按下去視窗就關了，放開的按鍵送不進去
         dialog.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
@@ -1112,7 +1267,11 @@ public sealed class PluginsViewTests : IDisposable
 
     private static RadioButton PluginButton(PluginsView page, string name) => Assert.Single(PluginButtons(page), r => Texts(r)[0] == name);
 
-    private static string StatusOf(PluginsView page, string name) => Texts(PluginButton(page, name))[1];
+    // 左欄的狀態是圖示，文字在 tooltip 和報讀名稱
+    private static Control StatusIcon(PluginsView page, string name) =>
+        Assert.Single(PluginButton(page, name).GetVisualDescendants().OfType<Control>(), c => c.Name == "StatusIcon");
+
+    private static string StatusOf(PluginsView page, string name) => AutomationProperties.GetName(StatusIcon(page, name)) ?? "";
 
     private static Control Prompt(PluginsView page) => page.FindControl<Control>("DiscardPrompt")!;
 

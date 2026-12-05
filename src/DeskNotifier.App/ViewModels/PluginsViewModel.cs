@@ -12,12 +12,29 @@ using DeskNotifier.Core.Plugins.Packages;
 
 namespace DeskNotifier.App.ViewModels;
 
+/// <summary>「插件」畫面左欄的狀態圖示畫哪一種。形狀都不一樣，分不出顏色的人也看得出差別。</summary>
+public enum StatusKind
+{
+    /// <summary>正常：實心圓，主題色。</summary>
+    Ok,
+
+    /// <summary>連線中、已停用：空心圓，次要文字色。</summary>
+    Idle,
+
+    /// <summary>連不上、需要重新登入、出錯已停止：驚嘆號，錯誤色。</summary>
+    Attention,
+
+    /// <summary>沒有載入：叉叉，錯誤色。</summary>
+    NotLoaded,
+}
+
 /// <summary>「插件」畫面左欄的一個插件，例如「示範插件／正常」。沒有載入的插件也在清單裡，狀態是「沒有載入」。</summary>
 public sealed class PluginItemViewModel : ObservableObject
 {
     private readonly PluginsViewModel _page;
     private string _name;
-    private string _status;
+    private StatusKind _statusKind;
+    private string _statusText;
 
     internal PluginItemViewModel(PluginsViewModel page, PluginEntry entry)
     {
@@ -25,7 +42,8 @@ public sealed class PluginItemViewModel : ObservableObject
         Entry = entry;
         _name = entry.DisplayName;
         Icon = PluginLook.Of(entry.Info.Icon, entry.Info.AccentColor).Icon;
-        _status = entry.State.Label;
+        _statusKind = KindOf(entry.State);
+        _statusText = Describe(entry.State);
     }
 
     internal PluginItemViewModel(PluginsViewModel page, BrokenPlugin broken)
@@ -35,7 +53,8 @@ public sealed class PluginItemViewModel : ObservableObject
         _name = broken.Name;
         Problem = broken.Problem;
         Icon = PluginLook.Of(null, null).Icon;
-        _status = "沒有載入";
+        _statusKind = StatusKind.NotLoaded;
+        _statusText = "沒有載入";
     }
 
     /// <summary>
@@ -50,11 +69,18 @@ public sealed class PluginItemViewModel : ObservableObject
     /// <summary>插件的圖示，讀不懂或沒有載入的用鈴鐺。</summary>
     public Geometry Icon { get; }
 
-    /// <summary>狀態，和常駐圖示用同樣的字，例如「正常」「需要重新登入」。</summary>
-    public string Status
+    /// <summary>左欄的狀態圖示畫哪一種。</summary>
+    public StatusKind StatusKind
     {
-        get => _status;
-        private set => SetProperty(ref _status, value);
+        get => _statusKind;
+        private set => SetProperty(ref _statusKind, value);
+    }
+
+    /// <summary>狀態圖示的 tooltip 和報讀名稱，例如「正常」「需要重新登入：帳號或密碼錯誤」「沒有載入」。</summary>
+    public string StatusText
+    {
+        get => _statusText;
+        private set => SetProperty(ref _statusText, value);
     }
 
     /// <summary>沒有載入的原因，整理過。載入好的插件是 null。</summary>
@@ -77,11 +103,20 @@ public sealed class PluginItemViewModel : ObservableObject
     internal void Refresh()
     {
         if (Entry is null) return;
+        var state = Entry.State;
         Name = Entry.DisplayName;
-        Status = Entry.State.Label;
+        StatusKind = KindOf(state);
+        StatusText = Describe(state);
     }
 
     internal void ShowSelection() => OnPropertyChanged(nameof(IsSelected));
+
+    /// <summary>狀態名稱，有原因時接「：原因」，例如「需要重新登入：帳號或密碼錯誤」。右欄的狀態也用這一句。</summary>
+    internal static string Describe(PluginState state) => state.Reason is { } reason ? $"{state.Label}：{reason}" : state.Label;
+
+    // 要讓使用者知道的和常駐圖示用同一套規則，剩下的是連線中和已停用
+    private static StatusKind KindOf(PluginState state) =>
+        state.Condition == PluginCondition.Ok ? StatusKind.Ok : state.NeedsAttention ? StatusKind.Attention : StatusKind.Idle;
 }
 
 /// <summary>
