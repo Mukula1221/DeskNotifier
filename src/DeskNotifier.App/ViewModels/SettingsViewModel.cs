@@ -52,6 +52,7 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
     private const string CannotSave = "設定檔存不進去，可能有別的程式正開著，請再試一次。";
     private const string StartupNotSet = "開機啟動沒有設定成功，詳細內容在 log";
     private const string StartupNotRead = "讀不到開機啟動的設定，詳細內容在 log";
+    private const string Importing = "匯入中…";
 
     private readonly AppServices _services;
     private readonly PluginsViewModel _plugins;
@@ -201,12 +202,13 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         }
     }
 
-    /// <summary>重新讀開機啟動的狀態。使用者可能在工作管理員改過，所以打開這一頁時都要讀。</summary>
+    /// <summary>重新讀開機啟動的狀態。使用者可能在工作管理員改過，所以打開這一頁時都要讀。和設定檔不一樣的話寫回設定。</summary>
     internal void ReadStartup()
     {
+        bool isEnabled;
         try
         {
-            _startsWithSystem = _services.Startup.IsEnabled;
+            isEnabled = _services.Startup.IsEnabled;
             if (Message == StartupNotRead) Message = null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException)
@@ -214,9 +216,15 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
             _services.Log.Write(LogSource, ex);
             _startsWithSystem = false;
             Message = StartupNotRead;
+            StartWithSystem.Refresh();
+            return;
         }
 
+        _startsWithSystem = isEnabled;
         StartWithSystem.Refresh();
+
+        // 匯出檔要帶真的狀態，匯入時也要拿真的狀態來比，才不會把使用者在工作管理員關掉的又打開
+        if (_services.Settings.Current.StartWithSystem != isEnabled) Save(s => s with { StartWithSystem = isEnabled });
     }
 
     private static string Done(ImportPreview preview, string first)
@@ -251,62 +259,80 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
 
         if (json is null) return;
 
-        ImportPreview preview;
+        ShowTransfer(Importing, isProblem: false);
         try
         {
-            preview = _services.Transfer.Preview(json);
+            await PreviewAndApplyAsync(json, confirm);
         }
-        catch (ImportException ex)
+        finally
         {
-            ShowTransfer(ex.Message, isProblem: true);
-            return;
+            // 取消了，或碰到不認得的例外。不認得的例外由 App 記到 log 並告訴使用者
+            if (TransferMessage == Importing) ShowTransfer(null, isProblem: false);
         }
+    }
 
-        if (!await confirm(new ImportViewModel(preview))) return;
-
-        ShowTransfer("匯入中…", isProblem: false);
+    private async Task PreviewAndApplyAsync(string json, Func<ImportViewModel, Task<bool>> confirm)
+    {
+        // 先等「插件」畫面存好再擋住，使用者確認的預覽和實際套用的才會是同一份設定
         await WaitUntilPluginsAreIdleAsync();
+        var before = _services.Settings.Current;
         _plugins.IsBlocked = true;
         try
         {
-            await _services.Transfer.ApplyAsync(json);
-            ShowTransfer(Done(preview, "已匯入"), isProblem: false);
-        }
-        catch (ImportException ex)
-        {
-            ShowTransfer(ex.Message, isProblem: true);
-            return;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            _services.Log.Write(LogSource, ex);
-            ShowTransfer("設定檔存不進去，沒有匯入。可能有別的程式正開著，請再試一次。", isProblem: true);
-            return;
-        }
-        catch (AggregateException ex)
-        {
-            // 設定已經存好了。後面的錯誤可能來自插件，訊息裡可能有外面來的文字，所以不記訊息
-            foreach (var error in ex.InnerExceptions)
-                _services.Log.Write(LogSource, $"匯入的設定存好之後出錯。{AppServices.WithoutMessages(error)}");
-            ShowTransfer(Done(preview, "已匯入，但是後面的步驟出錯，詳細內容在 log"), isProblem: true);
+            ImportPreview preview;
+            try
+            {
+                preview = _services.Transfer.Preview(json);
+            }
+            catch (ImportException ex)
+            {
+                ShowTransfer(ex.Message, isProblem: true);
+                return;
+            }
+
+            if (!await confirm(new ImportViewModel(preview))) return;
+
+            try
+            {
+                await _services.Transfer.ApplyAsync(json);
+                ShowTransfer(Done(preview, "已匯入"), isProblem: false);
+            }
+            catch (ImportException ex)
+            {
+                ShowTransfer(ex.Message, isProblem: true);
+                return;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _services.Log.Write(LogSource, ex);
+                ShowTransfer("設定檔存不進去，沒有匯入。可能有別的程式正開著，請再試一次。", isProblem: true);
+                return;
+            }
+            catch (AggregateException ex)
+            {
+                // 設定已經存好了。後面的錯誤可能來自插件，訊息裡可能有外面來的文字，所以不記訊息
+                foreach (var error in ex.InnerExceptions)
+                    _services.Log.Write(LogSource, $"匯入的設定存好之後出錯。{AppServices.WithoutMessages(error)}");
+                ShowTransfer(Done(preview, "已匯入，但是後面的步驟出錯，詳細內容在 log"), isProblem: true);
+            }
         }
         finally
         {
             _plugins.IsBlocked = false;
         }
 
-        // 匯入的設定可能關掉了開機啟動，或在別台電腦打開了
+        // 只有檔案真的改了這個選項才動系統的設定。Set(true) 會解除使用者在工作管理員的停用
         var wanted = _services.Settings.Current.StartWithSystem;
-        ReadStartup();
-        if (wanted != _startsWithSystem) SetStartup(wanted);
+        if (wanted != before.StartWithSystem) SetStartup(wanted);
     }
 
-    // 都在畫面執行緒上，所以等到之後馬上擋住，中間不會有新的存檔開始
     private async Task WaitUntilPluginsAreIdleAsync()
     {
+        // await 之後的程式不在 PropertyChanged 裡面接著跑，存檔的程式才能先做完。
+        // 晚一點跑的話中間可能又開始新的存檔，所以迴圈再檢查一次。最後一次檢查到擋住之間沒有 await，不會再有新的存檔開始
         while (_plugins.IsBusy)
         {
-            var idle = new TaskCompletionSource();
+            var idle = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             void OnChanged(object? sender, PropertyChangedEventArgs e)
             {
                 if (e.PropertyName == nameof(PluginsViewModel.IsBusy) && !_plugins.IsBusy) idle.TrySetResult();
@@ -338,11 +364,9 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
             return;
         }
 
+        // ReadStartup 會把真的狀態寫回設定，匯出時帶著這個值
         ReadStartup();
         if (Message == StartupNotSet) Message = null;
-
-        // 匯出時帶著這個值，到別台電腦匯入才會一樣
-        Save(s => s with { StartWithSystem = isEnabled });
     }
 
     private SettingOption Look(string group, string text, Func<Appearance, bool> isChosen, Func<Appearance, Appearance> choose) =>

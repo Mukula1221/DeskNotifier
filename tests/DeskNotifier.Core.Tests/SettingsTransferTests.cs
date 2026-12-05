@@ -133,6 +133,32 @@ public sealed class SettingsTransferTests : IAsyncDisposable
     }
 
     [Fact]
+    public void Preview_MarksAConnectionThatSwitchesToAnotherPlugin()
+    {
+        var pc = Open(WithChatPlugin());
+
+        // 連線 chat 以前是示範插件的，網址一樣也算改變，因為連的是另一種服務
+        pc.Settings.Update(s => s with { Connections = [new("chat", "demo", true, DemoValues())] });
+        var file = FileWith(Connection("chat", "chat", new() { ["server"] = "https://demo.example.com", ["account"] = "ming" }));
+
+        Assert.True(Assert.Single(pc.Transfer.Preview(file).Plugins).ChangesAddress);
+    }
+
+    [Fact]
+    public async Task Preview_MarksAChange_WhenTheStoredAddressCannotBeRead()
+    {
+        var pc = await OpenWithDemoAsync();
+
+        // 設定檔被改壞了。預覽不能因為這台電腦的設定檔丟例外，看不懂的網址當作不一樣
+        pc.Settings.Update(s => s with
+        {
+            Connections = [.. s.Connections.Select(c => c with { Values = new Dictionary<string, string>(c.Values) { ["server"] = "看不懂的網址" } })],
+        });
+
+        Assert.True(Assert.Single(pc.Transfer.Preview(FileWith(Demo())).Plugins).ChangesAddress);
+    }
+
+    [Fact]
     public async Task ChangedAddress_DropsTheOldPassword()
     {
         var pc = await OpenWithDemoAsync();

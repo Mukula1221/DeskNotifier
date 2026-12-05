@@ -92,6 +92,7 @@ public sealed class PluginsViewModel : ObservableObject, IDisposable
     private bool _isPageShown;
     private bool _isWindowShown;
     private bool _isBlocked;
+    private AppSettings? _blockedSettings;
     private int _working;
     private bool _isDisposed;
 
@@ -142,7 +143,8 @@ public sealed class PluginsViewModel : ObservableObject, IDisposable
     public bool IsBusy => _working > 0;
 
     /// <summary>
-    /// true 的時候整頁都不能操作，匯入設定時用。設回 false 時，表單換成存好的設定，還沒存的修改和輸入過的密碼都會清掉。
+    /// true 的時候整頁都不能操作，匯入設定時用。設回 false 時，設定在這段時間存過的話，表單換成存好的設定，還沒存的修改和輸入過的密碼都會清掉。
+    /// 設定沒有變的話，例如匯入失敗，還沒存的修改留著。
     /// </summary>
     public bool IsBlocked
     {
@@ -152,9 +154,13 @@ public sealed class PluginsViewModel : ObservableObject, IDisposable
             if (!SetProperty(ref _isBlocked, value)) return;
             if (value)
             {
+                _blockedSettings = _settings.Current;
                 Detail?.CancelTest();
                 return;
             }
+
+            // JsonStore 每次存檔都換一個新物件。同一個物件代表什麼都沒有匯入，使用者打到一半的不能清掉
+            if (ReferenceEquals(_settings.Current, _blockedSettings)) return;
 
             // 還沒存的修改已經換成匯入的設定，不用再問要不要放棄
             SetPending(null);

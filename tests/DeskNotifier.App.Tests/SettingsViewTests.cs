@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
@@ -159,6 +160,9 @@ public sealed class SettingsViewTests : IDisposable
 
         Assert.False(Option(page, StartWithSystem).IsChecked);
 
+        // 寫回設定，匯出檔帶的才是真的狀態
+        Assert.False(desk.Services.Settings.Current.StartWithSystem);
+
         // 視窗收起來再打開也要重新讀
         desk.Startup.IsEnabled = true;
         window.Hide();
@@ -166,9 +170,75 @@ public sealed class SettingsViewTests : IDisposable
         Dispatcher.UIThread.RunJobs();
 
         Assert.True(Option(page, StartWithSystem).IsChecked);
+        Assert.True(desk.Services.Settings.Current.StartWithSystem);
 
-        // 只有讀，沒有改
+        // 系統的設定只有讀，沒有改
         Assert.Equal([true], desk.Startup.Sets);
+    });
+
+    // 使用者在工作管理員關掉的開機啟動，只有匯入的檔案真的改了這個選項時才會打開
+    [Fact]
+    public Task Import_ChangesStartWithSystem_OnlyWhenTheFileChangesIt() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync(before: SaveDemoAsync);
+        var window = desk.Window;
+        Assert.Equal([true], desk.Startup.Sets);
+        desk.Startup.IsEnabled = false;
+        var page = ShowPage(window);
+        Assert.False(desk.Services.Settings.Current.StartWithSystem);
+
+        // 檔案和匯入前一樣是關的，不動系統的設定
+        desk.Files.ToRead = WithStartWithSystem(FileFrom(desk.Services, "https://demo.example.com"), false);
+        await ImportAsync(window, page);
+        Assert.Equal([true], desk.Startup.Sets);
+
+        // 檔案說要打開，照檔案
+        var on = WithStartWithSystem(FileFrom(desk.Services, "https://demo.example.com"), true);
+        desk.Files.ToRead = on;
+        await ImportAsync(window, page);
+        Assert.Equal([true, true], desk.Startup.Sets);
+        Assert.True(desk.Startup.IsEnabled);
+        Assert.True(desk.Services.Settings.Current.StartWithSystem);
+        Assert.True(Option(page, StartWithSystem).IsChecked);
+
+        // 同一份檔案再匯入一次，值沒有變，不再呼叫
+        await ImportAsync(window, page);
+        Assert.Equal([true, true], desk.Startup.Sets);
+    });
+
+    [Fact]
+    public Task Import_ThatFails_KeepsUnsavedEditsOnThePluginsPage() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync(before: SaveDemoAsync);
+        var window = desk.Window;
+        Click(window, window.FindControl<RadioButton>("PluginsPage")!);
+        var plugins = window.GetVisualDescendants().OfType<PluginsView>().Single();
+        var account = plugins.GetVisualDescendants().OfType<TextBox>()
+            .Single(t => t.IsEffectivelyVisible && AutomationProperties.GetName(t) == "帳號（必填）");
+        account.Focus();
+        account.SelectAll();
+        window.KeyTextInput("edited");
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(window.ViewModel.Plugins.Detail!.Form.HasChanges);
+
+        var page = ShowPage(window);
+        desk.Files.ToRead = "{ 壞掉的檔案";
+        Click(window, ButtonWith(page, "匯入設定"));
+        await HeadlessApp.Until(() => Texts(page).Contains("這不是 Desk Notifier 的設定檔"), "壞掉的檔案沒有說原因");
+
+        desk.Files.ToRead = FileFrom(desk.Services, "https://other.example.com");
+        using (new FileStream(SettingsFile, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Click(window, ButtonWith(page, "匯入設定"));
+            var dialog = await DialogAsync(window);
+            Click(dialog, ButtonWith(dialog, "匯入"));
+            await HeadlessApp.Until(() => Texts(page).Contains("設定檔存不進去，沒有匯入。可能有別的程式正開著，請再試一次。"), "存不進去，畫面上沒有說");
+        }
+
+        // 什麼都沒有匯入，插件畫面打到一半的修改要留著
+        Assert.False(window.ViewModel.Plugins.IsBlocked);
+        Assert.True(window.ViewModel.Plugins.Detail!.Form.HasChanges);
+        Assert.Equal("edited", window.ViewModel.Plugins.Detail.Form.Values["account"]);
     });
 
     [Fact]
@@ -436,7 +506,9 @@ public sealed class SettingsViewTests : IDisposable
         await using var desk = await OpenAsync(folder, services => services.Plugins.SetEnabledAsync("mail", true));
         await mail.NextRunAsync();
         var window = desk.Window;
-        var file = FileFrom(desk.Services, "https://imported.example.com", connection: "mail");
+
+        // 檔案的網址和「插件」畫面正在存的一樣。預覽要等存好再算，才不會標成「網址會改變」
+        var file = FileFrom(desk.Services, "https://other.example.com", connection: "mail");
 
         Click(window, window.FindControl<RadioButton>("PluginsPage")!);
         var plugins = window.GetVisualDescendants().OfType<PluginsView>().Single();
@@ -450,12 +522,11 @@ public sealed class SettingsViewTests : IDisposable
         var page = ShowPage(window);
         desk.Files.ToRead = file;
         Click(window, ButtonWith(page, "匯入設定"));
-        var dialog = await DialogAsync(window);
-        Click(dialog, ButtonWith(dialog, "匯入"));
 
         try
         {
             await HeadlessApp.Until(() => Texts(page).Contains("匯入中…"), "沒有說正在匯入");
+            Assert.Empty(window.OwnedWindows);
             Assert.False(window.ViewModel.Plugins.IsBlocked);
             Assert.Equal("https://mail.example.com", desk.Services.Plugins.Plugins.Single().Values["server"]);
         }
@@ -466,8 +537,13 @@ public sealed class SettingsViewTests : IDisposable
             _time.Advance(TimeSpan.FromSeconds(10));
         }
 
+        var dialog = await DialogAsync(window);
+        Assert.Equal("https://other.example.com", desk.Services.Plugins.Plugins.Single().Values["server"]);
+        Assert.DoesNotContain("網址會改變", Texts(dialog));
+        Click(dialog, ButtonWith(dialog, "匯入"));
+
         await HeadlessApp.Until(() => Texts(page).Any(t => t.StartsWith("已匯入", StringComparison.Ordinal)), "存好之後沒有匯入");
-        Assert.Equal("https://imported.example.com", desk.Services.Plugins.Plugins.Single().Values["server"]);
+        Assert.Equal("https://other.example.com", desk.Services.Plugins.Plugins.Single().Values["server"]);
         Assert.False(window.ViewModel.Plugins.IsBlocked);
     });
 
@@ -642,6 +718,13 @@ public sealed class SettingsViewTests : IDisposable
         if (withMail)
             connections.Insert(0, new JsonObject { ["id"] = "mail", ["plugin"] = "mail", ["name"] = "信箱", ["values"] = new JsonObject() });
         return file.ToJsonString();
+    }
+
+    private static string WithStartWithSystem(string file, bool isEnabled)
+    {
+        var json = JsonNode.Parse(file)!;
+        json["startWithSystem"] = isEnabled;
+        return json.ToJsonString();
     }
 
     private static async Task SaveDemoAsync(AppServices services)
