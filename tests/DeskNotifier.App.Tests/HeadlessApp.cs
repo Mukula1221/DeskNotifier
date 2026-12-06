@@ -54,7 +54,7 @@ internal static class HeadlessApp
         AtomicFile.Write(Path.Combine(RepoRoot(), "artifacts", "looks", file), png.ToArray());
     }
 
-    private static string RepoRoot()
+    internal static string RepoRoot()
     {
         var folder = new DirectoryInfo(AppContext.BaseDirectory);
         while (!File.Exists(Path.Combine(folder.FullName, "DeskNotifier.slnx")))

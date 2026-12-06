@@ -3,7 +3,8 @@
              xmlns:vm="using:DeskNotifier.App.ViewModels"
              x:Class="DeskNotifier.App.Views.SettingsView"
              x:ClassModifier="internal"
-             x:DataType="vm:SettingsViewModel">
+             x:DataType="vm:SettingsViewModel"
+             ClipToBounds="False">
 
   <UserControl.Resources>
     <DataTemplate x:Key="Chip" x:DataType="vm:SettingOption">
@@ -24,21 +25,17 @@
     <Style Selector="Grid#Look > TextBlock">
       <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
-    <!-- 和 FormView 的「載入清單」一樣，旁邊都是文字，用主題色才看得出可以按 -->
-    <Style Selector="Button.flat">
-      <Setter Property="Foreground" Value="{DynamicResource DeskKitAccentBrush}" />
-    </Style>
-    <Style Selector="Button.flat:pointerover">
-      <Setter Property="Foreground" Value="{DynamicResource DeskKitTextBrush}" />
-    </Style>
     <Style Selector="TextBlock.problem">
       <Setter Property="Foreground" Value="{DynamicResource DeskKitProblemBrush}" />
     </Style>
   </UserControl.Styles>
 
-  <!-- 焦點外框會超出控制項 4 個單位，四周要留位置 -->
-  <ScrollViewer>
-    <StackPanel Margin="4,0,4,20" Spacing="8" ToggleButton.IsCheckedChanged="OnOptionChanged">
+  <!--
+    焦點外框會超出控制項 4 個單位，四周要留位置。「匯出設定」加了 flush 會往左伸出 12，左邊要留 12。
+    ScrollViewer 往左移 8，內容的位置才和原本一樣。移出去的部分 UserControl 預設會切掉，所以這裡不切
+  -->
+  <ScrollViewer Margin="-8,0,0,0">
+    <StackPanel Margin="12,0,4,20" Spacing="8" ToggleButton.IsCheckedChanged="OnOptionChanged">
       <TextBlock Classes="caption" Text="外觀" />
       <Grid x:Name="Look" ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="16" RowSpacing="8">
         <TextBlock Text="風格" />
@@ -63,8 +60,8 @@
       <TextBlock Text="檔案裡有公司網址，不要放到公開的地方" TextWrapping="Wrap" />
       <ContentControl Content="{Binding IncludeMyAccount}" ContentTemplate="{StaticResource Check}" />
       <WrapPanel ItemSpacing="8">
-        <Button Classes="flat" Content="匯出設定" Click="OnExportClick" />
-        <Button Classes="flat" Content="匯入設定" Click="OnImportClick" />
+        <Button Classes="flat accent flush" Content="匯出設定" Click="OnExportClick" />
+        <Button Classes="flat accent" Content="匯入設定" Click="OnImportClick" />
       </WrapPanel>
       <TextBlock Text="{Binding TransferMessage}" Classes.problem="{Binding TransferMessageIsProblem}" TextWrapping="Wrap"
                  IsVisible="{Binding TransferMessage, Converter={x:Static ObjectConverters.IsNotNull}}" />

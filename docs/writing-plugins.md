@@ -35,7 +35,7 @@ checkpoint 是插件自己決定的一段文字，主程式幫你存起來，下
 
 ### 1. 建立專案
 
-在 `samples` 底下建立 `Announcements` 資料夾，把 [`samples/DemoPlugin/DemoPlugin.csproj`](../samples/DemoPlugin/DemoPlugin.csproj) 複製進去，改名成 `Announcements.csproj`，並刪掉 `RootNamespace` 那一行。專案名稱就是 DLL 的名稱，之後安裝時，資料夾也要用一樣的名稱。
+在 `samples` 底下建立 `Announcements` 資料夾，把 [`samples/DemoPlugin/DemoPlugin.csproj`](../samples/DemoPlugin/DemoPlugin.csproj) 複製進去，改名成 `Announcements.csproj`，並刪掉 `RootNamespace` 那一行。專案名稱就是 DLL 的名稱，主程式靠這個名稱找到要載入的主檔。
 
 然後加進 solution：
 
@@ -469,6 +469,7 @@ dotnet run --project src/DeskNotifier.PluginPack -- samples/DemoPlugin/DemoPlugi
 - 專案名稱要等於編譯出來的主檔名稱：`DemoPlugin.csproj` 要編出 `DemoPlugin.dll`。
 - 打包時會載入插件，用主程式安裝時的同一套檢查看過。識別碼格式不對、需要比現在新的主程式、載入不了，都不會產生插件檔，指令印出原因，結束碼不是 0。
 - 插件的識別碼、名稱、版本和 `MinimumHostVersion` 都從 `Info` 讀，不用另外寫說明檔。
+- 指令會在插件檔裡產生說明檔 `desk-notifier-plugin.json`。裡面的 `folder` 是主檔名稱，例如 `DemoPlugin` 代表主檔是 `DemoPlugin.dll`。主程式安裝時另外取一個隨機的資料夾名稱，跟 `folder` 無關。
 
 使用者在「插件」畫面按「從檔案安裝…」，選這個檔就好。
 

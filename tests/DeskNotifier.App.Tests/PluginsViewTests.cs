@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using System.Runtime.InteropServices;
 using System.Text;
 using Avalonia;
 using Avalonia.Automation;
@@ -6,6 +7,9 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using DeskKit.Core.Look;
@@ -1164,6 +1168,44 @@ public sealed class PluginsViewTests : IDisposable
         await HeadlessApp.Until(() => Focused(window) == ButtonWith(page, InstallText), "裝好之後焦點不見了");
     });
 
+    // 一欄最左邊的扁平按鈕，字要和上面的文字對齊。每種風格都量，順便存下每種外觀的空白畫面
+    [Fact]
+    public Task FlushFlatButton_LinesUpWithTheTextAbove() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync(new PluginFolder());
+        var window = desk.Window;
+        var problems = new List<string>();
+        foreach (var look in from style in Enum.GetValues<LookStyle>() from mode in new[] { ColorMode.Light, ColorMode.Dark } select new Appearance(style, mode, AccentColor.Teal))
+        {
+            desk.Services.Settings.Update(s => s with { Appearance = look });
+            var theme = look.Mode == ColorMode.Dark ? ThemeVariant.Dark : ThemeVariant.Light;
+            await HeadlessApp.Until(
+                () => window.Classes.Contains(look.Style.ToString().ToLowerInvariant()) && window.ActualThemeVariant == theme, $"{look} 沒有套用");
+
+            var page = ShowPage(window);
+            HeadlessApp.SaveLook(window, $"plugins-empty-{look.Style}-{look.Mode}.png".ToLowerInvariant());
+            problems.Add(Misaligned(look, page, "還沒有插件", InstallText));
+            problems.Add(Misaligned(look, ShowSettings(window), "匯出和匯入設定", "匯出設定"));
+        }
+
+        problems.RemoveAll(p => p.Length == 0);
+        Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));
+    });
+
+    // Review Focus 5：flush 的按鈕往左伸出去，伸出去的那一段焦點外框不能被切掉
+    [Fact]
+    public Task FlushFlatButton_FocusRingIsNotClipped() => HeadlessApp.RunAsync(async () =>
+    {
+        await using (var desk = await OpenAsync(new PluginFolder()))
+        {
+            ExpectWholeFocusRing(desk.Window, ButtonWith(ShowPage(desk.Window), InstallText));
+            ExpectWholeFocusRing(desk.Window, ButtonWith(ShowSettings(desk.Window), "匯出設定"));
+        }
+
+        await using (var desk = await OpenAsync())
+            ExpectWholeFocusRing(desk.Window, ButtonWith(ShowPage(desk.Window), "測試連線"));
+    });
+
     [Fact]
     public Task PendingInstalls_AreShown_AfterReopening() => HeadlessApp.RunAsync(async () =>
     {
@@ -1286,6 +1328,61 @@ public sealed class PluginsViewTests : IDisposable
     {
         Click(window, window.FindControl<RadioButton>("PluginsPage")!);
         return window.GetVisualDescendants().OfType<PluginsView>().Single();
+    }
+
+    private static SettingsView ShowSettings(MainWindow window)
+    {
+        Click(window, window.FindControl<RadioButton>("SettingsPage")!);
+        return window.GetVisualDescendants().OfType<SettingsView>().Single();
+    }
+
+    // 按鈕上的字和上面的文字，左邊相差 1 以上就回傳說明，對齊的話回傳空字串
+    private static string Misaligned(Appearance look, Control root, string above, string button)
+    {
+        root.UpdateLayout();
+        var heading = Assert.Single(root.GetVisualDescendants().OfType<TextBlock>(), t => t.IsEffectivelyVisible && t.Text == above);
+        var text = Assert.Single(ButtonWith(root, button).GetVisualDescendants().OfType<TextBlock>());
+        var offset = Area(text, root).Left - Area(heading, root).Left;
+        return Math.Abs(offset) < 1 ? "" : $"{look}：「{button}」的字比「{above}」往右 {offset:0.#}";
+    }
+
+    // 扁平按鈕的焦點外框是按鈕自己的邊框，2 個點粗。被父層切掉的那一邊，有焦點前後的顏色不會變
+    private static void ExpectWholeFocusRing(MainWindow window, Button button)
+    {
+        window.FocusManager!.Focus(null);
+        window.UpdateLayout();
+        using var before = window.CaptureRenderedFrame()!;
+        TabTo(window, button);
+        window.UpdateLayout();
+        using var after = window.CaptureRenderedFrame()!;
+
+        var area = Area(button, window);
+        foreach (var clip in button.GetVisualAncestors().Where(v => v.ClipToBounds))
+            Assert.True(Area(clip, window).Contains(area), $"「{button.Content}」被 {clip.GetType().Name} 切掉了：{area} 不在 {Area(clip, window)} 裡");
+
+        var accent = ((ISolidColorBrush)window.FindResource("DeskKitAccentBrush")!).Color;
+        var (left, top) = ((int)Math.Round(area.Left), (int)Math.Round(area.Top));
+        var (right, bottom) = ((int)Math.Round(area.Right) - 1, (int)Math.Round(area.Bottom) - 1);
+        var (x, y) = ((left + right) / 2, (top + bottom) / 2);
+        Side("左邊", Enumerable.Range(left, 3).Select(i => (i, y)));
+        Side("右邊", Enumerable.Range(right - 2, 3).Select(i => (i, y)));
+        Side("上面", Enumerable.Range(top, 3).Select(i => (x, i)));
+        Side("下面", Enumerable.Range(bottom - 2, 3).Select(i => (x, i)));
+
+        void Side(string name, IEnumerable<(int X, int Y)> points) => Assert.True(
+            points.Any(p => IsNear(Pixel(after, p), accent) && !IsNear(Pixel(before, p), accent)),
+            $"「{button.Content}」的焦點外框{name}不見了");
+    }
+
+    // 外框的邊緣不一定剛好在整數的位置，顏色會差一點點
+    private static bool IsNear(Color a, Color b) => Math.Abs(a.R - b.R) <= 16 && Math.Abs(a.G - b.G) <= 16 && Math.Abs(a.B - b.B) <= 16;
+
+    private static Color Pixel(WriteableBitmap frame, (int X, int Y) point)
+    {
+        using var buffer = frame.Lock();
+        var bytes = new byte[4];
+        Marshal.Copy(buffer.Address + (point.Y * buffer.RowBytes) + (point.X * 4), bytes, 0, 4);
+        return buffer.Format == PixelFormat.Bgra8888 ? Color.FromRgb(bytes[2], bytes[1], bytes[0]) : Color.FromRgb(bytes[0], bytes[1], bytes[2]);
     }
 
     private static List<string> Texts(Visual root) =>

@@ -2,7 +2,7 @@
 
 這一版是 Windows 版的主程式：常駐圖示、系統通知，以及「通知」「插件」「設定」三個畫面。插件只有「示範插件」，送假的通知，不連到任何主機。照下面的步驟操作一遍，每一項填「通過」或「不通過」。
 
-更新日期：2026-12-05。
+更新日期：2026-12-06。
 
 ## 打包和啟動
 
@@ -15,13 +15,27 @@ dotnet run --project src/DeskNotifier.PluginPack -- samples/DemoPlugin/DemoPlugi
 
 第二行做出 `artifacts/plugins/DemoPlugin-0.1.0.dnplugin`，第 2 項從「插件」畫面安裝它。
 
+第 20 項要一個裝不上去的 0.2.0 插件檔。在同一個地方貼上這段，會做出 `artifacts/plugins/DemoPlugin-0.2.0-broken.dnplugin`，說明檔寫 0.2.0，主檔換成一段文字：
+
+```powershell
+Copy-Item artifacts/plugins/DemoPlugin-0.1.0.dnplugin artifacts/plugins/DemoPlugin-0.2.0-broken.dnplugin
+Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+$zip = [IO.Compression.ZipFile]::Open((Resolve-Path artifacts/plugins/DemoPlugin-0.2.0-broken.dnplugin).Path, 'Update')
+$entry = $zip.GetEntry('desk-notifier-plugin.json'); $reader = New-Object IO.StreamReader($entry.Open()); $json = $reader.ReadToEnd(); $reader.Dispose(); $entry.Delete()
+$writer = New-Object IO.StreamWriter($zip.CreateEntry('desk-notifier-plugin.json').Open()); $writer.Write($json.Replace('"version": "0.1.0"', '"version": "0.2.0"')); $writer.Dispose()
+$zip.GetEntry('DemoPlugin.dll').Delete(); $writer = New-Object IO.StreamWriter($zip.CreateEntry('DemoPlugin.dll').Open()); $writer.Write('not a real dll ' * 100); $writer.Dispose()
+$zip.Dispose()
+```
+
 啟動，每次重開也用這一行：
 
 ```powershell
 .\artifacts\app-win\DeskNotifier.exe
 ```
 
-- 這次用預設的資料夾 `%LOCALAPPDATA%\DeskNotifier`，裝好的插件放在它底下的 `plugins`。不加資料夾參數，開機啟動和點舊通知重新啟動的才會是同一份。
+- 這次用預設的資料夾 `%LOCALAPPDATA%\DeskNotifier`。不加資料夾參數，開機啟動和點舊通知重新啟動的才會是同一份。
+- 從檔案安裝的插件放在它底下的 `plugins`。每裝一次就放進一個新的資料夾，名稱是 32 個英文字母和數字。每個插件現在用哪個資料夾，記在 `%LOCALAPPDATA%\DeskNotifier\plugins.json`。
+- 之前的版本會留下 `plugin-installs` 資料夾，這一版不會用到，可以自己刪掉。
 - 這一版還沒有正式安裝。之前用預設資料夾試過的話，先照最後的「驗收完要清掉的東西」清一次，第 1 項才看得到第一次打開的說明。
 - 打包結果有 236 個檔案，共 205 MB。電腦不用另外裝 .NET 就能用。
 
@@ -137,6 +151,26 @@ dotnet run --project src/DeskNotifier.PluginPack -- samples/DemoPlugin/DemoPlugi
     - 預期：確認視窗寫「要把「示範插件」換成 0.1.0 嗎？」和「目前是 0.1.0」。按「取消」就什麼都不變。
     - 結果：
 
+19. **換版本**
+    - 做：再做一次第 18 項，這次按「安裝」，再按畫面上方的「重新啟動」。
+    - 預期：重新啟動後，示範插件照樣啟用，填過的設定都在，「密碼」欄寫「已儲存，要換才需要輸入」。`%LOCALAPPDATA%\DeskNotifier\plugins` 裡只有一個資料夾。
+    - 結果：
+
+20. **新版裝不上去**
+    - 做：「插件」畫面按「從檔案安裝…」，選 `artifacts/plugins/DemoPlugin-0.2.0-broken.dnplugin`，按「安裝」，再按畫面上方的「重新啟動」。看完右欄之後，從常駐圖示的選單按「結束」，再用啟動指令開一次。
+    - 預期：確認視窗寫「要把「示範插件」換成 0.2.0 嗎？」和「目前是 0.1.0」。重新啟動後，右欄寫「示範插件 0.2.0 沒有裝上去：讀不了主檔「DemoPlugin.dll」…現在用的是 0.1.0，要更新請再從檔案安裝一次」。示範插件照樣用 0.1.0 送通知，設定和密碼都在，`plugins` 裡只剩一個資料夾。再開一次之後，這段說明不見了，也不會再試 0.2.0。
+    - 結果：
+
+21. **改顯示名稱**
+    - 做：「插件」畫面選示範插件，把「顯示名稱」改成「公司公告」，按「儲存」，等下一則通知。最後把「顯示名稱」清空，按「儲存」。
+    - 預期：左欄、右欄的標題和左下角的狀態都換成「公司公告」。下一則通知的標題開頭是「公司公告：」。清空之後變回「示範插件」。
+    - 結果：
+
+22. **狀態圖示**
+    - 做：看「插件」畫面左欄每個插件右邊的圖示，滑鼠移上去。照第 6、7 項把「模擬狀況」改成「連不到主機」和「登入失敗」，最後按「停用」。到「設定」把「主題色」換成橘色，再看一次。
+    - 預期：正常是綠色的實心圓，停用和連線中是灰色的空心圓，連不上和需要重新登入是紅色的驚嘆號。沒有載入的插件是紅色的叉叉，照這份清單的步驟不會出現。滑鼠移上去會顯示狀態，有原因時接在後面，例如「需要重新登入：…」。主題色換成橘色時，正常的圖示還是綠色。
+    - 結果：
+
 ## 這一階段沒有的
 
 - 真的信箱（Mail2000）和團隊聊天（Mattermost）插件，第三階段才做。
@@ -153,7 +187,7 @@ dotnet run --project src/DeskNotifier.PluginPack -- samples/DemoPlugin/DemoPlugi
 Get-Process DeskNotifier -ErrorAction SilentlyContinue
 ```
 
-刪掉資料夾，裡面有設定、通知清單、log、裝好的插件，以及 `plugin-installs` 裡排隊中的安裝：
+刪掉資料夾，裡面有設定、通知清單、log、`plugins.json` 和裝好的插件。之前的版本留下的 `plugin-installs` 也會一起刪掉：
 
 ```powershell
 Remove-Item -Path "$env:LOCALAPPDATA\DeskNotifier" -Recurse -Force -ErrorAction SilentlyContinue

@@ -4,8 +4,10 @@
              xmlns:vm="using:DeskNotifier.App.ViewModels"
              x:Class="DeskNotifier.App.Views.PluginsView"
              x:ClassModifier="internal"
-             x:DataType="vm:PluginsViewModel">
+             x:DataType="vm:PluginsViewModel"
+             ClipToBounds="False">
 
+  <!-- 「從檔案安裝…」和「測試連線」加了 flush，會往左伸出去。UserControl 和 ContentControl 預設會切掉伸出去的地方，所以這裡和兩個 ContentControl 都不切 -->
   <UserControl.Styles>
     <!-- 和左側的三頁一樣用 chip 的顏色，放大成一整列 -->
     <Style Selector="RadioButton.plugin">
@@ -14,13 +16,6 @@
       <Setter Property="Padding" Value="10,6" />
       <Setter Property="FontSize" Value="14" />
       <Setter Property="Margin" Value="0,0,0,4" />
-    </Style>
-    <!-- 和 FormView 的「載入清單」一樣，旁邊都是文字，用主題色才看得出可以按 -->
-    <Style Selector="Button.flat">
-      <Setter Property="Foreground" Value="{DynamicResource DeskKitAccentBrush}" />
-    </Style>
-    <Style Selector="Button.flat:pointerover">
-      <Setter Property="Foreground" Value="{DynamicResource DeskKitTextBrush}" />
     </Style>
     <Style Selector="TextBlock.problem">
       <Setter Property="Foreground" Value="{DynamicResource DeskKitProblemBrush}" />
@@ -31,7 +26,8 @@
     <!-- 有沒有插件都要看得到，兩個地方用同一份 -->
     <DataTemplate x:Key="Install" x:DataType="vm:PluginsViewModel">
       <StackPanel Spacing="4">
-        <Button x:Name="InstallButton" Classes="flat" Content="從檔案安裝…" Click="OnInstallClick" />
+        <!-- 有插件時按鈕在清單下面，不移的話字剛好和清單的圖示對齊 -->
+        <Button x:Name="InstallButton" Classes="flat accent" Classes.flush="{Binding !HasPlugins}" Content="從檔案安裝…" Click="OnInstallClick" />
         <TextBlock Classes="problem" Text="{Binding InstallProblem}" TextWrapping="Wrap"
                    IsVisible="{Binding InstallProblem, Converter={x:Static ObjectConverters.IsNotNull}}" />
       </StackPanel>
@@ -42,7 +38,7 @@
     <Border x:Name="PendingInstalls" DockPanel.Dock="Top" Classes="notice" IsEnabled="{Binding !IsBlocked}"
             IsVisible="{Binding PendingInstalls, Converter={x:Static ObjectConverters.IsNotNull}}">
       <DockPanel>
-        <Button DockPanel.Dock="Right" Classes="flat" Content="重新啟動" Click="OnRestartAppClick" />
+        <Button DockPanel.Dock="Right" Classes="flat accent" Content="重新啟動" Click="OnRestartAppClick" />
         <TextBlock Text="{Binding PendingInstalls}" TextWrapping="Wrap" />
       </DockPanel>
     </Border>
@@ -50,7 +46,7 @@
     <Panel>
       <StackPanel Spacing="8" IsVisible="{Binding !HasPlugins}" IsEnabled="{Binding !IsBlocked}">
         <TextBlock Classes="heading" Text="還沒有插件" />
-        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource Install}" />
+        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource Install}" ClipToBounds="False" />
       </StackPanel>
 
       <Grid ColumnDefinitions="180,*" ColumnSpacing="20" IsVisible="{Binding HasPlugins}" IsEnabled="{Binding !IsBlocked}">
@@ -98,21 +94,21 @@
           <Border x:Name="DiscardPrompt" DockPanel.Dock="Top" Classes="notice" IsVisible="{Binding AsksToDiscard}">
             <DockPanel>
               <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                <Button Classes="flat" Content="放棄修改" Click="OnDiscardChangesClick" />
-                <Button Classes="flat" Content="繼續編輯" Click="OnKeepEditingClick" />
+                <Button Classes="flat accent" Content="放棄修改" Click="OnDiscardChangesClick" />
+                <Button Classes="flat accent" Content="繼續編輯" Click="OnKeepEditingClick" />
               </StackPanel>
               <TextBlock Text="設定還沒儲存，要放棄修改嗎？" />
             </DockPanel>
           </Border>
 
-          <ContentControl Content="{Binding Shown}">
+          <ContentControl Content="{Binding Shown}" ClipToBounds="False">
             <ContentControl.DataTemplates>
               <DataTemplate DataType="vm:PluginDetailViewModel">
                 <DockPanel>
                   <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
-                      <Button Classes="flat" Content="重新啟動" IsVisible="{Binding CanRestart}" Click="OnRestartClick" />
-                      <Button x:Name="EnableButton" Classes="flat" Content="{Binding EnableText}" Click="OnEnableClick" />
+                      <Button Classes="flat accent" Content="重新啟動" IsVisible="{Binding CanRestart}" Click="OnRestartClick" />
+                      <Button x:Name="EnableButton" Classes="flat accent" Content="{Binding EnableText}" Click="OnEnableClick" />
                     </StackPanel>
                     <Border Classes="tile" DockPanel.Dock="Left" Margin="0,0,13,0">
                       <Viewbox MaxWidth="20" MaxHeight="20">
@@ -137,9 +133,9 @@
 
                   <StackPanel DockPanel.Dock="Bottom" Spacing="6" Margin="0,10,0,20">
                     <WrapPanel ItemSpacing="8">
-                      <Button x:Name="TestButton" Classes="flat" Content="測試連線" Click="OnTestClick" />
+                      <Button x:Name="TestButton" Classes="flat accent flush" Content="測試連線" Click="OnTestClick" />
                       <Button Classes="primary" Content="儲存" IsEnabled="{Binding CanSave}" Click="OnSaveClick" />
-                      <Button Classes="flat" Content="放棄修改" IsEnabled="{Binding CanSave}" Click="OnDiscardClick" />
+                      <Button Classes="flat accent" Content="放棄修改" IsEnabled="{Binding CanSave}" Click="OnDiscardClick" />
                     </WrapPanel>
                     <TextBlock Text="{Binding Message}" Classes.problem="{Binding MessageIsProblem}" TextWrapping="Wrap"
                                IsVisible="{Binding Message, Converter={x:Static ObjectConverters.IsNotNull}}" />

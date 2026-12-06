@@ -40,13 +40,8 @@
       <Setter Property="TextWrapping" Value="Wrap" />
       <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
-    <!-- 和 FormView 的「載入清單」一樣，旁邊都是文字，用主題色才看得出可以按 -->
     <Style Selector="Border.notice Button.flat">
-      <Setter Property="Foreground" Value="{DynamicResource DeskKitAccentBrush}" />
       <Setter Property="Margin" Value="12,0,0,0" />
-    </Style>
-    <Style Selector="Border.notice Button.flat:pointerover">
-      <Setter Property="Foreground" Value="{DynamicResource DeskKitTextBrush}" />
     </Style>
   </Window.Styles>
 
@@ -98,14 +93,14 @@
 
         <Border x:Name="Welcome" Classes="notice" IsVisible="{Binding ShowsWelcome}">
           <DockPanel>
-            <Button DockPanel.Dock="Right" Classes="flat" Content="知道了" Command="{Binding DismissWelcomeCommand}" />
+            <Button DockPanel.Dock="Right" Classes="flat accent" Content="知道了" Command="{Binding DismissWelcomeCommand}" />
             <TextBlock Text="{Binding WelcomeText}" />
           </DockPanel>
         </Border>
 
         <Border x:Name="BrokenFiles" Classes="notice" IsVisible="{Binding BrokenFiles, Converter={x:Static ObjectConverters.IsNotNull}}">
           <DockPanel>
-            <Button DockPanel.Dock="Right" Classes="flat" Content="知道了" Command="{Binding DismissBrokenFilesCommand}" />
+            <Button DockPanel.Dock="Right" Classes="flat accent" Content="知道了" Command="{Binding DismissBrokenFilesCommand}" />
             <TextBlock Text="{Binding BrokenFiles}" />
           </DockPanel>
         </Border>
