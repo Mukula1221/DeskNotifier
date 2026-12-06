@@ -110,7 +110,7 @@ internal static class Program
 
     /// <summary>
     /// 重新啟動的新一份：等 <c>--after</c> 寫的上一份結束，最多 10 秒，等不到就記到 log 繼續啟動。
-    /// 上一份放掉 <see cref="SingleInstance"/> 之後還要一下子才結束，這段時間插件的 DLL 還鎖著，換不了排隊的新版。
+    /// 上一份放掉 <see cref="SingleInstance"/> 之後還要一下子才結束，這段時間插件的 DLL 還鎖著，刪不掉換下來的舊資料夾。
     /// 沒有 <c>--after</c>、值不是 process id、或是自己的 id，就不等。只會等，不會對那個程式做任何事。
     /// </summary>
     /// <param name="args">這一份的啟動參數。</param>

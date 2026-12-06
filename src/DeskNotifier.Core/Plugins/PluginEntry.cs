@@ -45,7 +45,7 @@ public sealed class PluginEntry
     public string ConnectionId { get; }
 
     /// <summary>
-    /// 插件資料夾的實際名稱，安裝插件檔時用來找同一個資料夾的插件。沒有整理過，開發時手動放的資料夾可能有奇怪的字元，顯示前要先經過 <c>DisplayText.Clean</c>。
+    /// 插件資料夾的實際名稱。安裝插件檔時用識別碼找同一個插件，不看這個名稱。沒有整理過，開發時手動放的資料夾可能有奇怪的字元，顯示前要先經過 <c>DisplayText.Clean</c>。
     /// </summary>
     public string FolderName { get; }
 
