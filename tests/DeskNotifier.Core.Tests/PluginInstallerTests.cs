@@ -209,6 +209,23 @@ public sealed class PluginInstallerTests : IAsyncDisposable
         Assert.True(Directory.Exists(mail));
     }
 
+    [Fact]
+    [SupportedOSPlatform("windows")]
+    public void PrepareProblems_HasNoFolder()
+    {
+        InstalledFolder(NewFolderName(), "mail", "1.0.0", "信件");
+        var installer = Create();
+
+        using (DenyListing(PluginsFolder))
+        {
+            installer.Prepare();
+        }
+
+        var problem = Assert.Single(installer.PrepareProblems);
+        Assert.Null(problem.Folder);
+        Assert.Null(problem.Id);
+    }
+
     // plugins.json 不見，放插件的資料夾也列不出來，重建不了。這時候存進去的清單會少了裝好的插件
     [Fact]
     [SupportedOSPlatform("windows")]

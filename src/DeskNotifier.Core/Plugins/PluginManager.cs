@@ -14,7 +14,9 @@ namespace DeskNotifier.Core.Plugins;
 /// <summary>沒有載入的插件。</summary>
 /// <param name="Name">插件的名稱，整理過，可以直接顯示。從插件檔裝的是說明檔的名稱，手動放的資料夾是資料夾名稱。</param>
 /// <param name="Problem">給使用者看的原因，整理過，可以直接顯示。</param>
-public sealed record BrokenPlugin(string Name, string Problem);
+/// <param name="Folder"><c>plugins</c> 裡現在用或排隊那一份的資料夾名稱，移除時靠它找到要刪的資料夾。null 代表不是插件，例如讀不了放插件的資料夾。</param>
+/// <param name="Id">插件的識別碼，可能是 null：資料夾裡的說明檔讀不了，或手動放的資料夾還沒載入過。</param>
+public sealed record BrokenPlugin(string Name, string Problem, string? Folder = null, string? Id = null);
 
 /// <summary>
 /// 從資料夾載入插件，保管每組連線的設定和密碼，並負責啟用、停用、測試連線和重新啟動。
@@ -105,6 +107,7 @@ public sealed class PluginManager : IAsyncDisposable
     /// 這時候 <see cref="PluginEntry.InstallProblem"/> 寫出新版為什麼沒有裝上去。
     /// 載入失敗包含 DeskKit 載入不了、插件不能用（例如識別碼格式不對、和別的插件重複、需要更新主程式），以及資料夾裡的說明檔讀不了或識別碼和插件不同。
     /// 兩份都載入不了的放進 <see cref="Broken"/>，名稱用 <see cref="PluginCandidate.Name"/>，原因先寫新版為什麼沒有裝上去，再寫舊版的原因。
+    /// <see cref="BrokenPlugin.Folder"/> 是 <see cref="PluginCandidate.First"/> 的資料夾名稱，<see cref="BrokenPlugin.Id"/> 是 <see cref="PluginCandidate.Id"/>。
     /// 從插件檔裝的資料夾，原因裡不寫資料夾名稱。也不寫 .NET 的英文訊息，只寫進 log，插件自己丟的訊息照樣寫。主檔名稱 DeskKit 不收的（例如 macOS 上有「:」）也算載入失敗。
     /// 還不會啟動，要呼叫 <see cref="StartEnabled"/>。
     /// </summary>
@@ -137,6 +140,7 @@ public sealed class PluginManager : IAsyncDisposable
             foreach (var candidate in candidates)
             {
                 var name = PluginInspection.ShownFolder(candidate.Name);
+                var firstName = Path.GetFileName(Path.TrimEndingDirectorySeparator(candidate.First.Path));
                 var first = Load(loader, candidate.First, usable);
                 if (first.Plugin is { } loaded)
                 {
@@ -162,11 +166,11 @@ public sealed class PluginManager : IAsyncDisposable
 
                     // 舊版也沒有載入，不能說「現在用的是…」。先講新版被丟掉了，使用者才知道要再裝一次。裝過舊版，所以是「要更新」
                     var oldProblem = Shown(fallback.Problem, fallbackFolder);
-                    broken.Add(new(name, version is null ? oldProblem : $"{NotInstalled(name, version, first.Reason, true, null).TrimEnd('。')}。{oldProblem}"));
+                    broken.Add(new(name, version is null ? oldProblem : $"{NotInstalled(name, version, first.Reason, true, null).TrimEnd('。')}。{oldProblem}", firstName, candidate.Id));
                 }
                 else
                 {
-                    broken.Add(new(name, problem ?? Shown(first.Problem, candidate.First)));
+                    broken.Add(new(name, problem ?? Shown(first.Problem, candidate.First), firstName, candidate.Id));
                 }
 
                 results.Add(new(candidate, false, problem));

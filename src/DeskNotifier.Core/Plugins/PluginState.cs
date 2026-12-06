@@ -20,6 +20,9 @@ public enum PluginCondition
 
     /// <summary>插件一直出錯，已經停下來，要使用者重新啟動。</summary>
     Stopped,
+
+    /// <summary>使用者已經移除，但這次執行還載著，重新啟動後才會真的消失。不算連不上，不跳提醒。</summary>
+    Removing,
 }
 
 /// <summary>插件的狀態，以及給使用者看的原因。不可變，可以從多個執行緒讀。</summary>
@@ -38,6 +41,7 @@ public sealed record PluginState(PluginCondition Condition, string? Reason = nul
         PluginCondition.Unreachable => "連不上",
         PluginCondition.SignInNeeded => "需要重新登入",
         PluginCondition.Stopped => "出錯已停止",
+        PluginCondition.Removing => "重新啟動後移除",
         _ => "已停用",
     };
 

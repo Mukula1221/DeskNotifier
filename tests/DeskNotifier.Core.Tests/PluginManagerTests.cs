@@ -110,6 +110,31 @@ public sealed class PluginManagerTests : IAsyncDisposable
     }
 
     [Fact]
+    public void LoadAll_BrokenCandidate_CarriesFolderAndId()
+    {
+        var folder = new PluginFolder();
+        folder.Add("Throws", () => new ThrowingPlugin(new InvalidOperationException("壞了")));
+        var path = Path.Combine(folder.Path, "Throws");
+        var candidate = new PluginCandidate(new Plugins.Packages.PluginFolder(path + Path.DirectorySeparatorChar, "Throws"), null, "throws-id", "Throws", null, null);
+
+        var manager = Create();
+        manager.LoadAll([candidate]);
+
+        var broken = Assert.Single(manager.Broken);
+        Assert.Equal("Throws", broken.Folder);
+        Assert.Equal("throws-id", broken.Id);
+    }
+
+    [Fact]
+    public void RemovingState_TextIsRestartToRemove()
+    {
+        var state = new PluginState(PluginCondition.Removing);
+
+        Assert.Equal("重新啟動後移除", state.Text);
+        Assert.False(state.NeedsAttention);
+    }
+
+    [Fact]
     public void PluginForANewerHost_IsExplained()
     {
         var folder = new PluginFolder();
