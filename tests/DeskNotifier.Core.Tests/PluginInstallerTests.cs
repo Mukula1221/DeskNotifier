@@ -1010,7 +1010,7 @@ public sealed class PluginInstallerTests : IAsyncDisposable
     }
 
     // version.txt 寫的是插件檔的版本，看得出資料夾裡是哪一版
-    private static PluginPackage Package(string version, string name = "示範插件")
+    internal static PluginPackage Package(string version, string name = "示範插件")
     {
         var manifest = new PluginManifest("DemoPlugin", "demo", name, Version.Parse(version), Host);
         using var stream = new MemoryStream();

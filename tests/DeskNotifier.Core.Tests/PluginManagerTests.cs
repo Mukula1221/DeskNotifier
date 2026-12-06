@@ -23,6 +23,8 @@ public sealed class PluginManagerTests : IAsyncDisposable
 
     private static readonly SettingField[] NoteFields = [new("note", "備註", FieldKind.Text)];
 
+    private static readonly SettingField[] NoteWithPasswordFields = [new("note", "備註", FieldKind.Text), new("password", "密碼", FieldKind.Secret)];
+
     private readonly DirectoryInfo _data = Directory.CreateTempSubdirectory("desk-notifier-");
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 12, 3, 10, 0, 0, TimeSpan.Zero));
     private readonly FakeToastService _toasts = new();
@@ -1187,6 +1189,112 @@ public sealed class PluginManagerTests : IAsyncDisposable
         Assert.Equal(["mail-b", "charlie", "mail-a"], manager.Plugins.Select(p => p.ConnectionId));
     }
 
+    [Fact]
+    public async Task ForgetPluginAsync_StopsAndDeletesSettingsSecretsAndNotifications()
+    {
+        var plugin = new FakePlugin { Info = Info("note", "筆記"), Fields = NoteWithPasswordFields };
+        var manager = LoadOne("Note", plugin);
+        var run = await StartWithPasswordAsync(manager, "note", plugin);
+        run.Context.Publish(NewItem("1"));
+        run.Context.Publish(NewItem("2"));
+        await WaitUntilAsync(() => _center.Unseen.Count == 2);
+        Assert.Single(_secrets.Names);
+
+        Assert.True(await manager.ForgetPluginAsync("note"));
+
+        Assert.True(run.Token.IsCancellationRequested);
+        Assert.Empty(_settings.Current.Connections);
+        Assert.Empty(_secrets.Names);
+        Assert.Empty(_center.Unseen);
+        Assert.DoesNotContain(_toasts.Visible, t => t.Id.StartsWith("item|note|", StringComparison.Ordinal));
+        Assert.Equal(new PluginState(PluginCondition.Removing), manager.Plugins.Single().State);
+        await plugin.ExpectNoNewRunAsync();
+    }
+
+    // 密碼名稱的開頭少了結尾的「/」的話，忘掉 demo 會連 demo2 的密碼一起刪
+    [Fact]
+    public async Task ForgetPluginAsync_DoesNotTouchPluginWithSimilarId()
+    {
+        var demo = new FakePlugin { Info = Info("demo", "甲"), Fields = NoteWithPasswordFields };
+        var demo2 = new FakePlugin { Info = Info("demo2", "乙"), Fields = NoteWithPasswordFields };
+        var folder = new PluginFolder();
+        folder.Add("Demo", () => demo);
+        folder.Add("Demo2", () => demo2);
+        var manager = Create();
+        manager.LoadAll(PluginFolder.Candidates(folder.Path));
+        (await StartWithPasswordAsync(manager, "demo", demo)).Context.Publish(NewItem("1"));
+        var run2 = await StartWithPasswordAsync(manager, "demo2", demo2);
+        run2.Context.Publish(NewItem("1"));
+        await WaitUntilAsync(() => _center.Unseen.Count == 2);
+
+        Assert.True(await manager.ForgetPluginAsync("demo"));
+
+        Assert.Equal("demo2", Assert.Single(_settings.Current.Connections).ConnectionId);
+        var secret = Assert.Single(_secrets.Names);
+        Assert.StartsWith("connection/demo2/", secret);
+        Assert.Equal("demo2-pw", _secrets.Read(secret));
+        Assert.Equal("demo2", Assert.Single(_center.Unseen).ConnectionId);
+        Assert.False(run2.Token.IsCancellationRequested);
+        Assert.Equal(PluginCondition.Removing, manager.Plugins.Single(p => p.ConnectionId == "demo").State.Condition);
+        Assert.NotEqual(PluginCondition.Removing, manager.Plugins.Single(p => p.ConnectionId == "demo2").State.Condition);
+    }
+
+    [Fact]
+    public async Task ForgetPluginAsync_SecretDeleteFails_ReturnsFalseButDeletesTheRest()
+    {
+        var plugin = new FakePlugin { Info = Info("note", "筆記"), Fields = NoteWithPasswordFields };
+        var manager = LoadOne("Note", plugin);
+        var run = await StartWithPasswordAsync(manager, "note", plugin);
+        run.Context.Publish(NewItem("1"));
+        await WaitUntilAsync(() => _center.Unseen.Count == 1);
+        _secrets.FailsToDelete = name => name.StartsWith("connection/note/", StringComparison.Ordinal);
+
+        Assert.False(await manager.ForgetPluginAsync("note"));
+
+        Assert.True(run.Token.IsCancellationRequested);
+        Assert.Empty(_settings.Current.Connections);
+        Assert.Empty(_center.Unseen);
+        Assert.Equal(PluginCondition.Removing, manager.Plugins.Single().State.Condition);
+        Assert.Contains("密碼庫刪不掉這個密碼", LogText);
+        Assert.DoesNotContain("note-pw", LogText);
+    }
+
+    [Fact]
+    public async Task SetEnabledAsync_AfterForget_Throws()
+    {
+        var plugin = new FakePlugin { Info = Info("note", "筆記"), Fields = NoteWithPasswordFields };
+        var manager = LoadOne("Note", plugin);
+        await StartWithPasswordAsync(manager, "note", plugin);
+        await manager.ForgetPluginAsync("note");
+        var values = new Dictionary<string, string> { ["note"] = "b" };
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => manager.SetEnabledAsync("note", true));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => manager.SaveAsync("note", values, Password("again-pw")));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => manager.TestAsync("note", values, Password("again-pw"), TestToken));
+
+        Assert.Empty(_settings.Current.Connections);
+        Assert.Empty(_secrets.Names);
+        Assert.Equal(PluginCondition.Removing, manager.Plugins.Single().State.Condition);
+        await plugin.ExpectNoNewRunAsync();
+    }
+
+    // 排定移除後匯入的設定檔裡還有這個插件的連線，重新載入設定也不能再啟動它
+    [Fact]
+    public async Task ReloadAsync_AfterForget_DoesNotStartItAgain()
+    {
+        var plugin = new FakePlugin { Info = Info("note", "筆記"), Fields = NoteWithPasswordFields };
+        var manager = LoadOne("Note", plugin);
+        await StartWithPasswordAsync(manager, "note", plugin);
+        await manager.ForgetPluginAsync("note");
+
+        _settings.Update(s => s with { Connections = [new("note", "note", true, new Dictionary<string, string> { ["note"] = "a" })] });
+        await manager.ReloadAsync();
+        manager.StartEnabled();
+
+        Assert.Equal(new PluginState(PluginCondition.Removing), manager.Plugins.Single().State);
+        await plugin.ExpectNoNewRunAsync();
+    }
+
     private static PluginInfo Info(string id, string name = "測試插件") =>
         new(id, name, "測試用", new Version(1, 0), new Version(0, 1), "M4 4h16v12H7l-3 4z", "#7E57C2");
 
@@ -1201,6 +1309,18 @@ public sealed class PluginManagerTests : IAsyncDisposable
     };
 
     private static Dictionary<string, string> Password(string password) => new() { ["password"] = password };
+
+    private static NotificationItem NewItem(string id) => new(
+        id, "寄件人", "主旨", new DateTimeOffset(2026, 12, 3, 9, 0, 0, TimeSpan.Zero), new Uri("https://mail.example.com/1"),
+        new NotificationKind("則", "筆記"), IsCatchUp: false);
+
+    // 存好備註和密碼「{connectionId}-pw」，啟用之後等到開始執行
+    private static async Task<FakeRun> StartWithPasswordAsync(PluginManager manager, string connectionId, FakePlugin plugin)
+    {
+        Assert.Empty(await manager.SaveAsync(connectionId, new Dictionary<string, string> { ["note"] = "a" }, Password($"{connectionId}-pw")));
+        await manager.SetEnabledAsync(connectionId, true);
+        return await plugin.NextRunAsync();
+    }
 
     private static PluginEntry Demo(PluginManager manager) => manager.Plugins.Single(p => p.ConnectionId == "demo");
 
@@ -1292,6 +1412,15 @@ public sealed class PluginManagerTests : IAsyncDisposable
     {
         var manager = new PluginManager(_settings, _secrets, _center, _log, _data.FullName, _time);
         _managers.Add(manager);
+        return manager;
+    }
+
+    private PluginManager LoadOne(string name, FakePlugin plugin)
+    {
+        var folder = new PluginFolder();
+        folder.Add(name, () => plugin);
+        var manager = Create();
+        manager.LoadAll(PluginFolder.Candidates(folder.Path));
         return manager;
     }
 

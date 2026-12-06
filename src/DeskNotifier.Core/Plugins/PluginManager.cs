@@ -27,7 +27,11 @@ public sealed record BrokenPlugin(string Name, string Problem, string? Folder = 
 /// 設定檔、log、例外訊息和回傳的問題裡都沒有密碼。
 /// </para>
 /// <para>
-/// 這一階段一個插件只有一組連線，連線的識別碼等於插件的識別碼。設定檔裡沒有載入的插件的連線不會動到。
+/// 這一階段一個插件只有一組連線，連線的識別碼等於插件的識別碼。設定檔裡沒有載入的插件的連線不會動到，除非用 <see cref="ForgetPluginAsync"/> 忘掉那個插件。
+/// </para>
+/// <para>
+/// <see cref="ForgetPluginAsync"/> 忘掉的插件，重新啟動前還在 <see cref="Plugins"/> 裡，狀態是 <see cref="PluginCondition.Removing"/>，
+/// <see cref="StartEnabled"/>、<see cref="ReloadAsync"/> 都不會再啟動它。
 /// </para>
 /// <para>所有成員都可以從多個執行緒呼叫。改設定和啟停的呼叫一個接一個做。</para>
 /// </remarks>
@@ -35,6 +39,7 @@ public sealed class PluginManager : IAsyncDisposable
 {
     private const string LogSource = "插件管理";
     private const string NoPassword = "還沒輸入密碼";
+    private const string RemovingMessage = "重新啟動後就會移除";
 
     /// <summary>現在的主程式版本。插件的 <c>MinimumHostVersion</c> 和插件檔的說明檔都和它比較。</summary>
     public static Version HostVersion { get; } = typeof(PluginManager).Assembly.GetName().Version ?? new Version(0, 0);
@@ -56,6 +61,10 @@ public sealed class PluginManager : IAsyncDisposable
 
     private volatile IReadOnlyList<PluginEntry> _plugins = [];
     private volatile IReadOnlyList<BrokenPlugin> _broken = [];
+
+    // 排定移除的連線。插件重新啟動前還載入著，不能再啟動。只在 _busy 裡面換成新的一份，測試連線不拿 _busy 也會讀
+    private volatile IReadOnlySet<string> _removing = new HashSet<string>(StringComparer.Ordinal);
+
     private bool _isLoaded;
     private volatile bool _isDisposed;
 
@@ -215,6 +224,7 @@ public sealed class PluginManager : IAsyncDisposable
     /// <param name="connectionId">哪一組連線。</param>
     /// <param name="isEnabled">要不要啟用。</param>
     /// <exception cref="ArgumentException">沒有這組連線。</exception>
+    /// <exception cref="InvalidOperationException">插件已經排定移除。</exception>
     /// <exception cref="IOException">設定檔存不進去，什麼都沒有變。</exception>
     /// <exception cref="UnauthorizedAccessException">沒有權限寫設定檔，什麼都沒有變。</exception>
     /// <exception cref="ObjectDisposedException">已經呼叫過 <see cref="DisposeAsync"/>。</exception>
@@ -265,6 +275,7 @@ public sealed class PluginManager : IAsyncDisposable
     /// </returns>
     /// <exception cref="ArgumentNullException">任何參數是 null。</exception>
     /// <exception cref="ArgumentException">沒有這組連線。</exception>
+    /// <exception cref="InvalidOperationException">插件已經排定移除。</exception>
     /// <exception cref="ObjectDisposedException">已經呼叫過 <see cref="DisposeAsync"/>。</exception>
     public async Task<IReadOnlyList<FieldProblem>> SaveAsync(
         string connectionId, IReadOnlyDictionary<string, string> values, IReadOnlyDictionary<string, string> secrets, string? displayName = null)
@@ -294,6 +305,7 @@ public sealed class PluginManager : IAsyncDisposable
     /// <returns>成功是 null，失敗是給使用者看的原因。</returns>
     /// <exception cref="ArgumentNullException">任何參數是 null。</exception>
     /// <exception cref="ArgumentException">沒有這組連線。</exception>
+    /// <exception cref="InvalidOperationException">插件已經排定移除。</exception>
     /// <exception cref="OperationCanceledException"><paramref name="ct"/> 取消了。</exception>
     /// <exception cref="ObjectDisposedException">已經呼叫過 <see cref="DisposeAsync"/>。</exception>
     public async Task<string?> TestAsync(
@@ -324,7 +336,9 @@ public sealed class PluginManager : IAsyncDisposable
     /// <returns>選項，順序照插件給的。</returns>
     /// <exception cref="ArgumentNullException">任何參數是 null。</exception>
     /// <exception cref="ArgumentException">沒有這組連線，或 <paramref name="fieldKey"/> 不是要載入選項的欄位。</exception>
-    /// <exception cref="InvalidOperationException">載入失敗，<see cref="Exception.Message"/> 是給使用者看的原因，可以直接顯示。</exception>
+    /// <exception cref="InvalidOperationException">
+    /// 載入失敗，或插件已經排定移除。<see cref="Exception.Message"/> 是給使用者看的原因，可以直接顯示。
+    /// </exception>
     /// <exception cref="OperationCanceledException"><paramref name="ct"/> 取消了。</exception>
     /// <exception cref="ObjectDisposedException">已經呼叫過 <see cref="DisposeAsync"/>。</exception>
     public async Task<IReadOnlyList<FieldChoice>> LoadChoicesAsync(
@@ -387,7 +401,8 @@ public sealed class PluginManager : IAsyncDisposable
             ObjectDisposedException.ThrowIf(_isDisposed, this);
             await Task.WhenAll(_plugins.Select(StopAsync)).ConfigureAwait(false);
 
-            foreach (var entry in _plugins)
+            // 排定移除的設定已經刪掉了，匯入的設定檔裡還有它的連線也不套用
+            foreach (var entry in _plugins.Where(e => !IsRemoving(e)))
             {
                 var before = entry.Binding(entry.Values);
                 entry.Apply(StoredConnection(entry.ConnectionId, entry.Info.Id));
@@ -408,6 +423,72 @@ public sealed class PluginManager : IAsyncDisposable
 
             SortAgain();
             StartAll(_plugins.Where(e => e.Connection?.IsEnabled == true));
+        }
+        finally
+        {
+            _busy.Release();
+            RaiseChanged();
+        }
+    }
+
+    /// <summary>
+    /// 忘掉一個插件：停掉它所有連線的 runner，等到真的停下來，再刪掉設定、密碼和通知。
+    /// 載入好的插件之後顯示「重新啟動後移除」，不會再啟動，也不能再啟用、儲存、測試或載入清單。
+    /// 要先用 <see cref="PluginInstaller.MarkRemoved"/> 把插件記成排定移除，見 <see cref="PluginRemover"/>。
+    /// </summary>
+    /// <remarks>
+    /// 要忘掉的連線是設定檔裡屬於這個插件的連線，加上和插件識別碼一樣的連線：沒有載入的插件可能存過密碼，但設定檔裡沒有它的連線。
+    /// 密碼刪掉 <c>connection/{connectionId}/</c> 開頭的全部項目，不會刪到識別碼開頭一樣的別的插件。
+    /// </remarks>
+    /// <param name="pluginId">插件的識別碼。沒有載入的插件也可以，這時候只刪設定、密碼和通知。</param>
+    /// <returns>密碼全部刪掉是 true。有密碼刪不掉的話記到 log，其他照樣刪完，回傳 false。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="pluginId"/> 是 null。</exception>
+    /// <exception cref="ArgumentException"><paramref name="pluginId"/> 是空字串。</exception>
+    /// <exception cref="IOException">設定檔存不進去。插件已經停下來、顯示重新啟動後移除，密碼和通知沒有刪。</exception>
+    /// <exception cref="UnauthorizedAccessException">沒有權限寫設定檔。插件已經停下來、顯示重新啟動後移除，密碼和通知沒有刪。</exception>
+    /// <exception cref="ObjectDisposedException">已經呼叫過 <see cref="DisposeAsync"/>。</exception>
+    public async Task<bool> ForgetPluginAsync(string pluginId)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(pluginId);
+
+        await _busy.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            ObjectDisposedException.ThrowIf(_isDisposed, this);
+            var entries = _plugins.Where(e => e.Info.Id == pluginId).ToList();
+            _removing = new HashSet<string>(_removing.Concat(entries.Select(e => e.ConnectionId)), StringComparer.Ordinal);
+
+            // 要等舊的執行真的停下來，不然通知中心忘掉之後，它又送通知進來
+            await Task.WhenAll(entries.Select(StopAsync)).ConfigureAwait(false);
+
+            var connectionIds = _settings.Current.Connections.Where(c => c.PluginId == pluginId).Select(c => c.ConnectionId)
+                .Concat(entries.Select(e => e.ConnectionId))
+                .Append(pluginId)
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+            if (_settings.Current.Connections.Any(c => c.PluginId == pluginId))
+                _settings.Update(s => s with { Connections = [.. s.Connections.Where(c => c.PluginId != pluginId)] });
+
+            // 匯出設定時看 Connection，沒有清掉的話會匯出已經刪掉的設定
+            foreach (var entry in entries) entry.Apply(null);
+
+            var allDeleted = true;
+            foreach (var connectionId in connectionIds)
+            {
+                try
+                {
+                    _secrets.DeleteStartingWith(SecretPrefix(connectionId));
+                }
+                catch (Exception ex) when (ex is Win32Exception or IOException or UnauthorizedAccessException or ArgumentException)
+                {
+                    // ArgumentException：設定檔被改過的話，識別碼可能有 * 這種密碼庫不收的字元
+                    _log.Write($"插件 {pluginId}", ex);
+                    allDeleted = false;
+                }
+            }
+
+            foreach (var connectionId in connectionIds) _center.ForgetConnection(connectionId);
+            return allDeleted;
         }
         finally
         {
@@ -536,13 +617,19 @@ public sealed class PluginManager : IAsyncDisposable
 
     private static FieldProblem SaveProblem(string reason) => new("", $"沒有全部存好。{reason}");
 
+    // 和 SecretNames.ForConnection 的格式一樣。結尾的「/」不能少，不然 demo 會刪到 demo2 的密碼
+    private static string SecretPrefix(string connectionId) => $"connection/{connectionId}/";
+
     private PluginEntry Find(string connectionId)
     {
         ArgumentNullException.ThrowIfNull(connectionId);
         ObjectDisposedException.ThrowIf(_isDisposed, this);
-        return _plugins.FirstOrDefault(e => e.ConnectionId == connectionId)
+        var entry = _plugins.FirstOrDefault(e => e.ConnectionId == connectionId)
             ?? throw new ArgumentException($"沒有連線 {connectionId}。", nameof(connectionId));
+        return IsRemoving(entry) ? throw new InvalidOperationException(RemovingMessage) : entry;
     }
+
+    private bool IsRemoving(PluginEntry entry) => _removing.Contains(entry.ConnectionId);
 
     // 別的插件的連線剛好用了這個識別碼的話，當作還沒設定過
     private ConnectionSettings? StoredConnection(string connectionId, string pluginId) =>
@@ -759,7 +846,7 @@ public sealed class PluginManager : IAsyncDisposable
     private void StartAll(IEnumerable<PluginEntry> entries)
     {
         var starting = new List<(PluginEntry Entry, PluginRunner Runner)>();
-        foreach (var entry in entries)
+        foreach (var entry in entries.Where(e => !IsRemoving(e)))
         {
             if (FindStartProblem(entry) is { } problem)
             {
@@ -816,7 +903,7 @@ public sealed class PluginManager : IAsyncDisposable
     {
         var runner = entry.Runner;
         entry.Runner = null;
-        entry.ShowState(new PluginState(PluginCondition.Disabled));
+        entry.ShowState(new PluginState(IsRemoving(entry) ? PluginCondition.Removing : PluginCondition.Disabled));
         if (runner is not null) await runner.DisposeAsync().ConfigureAwait(false);
         _alerts.Update(entry.ConnectionId, entry.DisplayName, entry.State);
     }

@@ -17,7 +17,10 @@ internal sealed class TestSecretStore : ISecretStore
     /// <summary>超過這個長度就丟 <see cref="ArgumentException"/>，訊息裡故意放密碼，看主程式會不會顯示出來。</summary>
     public int MaxLength { get; set; } = int.MaxValue;
 
-    /// <summary>刪這些名稱的密碼時丟 <see cref="IOException"/>，像密碼庫出錯。</summary>
+    /// <summary>
+    /// 刪這些名稱的密碼時丟 <see cref="IOException"/>，像密碼庫出錯。
+    /// <see cref="DeleteStartingWith"/> 一筆一筆刪，刪到這些名稱時丟，前面的已經刪掉，和 Windows 認證管理員一樣。
+    /// </summary>
     public Func<string, bool> FailsToDelete { get; set; } = _ => false;
 
     public IReadOnlyList<string> Names
@@ -57,8 +60,11 @@ internal sealed class TestSecretStore : ISecretStore
         ArgumentException.ThrowIfNullOrEmpty(prefix);
         lock (_gate)
         {
-            foreach (var name in _values.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal)).ToList())
+            foreach (var name in _values.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal)).Order(StringComparer.Ordinal).ToList())
+            {
+                if (FailsToDelete(name)) throw new IOException("密碼庫刪不掉這個密碼");
                 _values.Remove(name);
+            }
         }
     }
 

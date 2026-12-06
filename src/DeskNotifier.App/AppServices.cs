@@ -162,6 +162,7 @@ public sealed class AppServices : IAsyncDisposable
         Settings.Changed += () => Notifications.HideContent = Settings.Current.HideToastContent;
 
         Plugins = new PluginManager(Settings, platform.Secrets, Notifications, Log, folders.Data, time);
+        Remover = new PluginRemover(Installer, Plugins, Log);
         Transfer = new SettingsTransfer(Settings, Plugins, platform.Secrets);
     }
 
@@ -187,6 +188,9 @@ public sealed class AppServices : IAsyncDisposable
 
     /// <summary>從插件檔安裝插件。按「安裝」只會排隊，<see cref="Start"/> 載入插件之前才換上去。</summary>
     public PluginInstaller Installer { get; }
+
+    /// <summary>移除插件。設定、密碼和通知當場刪，插件的檔案 <see cref="Start"/> 載入插件之前才刪。</summary>
+    public PluginRemover Remover { get; }
 
     /// <summary>匯出和匯入設定。</summary>
     public SettingsTransfer Transfer { get; }
