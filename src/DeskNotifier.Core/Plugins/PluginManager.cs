@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Runtime.ExceptionServices;
 using DeskKit.Core.Plugins;
 using DeskKit.Core.Secrets;
 using DeskKit.Core.Storage;
@@ -444,8 +445,12 @@ public sealed class PluginManager : IAsyncDisposable
     /// <returns>密碼全部刪掉是 true。有密碼刪不掉的話記到 log，其他照樣刪完，回傳 false。</returns>
     /// <exception cref="ArgumentNullException"><paramref name="pluginId"/> 是 null。</exception>
     /// <exception cref="ArgumentException"><paramref name="pluginId"/> 是空字串。</exception>
-    /// <exception cref="IOException">設定檔存不進去。插件已經停下來、顯示重新啟動後移除，密碼和通知沒有刪。</exception>
-    /// <exception cref="UnauthorizedAccessException">沒有權限寫設定檔。插件已經停下來、顯示重新啟動後移除，密碼和通知沒有刪。</exception>
+    /// <exception cref="IOException">
+    /// 設定檔存不進去，設定檔裡還留著這個插件的連線。其他都已經做完：插件停下來、顯示重新啟動後移除，密碼和通知已經刪了，刪不掉的密碼記在 log。
+    /// </exception>
+    /// <exception cref="UnauthorizedAccessException">
+    /// 沒有權限寫設定檔，設定檔裡還留著這個插件的連線。其他都已經做完：插件停下來、顯示重新啟動後移除，密碼和通知已經刪了，刪不掉的密碼記在 log。
+    /// </exception>
     /// <exception cref="ObjectDisposedException">已經呼叫過 <see cref="DisposeAsync"/>。</exception>
     public async Task<bool> ForgetPluginAsync(string pluginId)
     {
@@ -466,8 +471,19 @@ public sealed class PluginManager : IAsyncDisposable
                 .Append(pluginId)
                 .Distinct(StringComparer.Ordinal)
                 .ToList();
+            ExceptionDispatchInfo? notSaved = null;
             if (_settings.Current.Connections.Any(c => c.PluginId == pluginId))
-                _settings.Update(s => s with { Connections = [.. s.Connections.Where(c => c.PluginId != pluginId)] });
+            {
+                try
+                {
+                    _settings.Update(s => s with { Connections = [.. s.Connections.Where(c => c.PluginId != pluginId)] });
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // 已經排定移除，再按一次移除找不到這個資料夾。這裡停下來的話，密碼和通知就沒有路可以清
+                    notSaved = ExceptionDispatchInfo.Capture(ex);
+                }
+            }
 
             // 匯出設定時看 Connection，沒有清掉的話會匯出已經刪掉的設定
             foreach (var entry in entries) entry.Apply(null);
@@ -488,6 +504,7 @@ public sealed class PluginManager : IAsyncDisposable
             }
 
             foreach (var connectionId in connectionIds) _center.ForgetConnection(connectionId);
+            notSaved?.Throw();
             return allDeleted;
         }
         finally

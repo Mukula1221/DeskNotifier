@@ -59,8 +59,12 @@ public sealed class PluginRemover
     /// <exception cref="PluginInstallException">
     /// <c>plugins.json</c> 存不進去，或還沒重建好，<see cref="Exception.Message"/> 可以直接顯示，原因已經記到 log。什麼都沒有變。
     /// </exception>
-    /// <exception cref="IOException">已經排定移除，但設定檔存不進去。插件已經停下來，密碼和通知沒有刪。已經記到 log。</exception>
-    /// <exception cref="UnauthorizedAccessException">已經排定移除，但沒有權限寫設定檔。插件已經停下來，密碼和通知沒有刪。已經記到 log。</exception>
+    /// <exception cref="IOException">
+    /// 已經排定移除，但設定檔存不進去，設定檔裡還留著這個插件的連線。其他都已經做完：插件停下來，密碼和通知已經刪了。已經記到 log。
+    /// </exception>
+    /// <exception cref="UnauthorizedAccessException">
+    /// 已經排定移除，但沒有權限寫設定檔，設定檔裡還留著這個插件的連線。其他都已經做完：插件停下來，密碼和通知已經刪了。已經記到 log。
+    /// </exception>
     /// <exception cref="ObjectDisposedException">已經呼叫過 <see cref="PluginManager.DisposeAsync"/>。</exception>
     public async Task<RemoveResult> RemoveAsync(string folder, string? pluginId)
     {
@@ -78,7 +82,7 @@ public sealed class PluginRemover
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // plugins.json 已經記成排定移除，再按一次移除會找不到這個資料夾，留下紀錄才查得到設定為什麼還在
-            _log.Write(LogSource, $"插件 {pluginId} 已經排定移除，但設定檔存不進去，設定、密碼和通知都還在");
+            _log.Write(LogSource, $"插件 {pluginId} 已經排定移除，但設定檔存不進去，設定檔裡還留著它的連線");
             _log.Write(LogSource, ex);
             throw;
         }

@@ -26,7 +26,7 @@ public sealed class PluginRemoverTests : IAsyncDisposable
 
     public PluginRemoverTests()
     {
-        _log = new FileLog(Path.Combine(_data.FullName, "logs"), _time);
+        _log = new FileLog(LogFolder, _time);
         var store = new NotificationStore(Path.Combine(_data.FullName, "notifications.dat"), new MemorySecretStore(), _time);
         _center = new NotificationCenter(store, new FakeToastService(), _time);
         _settings = new JsonStore<AppSettings>(Path.Combine(_data.FullName, "settings.json"), AppSettings.Default);
@@ -35,6 +35,17 @@ public sealed class PluginRemoverTests : IAsyncDisposable
     private static CancellationToken TestToken => TestContext.Current.CancellationToken;
 
     private string PluginListPath => Path.Combine(_data.FullName, "plugins.json");
+
+    private string SettingsPath => Path.Combine(_data.FullName, "settings.json");
+
+    private string LogFolder => Path.Combine(_data.FullName, "logs");
+
+    // 讀的時候 FileLog 可能正在寫，所以要允許別人同時寫
+    private string LogText => !Directory.Exists(LogFolder) ? "" : string.Join('\n', Directory.GetFiles(LogFolder, "*.log").Select(file =>
+    {
+        using var reader = new StreamReader(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+        return reader.ReadToEnd();
+    }));
 
     public async ValueTask DisposeAsync()
     {
@@ -138,6 +149,28 @@ public sealed class PluginRemoverTests : IAsyncDisposable
         Assert.Single(_secrets.Names);
         Assert.Equal(PluginCondition.Removing, manager.Plugins.Single().State.Condition);
         Assert.Equal("note", Assert.Single(installer.Removals).Id);
+    }
+
+    [Fact]
+    public async Task RemoveAsync_SettingsCannotBeSaved_LogsAndThrows()
+    {
+        var plugin = new FakePlugin { Info = Info(), Fields = NoteFields };
+        var folder = new PluginFolder();
+        folder.Add("Note", () => plugin);
+        var (installer, manager) = Start(folder.Path);
+        await StartNoteAsync(manager, plugin);
+        var remover = new PluginRemover(installer, manager, _log);
+
+        // 換掉被鎖住的檔案時，Windows 回報的是沒有權限，不是 IOException
+        Exception? error;
+        using (new FileStream(SettingsPath, FileMode.Open, FileAccess.Read, FileShare.None))
+            error = await Record.ExceptionAsync(() => remover.RemoveAsync("Note", "note"));
+
+        Assert.True(error is IOException or UnauthorizedAccessException, $"例外不對：{error}");
+        Assert.Empty(_secrets.Names);
+        Assert.Equal("note", Assert.Single(installer.Removals).Id);
+        Assert.Contains("插件 note 已經排定移除，但設定檔存不進去", LogText);
+        Assert.DoesNotContain("note-pw", LogText);
     }
 
     // 手動放的資料夾還沒載入過，不知道識別碼，只排定刪資料夾

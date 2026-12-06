@@ -1259,6 +1259,32 @@ public sealed class PluginManagerTests : IAsyncDisposable
         Assert.DoesNotContain("note-pw", LogText);
     }
 
+    // 已經排定移除，再按一次移除找不到資料夾，所以密碼和通知要先刪掉，最後才丟例外
+    [Fact]
+    public async Task ForgetPluginAsync_SettingsCannotBeSaved_StillDeletesSecretsAndNotificationsThenThrows()
+    {
+        var plugin = new FakePlugin { Info = Info("note", "筆記"), Fields = NoteWithPasswordFields };
+        var manager = LoadOne("Note", plugin);
+        var run = await StartWithPasswordAsync(manager, "note", plugin);
+        run.Context.Publish(NewItem("1"));
+        await WaitUntilAsync(() => _center.Unseen.Count == 1);
+        var file = File.ReadAllText(SettingsPath);
+
+        // 換掉被鎖住的檔案時，Windows 回報的是沒有權限，不是 IOException
+        Exception? error;
+        using (new FileStream(SettingsPath, FileMode.Open, FileAccess.Read, FileShare.None))
+            error = await Record.ExceptionAsync(() => manager.ForgetPluginAsync("note"));
+
+        Assert.True(error is IOException or UnauthorizedAccessException, $"例外不對：{error}");
+        Assert.True(run.Token.IsCancellationRequested);
+        Assert.Empty(_secrets.Names);
+        Assert.Empty(_center.Unseen);
+        Assert.Equal(new PluginState(PluginCondition.Removing), manager.Plugins.Single().State);
+        Assert.Equal(file, File.ReadAllText(SettingsPath));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => manager.SetEnabledAsync("note", true));
+        await plugin.ExpectNoNewRunAsync();
+    }
+
     [Fact]
     public async Task SetEnabledAsync_AfterForget_Throws()
     {
