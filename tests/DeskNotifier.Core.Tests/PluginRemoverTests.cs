@@ -131,6 +131,35 @@ public sealed class PluginRemoverTests : IAsyncDisposable
         Assert.Equal("note", Assert.Single(installer.Removals).Id);
     }
 
+    // 新裝的插件載入失敗時，Commit 已經拿掉那一筆、刪掉資料夾，「插件」畫面那一列還指著那個資料夾
+    [Fact]
+    public async Task RemoveAsync_FolderNotRecorded_ForgetsSettingsWithoutThrowing()
+    {
+        var plugin = new FakePlugin { Info = Info(), Fields = NoteFields };
+        var created = 0;
+        var folder = new PluginFolder();
+        folder.Add("Note", () => Interlocked.Increment(ref created) == 1 ? plugin : throw new InvalidOperationException("這次載入失敗"));
+        var (_, first) = Start(folder.Path);
+        var run = await StartNoteAsync(first, plugin);
+        run.Context.Publish(NewItem("1"));
+        await WaitUntilAsync(() => _center.Unseen.Count == 1);
+        await first.DisposeAsync();
+
+        var (installer, manager) = Start(folder.Path);
+        var gone = Guid.NewGuid().ToString("N");
+        Assert.False(installer.IsRecorded(gone));
+        var before = File.ReadAllText(PluginListPath);
+        var remover = new PluginRemover(installer, manager, _log);
+
+        Assert.Equal(RemoveResult.Removed, await remover.RemoveAsync(gone, "note"));
+
+        Assert.Empty(_settings.Current.Connections);
+        Assert.Empty(_secrets.Names);
+        Assert.Empty(_center.Unseen);
+        Assert.Empty(installer.Removals);
+        Assert.Equal(before, File.ReadAllText(PluginListPath));
+    }
+
     [Fact]
     public async Task RemoveAsync_SecretDeleteFails_ReturnsSecretsLeft()
     {

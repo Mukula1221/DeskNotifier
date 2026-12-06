@@ -1667,6 +1667,63 @@ public sealed class PluginsViewTests : IDisposable
     });
 
     [Fact]
+    public Task Remove_SettingsCannotBeSaved_ShowsMessage() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync(WithDemo(), before: services => SaveDemoAsync(services, "normal"));
+        var window = desk.Window;
+        var page = ShowPage(window);
+
+        ClickMenuItem(window, page, "移除…");
+        var dialog = await RemoveDialogAsync(window);
+
+        // 像別的程式開著 settings.json
+        using (new FileStream(Path.Combine(Data, "settings.json"), FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Click(dialog, ButtonWith(dialog, "移除"));
+            await HeadlessApp.Until(
+                () => !window.ViewModel.Plugins.IsBlocked && ProblemTexts(page).Contains("插件已經排定移除，但設定存不進去，詳細內容在 log"),
+                "設定存不進去沒有說");
+        }
+
+        Assert.Equal("重新啟動後移除", StatusOf(page, "示範插件"));
+        Assert.Contains("重新啟動後才會移除：示範插件", Texts(PendingBar(page)));
+        Assert.DoesNotContain(_secrets.Names, n => n.StartsWith(DemoSecrets, StringComparison.Ordinal));
+    });
+
+    // 從檔案新裝的插件重新啟動後載入失敗，Commit 已經拿掉 plugins.json 那一筆、刪掉資料夾，左欄那一列還在
+    [Fact]
+    public Task Remove_FailedNewInstallWithoutRecord_ShowsRemoving() => HeadlessApp.RunAsync(async () =>
+    {
+        var folder = new PluginFolder();
+        await using (await OpenAsync(folder, before: services =>
+        {
+            services.Installer.Stage(PluginPackage.Read(PluginFile("0.1.0"), PluginManager.HostVersion));
+            var queued = Assert.Single(Directory.GetDirectories(folder.Path));
+            File.WriteAllText(Path.Combine(queued, "DemoPlugin.dll"), "不是真的 DLL");
+            return Task.CompletedTask;
+        }))
+        {
+        }
+
+        await using var desk = await OpenAsync(folder);
+        var window = desk.Window;
+        var page = ShowPage(window);
+        Assert.Equal("沒有載入", StatusOf(page, "示範插件"));
+        var broken = Assert.Single(desk.Services.Plugins.Broken);
+        Assert.False(desk.Services.Installer.IsRecorded(broken.Folder!));
+
+        ClickMenuItem(window, page, "移除…");
+        var dialog = await RemoveDialogAsync(window);
+        Click(dialog, ButtonWith(dialog, "移除"));
+
+        await HeadlessApp.Until(
+            () => !window.ViewModel.Plugins.IsBlocked && StatusOf(page, "示範插件") == "重新啟動後移除", "載入失敗、沒有紀錄的插件移除後，左欄沒有變成重新啟動後移除");
+        Assert.Empty(window.OwnedWindows);
+        Assert.Empty(ProblemTexts(page));
+        Assert.False(CanUseMenuItem(window, page, "移除…"));
+    });
+
+    [Fact]
     public Task Remove_BrokenPlugin_StaysListedAsRemoving() => HeadlessApp.RunAsync(async () =>
     {
         var folder = WithDemo();

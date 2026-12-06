@@ -148,6 +148,27 @@ public sealed class PluginInstaller
     public bool IsListReady => !_rebuild || ListPlugins(writeLog: false) is not null;
 
     /// <summary>
+    /// <c>plugins.json</c> 有記著這個資料夾：某一筆現在用的、排隊的，或重新啟動時要刪的。不寫檔也不改狀態，讀的時候不寫 log。
+    /// </summary>
+    /// <remarks>
+    /// 新裝的插件載入失敗時，<see cref="Commit"/> 會拿掉那一筆、刪掉資料夾，但「插件」畫面沒有載入的那一列還指著它。
+    /// <c>plugins.json</c> 還沒重建好時，放插件的資料夾裡從插件檔裝的資料夾重建時都會記進去，所以也算有記著。
+    /// 列不出放插件的資料夾時不知道，回傳 true，讓 <see cref="MarkRemoved"/> 說明為什麼不能移除。
+    /// </remarks>
+    /// <param name="folder">資料夾名稱，是 <c>plugins</c> 裡的資料夾。</param>
+    /// <exception cref="ArgumentException"><paramref name="folder"/> 是 null 或空字串。</exception>
+    public bool IsRecorded(string folder)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(folder);
+        if (Latest().Any(p => IsSameFolder(p.Current?.Folder, folder) || IsSameFolder(p.Pending?.Folder, folder) || Discards(p).Any(d => IsSameFolder(d, folder))))
+            return true;
+        if (!_rebuild) return false;
+
+        var folders = ListPlugins(writeLog: false);
+        return folders is null || (IsInstalledFolder(folder) && folders.Contains(folder));
+    }
+
+    /// <summary>
     /// <see cref="Prepare"/> 遇到、要放進「插件」畫面沒有載入清單的問題，例如列不出放插件的資料夾。原因可以直接顯示。
     /// 交給 <see cref="PluginManager.LoadAll"/> 的 <c>notInstalled</c>。還沒呼叫 <see cref="Prepare"/> 時是空的。
     /// </summary>

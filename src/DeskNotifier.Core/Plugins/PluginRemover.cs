@@ -49,12 +49,14 @@ public sealed class PluginRemover
     /// 移除一個插件。先用 <see cref="PluginInstaller.MarkRemoved"/> 記成排定移除，存不進去就停下來，什麼都不刪。
     /// 排定移除之後，<paramref name="pluginId"/> 不是 null 的話，用 <see cref="PluginManager.ForgetPluginAsync"/> 停插件，刪掉設定、密碼和通知。
     /// 只有排隊的新版時，等於取消安裝，不動設定、密碼和通知。
+    /// <c>plugins.json</c> 沒有記著這個資料夾時（<see cref="PluginInstaller.IsRecorded"/>），例如新裝的插件載入失敗、紀錄已經拿掉，
+    /// 不排定移除，照樣刪設定、密碼和通知，回傳 <see cref="RemoveResult.Removed"/> 或 <see cref="RemoveResult.SecretsLeft"/>。
     /// </summary>
     /// <param name="folder">插件現在用或排隊那一份的資料夾名稱，例如 <see cref="PluginEntry.FolderName"/> 或 <see cref="BrokenPlugin.Folder"/>。</param>
     /// <param name="pluginId">插件的識別碼。手動放的資料夾還沒載入過、不知道識別碼時是 null，這時候只排定刪資料夾。</param>
     /// <returns>做了什麼。</returns>
     /// <exception cref="ArgumentException">
-    /// <paramref name="folder"/> 是 null 或空字串，<paramref name="pluginId"/> 是空字串，或 <c>plugins.json</c> 沒有一筆用這個資料夾。什麼都沒有變。
+    /// <paramref name="folder"/> 是 null 或空字串，<paramref name="pluginId"/> 是空字串，或這個資料夾已經排定移除、只記在重新啟動時要刪的資料夾裡。什麼都沒有變。
     /// </exception>
     /// <exception cref="PluginInstallException">
     /// <c>plugins.json</c> 存不進去，或還沒重建好，<see cref="Exception.Message"/> 可以直接顯示，原因已經記到 log。什麼都沒有變。
@@ -71,7 +73,9 @@ public sealed class PluginRemover
         ArgumentException.ThrowIfNullOrEmpty(folder);
         if (pluginId is { Length: 0 }) throw new ArgumentException("插件的識別碼不能是空字串。", nameof(pluginId));
 
-        if (_installer.MarkRemoved(folder) == RemoveMark.InstallCancelled) return RemoveResult.InstallCancelled;
+        // 新裝的插件載入失敗時，Commit 已經拿掉那一筆、刪掉資料夾，沒有東西可以排定移除，只剩設定、密碼和通知要刪。
+        // 從插件檔裝的資料夾還在、只是沒有紀錄的話，下次啟動 Prepare 本來就會刪掉
+        if (_installer.IsRecorded(folder) && _installer.MarkRemoved(folder) == RemoveMark.InstallCancelled) return RemoveResult.InstallCancelled;
         if (pluginId is null) return RemoveResult.Removed;
 
         bool allDeleted;

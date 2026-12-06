@@ -791,6 +791,63 @@ public sealed class PluginInstallerTests : IAsyncDisposable
     }
 
     [Fact]
+    public void IsRecorded_CurrentQueuedAndDiscarded_AreRecordedWithoutWriting()
+    {
+        var (installer, current) = InstallAndRestart("0.1.0");
+        installer.Stage(Package("0.2.0"));
+        var queued = Path.GetFileName(Assert.Single(Directory.GetDirectories(PluginsFolder), f => Path.GetFileName(f) != current));
+        var before = File.ReadAllText(PluginListPath);
+
+        Assert.True(installer.IsRecorded(current));
+        Assert.True(installer.IsRecorded(queued));
+        Assert.True(installer.IsRecorded(queued.ToUpperInvariant()));
+        Assert.False(installer.IsRecorded(NewFolderName()));
+        Assert.Equal(before, File.ReadAllText(PluginListPath));
+
+        // 排定移除後，現在用的那一份記在重新啟動時要刪的資料夾裡，排隊的那一份已經刪掉
+        installer.MarkRemoved(current);
+
+        Assert.True(installer.IsRecorded(current));
+        Assert.False(installer.IsRecorded(queued));
+    }
+
+    // 新裝的插件載入失敗，Commit 拿掉那一筆。「插件」畫面沒有載入的那一列還指著那個資料夾
+    [Fact]
+    public void IsRecorded_FailedNewInstallDroppedByCommit_IsFalse()
+    {
+        Create().Stage(Package("0.1.0"));
+        var folder = Path.GetFileName(Assert.Single(Directory.GetDirectories(PluginsFolder)));
+        var installer = Create();
+        var candidate = Assert.Single(installer.Prepare());
+        Assert.True(installer.IsRecorded(folder));
+
+        installer.Commit([new CandidateResult(candidate, false, "示範插件 0.1.0 的檔案壞了，裝不上去，詳細內容在 log")]);
+
+        Assert.False(installer.IsRecorded(folder));
+    }
+
+    // plugins.json 不見、還沒重建好時，放插件的資料夾裡從插件檔裝的都會記進去。列不出來的話不知道，當成有記著
+    [Fact]
+    [SupportedOSPlatform("windows")]
+    public void IsRecorded_BeforeRebuild_LooksAtThePluginsFolder()
+    {
+        var mail = Path.GetFileName(InstalledFolder(NewFolderName(), "mail", "1.0.0", "信件"));
+        var installer = Create();
+
+        Assert.True(installer.IsRecorded(mail));
+        Assert.False(installer.IsRecorded(NewFolderName()));
+
+        using (DenyListing(PluginsFolder))
+        {
+            var before = LogText;
+            Assert.True(installer.IsRecorded(NewFolderName()));
+            Assert.Equal(before, LogText);
+        }
+
+        Assert.False(File.Exists(PluginListPath));
+    }
+
+    [Fact]
     public void MarkRemoved_UnknownFolder_Throws()
     {
         var (installer, _) = InstallAndRestart();
