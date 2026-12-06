@@ -143,8 +143,9 @@ public sealed class PluginInstaller
     /// <summary>
     /// <c>plugins.json</c> 已經重建好，而且列得出放插件的資料夾。false 時 <see cref="Stage"/> 和 <see cref="MarkRemoved"/> 都會失敗，
     /// 因為存進去的清單可能少了裝好的插件。<c>plugins.json</c> 不見或壞掉、還沒重建好時，每次讀都會列一次放插件的資料夾。
+    /// 讀的時候不寫 log 也不改狀態，列不出來的原因等 <see cref="Stage"/> 或 <see cref="MarkRemoved"/> 真的失敗時才記。
     /// </summary>
-    public bool IsListReady => !_rebuild || ListPlugins() is not null;
+    public bool IsListReady => !_rebuild || ListPlugins(writeLog: false) is not null;
 
     /// <summary>
     /// <see cref="Prepare"/> 遇到、要放進「插件」畫面沒有載入清單的問題，例如列不出放插件的資料夾。原因可以直接顯示。
@@ -575,8 +576,8 @@ public sealed class PluginInstaller
         return rebuilt;
     }
 
-    // 回傳 null 代表列不出來
-    private HashSet<string>? ListPlugins()
+    // 回傳 null 代表列不出來。IsListReady 不記 log，畫面每次更新選單都會讀
+    private HashSet<string>? ListPlugins(bool writeLog = true)
     {
         try
         {
@@ -588,7 +589,7 @@ public sealed class PluginInstaller
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            _log.Write(LogSource, ex);
+            if (writeLog) _log.Write(LogSource, ex);
             return null;
         }
     }

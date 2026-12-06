@@ -694,7 +694,9 @@ public sealed class PluginInstallerTests : IAsyncDisposable
         var next = Create();
         using (HeldFolder.Open(path))
             Assert.Empty(next.Prepare());
+        next.Commit([]);
 
+        // Commit 拿掉這一筆的話，下次啟動資料夾變成沒有記錄，手動放的會被當成新的再載入
         Assert.True(Directory.Exists(path));
         Assert.Equal([new PendingRemoval("demo", "示範插件")], next.Removals);
         Assert.Equal(
@@ -749,6 +751,26 @@ public sealed class PluginInstallerTests : IAsyncDisposable
         Assert.False(File.Exists(PluginListPath));
         Assert.Empty(installer.Removals);
         Assert.True(installer.IsListReady);
+    }
+
+    // 「插件」畫面的選單每次更新都會讀 IsListReady，不能每讀一次就記一筆 log。真的移除失敗時才記
+    [Fact]
+    [SupportedOSPlatform("windows")]
+    public void IsListReady_WhenNotReady_DoesNotWriteTheLog()
+    {
+        var mail = InstalledFolder(NewFolderName(), "mail", "1.0.0", "信件");
+        var installer = Create();
+
+        using (DenyListing(PluginsFolder))
+        {
+            var before = LogText;
+            for (var i = 0; i < 3; i++) Assert.False(installer.IsListReady);
+            Assert.Equal(before, LogText);
+
+            Assert.Throws<PluginInstallException>(() => installer.MarkRemoved(Path.GetFileName(mail)));
+        }
+
+        Assert.Contains(nameof(UnauthorizedAccessException), LogText);
     }
 
     [Fact]
@@ -832,6 +854,8 @@ public sealed class PluginInstallerTests : IAsyncDisposable
     [InlineData("C:outside")]
     public void Prepare_DiscardOutsideThePluginsFolder_DeletesNothing(string discard)
     {
+        if (discard.Contains(':')) Assert.SkipUnless(OperatingSystem.IsWindows(), "只有 Windows 的 : 是磁碟代號，其他系統是一般的資料夾名稱。");
+
         var outside = Directory.CreateDirectory(Path.Combine(_root.FullName, "outside")).FullName;
         File.WriteAllText(Path.Combine(outside, "keep.txt"), "不是插件");
         var mail = InstalledFolder(NewFolderName(), "mail", "1.0.0", "信件");
