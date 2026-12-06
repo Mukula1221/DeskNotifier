@@ -139,7 +139,7 @@ public sealed class AppServices : IAsyncDisposable
         var pluginList = Path.Combine(folders.Data, "plugins.json");
         Installer = Open(
             () => new PluginInstaller(folders.Data, folders.Plugins, Log),
-            reason => $"讀不到設定檔，所以沒有啟動。可能有別的程式正開著這個檔案，關掉之後再啟動一次。\n\n{pluginList}\n\n{reason}");
+            reason => $"讀不到插件清單，所以沒有啟動。可能有別的程式正開著這個檔案，關掉之後再啟動一次。\n\n{pluginList}\n\n{reason}");
 
         var storeFile = Path.Combine(folders.Data, "notifications.dat");
         _store = Open(
