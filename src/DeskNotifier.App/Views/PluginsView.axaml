@@ -36,7 +36,7 @@
 
     <!-- 載入好和沒有載入的插件，右欄右上角都用這一份 -->
     <DataTemplate x:Key="More" x:DataType="vm:IPluginMenu">
-      <Button x:Name="MoreButton" Classes="flat accent" Content="…" ToolTip.Tip="更多操作">
+      <Button x:Name="MoreButton" Classes="flat accent" Content="…" ToolTip.Tip="更多操作" AutomationProperties.Name="更多操作">
         <Button.Flyout>
           <MenuFlyout>
             <MenuItem Header="{Binding EnableText}" Click="OnEnableClick" IsEnabled="{Binding ToggleState.IsEnabled}"

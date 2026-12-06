@@ -393,6 +393,9 @@ public sealed class PluginsViewTests : IDisposable
         Assert.Contains("flat", more.Classes);
         Assert.Contains("accent", more.Classes);
         Assert.Equal("更多操作", ToolTip.GetTip(more));
+
+        // 報讀軟體只念按鈕上的字的話，使用者只聽到「…」
+        Assert.Equal("更多操作", AutomationProperties.GetName(more));
         Assert.IsType<MenuFlyout>(more.Flyout);
     });
 
@@ -437,6 +440,7 @@ public sealed class PluginsViewTests : IDisposable
         var window = desk.Window;
         var page = ShowPage(window);
         Click(window, PluginButton(page, "Broken"));
+        Assert.Equal("更多操作", AutomationProperties.GetName(ButtonWith(page, "…")));
 
         var menu = OpenMenu(window, page);
         var items = MenuItems(menu);
