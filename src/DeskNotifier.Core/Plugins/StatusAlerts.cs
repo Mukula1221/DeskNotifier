@@ -90,7 +90,7 @@ public sealed class StatusAlerts : IDisposable
                     if (isNew) title = $"{name} 出錯，已經停止";
                     break;
                 default:
-                    // 正常或停用，之前的提醒已經不對了
+                    // 正常、停用或排定移除，之前的提醒已經不對了
                     connection.EndDisconnection();
                     withdraws = connection.HasAlert;
                     connection.HasAlert = false;

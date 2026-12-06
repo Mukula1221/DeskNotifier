@@ -15,7 +15,7 @@ namespace DeskNotifier.Core.Plugins;
 /// <summary>沒有載入的插件。</summary>
 /// <param name="Name">插件的名稱，整理過，可以直接顯示。從插件檔裝的是說明檔的名稱，手動放的資料夾是資料夾名稱。</param>
 /// <param name="Problem">給使用者看的原因，整理過，可以直接顯示。</param>
-/// <param name="Folder"><c>plugins</c> 裡現在用或排隊那一份的資料夾名稱，移除時靠它找到要刪的資料夾。null 代表不是插件，例如讀不了放插件的資料夾。</param>
+/// <param name="Folder"><c>plugins</c> 裡之後還記在 <c>plugins.json</c> 的那一份的資料夾名稱，移除時靠它找到要刪的資料夾。排隊的新版和舊版都載入失敗時，是舊版那一份，因為排隊的新版會被拿掉。null 代表不是插件，例如讀不了放插件的資料夾。</param>
 /// <param name="Id">插件的識別碼，可能是 null：資料夾裡的說明檔讀不了，或手動放的資料夾還沒載入過。</param>
 public sealed record BrokenPlugin(string Name, string Problem, string? Folder = null, string? Id = null);
 
@@ -176,7 +176,9 @@ public sealed class PluginManager : IAsyncDisposable
 
                     // 舊版也沒有載入，不能說「現在用的是…」。先講新版被丟掉了，使用者才知道要再裝一次。裝過舊版，所以是「要更新」
                     var oldProblem = Shown(fallback.Problem, fallbackFolder);
-                    broken.Add(new(name, version is null ? oldProblem : $"{NotInstalled(name, version, first.Reason, true, null).TrimEnd('。')}。{oldProblem}", firstName, candidate.Id));
+                    // Commit 會拿掉排隊的新版，之後 plugins.json 還記著的是舊版，所以 Folder 要帶舊版的名稱，移除才找得到紀錄
+                    var oldName = Path.GetFileName(Path.TrimEndingDirectorySeparator(fallbackFolder.Path));
+                    broken.Add(new(name, version is null ? oldProblem : $"{NotInstalled(name, version, first.Reason, true, null).TrimEnd('。')}。{oldProblem}", oldName, candidate.Id));
                 }
                 else
                 {

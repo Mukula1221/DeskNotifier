@@ -341,6 +341,21 @@ public sealed class PluginManagerTests : IAsyncDisposable
             Demo(manager).InstallProblem);
     }
 
+    // 兩份都載入失敗時，Commit 之後 plugins.json 還記著的是舊版，那一列的資料夾要指到舊版，移除才找得到紀錄
+    [Fact]
+    public void NewAndOldVersionBothThrow_BrokenFolderIsTheOldCopy()
+    {
+        var folder = new PluginFolder();
+        folder.Add("DemoPlugin", () => throw new InvalidOperationException("舊版壞了"), "old");
+        folder.Add("DemoPlugin", () => throw new InvalidOperationException("新版壞了"), "new");
+
+        var manager = Create();
+        manager.LoadAll([NewVersion(folder)]);
+
+        var broken = Assert.Single(manager.Broken);
+        Assert.Equal(("old", "demo"), (broken.Folder, broken.Id));
+    }
+
     // 不知道舊版是哪一版的話（手動放的插件沒有寫版本），不寫「現在用的是…」
     [Fact]
     public void NewVersionThatIsLocked_FallsBack_WithoutTheOldVersion_WhenItIsUnknown()

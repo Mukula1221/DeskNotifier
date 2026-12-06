@@ -34,7 +34,7 @@ public sealed class PluginActionsTests
         Expect(Stopped with { IsLoaded = false, IsPlugin = false, Condition = null }, Off(NotLoaded), Off(NotStopped), Off(NoList));
 
     [Fact]
-    public void ListNotReady_OnlyBlocksRemove() => Expect(Stopped with { IsListReady = false, IsBusy = true }, Off(Busy), Off(Busy), Off(NoList));
+    public void ListNotReady_OnlyBlocksRemove() => Expect(Stopped with { IsListReady = false, IsBusy = false }, Usable, Usable, Off(NoList));
 
     [Fact]
     public void Busy_DisablesEverything() => Expect(Stopped with { IsBusy = true, IsLoaded = false }, Off(Busy), Off(Busy), Off(Busy));

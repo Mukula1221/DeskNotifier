@@ -160,6 +160,30 @@ public sealed class PluginRemoverTests : IAsyncDisposable
         Assert.Equal(before, File.ReadAllText(PluginListPath));
     }
 
+    // 舊版和排隊的新版都載入失敗：Commit 拿掉排隊那一份，plugins.json 還記著舊版，所以那一列要指到舊版的資料夾，移除才記得到
+    [Fact]
+    public async Task RemoveAsync_OldAndPendingBothFailToLoad_IsGoneAfterTheNextStart()
+    {
+        var plugins = Directory.CreateDirectory(Path.Combine(_data.FullName, "plugins")).FullName;
+        var info = new PluginInfo("demo", "示範插件", "測試用", new Version(0, 1, 0), new Version(0, 1, 0), "M4 4h16v12H7l-3 4z", "#7E57C2");
+        var setup = new PluginInstaller(_data.FullName, plugins, _log);
+        setup.Stage(PluginInstallerTests.Package("0.1.0"));
+        setup.Commit([new CandidateResult(Assert.Single(setup.Prepare()), true, null, info)]);
+        setup.Stage(PluginInstallerTests.Package("0.2.0"));
+        foreach (var dll in Directory.GetFiles(plugins, "DemoPlugin.dll", SearchOption.AllDirectories))
+            File.WriteAllText(dll, "這不是組件");
+        var (installer, manager) = Start(plugins);
+        var broken = Assert.Single(manager.Broken);
+        var remover = new PluginRemover(installer, manager, _log);
+
+        Assert.Equal(RemoveResult.Removed, await remover.RemoveAsync(broken.Folder!, broken.Id));
+
+        var restarted = new PluginInstaller(_data.FullName, plugins, _log);
+        Assert.DoesNotContain(restarted.Prepare(), c => c.Id == "demo");
+        Assert.Empty(Directory.GetDirectories(plugins));
+        Assert.DoesNotContain("\"demo\"", File.ReadAllText(PluginListPath));
+    }
+
     [Fact]
     public async Task RemoveAsync_SecretDeleteFails_ReturnsSecretsLeft()
     {
