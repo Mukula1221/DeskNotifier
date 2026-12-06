@@ -1066,5 +1066,9 @@ public sealed class AppServicesTests : IAsyncDisposable
         public void Delete(string name)
         {
         }
+
+        public void DeleteStartingWith(string prefix)
+        {
+        }
     }
 }

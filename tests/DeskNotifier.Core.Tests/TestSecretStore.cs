@@ -52,6 +52,16 @@ internal sealed class TestSecretStore : ISecretStore
         lock (_gate) _values.Remove(name);
     }
 
+    public void DeleteStartingWith(string prefix)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(prefix);
+        lock (_gate)
+        {
+            foreach (var name in _values.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal)).ToList())
+                _values.Remove(name);
+        }
+    }
+
     /// <summary>
     /// 之後讀名稱開頭是 <paramref name="prefix"/> 的密碼，前 <paramref name="allowedReads"/> 次照常，再來的會等到 <see cref="Release"/>。
     /// 用次數不用執行緒來分：await 之後，背景的工作可能剛好排到測試原本的執行緒上。
