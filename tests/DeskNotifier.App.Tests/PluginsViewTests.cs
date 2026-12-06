@@ -5,11 +5,13 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using DeskKit.Core.Look;
 using DeskKit.Core.Secrets;
 using DeskKit.Forms;
+using DeskKit.UI.Look;
 using DeskNotifier.App.ViewModels;
 using DeskNotifier.App.Views;
 using DeskNotifier.Core.Plugins;
@@ -308,7 +310,7 @@ public sealed class PluginsViewTests : IDisposable
     });
 
     [Fact]
-    public Task Status_IsShownInWords() => HeadlessApp.RunAsync(async () =>
+    public Task Status_IsReadOut() => HeadlessApp.RunAsync(async () =>
     {
         await using var desk = await OpenAsync();
         var page = ShowPage(desk.Window);
@@ -333,19 +335,23 @@ public sealed class PluginsViewTests : IDisposable
         await desk.Services.Plugins.SetEnabledAsync("demo", true);
 
         // 插件一直出錯，每次等一段時間再試，第 5 次就停下來
+        const string stopped = "出錯已停止：插件發生錯誤，已經試了 5 次";
         await HeadlessApp.Until(
             () =>
             {
                 _time.Advance(TimeSpan.FromMinutes(1));
-                return StatusOf(page, "示範插件").StartsWith("出錯已停止", StringComparison.Ordinal);
+                return StatusOf(page, "示範插件") == stopped;
             },
             "插件一直出錯，沒有停下來");
-        Assert.Contains("出錯已停止：插件發生錯誤，已經試了 5 次", DetailTexts(page));
+        Assert.Contains(stopped, DetailTexts(page));
 
         Click(window, ButtonWith(page, "重新啟動"));
 
-        // 重新啟動之後又開始試，出錯了會等一下再試，所以是「連不上」
-        await HeadlessApp.Until(() => StatusOf(page, "示範插件").StartsWith("連不上", StringComparison.Ordinal) && !HasButton(page, "重新啟動"), "按了重新啟動，插件沒有重新開始");
+        // 重新啟動之後又開始試，出錯了會等一下再試，所以是「連不上」。左欄和右欄講的要一樣
+        const string retrying = "連不上：插件發生錯誤，等一下再試";
+        await HeadlessApp.Until(
+            () => StatusOf(page, "示範插件") == retrying && DetailTexts(page).Contains(retrying) && !HasButton(page, "重新啟動"),
+            "按了重新啟動，插件沒有重新開始");
     });
 
     [Fact]
@@ -376,20 +382,29 @@ public sealed class PluginsViewTests : IDisposable
         var folder = new PluginFolder();
         folder.AddDemoPlugin();
         folder.Add("Broken", () => new FakePlugin { Info = Mail with { Id = "Bad ID" } });
+        folder.Add("Failing", () => new FakePlugin
+        {
+            Info = Mail with { Id = "failing", Name = "出錯" },
+            FailsAtOnce = _ => new InvalidOperationException("測試用的錯誤"),
+        });
         await using var desk = await OpenAsync(folder);
         var page = ShowPage(desk.Window);
 
-        ExpectIcon("示範插件", StatusKind.Idle, "已停用");
-        ExpectIcon("Broken", StatusKind.NotLoaded, "沒有載入");
+        await ExpectIconAsync("示範插件", StatusKind.Idle, "已停用");
+        await ExpectIconAsync("Broken", StatusKind.NotLoaded, "沒有載入");
+
+        await desk.Services.Plugins.SetEnabledAsync("failing", true);
+        await HeadlessApp.Until(() => KindOf("出錯") == StatusKind.Attention, "連不上沒有換成驚嘆號");
+        await ExpectIconAsync("出錯", StatusKind.Attention, "連不上：插件發生錯誤，等一下再試");
 
         await SaveDemoAsync(desk.Services, "sign-in");
         await desk.Services.Plugins.SetEnabledAsync("demo", true);
         await HeadlessApp.Until(() => KindOf("示範插件") == StatusKind.Attention, "需要重新登入沒有換成驚嘆號");
-        ExpectIcon("示範插件", StatusKind.Attention, "需要重新登入：帳號或密碼錯誤");
+        await ExpectIconAsync("示範插件", StatusKind.Attention, "需要重新登入：帳號或密碼錯誤");
 
         await SaveDemoAsync(desk.Services, "normal");
         await HeadlessApp.Until(() => KindOf("示範插件") == StatusKind.Ok, "連上了沒有換成實心圓");
-        ExpectIcon("示範插件", StatusKind.Ok, "正常");
+        await ExpectIconAsync("示範插件", StatusKind.Ok, "正常");
 
         // 插件一直出錯，每次等一段時間再試，第 5 次就停下來
         await SaveDemoAsync(desk.Services, "crash");
@@ -401,11 +416,11 @@ public sealed class PluginsViewTests : IDisposable
             },
             "插件一直出錯，沒有停下來");
         await HeadlessApp.Until(() => StatusOf(page, "示範插件").StartsWith("出錯已停止", StringComparison.Ordinal), "左欄沒有換成出錯已停止");
-        ExpectIcon("示範插件", StatusKind.Attention, "出錯已停止：插件發生錯誤，已經試了 5 次");
+        await ExpectIconAsync("示範插件", StatusKind.Attention, "出錯已停止：插件發生錯誤，已經試了 5 次");
 
         StatusKind KindOf(string name) => Assert.IsType<PluginItemViewModel>(PluginButton(page, name).DataContext).StatusKind;
 
-        void ExpectIcon(string name, StatusKind kind, string text)
+        async Task ExpectIconAsync(string name, StatusKind kind, string text)
         {
             Assert.Equal(kind, KindOf(name));
             var icon = StatusIcon(page, name);
@@ -413,17 +428,34 @@ public sealed class PluginsViewTests : IDisposable
             Assert.Equal(text, ToolTip.GetTip(icon));
             Assert.Equal(text, AutomationProperties.GetName(icon));
 
-            // 形狀和顏色照計畫：實心圓用主題色，空心圓用次要文字色，驚嘆號和叉叉用錯誤色
+            // 形狀和顏色用 DeskKit 的狀態圖示：正常是綠色實心圓，空心圓用次要文字色，驚嘆號和叉叉用錯誤色
             var shape = Assert.Single(icon.GetVisualDescendants().OfType<PathShape>());
-            Assert.Same(shape.FindResource($"Status{kind}Icon"), shape.Data);
+            Assert.Same(shape.FindResource($"DeskKitStatus{kind}Icon"), shape.Data);
             var (brush, key) = kind switch
             {
-                StatusKind.Ok => (shape.Fill, "DeskKitAccentBrush"),
+                StatusKind.Ok => (shape.Fill, "DeskKitOkBrush"),
                 StatusKind.Idle => (shape.Stroke, "DeskKitSubtleBrush"),
                 _ => (shape.Stroke, "DeskKitProblemBrush"),
             };
             Assert.Same(shape.FindResource(key), brush);
+
+            // 主視窗左側下方只列載入好的插件，同一個插件要畫一樣的圖示
+            if (kind == StatusKind.NotLoaded)
+            {
+                Assert.Null(MainListIcon(name));
+                return;
+            }
+
+            await HeadlessApp.Until(() => MainListIcon(name) is { } drawn && drawn.Data == shape.Data, $"左側下方的「{name}」和插件清單的圖示不一樣");
+            var other = MainListIcon(name)!;
+            Assert.True(other.IsEffectivelyVisible);
+            Assert.Same(brush, kind == StatusKind.Ok ? other.Fill : other.Stroke);
         }
+
+        PathShape? MainListIcon(string name) => desk.Window.FindControl<ItemsControl>("StatusList")!.GetVisualDescendants().OfType<StackPanel>()
+            .Where(row => row.Children.OfType<TextBlock>().Any(t => t.Text?.StartsWith(name + " ", StringComparison.Ordinal) == true))
+            .Select(row => Assert.Single(row.Children.OfType<PathShape>()))
+            .SingleOrDefault();
     });
 
     // Review Focus 1：新版沒有裝上去、繼續用舊版時，右欄要看得到原因
@@ -687,21 +719,29 @@ public sealed class PluginsViewTests : IDisposable
             () => StatusOf(page, "示範插件") == "正常" && StatusOf(page, "出錯").StartsWith("連不上", StringComparison.Ordinal) && Texts(page).Contains("連線成功"),
             "插件狀態或測試結果沒有準備好");
 
-        foreach (var style in Enum.GetValues<LookStyle>())
+        // 每種風格和明暗用預設的主題色。另外兩種主題色只畫卡片風格，看「正常」的綠色和錯誤色分不分得出來
+        Appearance[] looks =
+        [
+            .. from style in Enum.GetValues<LookStyle>() from mode in new[] { ColorMode.Light, ColorMode.Dark } select new Appearance(style, mode, AccentColor.Teal),
+            .. from accent in new[] { AccentColor.Blue, AccentColor.Coral } from mode in new[] { ColorMode.Light, ColorMode.Dark }
+               select new Appearance(LookStyle.Cards, mode, accent),
+        ];
+        foreach (var look in looks)
         {
-            foreach (var mode in new[] { ColorMode.Light, ColorMode.Dark })
-            {
-                var look = new Appearance(style, mode, AccentColor.Teal);
-                desk.Services.Settings.Update(s => s with { Appearance = look });
-                await HeadlessApp.Until(() => window.Classes.Contains(style.ToString().ToLowerInvariant()), $"{look} 沒有套用");
-                window.UpdateLayout();
+            desk.Services.Settings.Update(s => s with { Appearance = look });
+            var accent = Palette.Get(look.Mode == ColorMode.Dark, look.Accent).Accent;
+            await HeadlessApp.Until(
+                () => window.Classes.Contains(look.Style.ToString().ToLowerInvariant())
+                    && window.FindResource("DeskKitAccentBrush") is ISolidColorBrush brush && brush.Color == accent,
+                $"{look} 沒有套用");
+            window.UpdateLayout();
 
-                HeadlessApp.SaveLook(window, $"plugins-{style}-{mode}.png".ToLowerInvariant());
-                foreach (var text in window.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible && t.Text is { Length: > 0 }))
-                {
-                    Assert.True(text.Bounds.Height >= text.TextLayout.Height - 0.5, $"{look}：「{text.Text}」的上面或下面被切掉了。");
-                    Assert.True(text.TextLayout.TextLines.All(l => !l.HasCollapsed), $"{look}：「{text.Text}」放不下，被截斷了。");
-                }
+            var file = look.Accent == AccentColor.Teal ? $"plugins-{look.Style}-{look.Mode}.png" : $"plugins-{look.Style}-{look.Mode}-{look.Accent}.png";
+            HeadlessApp.SaveLook(window, file.ToLowerInvariant());
+            foreach (var text in window.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible && t.Text is { Length: > 0 }))
+            {
+                Assert.True(text.Bounds.Height >= text.TextLayout.Height - 0.5, $"{look}：「{text.Text}」的上面或下面被切掉了。");
+                Assert.True(text.TextLayout.TextLines.All(l => !l.HasCollapsed), $"{look}：「{text.Text}」放不下，被截斷了。");
             }
         }
     });

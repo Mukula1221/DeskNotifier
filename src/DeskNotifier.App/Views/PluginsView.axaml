@@ -25,30 +25,6 @@
     <Style Selector="TextBlock.problem">
       <Setter Property="Foreground" Value="{DynamicResource DeskKitProblemBrush}" />
     </Style>
-    <!-- 左欄的狀態圖示。形狀放在 App.axaml，顏色只用主題色、次要文字色和錯誤色，不另外加綠色 -->
-    <Style Selector="Path.status">
-      <Setter Property="Width" Value="12" />
-      <Setter Property="Height" Value="12" />
-      <Setter Property="StrokeThickness" Value="2" />
-      <Setter Property="StrokeLineCap" Value="Round" />
-    </Style>
-    <Style Selector="Path.status.ok">
-      <Setter Property="Data" Value="{StaticResource StatusOkIcon}" />
-      <Setter Property="Fill" Value="{DynamicResource DeskKitAccentBrush}" />
-    </Style>
-    <Style Selector="Path.status.idle">
-      <Setter Property="Data" Value="{StaticResource StatusIdleIcon}" />
-      <Setter Property="Stroke" Value="{DynamicResource DeskKitSubtleBrush}" />
-      <Setter Property="StrokeThickness" Value="1.5" />
-    </Style>
-    <Style Selector="Path.status.attention">
-      <Setter Property="Data" Value="{StaticResource StatusAttentionIcon}" />
-      <Setter Property="Stroke" Value="{DynamicResource DeskKitProblemBrush}" />
-    </Style>
-    <Style Selector="Path.status.notloaded">
-      <Setter Property="Data" Value="{StaticResource StatusNotLoadedIcon}" />
-      <Setter Property="Stroke" Value="{DynamicResource DeskKitProblemBrush}" />
-    </Style>
   </UserControl.Styles>
 
   <UserControl.Resources>

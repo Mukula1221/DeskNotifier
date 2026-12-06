@@ -267,7 +267,7 @@ public sealed class PluginDetailViewModel : ObservableObject, IDisposable
     {
         var state = _entry.State;
         Name = _entry.DisplayName;
-        Status = PluginItemViewModel.Describe(state);
+        Status = state.Text;
         CanRestart = state.Condition == PluginCondition.Stopped;
         IsInUse = _settings.Current.Connections.Any(c => c.ConnectionId == _entry.ConnectionId && c.PluginId == _entry.Info.Id && c.IsEnabled);
     }

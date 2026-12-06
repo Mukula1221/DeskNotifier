@@ -40,4 +40,7 @@ public sealed record PluginState(PluginCondition Condition, string? Reason = nul
         PluginCondition.Stopped => "出錯已停止",
         _ => "已停用",
     };
+
+    /// <summary>狀態名稱，有原因時接「：原因」，例如「需要重新登入：帳號或密碼錯誤」。</summary>
+    public string Text => Reason is { } reason ? $"{Label}：{reason}" : Label;
 }

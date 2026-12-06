@@ -79,6 +79,7 @@ public sealed class PluginRunnerTests : IAsyncDisposable
 
         Assert.Equal(new PluginState(PluginCondition.Ok), ok);
         Assert.Equal(("正常", false), (ok.Label, ok.NeedsAttention));
+        Assert.Equal("正常", ok.Text);
     }
 
     [Fact]
@@ -120,6 +121,7 @@ public sealed class PluginRunnerTests : IAsyncDisposable
 
         Assert.Equal(new PluginState(PluginCondition.SignInNeeded, "帳號或密碼錯誤"), signIn);
         Assert.Equal(("需要重新登入", true), (signIn.Label, signIn.NeedsAttention));
+        Assert.Equal("需要重新登入：帳號或密碼錯誤", signIn.Text);
         Assert.Equal(1, plugin.Runs);
         Assert.Equal(signIn, runner.State);
     }

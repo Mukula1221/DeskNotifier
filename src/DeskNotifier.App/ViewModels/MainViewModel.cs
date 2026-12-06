@@ -21,9 +21,8 @@ public enum Page
 
 /// <summary>左側下方一個插件的狀態，例如「示範插件 正常」。</summary>
 /// <param name="Text">插件名稱和狀態。</param>
-/// <param name="IsOk">連上了，正常運作。</param>
-/// <param name="NeedsAttention">連不上、需要重新登入或出錯已停止。</param>
-public sealed record PluginStatus(string Text, bool IsOk, bool NeedsAttention);
+/// <param name="Kind">狀態圖示，和「插件」畫面左欄同一個插件的圖示一樣。</param>
+public sealed record PluginStatus(string Text, StatusKind Kind);
 
 /// <summary>
 /// 主視窗：現在在哪一頁、插件的狀態、外觀，以及第一次執行、檔案壞掉、系統通知跳不出來的說明。只能在畫面執行緒上使用。
@@ -202,7 +201,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     }
 
     private IReadOnlyList<PluginStatus> ReadStatuses() =>
-        [.. _services.Plugins.Plugins.Select(p => new PluginStatus($"{p.DisplayName} {p.State.Label}", p.State.Condition == Core.Plugins.PluginCondition.Ok, p.State.NeedsAttention))];
+        [.. _services.Plugins.Plugins.Select(p => new PluginStatus($"{p.DisplayName} {p.State.Label}", StatusKinds.Of(p.State)))];
 
     private void DismissWelcome()
     {
