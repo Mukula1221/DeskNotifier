@@ -17,9 +17,9 @@ internal sealed partial class PluginsView : UserControl
 
     private async void OnTestClick(object? sender, RoutedEventArgs e) => await RunAsync(sender, "TestButton", detail => detail.TestAsync());
 
-    private async void OnEnableClick(object? sender, RoutedEventArgs e) => await RunAsync(sender, "EnableButton", detail => detail.ToggleEnabledAsync());
+    private async void OnEnableClick(object? sender, RoutedEventArgs e) => await RunAsync(sender, "MoreButton", detail => detail.ToggleEnabledAsync());
 
-    private async void OnRestartClick(object? sender, RoutedEventArgs e) => await RunAsync(sender, "EnableButton", detail => detail.RestartAsync());
+    private async void OnRestartClick(object? sender, RoutedEventArgs e) => await RunAsync(sender, "MoreButton", detail => detail.RestartAsync());
 
     private async void OnDiscardClick(object? sender, RoutedEventArgs e) => await RunAsync(sender, "TestButton", detail =>
     {
@@ -76,14 +76,14 @@ internal sealed partial class PluginsView : UserControl
         sender is Control control && control.Classes.Contains(":focus-visible") ? NavigationMethod.Tab : NavigationMethod.Pointer;
 
     /// <summary>
-    /// 做完之後，按下去的按鈕可能變成不能按或不見了，焦點就跟著不見。移到 <paramref name="fallback"/>，用鍵盤的人才不用從頭再走一次。
+    /// 做完之後，按下去的按鈕可能變成不能按，選單項目也跟著選單關起來，焦點就跟著不見。移到 <paramref name="fallback"/>，用鍵盤的人才不用從頭再走一次。
     /// 使用者在等的時候自己移走了焦點就不動。
     /// </summary>
     private async Task RunAsync(object? sender, string fallback, Func<PluginDetailViewModel, Task> action)
     {
-        if (sender is not Button { DataContext: PluginDetailViewModel detail } button) return;
+        if (sender is not Control { DataContext: PluginDetailViewModel detail } control) return;
 
-        var method = MethodOf(button);
+        var method = MethodOf(control);
         await action(detail);
         if (TopLevel.GetTopLevel(this)?.FocusManager is { } focus && focus.GetFocusedElement() is null)
             this.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Name == fallback && b.IsEffectivelyVisible)?.Focus(method);

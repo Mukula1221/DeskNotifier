@@ -12,7 +12,7 @@ namespace DeskNotifier.App.ViewModels;
 /// <summary>
 /// 「插件」畫面右欄：一個插件的說明、狀態、顯示名稱、連線設定，以及啟用、停用、重新啟動、測試連線和儲存。只能在畫面執行緒上使用。
 /// </summary>
-public sealed class PluginDetailViewModel : ObservableObject, IDisposable
+public sealed class PluginDetailViewModel : ObservableObject, IPluginMenu, IDisposable
 {
     private const string LogSource = "畫面";
     private const string Testing = "測試中…";
@@ -30,7 +30,9 @@ public sealed class PluginDetailViewModel : ObservableObject, IDisposable
     private string _name = "";
     private string _status = "";
     private bool _isInUse;
-    private bool _canRestart;
+    private ActionState _toggleState = new(true, null);
+    private ActionState _restartState = new(true, null);
+    private ActionState _removeState = new(true, null);
     private string? _problem;
     private string? _message;
     private bool _messageIsProblem;
@@ -75,7 +77,7 @@ public sealed class PluginDetailViewModel : ObservableObject, IDisposable
             _form.PropertyChanged -= OnFormChanged;
             SetProperty(ref _form, value);
             _form.PropertyChanged += OnFormChanged;
-            OnPropertyChanged(nameof(CanSave));
+            OnSaveStateChanged();
         }
     }
 
@@ -88,7 +90,7 @@ public sealed class PluginDetailViewModel : ObservableObject, IDisposable
             _nameForm.PropertyChanged -= OnFormChanged;
             SetProperty(ref _nameForm, value);
             _nameForm.PropertyChanged += OnFormChanged;
-            OnPropertyChanged(nameof(CanSave));
+            OnSaveStateChanged();
         }
     }
 
@@ -109,14 +111,28 @@ public sealed class PluginDetailViewModel : ObservableObject, IDisposable
         }
     }
 
-    /// <summary>啟用和停用是同一個按鈕，顯示按下去會做的事。</summary>
+    /// <summary>啟用和停用是同一個選單項目，顯示按下去會做的事。</summary>
     public string EnableText => IsInUse ? "停用" : "啟用";
 
-    /// <summary>出錯已停止，可以按「重新啟動」。</summary>
-    public bool CanRestart
+    /// <inheritdoc />
+    public ActionState ToggleState
     {
-        get => _canRestart;
-        private set => SetProperty(ref _canRestart, value);
+        get => _toggleState;
+        private set => SetProperty(ref _toggleState, value);
+    }
+
+    /// <inheritdoc />
+    public ActionState RestartState
+    {
+        get => _restartState;
+        private set => SetProperty(ref _restartState, value);
+    }
+
+    /// <inheritdoc />
+    public ActionState RemoveState
+    {
+        get => _removeState;
+        private set => SetProperty(ref _removeState, value);
     }
 
     /// <summary>
@@ -152,12 +168,26 @@ public sealed class PluginDetailViewModel : ObservableObject, IDisposable
         get => _isSaving;
         private set
         {
-            if (SetProperty(ref _isSaving, value)) OnPropertyChanged(nameof(CanSave));
+            if (!SetProperty(ref _isSaving, value)) return;
+            OnSaveStateChanged();
+            OnTestStateChanged();
         }
     }
 
     /// <summary>連線設定或顯示名稱有改過而且沒有在儲存，「儲存」和「放棄修改」才能按。</summary>
     public bool CanSave => HasChanges && !_isSaving;
+
+    /// <summary>「儲存」不能按的原因，能按時是 null。</summary>
+    public string? SaveTip => _isSaving ? "正在儲存" : HasChanges ? null : "改了設定才能儲存";
+
+    /// <summary>「放棄修改」不能按的原因，能按時是 null。</summary>
+    public string? DiscardTip => _isSaving ? "正在儲存" : HasChanges ? null : "改了設定才能放棄修改";
+
+    /// <summary>沒有在儲存也沒有在測試，「測試連線」才能按。</summary>
+    public bool CanTest => !_isSaving && _testing is null;
+
+    /// <summary>「測試連線」不能按的原因，能按時是 null。</summary>
+    public string? TestTip => CanTest ? null : PluginActions.Busy;
 
     /// <summary>連線設定或顯示名稱有還沒存的修改。</summary>
     internal bool HasChanges => _form.HasChanges || _nameForm.HasChanges;
@@ -199,13 +229,14 @@ public sealed class PluginDetailViewModel : ObservableObject, IDisposable
         Refresh();
     }
 
-    /// <summary>用表單上還沒存的值測試連線，什麼都不存。再按一次會取消前一次，重新測試。</summary>
+    /// <summary>用表單上還沒存的值測試連線，什麼都不存。測試中再呼叫一次會取消前一次，重新測試。</summary>
     public async Task TestAsync()
     {
         if (_page.IsBlocked) return;
 
         CancelTest();
         var testing = _testing = new CancellationTokenSource();
+        OnTestStateChanged();
         ShowMessage(Testing, isProblem: false);
         try
         {
@@ -218,15 +249,19 @@ public sealed class PluginDetailViewModel : ObservableObject, IDisposable
         }
         finally
         {
-            if (ReferenceEquals(_testing, testing)) _testing = null;
+            if (ReferenceEquals(_testing, testing))
+            {
+                _testing = null;
+                OnTestStateChanged();
+            }
         }
     }
 
-    /// <summary>啟用或停用。用的是存好的設定，表單上還沒存的不算。</summary>
-    public Task ToggleEnabledAsync() => SetEnabledAsync(!IsInUse);
+    /// <summary>啟用或停用。用的是存好的設定，表單上還沒存的不算。<see cref="ToggleState"/> 不能用時什麼都不做。</summary>
+    public Task ToggleEnabledAsync() => ToggleState.IsEnabled ? SetEnabledAsync(!IsInUse) : Task.CompletedTask;
 
-    /// <summary>出錯已停止之後重新啟動。</summary>
-    public Task RestartAsync() => SetEnabledAsync(true);
+    /// <summary>出錯已停止之後重新啟動。<see cref="RestartState"/> 不能用時什麼都不做。</summary>
+    public Task RestartAsync() => RestartState.IsEnabled ? SetEnabledAsync(true) : Task.CompletedTask;
 
     /// <summary>「放棄修改」：清掉輸入過的密碼，換回存好的設定。</summary>
     public void Discard()
@@ -255,6 +290,7 @@ public sealed class PluginDetailViewModel : ObservableObject, IDisposable
     {
         if (_testing is not { } testing) return;
         _testing = null;
+        OnTestStateChanged();
         if (Message == Testing) Message = null;
 
         // 不用 Cancel：插件可以登記取消時要做的事，那些動作丟的例外會跑進畫面
@@ -268,8 +304,20 @@ public sealed class PluginDetailViewModel : ObservableObject, IDisposable
         var state = _entry.State;
         Name = _entry.DisplayName;
         Status = state.Text;
-        CanRestart = state.Condition == PluginCondition.Stopped;
         IsInUse = _settings.Current.Connections.Any(c => c.ConnectionId == _entry.ConnectionId && c.PluginId == _entry.Info.Id && c.IsEnabled);
+        RefreshActions();
+    }
+
+    /// <summary>重新決定「…」選單哪些項目能用。插件清單讀不讀得到可能變了的時候呼叫。</summary>
+    internal void RefreshActions()
+    {
+        var condition = _entry.State.Condition;
+        var context = new PluginActionContext(
+            IsLoaded: true, IsRemoving: condition == PluginCondition.Removing, IsPendingInstall: false, IsPlugin: true,
+            IsListReady: _page.IsListReady, IsBusy: _isSaving || _testing is not null, condition);
+        ToggleState = PluginActions.Toggle(context);
+        RestartState = PluginActions.Restart(context);
+        RemoveState = PluginActions.Remove(context);
     }
 
     /// <summary>換到別的插件或關閉時呼叫：取消正在測試的連線，清掉輸入過的密碼。</summary>
@@ -303,7 +351,7 @@ public sealed class PluginDetailViewModel : ObservableObject, IDisposable
             _page.WorkEnded();
         }
 
-        // 狀態已經變了，馬上更新，按鈕不見的話畫面才能馬上把焦點移走
+        // 狀態已經變了，馬上更新，選單和狀態文字不用等插件的 Changed 事件排進畫面執行緒
         Refresh();
     }
 
@@ -330,9 +378,23 @@ public sealed class PluginDetailViewModel : ObservableObject, IDisposable
         Message = text;
     }
 
+    private void OnSaveStateChanged()
+    {
+        OnPropertyChanged(nameof(CanSave));
+        OnPropertyChanged(nameof(SaveTip));
+        OnPropertyChanged(nameof(DiscardTip));
+    }
+
+    private void OnTestStateChanged()
+    {
+        OnPropertyChanged(nameof(CanTest));
+        OnPropertyChanged(nameof(TestTip));
+        RefreshActions();
+    }
+
     private void OnFormChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(FormModel.HasChanges)) OnPropertyChanged(nameof(CanSave));
+        if (e.PropertyName == nameof(FormModel.HasChanges)) OnSaveStateChanged();
 
         // 改了之後，上一次的「已儲存」或測試結果就不是現在填的內容了
         if ((e.PropertyName is nameof(FormModel.Values) or nameof(FormModel.TypedSecrets)) && _testing is null) Message = null;

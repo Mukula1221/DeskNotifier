@@ -154,14 +154,14 @@ public sealed class PluginsViewTests : IDisposable
         Assert.False(ButtonWith(page, "儲存").IsEffectivelyEnabled);
         Assert.Equal("已停用", StatusOf(page, "示範插件"));
 
-        Click(window, ButtonWith(page, "啟用"));
+        ClickMenuItem(window, page, "啟用");
 
         await HeadlessApp.Until(() => StatusOf(page, "示範插件") == "正常" && DetailTexts(page).Contains("正常"), "啟用之後狀態沒有變成「正常」");
         Assert.Equal(PluginCondition.Ok, demo.State.Condition);
 
-        Click(window, ButtonWith(page, "停用"));
+        ClickMenuItem(window, page, "停用");
 
-        await HeadlessApp.Until(() => StatusOf(page, "示範插件") == "已停用" && HasButton(page, "啟用"), "停用之後狀態沒有變成「已停用」");
+        await HeadlessApp.Until(() => StatusOf(page, "示範插件") == "已停用" && HasMenuItem(window, page, "啟用"), "停用之後狀態沒有變成「已停用」");
         Assert.Equal(PluginCondition.Disabled, demo.State.Condition);
     });
 
@@ -334,7 +334,7 @@ public sealed class PluginsViewTests : IDisposable
         await using var desk = await OpenAsync(before: services => SaveDemoAsync(services, "crash"));
         var window = desk.Window;
         var page = ShowPage(window);
-        Assert.False(HasButton(page, "重新啟動"));
+        Assert.False(CanUseMenuItem(window, page, "重新啟動"));
 
         await desk.Services.Plugins.SetEnabledAsync("demo", true);
 
@@ -349,12 +349,12 @@ public sealed class PluginsViewTests : IDisposable
             "插件一直出錯，沒有停下來");
         Assert.Contains(stopped, DetailTexts(page));
 
-        Click(window, ButtonWith(page, "重新啟動"));
+        ClickMenuItem(window, page, "重新啟動");
 
         // 重新啟動之後又開始試，出錯了會等一下再試，所以是「連不上」。左欄和右欄講的要一樣
         const string retrying = "連不上：插件發生錯誤，等一下再試";
         await HeadlessApp.Until(
-            () => StatusOf(page, "示範插件") == retrying && DetailTexts(page).Contains(retrying) && !HasButton(page, "重新啟動"),
+            () => StatusOf(page, "示範插件") == retrying && DetailTexts(page).Contains(retrying) && !CanUseMenuItem(window, page, "重新啟動"),
             "按了重新啟動，插件沒有重新開始");
     });
 
@@ -377,7 +377,205 @@ public sealed class PluginsViewTests : IDisposable
         Assert.Contains(DetailTexts(page), t => t.StartsWith("插件的識別碼格式不對：「Bad ID」", StringComparison.Ordinal));
         Assert.False(HasButton(page, "儲存"));
         Assert.False(HasButton(page, "測試連線"));
+        Assert.False(CanUseMenuItem(window, page, "啟用"));
+    });
+
+    [Fact]
+    public Task DetailHeader_HasMoreButtonInsteadOfEnableAndRestart() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync();
+        var page = ShowPage(desk.Window);
+
+        Assert.False(HasButton(page, "重新啟動"));
         Assert.False(HasButton(page, "啟用"));
+        Assert.False(HasButton(page, "停用"));
+        var more = ButtonWith(page, "…");
+        Assert.Contains("flat", more.Classes);
+        Assert.Contains("accent", more.Classes);
+        Assert.Equal("更多操作", ToolTip.GetTip(more));
+        Assert.IsType<MenuFlyout>(more.Flyout);
+    });
+
+    [Fact]
+    public Task MoreMenu_RunningPlugin_RestartIsDisabledWithReason() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync(before: async services =>
+        {
+            await SaveDemoAsync(services, "normal");
+            await services.Plugins.SetEnabledAsync("demo", true);
+        });
+        var window = desk.Window;
+        var page = ShowPage(window);
+        await HeadlessApp.Until(() => StatusOf(page, "示範插件") == "正常", "插件沒有連上");
+
+        var menu = OpenMenu(window, page);
+        var items = MenuItems(menu);
+        Assert.Equal(["停用", "重新啟動", "移除…"], items.Select(i => i.Header as string));
+        Assert.All(items, i => Assert.True(i.IsEffectivelyVisible));
+        Assert.True(items[0].IsEffectivelyEnabled);
+        Assert.Null(ToolTip.GetTip(items[0]));
+
+        var restart = items[1];
+        Assert.False(restart.IsEffectivelyEnabled);
+        Assert.Equal("插件出錯停止時才能重新啟動", ToolTip.GetTip(restart));
+        Assert.True(ToolTip.GetShowOnDisabled(restart));
+
+        // 反灰的項目滑鼠移上去也要跳出說明。Avalonia 預設不顯示，要 ShowOnDisabled
+        var root = TopLevel.GetTopLevel(restart)!;
+        root.MouseMove(restart.TranslatePoint(new Point(restart.Bounds.Width / 2, restart.Bounds.Height / 2), root)!.Value);
+        await HeadlessApp.Until(() => ToolTip.GetIsOpen(restart), "滑鼠移到反灰的「重新啟動」上，沒有跳出說明");
+        menu.Hide();
+    });
+
+    [Fact]
+    public Task MoreMenu_BrokenPlugin_ToggleDisabledRemoveEnabled() => HeadlessApp.RunAsync(async () =>
+    {
+        var folder = new PluginFolder();
+        folder.AddDemoPlugin();
+        folder.Add("Broken", () => new FakePlugin { Info = Mail with { Id = "Bad ID" } });
+        await using var desk = await OpenAsync(folder);
+        var window = desk.Window;
+        var page = ShowPage(window);
+        Click(window, PluginButton(page, "Broken"));
+
+        var menu = OpenMenu(window, page);
+        var items = MenuItems(menu);
+        Assert.Equal(["啟用", "重新啟動", "移除…"], items.Select(i => i.Header as string));
+        Assert.False(items[0].IsEffectivelyEnabled);
+        Assert.Equal("插件沒有載入，不能啟用", ToolTip.GetTip(items[0]));
+        Assert.False(items[1].IsEffectivelyEnabled);
+        Assert.Equal("插件出錯停止時才能重新啟動", ToolTip.GetTip(items[1]));
+        Assert.True(items[2].IsEffectivelyEnabled);
+        Assert.Null(ToolTip.GetTip(items[2]));
+        menu.Hide();
+    });
+
+    [Fact]
+    public Task MoreMenu_PrepareProblemRow_RemoveDisabledWithReason() => HeadlessApp.RunAsync(async () =>
+    {
+        // plugins 變成檔案，列不出裡面的插件，左欄只有一列說明原因
+        var folder = new PluginFolder();
+        Directory.Delete(folder.Path);
+        File.WriteAllText(folder.Path, "不是資料夾");
+        await using var desk = await OpenAsync(folder);
+        var window = desk.Window;
+        var page = ShowPage(window);
+        Assert.Contains("讀不了放插件的資料夾，詳細內容在 log。", DetailTexts(page));
+
+        var menu = OpenMenu(window, page);
+        var remove = MenuItemWith(menu, "移除…");
+        Assert.False(remove.IsEffectivelyEnabled);
+        Assert.Equal("讀不到插件清單，重新啟動後再試", ToolTip.GetTip(remove));
+        Assert.True(ToolTip.GetShowOnDisabled(remove));
+        menu.Hide();
+    });
+
+    [Fact]
+    public Task MoreMenu_Toggle_DisablesPlugin() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync(before: async services =>
+        {
+            await SaveDemoAsync(services, "normal");
+            await services.Plugins.SetEnabledAsync("demo", true);
+        });
+        var window = desk.Window;
+        var page = ShowPage(window);
+        await HeadlessApp.Until(() => StatusOf(page, "示範插件") == "正常", "插件沒有連上");
+
+        ClickMenuItem(window, page, "停用");
+
+        await HeadlessApp.Until(() => StatusOf(page, "示範插件") == "已停用" && HasMenuItem(window, page, "啟用"), "按了「停用」插件沒有停下來");
+        Assert.Equal(PluginCondition.Disabled, DemoOf(desk).State.Condition);
+        Assert.False(desk.Services.Settings.Current.Connections.Single().IsEnabled);
+
+        // 選單關起來之後焦點回到「…」，用鍵盤的人才不用從頭再走一次
+        Assert.Equal(ButtonWith(page, "…"), Focused(window));
+    });
+
+    [Fact]
+    public Task SaveButton_NoChanges_ShowsReason() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync();
+        var window = desk.Window;
+        var page = ShowPage(window);
+        var save = ButtonWith(page, "儲存");
+        var discard = ButtonWith(page, "放棄修改");
+
+        Assert.False(save.IsEffectivelyEnabled);
+        Assert.Equal("改了設定才能儲存", ToolTip.GetTip(save));
+        Assert.True(ToolTip.GetShowOnDisabled(save));
+        Assert.False(discard.IsEffectivelyEnabled);
+        Assert.Equal("改了設定才能放棄修改", ToolTip.GetTip(discard));
+        Assert.True(ToolTip.GetShowOnDisabled(discard));
+        Assert.Null(ToolTip.GetTip(ButtonWith(page, "測試連線")));
+
+        // 能按的時候不用說明
+        Replace(window, Input<TextBox>(page, "顯示名稱"), "我的示範");
+        Assert.True(save.IsEffectivelyEnabled);
+        Assert.Null(ToolTip.GetTip(save));
+        Assert.Null(ToolTip.GetTip(discard));
+    });
+
+    [Fact]
+    public Task Testing_DisablesTheOtherActions_WithTheReason() => HeadlessApp.RunAsync(async () =>
+    {
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var mail = new FakePlugin
+        {
+            Info = Mail,
+            Fields = [new SettingField("server", "信箱網址", FieldKind.Url) { IsRequired = true, Default = "https://mail.example.com" }],
+            Test = (_, token) =>
+            {
+                started.TrySetResult();
+                return Task.Delay(Timeout.InfiniteTimeSpan, token);
+            },
+        };
+        var folder = new PluginFolder();
+        folder.Add("Mail", () => mail);
+        await using var desk = await OpenAsync(folder);
+        var window = desk.Window;
+        var page = ShowPage(window);
+
+        Click(window, ButtonWith(page, "測試連線"));
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+        const string busy = "正在儲存，完成後才能操作";
+        var test = ButtonWith(page, "測試連線");
+        Assert.False(test.IsEffectivelyEnabled);
+        Assert.Equal(busy, ToolTip.GetTip(test));
+        Assert.True(ToolTip.GetShowOnDisabled(test));
+        Assert.Equal([busy, busy, busy], ReadMenu(window, page, menu => MenuItems(menu).Select(i => i.IsEffectivelyEnabled ? null : ToolTip.GetTip(i) as string).ToList()));
+
+        // 離開畫面會取消測試，回來之後又能按
+        Click(window, window.FindControl<RadioButton>("NotificationsPage")!);
+        ShowPage(window);
+        Assert.True(ButtonWith(page, "測試連線").IsEffectivelyEnabled);
+        Assert.Null(ToolTip.GetTip(ButtonWith(page, "測試連線")));
+    });
+
+    [Fact]
+    public Task InstallButton_WhileBlocked_ShowsReason() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync();
+        var window = desk.Window;
+        var page = ShowPage(window);
+        var plugins = window.ViewModel.Plugins;
+        Assert.Null(ToolTip.GetTip(ButtonWith(page, InstallText)));
+
+        plugins.IsBlocked = true;
+        window.UpdateLayout();
+
+        var install = ButtonWith(page, InstallText);
+        Assert.False(install.IsEffectivelyEnabled);
+        Assert.Equal("正在安裝，完成後才能操作", ToolTip.GetTip(install));
+        Assert.True(ToolTip.GetShowOnDisabled(install));
+
+        // 反灰的是整頁，不是按鈕自己，滑鼠移上去照樣要跳出說明
+        window.MouseMove(install.TranslatePoint(new Point(install.Bounds.Width / 2, install.Bounds.Height / 2), window)!.Value);
+        await HeadlessApp.Until(() => ToolTip.GetIsOpen(install), "整頁擋住時滑鼠移到「從檔案安裝…」上，沒有跳出說明");
+
+        plugins.IsBlocked = false;
+        Assert.Null(ToolTip.GetTip(ButtonWith(page, InstallText)));
     });
 
     [Fact]
@@ -603,16 +801,16 @@ public sealed class PluginsViewTests : IDisposable
 
         using (new FileStream(Path.Combine(Data, "settings.json"), FileMode.Open, FileAccess.Read, FileShare.None))
         {
-            Click(window, ButtonWith(page, "啟用"));
+            ClickMenuItem(window, page, "啟用");
             await HeadlessApp.Until(() => DetailTexts(page).Any(t => t.StartsWith("設定檔存不進去", StringComparison.Ordinal)), "設定檔存不進去，畫面上沒有說");
         }
 
-        Assert.True(HasButton(page, "啟用"));
+        Assert.True(HasMenuItem(window, page, "啟用"));
         Assert.Equal("已停用", StatusOf(page, "示範插件"));
 
         // 再按一次就好，之前的說明要消失
-        Click(window, ButtonWith(page, "啟用"));
-        await HeadlessApp.Until(() => HasButton(page, "停用"), "第二次按啟用沒有作用");
+        ClickMenuItem(window, page, "啟用");
+        await HeadlessApp.Until(() => HasMenuItem(window, page, "停用"), "第二次按啟用沒有作用");
         Assert.DoesNotContain(DetailTexts(page), t => t.StartsWith("設定檔存不進去", StringComparison.Ordinal));
     });
 
@@ -647,7 +845,7 @@ public sealed class PluginsViewTests : IDisposable
         plugins.IsBlocked = true;
 
         Assert.False(ButtonWith(page, "測試連線").IsEffectivelyEnabled);
-        Assert.False(ButtonWith(page, "啟用").IsEffectivelyEnabled);
+        Assert.False(ButtonWith(page, "…").IsEffectivelyEnabled);
         Assert.False(Input<TextBox>(page, "Server 網址（必填）").IsEffectivelyEnabled);
         Assert.False(PluginButton(page, "示範插件").IsEffectivelyEnabled);
 
@@ -719,7 +917,7 @@ public sealed class PluginsViewTests : IDisposable
         var window = desk.Window;
         var page = ShowPage(window);
         Click(window, PluginButton(page, "示範插件"));
-        Click(window, ButtonWith(page, "啟用"));
+        ClickMenuItem(window, page, "啟用");
         Click(window, ButtonWith(page, "測試連線"));
         await HeadlessApp.Until(
             () => StatusOf(page, "示範插件") == "正常" && StatusOf(page, "出錯").StartsWith("連不上", StringComparison.Ordinal) && Texts(page).Contains("連線成功"),
@@ -1510,6 +1708,52 @@ public sealed class PluginsViewTests : IDisposable
 
     private static bool HasButton(Visual root, string text) =>
         root.GetVisualDescendants().OfType<Button>().Any(b => b.IsEffectivelyVisible && b.Content as string == text);
+
+    // 選單關著的時候項目不在畫面上，綁定的文字和能不能按都不會更新，所以要先按「…」打開
+    private static MenuFlyout OpenMenu(Window window, PluginsView page)
+    {
+        var more = ButtonWith(page, "…");
+        Click(window, more);
+        var menu = Assert.IsType<MenuFlyout>(more.Flyout);
+        Assert.True(menu.IsOpen, "按了「…」沒有打開選單");
+        return menu;
+    }
+
+    private static List<MenuItem> MenuItems(MenuFlyout menu) => [.. menu.Items.Cast<MenuItem>()];
+
+    private static MenuItem MenuItemWith(MenuFlyout menu, string header) =>
+        Assert.Single(MenuItems(menu), i => i.IsEffectivelyVisible && i.Header as string == header);
+
+    // 看完就關起來，不然下一次點畫面會先被拿去關選單
+    private static T ReadMenu<T>(Window window, PluginsView page, Func<MenuFlyout, T> read)
+    {
+        var menu = OpenMenu(window, page);
+        try
+        {
+            return read(menu);
+        }
+        finally
+        {
+            menu.Hide();
+            Dispatcher.UIThread.RunJobs();
+        }
+    }
+
+    private static bool HasMenuItem(Window window, PluginsView page, string header) =>
+        ReadMenu(window, page, menu => MenuItems(menu).Any(i => i.IsEffectivelyVisible && i.Header as string == header));
+
+    private static bool CanUseMenuItem(Window window, PluginsView page, string header) =>
+        ReadMenu(window, page, menu => MenuItemWith(menu, header).IsEffectivelyEnabled);
+
+    // 點了項目選單會自己關起來
+    private static void ClickMenuItem(Window window, PluginsView page, string header)
+    {
+        var menu = OpenMenu(window, page);
+        var item = MenuItemWith(menu, header);
+        Assert.True(item.IsEffectivelyEnabled, $"「{header}」不能按");
+        Click(window, item);
+        Assert.False(menu.IsOpen, $"按了「{header}」選單沒有關起來");
+    }
 
     private static IInputElement? Focused(Window window) => window.FocusManager!.GetFocusedElement();
 

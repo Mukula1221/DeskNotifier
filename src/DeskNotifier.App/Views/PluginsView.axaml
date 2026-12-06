@@ -27,10 +27,27 @@
     <DataTemplate x:Key="Install" x:DataType="vm:PluginsViewModel">
       <StackPanel Spacing="4">
         <!-- 有插件時按鈕在清單下面，不移的話字剛好和清單的圖示對齊 -->
-        <Button x:Name="InstallButton" Classes="flat accent" Classes.flush="{Binding !HasPlugins}" Content="從檔案安裝…" Click="OnInstallClick" />
+        <Button x:Name="InstallButton" Classes="flat accent" Classes.flush="{Binding !HasPlugins}" Content="從檔案安裝…" Click="OnInstallClick"
+                ToolTip.Tip="{Binding InstallTip}" ToolTip.ShowOnDisabled="True" />
         <TextBlock Classes="problem" Text="{Binding InstallProblem}" TextWrapping="Wrap"
                    IsVisible="{Binding InstallProblem, Converter={x:Static ObjectConverters.IsNotNull}}" />
       </StackPanel>
+    </DataTemplate>
+
+    <!-- 載入好和沒有載入的插件，右欄右上角都用這一份 -->
+    <DataTemplate x:Key="More" x:DataType="vm:IPluginMenu">
+      <Button x:Name="MoreButton" Classes="flat accent" Content="…" ToolTip.Tip="更多操作">
+        <Button.Flyout>
+          <MenuFlyout>
+            <MenuItem Header="{Binding EnableText}" Click="OnEnableClick" IsEnabled="{Binding ToggleState.IsEnabled}"
+                      ToolTip.Tip="{Binding ToggleState.Reason}" ToolTip.ShowOnDisabled="True" />
+            <MenuItem Header="重新啟動" Click="OnRestartClick" IsEnabled="{Binding RestartState.IsEnabled}"
+                      ToolTip.Tip="{Binding RestartState.Reason}" ToolTip.ShowOnDisabled="True" />
+            <MenuItem Header="移除…" IsEnabled="{Binding RemoveState.IsEnabled}"
+                      ToolTip.Tip="{Binding RemoveState.Reason}" ToolTip.ShowOnDisabled="True" />
+          </MenuFlyout>
+        </Button.Flyout>
+      </Button>
     </DataTemplate>
   </UserControl.Resources>
 
@@ -106,10 +123,7 @@
               <DataTemplate DataType="vm:PluginDetailViewModel">
                 <DockPanel>
                   <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
-                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
-                      <Button Classes="flat accent" Content="重新啟動" IsVisible="{Binding CanRestart}" Click="OnRestartClick" />
-                      <Button x:Name="EnableButton" Classes="flat accent" Content="{Binding EnableText}" Click="OnEnableClick" />
-                    </StackPanel>
+                    <ContentControl DockPanel.Dock="Right" VerticalAlignment="Top" Content="{Binding}" ContentTemplate="{StaticResource More}" />
                     <Border Classes="tile" DockPanel.Dock="Left" Margin="0,0,13,0">
                       <Viewbox MaxWidth="20" MaxHeight="20">
                         <!-- 圖示是插件給的，超出 24x24 的部分不能畫到別的地方 -->
@@ -133,9 +147,12 @@
 
                   <StackPanel DockPanel.Dock="Bottom" Spacing="6" Margin="0,10,0,20">
                     <WrapPanel ItemSpacing="8">
-                      <Button x:Name="TestButton" Classes="flat accent flush" Content="測試連線" Click="OnTestClick" />
-                      <Button Classes="primary" Content="儲存" IsEnabled="{Binding CanSave}" Click="OnSaveClick" />
-                      <Button Classes="flat accent" Content="放棄修改" IsEnabled="{Binding CanSave}" Click="OnDiscardClick" />
+                      <Button x:Name="TestButton" Classes="flat accent flush" Content="測試連線" IsEnabled="{Binding CanTest}" Click="OnTestClick"
+                              ToolTip.Tip="{Binding TestTip}" ToolTip.ShowOnDisabled="True" />
+                      <Button Classes="primary" Content="儲存" IsEnabled="{Binding CanSave}" Click="OnSaveClick"
+                              ToolTip.Tip="{Binding SaveTip}" ToolTip.ShowOnDisabled="True" />
+                      <Button Classes="flat accent" Content="放棄修改" IsEnabled="{Binding CanSave}" Click="OnDiscardClick"
+                              ToolTip.Tip="{Binding DiscardTip}" ToolTip.ShowOnDisabled="True" />
                     </WrapPanel>
                     <TextBlock Text="{Binding Message}" Classes.problem="{Binding MessageIsProblem}" TextWrapping="Wrap"
                                IsVisible="{Binding Message, Converter={x:Static ObjectConverters.IsNotNull}}" />
@@ -154,7 +171,10 @@
               <!-- 沒有載入的插件：只有原因 -->
               <DataTemplate DataType="vm:PluginItemViewModel">
                 <StackPanel Spacing="4">
-                  <TextBlock Classes="heading" Text="{Binding Name}" ToolTip.Tip="{Binding Name}" />
+                  <DockPanel>
+                    <ContentControl DockPanel.Dock="Right" VerticalAlignment="Top" Content="{Binding}" ContentTemplate="{StaticResource More}" />
+                    <TextBlock Classes="heading" Text="{Binding Name}" ToolTip.Tip="{Binding Name}" VerticalAlignment="Center" />
+                  </DockPanel>
                   <TextBlock Classes="caption" Text="{Binding StatusText}" />
                   <TextBlock Text="{Binding Problem}" TextWrapping="Wrap" Margin="0,4,0,0" />
                 </StackPanel>

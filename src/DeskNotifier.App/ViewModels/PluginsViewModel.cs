@@ -13,12 +13,15 @@ using DeskNotifier.Core.Plugins.Packages;
 namespace DeskNotifier.App.ViewModels;
 
 /// <summary>「插件」畫面左欄的一個插件，例如「示範插件／正常」。沒有載入的插件也在清單裡，狀態是「沒有載入」。</summary>
-public sealed class PluginItemViewModel : ObservableObject
+public sealed class PluginItemViewModel : ObservableObject, IPluginMenu
 {
     private readonly PluginsViewModel _page;
     private string _name;
     private StatusKind _statusKind;
     private string _statusText;
+    private ActionState _toggleState = new(true, null);
+    private ActionState _restartState = new(true, null);
+    private ActionState _removeState = new(true, null);
 
     internal PluginItemViewModel(PluginsViewModel page, PluginEntry entry)
     {
@@ -28,6 +31,7 @@ public sealed class PluginItemViewModel : ObservableObject
         Icon = PluginLook.Of(entry.Info.Icon, entry.Info.AccentColor).Icon;
         _statusKind = StatusKinds.Of(entry.State);
         _statusText = entry.State.Text;
+        RefreshActions();
     }
 
     internal PluginItemViewModel(PluginsViewModel page, BrokenPlugin broken)
@@ -39,6 +43,7 @@ public sealed class PluginItemViewModel : ObservableObject
         Icon = PluginLook.Of(null, null).Icon;
         _statusKind = StatusKind.NotLoaded;
         _statusText = "沒有載入";
+        RefreshActions();
     }
 
     /// <summary>
@@ -70,6 +75,30 @@ public sealed class PluginItemViewModel : ObservableObject
     /// <summary>沒有載入的原因，整理過。載入好的插件是 null。</summary>
     public string? Problem { get; }
 
+    /// <summary>右欄顯示這一個的時候，插件都沒有載入，第一個項目一定是「啟用」。</summary>
+    public string EnableText => "啟用";
+
+    /// <inheritdoc />
+    public ActionState ToggleState
+    {
+        get => _toggleState;
+        private set => SetProperty(ref _toggleState, value);
+    }
+
+    /// <inheritdoc />
+    public ActionState RestartState
+    {
+        get => _restartState;
+        private set => SetProperty(ref _restartState, value);
+    }
+
+    /// <inheritdoc />
+    public ActionState RemoveState
+    {
+        get => _removeState;
+        private set => SetProperty(ref _removeState, value);
+    }
+
     /// <summary>右欄現在顯示這一個。設成 true 就換過去，有還沒存的修改時會先問。給左欄的選項綁定。</summary>
     public bool IsSelected
     {
@@ -86,6 +115,7 @@ public sealed class PluginItemViewModel : ObservableObject
 
     internal void Refresh()
     {
+        RefreshActions();
         if (Entry is null) return;
         var state = Entry.State;
         Name = Entry.DisplayName;
@@ -94,6 +124,18 @@ public sealed class PluginItemViewModel : ObservableObject
     }
 
     internal void ShowSelection() => OnPropertyChanged(nameof(IsSelected));
+
+    // 載入好的插件右欄顯示的是 PluginDetailViewModel，這裡只看狀態，不知道那邊是不是正在儲存
+    internal void RefreshActions()
+    {
+        var condition = Entry?.State.Condition;
+        var context = new PluginActionContext(
+            IsLoaded: Entry is not null, IsRemoving: condition == PluginCondition.Removing, IsPendingInstall: false,
+            IsPlugin: Entry is not null || Broken?.Folder is not null, IsListReady: _page.IsListReady, IsBusy: false, condition);
+        ToggleState = PluginActions.Toggle(context);
+        RestartState = PluginActions.Restart(context);
+        RemoveState = PluginActions.Remove(context);
+    }
 }
 
 /// <summary>
@@ -186,6 +228,9 @@ public sealed class PluginsViewModel : ObservableObject, IDisposable
         private set => SetProperty(ref _installProblem, value);
     }
 
+    /// <summary>「從檔案安裝…」不能按的原因，能按時是 null。安裝和匯入設定時整頁擋住，按鈕跟著不能按。</summary>
+    public string? InstallTip => _isBlocked ? "正在安裝，完成後才能操作" : null;
+
     /// <summary>排隊中的安裝，例如「重新啟動後才會裝好：示範插件 0.1.0」。沒有的話是 null。</summary>
     public string? PendingInstalls
     {
@@ -208,6 +253,7 @@ public sealed class PluginsViewModel : ObservableObject, IDisposable
         set
         {
             if (!SetProperty(ref _isBlocked, value)) return;
+            OnPropertyChanged(nameof(InstallTip));
             if (value)
             {
                 _blockedSettings = _settings.Current;
@@ -346,6 +392,9 @@ public sealed class PluginsViewModel : ObservableObject, IDisposable
     {
         if (Items.FirstOrDefault(i => i.Entry?.ConnectionId == connectionId) is { } item) Select(item);
     }
+
+    /// <summary><c>plugins.json</c> 讀得到，「移除…」才知道要刪哪個資料夾。</summary>
+    internal bool IsListReady => _services.Installer.IsListReady;
 
     /// <summary>存檔、啟用、停用或從檔案安裝開始了，結束時要呼叫 <see cref="WorkEnded"/>。</summary>
     internal void WorkStarted()
@@ -505,6 +554,11 @@ public sealed class PluginsViewModel : ObservableObject, IDisposable
     // 排隊在背景執行緒上做完，事件也在那裡觸發
     private void OnInstallsChanged() => Dispatcher.UIThread.Post(() =>
     {
-        if (!_isDisposed) PendingInstalls = DescribePending();
+        if (_isDisposed) return;
+        PendingInstalls = DescribePending();
+
+        // 排進安裝或移除時會把 plugins.json 重建好，「移除…」可能從不能用變成能用
+        foreach (var item in Items) item.RefreshActions();
+        Detail?.RefreshActions();
     });
 }
