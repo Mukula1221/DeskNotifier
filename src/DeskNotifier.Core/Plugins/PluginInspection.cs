@@ -61,7 +61,7 @@ internal static class PluginInspection
         if (plugin is null)
         {
             log.Write(LogSource, error!);
-            return (null, Problem(error!.Message + (UsesNewerContract(error) ? " 可能要更新主程式。" : "")));
+            return (null, LoadProblem(error!.Message, error));
         }
 
         InspectedPlugin inspected;
@@ -82,6 +82,11 @@ internal static class PluginInspection
             ? (null, Problem(problem))
             : (inspected with { Info = ForDisplay(inspected.Info) }, null);
     }
+
+    /// <summary>載入失敗時給使用者看的原因，整理過。<paramref name="error"/> 看得出插件用到新版約定的話，後面接上「可能要更新主程式。」。</summary>
+    /// <param name="text">要顯示的原因。</param>
+    /// <param name="error">載入失敗的例外。</param>
+    internal static string LoadProblem(string text, Exception error) => Problem(text + (UsesNewerContract(error) ? " 可能要更新主程式。" : ""));
 
     /// <summary>插件資料夾的名稱，整理過，可以直接顯示。</summary>
     internal static string ShownFolder(string folderName) =>

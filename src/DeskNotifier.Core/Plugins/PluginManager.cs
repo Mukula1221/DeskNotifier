@@ -105,7 +105,7 @@ public sealed class PluginManager : IAsyncDisposable
     /// 這時候 <see cref="PluginEntry.InstallProblem"/> 寫出新版為什麼沒有裝上去。
     /// 載入失敗包含 DeskKit 載入不了、插件不能用（例如識別碼格式不對、和別的插件重複、需要更新主程式），以及資料夾裡的說明檔讀不了或識別碼和插件不同。
     /// 兩份都載入不了的放進 <see cref="Broken"/>，名稱用 <see cref="PluginCandidate.Name"/>，原因先寫新版為什麼沒有裝上去，再寫舊版的原因。
-    /// 從插件檔裝的資料夾，原因裡不寫資料夾名稱。主檔名稱 DeskKit 不收的（例如 macOS 上有「:」）也算載入失敗。
+    /// 從插件檔裝的資料夾，原因裡不寫資料夾名稱。也不寫 .NET 的英文訊息，只寫進 log，插件自己丟的訊息照樣寫。主檔名稱 DeskKit 不收的（例如 macOS 上有「:」）也算載入失敗。
     /// 還不會啟動，要呼叫 <see cref="StartEnabled"/>。
     /// </summary>
     /// <remarks>會執行插件的建構式，插件會建立畫面物件的話要在畫面執行緒呼叫。</remarks>
@@ -160,9 +160,9 @@ public sealed class PluginManager : IAsyncDisposable
                         continue;
                     }
 
-                    // 舊版也沒有載入，不能說「現在用的是…」。先講新版被丟掉了，使用者才知道要再裝一次
+                    // 舊版也沒有載入，不能說「現在用的是…」。先講新版被丟掉了，使用者才知道要再裝一次。裝過舊版，所以是「要更新」
                     var oldProblem = Shown(fallback.Problem, fallbackFolder);
-                    broken.Add(new(name, version is null ? oldProblem : $"{NotInstalled(name, version, first.Reason, false, null).TrimEnd('。')}。{oldProblem}"));
+                    broken.Add(new(name, version is null ? oldProblem : $"{NotInstalled(name, version, first.Reason, true, null).TrimEnd('。')}。{oldProblem}"));
                 }
                 else
                 {
@@ -461,7 +461,14 @@ public sealed class PluginManager : IAsyncDisposable
         }
 
         var (inspected, problem) = PluginInspection.InspectOne(loaded, HostVersion, _log, usable, manifestId);
-        return problem is null ? new(inspected, "", null) : new(null, problem, WithoutFolder(problem).TrimEnd('。', ' '));
+        if (problem is null) return new(inspected, "", null);
+
+        // DeskKit 接在中文原因後面的 .NET 訊息是英文，還有完整路徑，只留在 log。插件自己丟的訊息照樣顯示
+        // 手動放的資料夾是開發者在用，原因照舊
+        if (PluginInstaller.IsInstalledFolder(folderName) && loaded.Error is PluginLoadException { ThrownByPlugin: false } failed)
+            problem = PluginInspection.LoadProblem(failed.Reason, failed);
+        // 後面會接「。」，插件的訊息常用半形句點結尾
+        return new(null, problem, WithoutFolder(problem).TrimEnd('。', '.', ' '));
     }
 
     // 從插件檔裝的資料夾名稱是 32 個亂碼，使用者看不懂，拿掉。手動放的資料夾名稱對開發者有意義，留著

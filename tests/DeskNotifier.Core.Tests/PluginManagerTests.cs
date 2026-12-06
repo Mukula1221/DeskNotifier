@@ -247,10 +247,71 @@ public sealed class PluginManagerTests : IAsyncDisposable
         Assert.Empty(manager.Plugins);
         var broken = Assert.Single(manager.Broken);
         Assert.Equal("示範插件", broken.Name);
-        Assert.Matches("^示範插件 0\\.2\\.0 沒有裝上去：[^「]*新版壞了.*。要安裝請再從檔案安裝一次。插件資料夾「old」沒有載入：.*舊版壞了", broken.Problem);
+        Assert.Matches("^示範插件 0\\.2\\.0 沒有裝上去：[^「]*新版壞了.*。要更新請再從檔案安裝一次。插件資料夾「old」沒有載入：.*舊版壞了", broken.Problem);
         Assert.False(result.FirstLoaded);
         Assert.Null(result.Loaded);
         Assert.StartsWith("示範插件 0.2.0 沒有裝上去：", result.Problem);
+    }
+
+    // .NET 的訊息是英文，還有完整路徑和 32 個亂碼的資料夾名稱，只寫進 log。畫面上只講 DeskKit 的中文原因
+    [Fact]
+    public void NewVersionWithABrokenFile_FallsBack_WithOnlyTheChineseReason()
+    {
+        var folder = new PluginFolder();
+        var (old, next) = (Guid.NewGuid().ToString("N"), Guid.NewGuid().ToString("N"));
+        folder.AddDemoPlugin("DemoPlugin", old);
+        folder.AddDemoPlugin("DemoPlugin", next);
+        File.WriteAllText(Path.Combine(folder.Path, next, "DemoPlugin.dll"), "這不是 DLL");
+
+        var manager = Create();
+        manager.LoadAll([NewVersion(folder, next, old)]);
+
+        Assert.Equal(old, Assert.Single(manager.Plugins).FolderName);
+        Assert.Equal(
+            "示範插件 0.2.0 沒有裝上去：讀不了主檔「DemoPlugin.dll」，可能不是 .NET 函式庫、檔案壞了，或被別的程式鎖住。現在用的是 0.1.0，要更新請再從檔案安裝一次",
+            Demo(manager).InstallProblem);
+        AssertPlainReason(Demo(manager).InstallProblem!, old, next);
+        Assert.Contains(nameof(BadImageFormatException), LogText);
+        Assert.Contains(Path.Combine(folder.Path, next, "DemoPlugin.dll"), LogText);
+    }
+
+    // 新舊版都壞了，新版那句不能讀起來像沒裝過
+    [Fact]
+    public void BothVersionsWithBrokenFiles_AreBroken_WithOnlyTheChineseReasons()
+    {
+        var folder = new PluginFolder();
+        var (old, next) = (Guid.NewGuid().ToString("N"), Guid.NewGuid().ToString("N"));
+        folder.AddDemoPlugin("DemoPlugin", old);
+        folder.AddDemoPlugin("DemoPlugin", next);
+        File.WriteAllText(Path.Combine(folder.Path, old, "DemoPlugin.dll"), "這不是 DLL");
+        File.WriteAllText(Path.Combine(folder.Path, next, "DemoPlugin.dll"), "這不是 DLL");
+
+        var manager = Create();
+        manager.LoadAll([NewVersion(folder, next, old)]);
+
+        Assert.Empty(manager.Plugins);
+        var broken = Assert.Single(manager.Broken);
+        Assert.Equal(
+            "示範插件 0.2.0 沒有裝上去：讀不了主檔「DemoPlugin.dll」，可能不是 .NET 函式庫、檔案壞了，或被別的程式鎖住。要更新請再從檔案安裝一次。"
+            + "讀不了主檔「DemoPlugin.dll」，可能不是 .NET 函式庫、檔案壞了，或被別的程式鎖住。",
+            broken.Problem);
+        AssertPlainReason(broken.Problem, old, next);
+    }
+
+    // 插件自己丟的訊息照樣顯示。結尾是半形句點的話，不能變成「.。」
+    [Fact]
+    public void NewVersionThatThrows_KeepsThePluginsMessage_WithoutADoubledPeriod()
+    {
+        var folder = new PluginFolder();
+        folder.AddDemoPlugin("DemoPlugin", "old");
+        folder.Add("DemoPlugin", () => throw new InvalidOperationException("Broken constructor."), "new");
+
+        var manager = Create();
+        manager.LoadAll([NewVersion(folder)]);
+
+        Assert.Equal(
+            "示範插件 0.2.0 沒有裝上去：建立 DemoPlugin.Plugin 的時候丟出例外：Broken constructor。現在用的是 0.1.0，要更新請再從檔案安裝一次",
+            Demo(manager).InstallProblem);
     }
 
     // 不知道舊版是哪一版的話（手動放的插件沒有寫版本），不寫「現在用的是…」
@@ -1136,10 +1197,20 @@ public sealed class PluginManagerTests : IAsyncDisposable
 
     private static string Problem(PluginManager manager, string name) => manager.Broken.Single(b => b.Name == name).Problem;
 
+    // 拿掉 DeskKit 句子裡本來就有的英文以後，不能再有英文字母。也不能有路徑、資料夾名稱和「.。」
+    private static void AssertPlainReason(string problem, params string[] folders)
+    {
+        Assert.DoesNotMatch("[A-Za-z]", problem.Replace("DemoPlugin.dll", "").Replace(".NET", ""));
+        Assert.DoesNotContain('\\', problem);
+        Assert.DoesNotContain('/', problem);
+        Assert.All(folders, f => Assert.DoesNotContain(f, problem));
+        Assert.DoesNotContain(".。", problem);
+    }
+
     // 示範插件 0.1.0 在 old 資料夾，排隊的 0.2.0 在 new 資料夾
-    private static PluginCandidate NewVersion(PluginFolder folder) => new(
-        new Plugins.Packages.PluginFolder(Path.Combine(folder.Path, "new"), "DemoPlugin"),
-        new Plugins.Packages.PluginFolder(Path.Combine(folder.Path, "old"), "DemoPlugin"),
+    private static PluginCandidate NewVersion(PluginFolder folder, string next = "new", string old = "old") => new(
+        new Plugins.Packages.PluginFolder(Path.Combine(folder.Path, next), "DemoPlugin"),
+        new Plugins.Packages.PluginFolder(Path.Combine(folder.Path, old), "DemoPlugin"),
         "demo",
         "示範插件",
         new Version(0, 2, 0),

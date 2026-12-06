@@ -482,9 +482,11 @@ public sealed class PluginsViewTests : IDisposable
         var page = ShowPage(desk.Window);
         page.UpdateLayout();
 
+        // .NET 的英文訊息和完整路徑只寫進 log
         var problem = DemoOf(desk).InstallProblem;
-        Assert.NotNull(problem);
-        Assert.StartsWith("示範插件 0.2.0 ", problem, StringComparison.Ordinal);
+        Assert.Equal(
+            "示範插件 0.2.0 沒有裝上去：讀不了主檔「DemoPlugin.dll」，可能不是 .NET 函式庫、檔案壞了，或被別的程式鎖住。現在用的是 0.1.0，要更新請再從檔案安裝一次",
+            problem);
         Assert.Contains(problem, ProblemTexts(page));
         Assert.Contains(problem, DetailTexts(page));
 
