@@ -72,7 +72,7 @@ public sealed class PluginInstallerTests : IAsyncDisposable
         Assert.Matches("^[0-9a-f]{32}$", name);
         Assert.True(File.Exists(Path.Combine(folder, "DemoPlugin.dll")));
         Assert.True(File.Exists(Path.Combine(folder, PluginManifest.FileName)));
-        Assert.Equal([new PendingInstall("demo", "示範插件", new Version(0, 1, 0))], installer.Pending);
+        Assert.Equal([new PendingInstall("demo", "示範插件", new Version(0, 1, 0), name, true)], installer.Pending);
         Assert.Equal(new InstalledPlugin("demo") { Pending = Copy(folder, "0.1.0") }, Assert.Single(PluginList().Current.Plugins));
         Assert.Equal(1, changes);
     }
@@ -86,8 +86,8 @@ public sealed class PluginInstallerTests : IAsyncDisposable
 
         installer.Stage(Package("0.3.0"));
 
-        Assert.Equal([new PendingInstall("demo", "示範插件", new Version(0, 3, 0))], installer.Pending);
         var second = Assert.Single(Directory.GetDirectories(PluginsFolder));
+        Assert.Equal([new PendingInstall("demo", "示範插件", new Version(0, 3, 0), Path.GetFileName(second), true)], installer.Pending);
         Assert.NotEqual(first, second);
         Assert.Equal("0.3.0", File.ReadAllText(Path.Combine(second, "version.txt")));
         Assert.Equal(new InstalledPlugin("demo") { Pending = Copy(second, "0.3.0") }, Assert.Single(PluginList().Current.Plugins));
@@ -182,7 +182,8 @@ public sealed class PluginInstallerTests : IAsyncDisposable
         using (new FileStream(Path.Combine(first, "version.txt"), FileMode.Open, FileAccess.Read, FileShare.None))
             installer.Stage(Package("0.3.0"));
 
-        Assert.Equal([new PendingInstall("demo", "示範插件", new Version(0, 3, 0))], installer.Pending);
+        var second = Assert.Single(Directory.GetDirectories(PluginsFolder), f => f != first);
+        Assert.Equal([new PendingInstall("demo", "示範插件", new Version(0, 3, 0), Path.GetFileName(second), true)], installer.Pending);
         Assert.True(Directory.Exists(first));
 
         Create().Prepare();
@@ -236,8 +237,9 @@ public sealed class PluginInstallerTests : IAsyncDisposable
     {
         var installer = Create();
         installer.Stage(Package("0.2.0"));
+        var folder = Path.GetFileName(Assert.Single(Directory.GetDirectories(PluginsFolder)));
 
-        Assert.Equal([new PendingInstall("demo", "示範插件", new Version(0, 2, 0))], installer.Pending);
+        Assert.Equal([new PendingInstall("demo", "示範插件", new Version(0, 2, 0), folder, true)], installer.Pending);
         Assert.Equal(installer.Pending, Create().Pending);
     }
 
@@ -533,6 +535,363 @@ public sealed class PluginInstallerTests : IAsyncDisposable
 
         Assert.Empty(installer.Pending);
         Assert.Equal(1, changes);
+    }
+
+    // 載入過的 DLL 被這個程式鎖住，資料夾要等下次啟動才刪
+    [Fact]
+    public void MarkRemoved_Installed_RecordsRemovalAndKeepsFolderUntilRestart()
+    {
+        var (installer, folder) = InstallAndRestart();
+        var changes = 0;
+        installer.Changed += () => changes++;
+        Assert.True(installer.IsListReady);
+
+        Assert.Equal(RemoveMark.Removed, installer.MarkRemoved(folder));
+
+        Assert.True(Directory.Exists(Path.Combine(PluginsFolder, folder)));
+        Assert.Equal([new PendingRemoval("demo", "示範插件")], installer.Removals);
+        Assert.Empty(installer.Pending);
+        Assert.Equal(1, changes);
+        Assert.Equal(
+            new InstalledPlugin("demo") { Name = "示範插件", IsRemoving = true, Discard = [folder] },
+            Assert.Single(PluginList().Current.Plugins));
+    }
+
+    // 沒按「重新啟動」就關掉程式，下次啟動照樣刪
+    [Fact]
+    public void Prepare_AfterMarkRemoved_DeletesFolderAndRecord()
+    {
+        var (installer, folder) = InstallAndRestart();
+        installer.MarkRemoved(folder);
+
+        var next = Create();
+        Assert.Equal([new PendingRemoval("demo", "示範插件")], next.Removals);
+
+        Assert.Empty(next.Prepare());
+
+        Assert.Empty(Directory.GetFileSystemEntries(PluginsFolder));
+        Assert.Empty(PluginList().Current.Plugins);
+        Assert.Empty(next.Removals);
+    }
+
+    [Fact]
+    public void MarkRemoved_PendingOnly_DeletesNowAndReturnsInstallCancelled()
+    {
+        var installer = Create();
+        installer.Stage(Package("0.1.0"));
+        var folder = Path.GetFileName(Assert.Single(Directory.GetDirectories(PluginsFolder)));
+        var changes = 0;
+        installer.Changed += () => changes++;
+
+        Assert.Equal(RemoveMark.InstallCancelled, installer.MarkRemoved(folder));
+
+        Assert.Empty(Directory.GetFileSystemEntries(PluginsFolder));
+        Assert.Empty(installer.Pending);
+        Assert.Empty(installer.Removals);
+        Assert.Empty(PluginList().Current.Plugins);
+        Assert.Equal(1, changes);
+    }
+
+    [Fact]
+    public void MarkRemoved_WithPendingUpdate_DeletesPendingNowAndCurrentAtRestart()
+    {
+        var (installer, current) = InstallAndRestart("0.1.0");
+        installer.Stage(Package("0.2.0"));
+        var queued = Path.GetFileName(Assert.Single(Directory.GetDirectories(PluginsFolder), f => Path.GetFileName(f) != current));
+        Assert.Equal([new PendingInstall("demo", "示範插件", new Version(0, 2, 0), queued, false)], installer.Pending);
+
+        Assert.Equal(RemoveMark.Removed, installer.MarkRemoved(queued));
+
+        Assert.Equal([Path.Combine(PluginsFolder, current)], Directory.GetFileSystemEntries(PluginsFolder));
+        Assert.Empty(installer.Pending);
+        Assert.Equal([new PendingRemoval("demo", "示範插件")], installer.Removals);
+
+        Assert.Empty(Create().Prepare());
+
+        Assert.Empty(Directory.GetFileSystemEntries(PluginsFolder));
+        Assert.Empty(PluginList().Current.Plugins);
+    }
+
+    // 刪不掉的手動放的資料夾還在 plugins 裡，不能被當成新放的資料夾再記一次
+    [Fact]
+    public void MarkRemoved_ManualFolder_IsNotAddedBackByPrepare()
+    {
+        InstallOldVersion();
+        var installer = Create();
+        Assert.Single(installer.Prepare());
+
+        Assert.Equal(RemoveMark.Removed, installer.MarkRemoved("DemoPlugin"));
+        Assert.Equal([new PendingRemoval(null, "DemoPlugin")], installer.Removals);
+
+        var next = Create();
+        using (HeldFolder.Open(Installed))
+            Assert.Empty(next.Prepare());
+
+        Assert.True(Directory.Exists(Installed));
+        Assert.Equal(
+            new InstalledPlugin(null) { Name = "DemoPlugin", IsRemoving = true, Discard = ["DemoPlugin"] },
+            Assert.Single(PluginList().Current.Plugins));
+
+        Assert.Empty(Create().Prepare());
+
+        Assert.Empty(Directory.GetFileSystemEntries(PluginsFolder));
+        Assert.Empty(PluginList().Current.Plugins);
+    }
+
+    // 開發時常把建置輸出的資料夾用 junction 接進 plugins，移除時不能刪到建置輸出
+    [Fact]
+    public void Prepare_RemovedManualJunction_DeletesOnlyTheLink()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "junction 只有 Windows 有。");
+        var target = Directory.CreateDirectory(Path.Combine(_root.FullName, "build-output")).FullName;
+        File.WriteAllBytes(Path.Combine(target, "DemoPlugin.dll"), DemoDll.Value);
+        Directory.CreateDirectory(PluginsFolder);
+        CreateJunction(Installed, target);
+        var installer = Create();
+        Assert.Single(installer.Prepare());
+        installer.MarkRemoved("DemoPlugin");
+
+        Assert.Empty(Create().Prepare());
+
+        Assert.Empty(Directory.GetFileSystemEntries(PluginsFolder));
+        Assert.True(File.Exists(Path.Combine(target, "DemoPlugin.dll")));
+        Assert.Empty(PluginList().Current.Plugins);
+    }
+
+    // 排定移除後又裝同一個插件，新版載入失敗時不能退回被移除的那一份
+    [Fact]
+    public void Stage_AfterMarkRemoved_DoesNotFallBackToRemovedCopy()
+    {
+        var (installer, removed) = InstallAndRestart("0.1.0");
+        installer.MarkRemoved(removed);
+
+        installer.Stage(Package("0.2.0"));
+
+        var queued = Path.GetFileName(Assert.Single(Directory.GetDirectories(PluginsFolder), f => Path.GetFileName(f) != removed));
+        Assert.Equal([new PendingInstall("demo", "示範插件", new Version(0, 2, 0), queued, true)], installer.Pending);
+        Assert.Empty(installer.Removals);
+
+        var next = Create();
+        var candidate = Assert.Single(next.Prepare());
+
+        Assert.Null(candidate.Fallback);
+        Assert.Equal(Path.Combine(PluginsFolder, queued), candidate.First.Path);
+        Assert.False(Directory.Exists(Path.Combine(PluginsFolder, removed)));
+
+        next.Commit([new CandidateResult(candidate, false, "示範插件 0.2.0 的檔案壞了，裝不上去，詳細內容在 log")]);
+
+        Assert.Empty(Directory.GetFileSystemEntries(PluginsFolder));
+        Assert.Empty(PluginList().Current.Plugins);
+    }
+
+    [Fact]
+    public void Prepare_RemovedFolderStillLocked_KeepsRemovalAndDoesNotLoad()
+    {
+        var (installer, folder) = InstallAndRestart();
+        installer.MarkRemoved(folder);
+        var path = Path.Combine(PluginsFolder, folder);
+
+        var next = Create();
+        using (HeldFolder.Open(path))
+            Assert.Empty(next.Prepare());
+
+        Assert.True(Directory.Exists(path));
+        Assert.Equal([new PendingRemoval("demo", "示範插件")], next.Removals);
+        Assert.Equal(
+            new InstalledPlugin("demo") { Name = "示範插件", IsRemoving = true, Discard = [folder] },
+            Assert.Single(PluginList().Current.Plugins));
+
+        var last = Create();
+        Assert.Empty(last.Prepare());
+
+        Assert.Empty(Directory.GetFileSystemEntries(PluginsFolder));
+        Assert.Empty(last.Removals);
+        Assert.Empty(PluginList().Current.Plugins);
+    }
+
+    [Fact]
+    public void MarkRemoved_ListCannotBeSaved_ThrowsAndChangesNothing()
+    {
+        var (installer, folder) = InstallAndRestart("0.1.0");
+        installer.Stage(Package("0.2.0"));
+        var before = File.ReadAllText(PluginListPath);
+        var folders = Directory.GetFileSystemEntries(PluginsFolder).Order(StringComparer.Ordinal).ToList();
+        var pending = installer.Pending;
+
+        PluginInstallException error;
+        using (new FileStream(PluginListPath, FileMode.Open, FileAccess.Read, FileShare.None))
+            error = Assert.Throws<PluginInstallException>(() => installer.MarkRemoved(folder));
+
+        Assert.Equal("沒辦法移除，插件清單存不進去。可能有別的程式正開著這個檔案，關掉之後再試一次", error.Message);
+        Assert.Equal(before, File.ReadAllText(PluginListPath));
+        Assert.Equal(folders, Directory.GetFileSystemEntries(PluginsFolder).Order(StringComparer.Ordinal));
+        Assert.Equal(pending, installer.Pending);
+        Assert.Empty(installer.Removals);
+    }
+
+    // plugins.json 不見，放插件的資料夾也列不出來，重建不了。這時候存進去的清單會少了裝好的插件
+    [Fact]
+    [SupportedOSPlatform("windows")]
+    public void MarkRemoved_ListNotReady_Throws()
+    {
+        var mail = InstalledFolder(NewFolderName(), "mail", "1.0.0", "信件");
+        var installer = Create();
+
+        PluginInstallException error;
+        using (DenyListing(PluginsFolder))
+        {
+            Assert.False(installer.IsListReady);
+            error = Assert.Throws<PluginInstallException>(() => installer.MarkRemoved(Path.GetFileName(mail)));
+        }
+
+        Assert.Equal("沒辦法移除，插件清單存不進去。可能有別的程式正開著這個檔案，關掉之後再試一次", error.Message);
+        Assert.True(Directory.Exists(mail));
+        Assert.False(File.Exists(PluginListPath));
+        Assert.Empty(installer.Removals);
+        Assert.True(installer.IsListReady);
+    }
+
+    [Fact]
+    public void MarkRemoved_UnknownFolder_Throws()
+    {
+        var (installer, _) = InstallAndRestart();
+        var before = File.ReadAllText(PluginListPath);
+
+        Assert.Throws<ArgumentException>(() => installer.MarkRemoved(NewFolderName()));
+
+        Assert.Equal(before, File.ReadAllText(PluginListPath));
+    }
+
+    [Fact]
+    public void OldPluginsJsonWithoutNewFields_LoadsAsNotRemoving()
+    {
+        var name = NewFolderName();
+        var folder = InstalledFolder(name, "demo", "0.1.0");
+        Directory.CreateDirectory(DataFolder);
+        File.WriteAllText(PluginListPath, $$"""
+            { "Plugins": [ { "Id": "demo", "Current": { "Folder": "{{name}}", "MainName": "DemoPlugin", "Name": "示範插件", "Version": "0.1.0" } } ] }
+            """);
+        var installer = Create();
+
+        var plugin = Assert.Single(PluginList().Current.Plugins);
+        Assert.False(plugin.IsRemoving);
+        Assert.Empty(plugin.Discard);
+        Assert.Null(plugin.Name);
+        Assert.Empty(installer.Removals);
+
+        var candidate = Assert.Single(installer.Prepare());
+
+        Assert.Equal(Path.Combine(PluginsFolder, name), candidate.First.Path);
+        Assert.True(Directory.Exists(folder));
+    }
+
+    // 排定移除後又裝了同一個插件，再移除排隊的那一份：被移除那一份還沒刪，紀錄要留著，下次啟動才刪得到
+    [Fact]
+    public void MarkRemoved_QueuedAfterRemoval_CancelsInstallAndKeepsRemoval()
+    {
+        var (installer, removed) = InstallAndRestart("0.1.0");
+        installer.MarkRemoved(removed);
+        installer.Stage(Package("0.2.0"));
+        var queued = Path.GetFileName(Assert.Single(Directory.GetDirectories(PluginsFolder), f => Path.GetFileName(f) != removed));
+
+        Assert.Equal(RemoveMark.InstallCancelled, installer.MarkRemoved(queued));
+
+        Assert.Equal([Path.Combine(PluginsFolder, removed)], Directory.GetFileSystemEntries(PluginsFolder));
+        Assert.Empty(installer.Pending);
+        Assert.Equal([new PendingRemoval("demo", "示範插件")], installer.Removals);
+
+        Assert.Empty(Create().Prepare());
+
+        Assert.Empty(Directory.GetFileSystemEntries(PluginsFolder));
+        Assert.Empty(PluginList().Current.Plugins);
+    }
+
+    // 被移除的插件重新啟動前還是載入著的，再裝一次不能說成「換掉 0.1.0」
+    [Fact]
+    public void Check_AfterMarkRemoved_IsNew()
+    {
+        var loaded = new PluginFolder();
+        loaded.AddDemoPlugin("DemoCopy");
+        var manager = Load(loaded.Path);
+        var (installer, folder) = InstallAndRestart();
+        Assert.Equal(InstallKind.Replace, installer.Check(Package("0.2.0"), manager.Plugins, manager.Broken).Kind);
+
+        installer.MarkRemoved(folder);
+
+        Assert.Equal(new InstallCheck(InstallKind.New, null), installer.Check(Package("0.2.0"), manager.Plugins, manager.Broken));
+
+        installer.Stage(Package("0.2.0"));
+
+        Assert.Equal(new InstallCheck(InstallKind.Replace, null), installer.Check(Package("0.3.0"), manager.Plugins, manager.Broken));
+    }
+
+    // plugins.json 可能被改過。要刪的資料夾不是 plugins 裡的資料夾的話，什麼都不刪，拿掉那一筆
+    [Theory]
+    [InlineData("..")]
+    [InlineData("..\\outside")]
+    [InlineData("C:outside")]
+    public void Prepare_DiscardOutsideThePluginsFolder_DeletesNothing(string discard)
+    {
+        var outside = Directory.CreateDirectory(Path.Combine(_root.FullName, "outside")).FullName;
+        File.WriteAllText(Path.Combine(outside, "keep.txt"), "不是插件");
+        var mail = InstalledFolder(NewFolderName(), "mail", "1.0.0", "信件");
+        Directory.CreateDirectory(DataFolder);
+        PluginList().Update(_ => new InstalledPlugins(
+        [
+            new InstalledPlugin("mail") { Current = Copy(mail, "1.0.0", "信件") },
+            new InstalledPlugin("demo") { Name = "示範插件", IsRemoving = true, Discard = [discard] },
+        ]));
+
+        Assert.Single(Create().Prepare());
+
+        Assert.True(File.Exists(Path.Combine(outside, "keep.txt")));
+        Assert.True(Directory.Exists(mail));
+        Assert.Equal([new InstalledPlugin("mail") { Current = Copy(mail, "1.0.0", "信件") }], PluginList().Current.Plugins);
+        Assert.Contains("不能用", LogText);
+    }
+
+    // 要刪的資料夾同時是別的插件現在用的那一份時，不能刪
+    [Fact]
+    public void Prepare_DiscardOfAnotherPluginsFolder_KeepsIt()
+    {
+        var mail = InstalledFolder(NewFolderName(), "mail", "1.0.0", "信件");
+        Directory.CreateDirectory(DataFolder);
+        PluginList().Update(_ => new InstalledPlugins(
+        [
+            new InstalledPlugin("demo") { Name = "示範插件", IsRemoving = true, Discard = [Path.GetFileName(mail)] },
+            new InstalledPlugin("mail") { Current = Copy(mail, "1.0.0", "信件") },
+        ]));
+
+        var candidate = Assert.Single(Create().Prepare());
+
+        Assert.Equal("mail", candidate.Id);
+        Assert.True(Directory.Exists(mail));
+        Assert.Equal([new InstalledPlugin("mail") { Current = Copy(mail, "1.0.0", "信件") }], PluginList().Current.Plugins);
+    }
+
+    // 從插件檔裝好、重新啟動載入過的示範插件。回傳的 installer 是載入後的那一次啟動
+    private (PluginInstaller Installer, string Folder) InstallAndRestart(string version = "0.1.0")
+    {
+        Create().Stage(Package(version));
+        var installer = Create();
+        var candidate = Assert.Single(installer.Prepare());
+        var info = new PluginInfo("demo", "示範插件", "測試用", Version.Parse(version), Host, "M4 4h16v12H7l-3 4z", "#7E57C2");
+        installer.Commit([new CandidateResult(candidate, true, null, info)]);
+        return (installer, Path.GetFileName(candidate.First.Path));
+    }
+
+    private static void CreateJunction(string link, string target)
+    {
+        using var mklink = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", ["/c", "mklink", "/J", link, target])
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+        })!;
+        mklink.StandardOutput.ReadToEnd();
+        mklink.WaitForExit();
+        Assert.Equal(0, mklink.ExitCode);
+        Assert.True(File.GetAttributes(link).HasFlag(FileAttributes.ReparsePoint));
     }
 
     // 從插件檔裝的資料夾：名稱是 32 個十六進位字，裡面有主檔和說明檔

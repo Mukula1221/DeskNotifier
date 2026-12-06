@@ -310,7 +310,8 @@ public sealed class AppServicesTests : IAsyncDisposable
         Assert.Equal(old, Assert.Single(first.Plugins.Plugins).FolderName);
 
         QueueDemoPlugin(first, "0.2.0");
-        Assert.Equal([new PendingInstall("demo", "示範插件", new Version(0, 2, 0))], first.Installer.Pending);
+        var queued = Assert.Single(Subfolders(folder), name => name != old);
+        Assert.Equal([new PendingInstall("demo", "示範插件", new Version(0, 2, 0), queued, false)], first.Installer.Pending);
         await first.DisposeAsync();
 
         var second = Create(plugins: folder.Path);
