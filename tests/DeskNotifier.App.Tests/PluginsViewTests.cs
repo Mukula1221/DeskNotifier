@@ -39,6 +39,9 @@ public sealed class PluginsViewTests : IDisposable
     // 測試用的假密碼，不是任何真的帳號
     private const string FakePassword = "not-a-real-password";
 
+    // 示範插件的密碼在密碼庫裡的名稱開頭。密碼庫裡還有通知清單的金鑰，不能只看是不是空的
+    private const string DemoSecrets = "connection/demo/";
+
     private static readonly PluginInfo Mail = new(
         "mail", "信箱", "測試用的信箱插件", new Version(1, 0), new Version(0, 1), "M3 6h18v12H3z M3 6l9 7l9-7", "#185FA5");
 
@@ -47,7 +50,7 @@ public sealed class PluginsViewTests : IDisposable
     // 12/3 星期四上午十點，時區是 UTC
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 12, 3, 10, 0, 0, TimeSpan.Zero));
     private readonly FakeToastService _toasts = new();
-    private readonly MemorySecretStore _secrets = new();
+    private readonly TestSecretStore _secrets = new();
 
     private string Data => Path.Combine(_root.FullName, "data");
 
@@ -1011,9 +1014,10 @@ public sealed class PluginsViewTests : IDisposable
         Assert.Equal(["demo"], desk.Services.Installer.Pending.Select(p => p.Id));
         Assert.True(File.Exists(Path.Combine(Assert.Single(Directory.GetDirectories(folder.Path)), "DemoPlugin.dll")));
 
-        // 重新啟動之前還沒有裝好
-        Assert.Empty(PluginNames(page));
-        Assert.Contains("還沒有插件", Texts(page));
+        // 重新啟動之前還沒有裝好，左欄列出來，才有地方點「移除…」
+        await HeadlessApp.Until(() => PluginNames(page).SequenceEqual(["示範插件"]), "左欄沒有列出排隊的插件");
+        Assert.Equal("重新啟動後才會裝好", StatusOf(page, "示範插件"));
+        Assert.DoesNotContain("還沒有插件", Texts(page));
         Assert.False(window.ViewModel.Plugins.IsBlocked);
         Assert.True(ButtonWith(page, InstallText).IsEffectivelyEnabled);
     });
@@ -1427,6 +1431,263 @@ public sealed class PluginsViewTests : IDisposable
     });
 
     [Fact]
+    public Task Remove_Confirmed_PluginShowsRemovingAndBannerUpdates() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync(WithDemo(), before: async services =>
+        {
+            await SaveDemoAsync(services, "normal");
+            await services.Plugins.SetEnabledAsync("demo", true);
+        });
+        var window = desk.Window;
+        var page = ShowPage(window);
+        await HeadlessApp.Until(() => StatusOf(page, "示範插件") == "正常", "插件沒有連上");
+
+        // 還沒存的修改不用問，設定本來就要刪
+        Replace(window, Input<TextBox>(page, "Server 網址（必填）"), "https://other.example.com");
+        ClickMenuItem(window, page, "移除…");
+        var dialog = await RemoveDialogAsync(window);
+        var shown = Texts(dialog);
+        Assert.Contains("要移除「示範插件」嗎？", shown);
+        Assert.Contains("設定、存起來的密碼和收到的通知都會一起刪除，刪除後救不回來。插件的檔案在重新啟動後刪除。", shown);
+        Click(dialog, ButtonWith(dialog, "移除"));
+
+        await HeadlessApp.Until(
+            () => window.OwnedWindows.Count == 0 && !window.ViewModel.Plugins.IsBlocked && StatusOf(page, "示範插件") == "重新啟動後移除" && PendingBar(page).IsEffectivelyVisible,
+            "按了移除，左欄沒有變成重新啟動後移除");
+        Assert.Equal(["重新啟動後才會移除：示範插件"], Texts(PendingBar(page)).Where(t => t != "重新啟動"));
+        Assert.Empty(ProblemTexts(page));
+        Assert.False(window.ViewModel.Plugins.IsBlocked);
+        Assert.False(Prompt(page).IsEffectivelyVisible);
+        Assert.NotEqual("https://other.example.com", Input<TextBox>(page, "Server 網址（必填）").Text);
+        Assert.Empty(desk.Services.Settings.Current.Connections);
+        Assert.DoesNotContain(_secrets.Names, n => n.StartsWith(DemoSecrets, StringComparison.Ordinal));
+
+        var menu = OpenMenu(window, page);
+        Assert.All(MenuItems(menu), i =>
+        {
+            Assert.False(i.IsEffectivelyEnabled);
+            Assert.Equal("重新啟動後就會移除", ToolTip.GetTip(i));
+        });
+        menu.Hide();
+        Dispatcher.UIThread.RunJobs();
+
+        // 插件已經不能存也不能測試，按了會出錯
+        Assert.False(ButtonWith(page, "儲存").IsEffectivelyEnabled);
+        Assert.Equal("重新啟動後就會移除", ToolTip.GetTip(ButtonWith(page, "儲存")));
+        Assert.False(ButtonWith(page, "測試連線").IsEffectivelyEnabled);
+        Assert.Equal("重新啟動後就會移除", ToolTip.GetTip(ButtonWith(page, "測試連線")));
+        window.UpdateLayout();
+        Assert.False(Input<TextBox>(page, "Server 網址（必填）").IsEffectivelyEnabled);
+    });
+
+    [Fact]
+    public Task Remove_Cancelled_ChangesNothing() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync(WithDemo(), before: services => SaveDemoAsync(services, "normal"));
+        var window = desk.Window;
+        var page = ShowPage(window);
+
+        ClickMenuItem(window, page, "移除…");
+        var dialog = await RemoveDialogAsync(window);
+        Click(dialog, ButtonWith(dialog, "取消"));
+        await HeadlessApp.Until(() => window.OwnedWindows.Count == 0, "按了取消，確認視窗沒有關掉");
+
+        // 用 X 關掉也是取消
+        ClickMenuItem(window, page, "移除…");
+        dialog = await RemoveDialogAsync(window);
+        dialog.Close();
+        await HeadlessApp.Until(() => window.OwnedWindows.Count == 0, "確認視窗沒有關掉");
+
+        Assert.Equal("已停用", StatusOf(page, "示範插件"));
+        Assert.False(PendingBar(page).IsEffectivelyVisible);
+        Assert.Empty(desk.Services.Installer.Removals);
+        Assert.Single(desk.Services.Settings.Current.Connections);
+        Assert.Contains(_secrets.Names, n => n.StartsWith(DemoSecrets, StringComparison.Ordinal));
+        Assert.Empty(ProblemTexts(page));
+        Assert.True(CanUseMenuItem(window, page, "移除…"));
+    });
+
+    [Fact]
+    public Task Remove_PendingNewInstall_DisappearsFromList() => HeadlessApp.RunAsync(async () =>
+    {
+        var folder = new PluginFolder();
+        await using var desk = await OpenAsync(folder);
+        var window = desk.Window;
+        var page = ShowPage(window);
+        await InstallAsync(desk, page, "0.1.0");
+
+        await HeadlessApp.Until(() => PluginNames(page).SequenceEqual(["示範插件"]), "左欄沒有列出排隊的插件");
+        Assert.Equal("重新啟動後才會裝好", StatusOf(page, "示範插件"));
+        Assert.True(PluginButton(page, "示範插件").IsChecked);
+        Assert.Contains("示範插件", Headings(page));
+        Assert.Contains("版本 0.1.0", DetailTexts(page));
+        var menu = OpenMenu(window, page);
+        var items = MenuItems(menu);
+        Assert.Equal(["啟用", "重新啟動", "移除…"], items.Select(i => i.Header as string));
+        Assert.All(items.Take(2), i =>
+        {
+            Assert.False(i.IsEffectivelyEnabled);
+            Assert.Equal("重新啟動後才能使用", ToolTip.GetTip(i));
+        });
+        Assert.True(items[2].IsEffectivelyEnabled);
+        menu.Hide();
+        Dispatcher.UIThread.RunJobs();
+
+        ClickMenuItem(window, page, "移除…");
+        var dialog = await RemoveDialogAsync(window);
+        Assert.Contains("要移除「示範插件」嗎？", Texts(dialog));
+        Assert.Contains("插件還沒裝好，移除後不會安裝。", Texts(dialog));
+        Click(dialog, ButtonWith(dialog, "移除"));
+
+        await HeadlessApp.Until(() => !window.ViewModel.Plugins.IsBlocked && PluginNames(page).Count == 0 && !PendingBar(page).IsEffectivelyVisible, "取消安裝之後，左欄或上方的提示還在");
+        Assert.Contains("還沒有插件", Texts(page));
+        Assert.Empty(desk.Services.Installer.Pending);
+        Assert.Empty(desk.Services.Installer.Removals);
+        Assert.Empty(Directory.GetFileSystemEntries(folder.Path));
+        Assert.Empty(ProblemTexts(page));
+    });
+
+    [Fact]
+    public Task Remove_SecretsLeft_ShowsMessage() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync(WithDemo(), before: services => SaveDemoAsync(services, "normal"));
+        var window = desk.Window;
+        var page = ShowPage(window);
+        _secrets.FailsToDelete = _ => true;
+
+        ClickMenuItem(window, page, "移除…");
+        var dialog = await RemoveDialogAsync(window);
+        Click(dialog, ButtonWith(dialog, "移除"));
+
+        await HeadlessApp.Until(
+            () => ProblemTexts(page).Contains("插件已經排定移除，但有些密碼刪不掉，詳細內容在 log"), "密碼刪不掉沒有說");
+        await HeadlessApp.Until(() => StatusOf(page, "示範插件") == "重新啟動後移除", "密碼刪不掉時沒有照樣排定移除");
+        Assert.Empty(desk.Services.Settings.Current.Connections);
+        Assert.Contains(_secrets.Names, n => n.StartsWith(DemoSecrets, StringComparison.Ordinal));
+    });
+
+    [Fact]
+    public Task Remove_ListCannotBeSaved_ShowsMessageAndKeepsPlugin() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync(WithDemo(), before: services => SaveDemoAsync(services, "normal"));
+        var window = desk.Window;
+        var page = ShowPage(window);
+
+        ClickMenuItem(window, page, "移除…");
+        var dialog = await RemoveDialogAsync(window);
+
+        // 像別的程式開著 plugins.json
+        using (new FileStream(Path.Combine(Data, "plugins.json"), FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Click(dialog, ButtonWith(dialog, "移除"));
+            await HeadlessApp.Until(
+                () => ProblemTexts(page).Contains("沒辦法移除，插件清單存不進去。可能有別的程式正開著這個檔案，關掉之後再試一次"),
+                "插件清單存不進去沒有說");
+        }
+
+        Assert.False(window.ViewModel.Plugins.IsBlocked);
+        Assert.Equal("已停用", StatusOf(page, "示範插件"));
+        Assert.Empty(desk.Services.Installer.Removals);
+        Assert.False(PendingBar(page).IsEffectivelyVisible);
+        Assert.Single(desk.Services.Settings.Current.Connections);
+        Assert.Contains(_secrets.Names, n => n.StartsWith(DemoSecrets, StringComparison.Ordinal));
+        Assert.True(CanUseMenuItem(window, page, "移除…"));
+    });
+
+    [Fact]
+    public Task Banner_InstallAndRemoval_JoinedWithPeriod() => HeadlessApp.RunAsync(async () =>
+    {
+        var folder = WithDemo();
+        folder.Add("Mail", () => new FakePlugin { Info = Mail });
+        await using var desk = await OpenAsync(folder, before: async services =>
+        {
+            services.Installer.Stage(PluginPackage.Read(PluginFile("0.2.0"), PluginManager.HostVersion));
+            Assert.Equal(RemoveResult.Removed, await services.Remover.RemoveAsync("Mail", "mail"));
+        });
+
+        var page = ShowPage(desk.Window);
+        page.UpdateLayout();
+        Assert.Contains("重新啟動後才會裝好：示範插件 0.2.0。重新啟動後才會移除：信箱", Texts(PendingBar(page)));
+        Assert.Equal("重新啟動後移除", StatusOf(page, "信箱"));
+
+        // 有新版排隊的插件還在用現在那一份，不另外列一行
+        Assert.Equal(["信箱", "示範插件"], PluginNames(page).Order(StringComparer.Ordinal));
+    });
+
+    [Fact]
+    public Task RemoveDialog_RemoveIsNotDefaultButton() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync(WithDemo());
+        var window = desk.Window;
+        var page = ShowPage(window);
+
+        ClickMenuItem(window, page, "移除…");
+        var dialog = await RemoveDialogAsync(window);
+        var buttons = dialog.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible).ToList();
+        Assert.Equal(["移除", "取消"], buttons.Select(b => b.Content as string));
+        Assert.False(buttons[0].IsDefault);
+        Assert.True(buttons[1].IsCancel);
+
+        // 只送按下去：移除了的話視窗會關掉，放開的按鍵送不進去
+        dialog.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Same(dialog, Assert.Single(window.OwnedWindows));
+        Click(dialog, ButtonWith(dialog, "取消"));
+        await HeadlessApp.Until(() => window.OwnedWindows.Count == 0, "按了取消，確認視窗沒有關掉");
+        Assert.Empty(desk.Services.Installer.Removals);
+    });
+
+    [Fact]
+    public Task Removal_FolderNotDeletedAtStartup_IsListedAsRemoving() => HeadlessApp.RunAsync(async () =>
+    {
+        var folder = WithDemo();
+        await using (await OpenAsync(folder, before: async services => await services.Remover.RemoveAsync("DemoPlugin", "demo")))
+        {
+        }
+
+        // 像檔案總管開著那個資料夾，下次啟動刪不掉
+        using var held = HeldFolder.Open(Path.Combine(folder.Path, "DemoPlugin"));
+        await using var desk = await OpenAsync(folder);
+        var window = desk.Window;
+        var page = ShowPage(window);
+        page.UpdateLayout();
+
+        Assert.Equal(["示範插件"], PluginNames(page));
+        Assert.Equal("重新啟動後移除", StatusOf(page, "示範插件"));
+        Assert.Contains("插件的檔案還刪不掉，下次啟動再刪。", DetailTexts(page));
+        Assert.Contains("重新啟動後才會移除：示範插件", Texts(PendingBar(page)));
+        var menu = OpenMenu(window, page);
+        Assert.All(MenuItems(menu), i =>
+        {
+            Assert.False(i.IsEffectivelyEnabled);
+            Assert.Equal("重新啟動後就會移除", ToolTip.GetTip(i));
+        });
+        menu.Hide();
+    });
+
+    [Fact]
+    public Task Remove_BrokenPlugin_StaysListedAsRemoving() => HeadlessApp.RunAsync(async () =>
+    {
+        var folder = WithDemo();
+        folder.Add("Broken", () => throw new InvalidOperationException("建構式壞掉了"));
+        await using var desk = await OpenAsync(folder);
+        var window = desk.Window;
+        var page = ShowPage(window);
+        Click(window, PluginButton(page, "Broken"));
+        Assert.Equal("沒有載入", StatusOf(page, "Broken"));
+
+        ClickMenuItem(window, page, "移除…");
+        var dialog = await RemoveDialogAsync(window);
+        Click(dialog, ButtonWith(dialog, "移除"));
+
+        await HeadlessApp.Until(() => !window.ViewModel.Plugins.IsBlocked && StatusOf(page, "Broken") == "重新啟動後移除", "沒有載入的插件移除後，左欄沒有變成重新啟動後移除");
+        Assert.Equal(["示範插件", "Broken"], PluginNames(page));
+        Assert.Contains("重新啟動後才會移除：Broken", Texts(PendingBar(page)));
+        Assert.False(CanUseMenuItem(window, page, "移除…"));
+    });
+
+    [Fact]
     public Task Rename_ShowsTheNewName_InTheListAndHeading() => HeadlessApp.RunAsync(async () =>
     {
         // 英文名稱在每種語系的排序都一樣
@@ -1625,6 +1886,14 @@ public sealed class PluginsViewTests : IDisposable
     {
         await HeadlessApp.Until(() => window.OwnedWindows.Count == 1, "沒有打開安裝的確認視窗");
         var dialog = Assert.IsType<InstallDialog>(window.OwnedWindows[0]);
+        dialog.UpdateLayout();
+        return dialog;
+    }
+
+    private static async Task<RemoveDialog> RemoveDialogAsync(MainWindow window)
+    {
+        await HeadlessApp.Until(() => window.OwnedWindows.Count == 1, "沒有打開移除的確認視窗");
+        var dialog = Assert.IsType<RemoveDialog>(window.OwnedWindows[0]);
         dialog.UpdateLayout();
         return dialog;
     }

@@ -35,8 +35,18 @@ internal sealed partial class PluginsView : UserControl
         await page.InstallAsync(question => new InstallDialog(question, page.Appearance).ShowDialog<bool>(owner));
 
         // 安裝時整頁擋住，焦點跟著不見。回到「從檔案安裝…」，用鍵盤的人才不用從頭再走一次
-        if (owner.FocusManager is { } focus && focus.GetFocusedElement() is null)
-            this.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Name == "InstallButton" && b.IsEffectivelyVisible)?.Focus(method);
+        if (owner.FocusManager is { } focus && focus.GetFocusedElement() is null) FocusButton(method, "InstallButton");
+    }
+
+    private async void OnRemoveClick(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not PluginsViewModel page || TopLevel.GetTopLevel(this) is not Window owner) return;
+
+        var method = MethodOf(sender);
+        await page.RemoveAsync(question => new RemoveDialog(question, page.Appearance).ShowDialog<bool>(owner));
+
+        // 選單關起來、移除時整頁擋住，焦點跟著不見。取消安裝的話那一列也不見了，沒有插件時改回「從檔案安裝…」
+        if (owner.FocusManager is { } focus && focus.GetFocusedElement() is null) FocusButton(method, "MoreButton", "InstallButton");
     }
 
     private void OnRestartAppClick(object? sender, RoutedEventArgs e)
@@ -70,6 +80,15 @@ internal sealed partial class PluginsView : UserControl
                 option.SetCurrentValue(ToggleButton.IsCheckedProperty, item.IsSelected);
         }
     });
+
+    /// <summary>把焦點移到 <paramref name="names"/> 裡第一個看得到的按鈕。</summary>
+    private void FocusButton(NavigationMethod method, params string[] names)
+    {
+        // 清單剛換過的話，原本收起來的那一塊還沒排版，裡面的按鈕還沒建出來
+        UpdateLayout();
+        var buttons = this.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible).ToList();
+        names.Select(name => buttons.FirstOrDefault(b => b.Name == name)).FirstOrDefault(b => b is not null)?.Focus(method);
+    }
 
     // 用滑鼠按的人不需要看到焦點的外框
     private static NavigationMethod MethodOf(object? sender) =>

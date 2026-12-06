@@ -20,6 +20,7 @@
     <Compile Include="../DeskNotifier.Core.Tests/FakeToastService.cs" Link="Shared/FakeToastService.cs" />
     <Compile Include="../DeskNotifier.Core.Tests/HeldFolder.cs" Link="Shared/HeldFolder.cs" />
     <Compile Include="../DeskNotifier.Core.Tests/PluginFolder.cs" Link="Shared/PluginFolder.cs" />
+    <Compile Include="../DeskNotifier.Core.Tests/TestSecretStore.cs" Link="Shared/TestSecretStore.cs" />
   </ItemGroup>
   <!-- 整個流程要從資料夾載入示範插件，和主程式一樣。從自己的輸出資料夾拿，不用猜 DemoPlugin 輸出到哪裡 -->
   <Target Name="CopyDemoPlugin" AfterTargets="Build">

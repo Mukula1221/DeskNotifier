@@ -24,7 +24,7 @@ public sealed record PluginActionContext(bool IsLoaded, bool IsRemoving, bool Is
 /// </summary>
 public static class PluginActions
 {
-    private const string Removing = "重新啟動後就會移除";
+    internal const string Removing = "重新啟動後就會移除";
     private const string PendingInstall = "重新啟動後才能使用";
     private const string NoList = "讀不到插件清單，重新啟動後再試";
     internal const string Busy = "正在儲存，完成後才能操作";
@@ -67,7 +67,7 @@ public static class PluginActions
 }
 
 /// <summary>
-/// 「…」選單綁定的內容。載入好的插件（<see cref="PluginDetailViewModel"/>）和沒有載入的（<see cref="PluginItemViewModel"/>）共用同一份選單。
+/// 「…」選單綁定的內容。載入好的插件（<see cref="PluginDetailViewModel"/>）和左欄其他的項目（<see cref="PluginItemViewModel"/>）共用同一份選單。
 /// </summary>
 public interface IPluginMenu : INotifyPropertyChanged
 {

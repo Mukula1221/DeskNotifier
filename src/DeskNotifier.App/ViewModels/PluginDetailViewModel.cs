@@ -37,6 +37,7 @@ public sealed class PluginDetailViewModel : ObservableObject, IPluginMenu, IDisp
     private string? _message;
     private bool _messageIsProblem;
     private bool _isSaving;
+    private bool _isRemoving;
     private bool _isDisposed;
 
     internal PluginDetailViewModel(PluginEntry entry, PluginManager plugins, JsonStore<AppSettings> settings, FileLog log, PluginsViewModel page)
@@ -141,7 +142,7 @@ public sealed class PluginDetailViewModel : ObservableObject, IPluginMenu, IDisp
     /// </summary>
     public string? InstallProblem => _entry.InstallProblem;
 
-    /// <summary>啟用、停用或重新啟動失敗的原因，沒有問題是 null。</summary>
+    /// <summary>啟用、停用、重新啟動或移除失敗的原因，或移除時密碼刪不掉這類要讓使用者知道的事。沒有的話是 null。</summary>
     public string? Problem
     {
         get => _problem;
@@ -169,25 +170,29 @@ public sealed class PluginDetailViewModel : ObservableObject, IPluginMenu, IDisp
         private set
         {
             if (!SetProperty(ref _isSaving, value)) return;
+            OnPropertyChanged(nameof(CanEdit));
             OnSaveStateChanged();
             OnTestStateChanged();
         }
     }
 
-    /// <summary>連線設定或顯示名稱有改過而且沒有在儲存，「儲存」和「放棄修改」才能按。</summary>
-    public bool CanSave => HasChanges && !_isSaving;
+    /// <summary>沒有在儲存，也沒有排定移除，表單才能改。排定移除的插件存檔和測試連線都會出錯，改了也存不進去。</summary>
+    public bool CanEdit => !_isSaving && !_isRemoving;
+
+    /// <summary>連線設定或顯示名稱有改過、沒有在儲存，也沒有排定移除，「儲存」和「放棄修改」才能按。</summary>
+    public bool CanSave => HasChanges && CanEdit;
 
     /// <summary>「儲存」不能按的原因，能按時是 null。</summary>
-    public string? SaveTip => _isSaving ? "正在儲存" : HasChanges ? null : "改了設定才能儲存";
+    public string? SaveTip => _isRemoving ? PluginActions.Removing : _isSaving ? "正在儲存" : HasChanges ? null : "改了設定才能儲存";
 
     /// <summary>「放棄修改」不能按的原因，能按時是 null。</summary>
-    public string? DiscardTip => _isSaving ? "正在儲存" : HasChanges ? null : "改了設定才能放棄修改";
+    public string? DiscardTip => _isRemoving ? PluginActions.Removing : _isSaving ? "正在儲存" : HasChanges ? null : "改了設定才能放棄修改";
 
-    /// <summary>沒有在儲存也沒有在測試，「測試連線」才能按。</summary>
-    public bool CanTest => !_isSaving && _testing is null;
+    /// <summary>沒有在儲存、沒有在測試，也沒有排定移除，「測試連線」才能按。</summary>
+    public bool CanTest => CanEdit && _testing is null;
 
     /// <summary>「測試連線」不能按的原因，能按時是 null。</summary>
-    public string? TestTip => CanTest ? null : PluginActions.Busy;
+    public string? TestTip => _isRemoving ? PluginActions.Removing : CanTest ? null : PluginActions.Busy;
 
     /// <summary>連線設定或顯示名稱有還沒存的修改。</summary>
     internal bool HasChanges => _form.HasChanges || _nameForm.HasChanges;
@@ -232,7 +237,7 @@ public sealed class PluginDetailViewModel : ObservableObject, IPluginMenu, IDisp
     /// <summary>用表單上還沒存的值測試連線，什麼都不存。測試中再呼叫一次會取消前一次，重新測試。</summary>
     public async Task TestAsync()
     {
-        if (_page.IsBlocked) return;
+        if (_page.IsBlocked || _isRemoving) return;
 
         CancelTest();
         var testing = _testing = new CancellationTokenSource();
@@ -282,6 +287,9 @@ public sealed class PluginDetailViewModel : ObservableObject, IPluginMenu, IDisp
         Refresh();
     }
 
+    /// <summary>顯示移除的結果，放在 <see cref="Problem"/>。</summary>
+    internal void ShowProblem(string? problem) => Problem = problem;
+
     /// <summary>清掉輸入到一半的密碼，其他還沒存的修改留著。</summary>
     internal void ForgetTypedSecrets() => _form.ForgetTypedSecrets();
 
@@ -305,6 +313,15 @@ public sealed class PluginDetailViewModel : ObservableObject, IPluginMenu, IDisp
         Name = _entry.DisplayName;
         Status = state.Text;
         IsInUse = _settings.Current.Connections.Any(c => c.ConnectionId == _entry.ConnectionId && c.PluginId == _entry.Info.Id && c.IsEnabled);
+        if (_isRemoving != (state.Condition == PluginCondition.Removing))
+        {
+            _isRemoving = !_isRemoving;
+            OnPropertyChanged(nameof(CanEdit));
+            OnSaveStateChanged();
+            OnPropertyChanged(nameof(CanTest));
+            OnPropertyChanged(nameof(TestTip));
+        }
+
         RefreshActions();
     }
 

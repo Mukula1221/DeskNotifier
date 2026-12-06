@@ -12,13 +12,22 @@ using DeskNotifier.Core.Plugins.Packages;
 
 namespace DeskNotifier.App.ViewModels;
 
-/// <summary>「插件」畫面左欄的一個插件，例如「示範插件／正常」。沒有載入的插件也在清單裡，狀態是「沒有載入」。</summary>
+/// <summary>
+/// 「插件」畫面左欄的一個插件，例如「示範插件／正常」。沒有載入的插件也在清單裡，狀態是「沒有載入」。
+/// 剛從檔案安裝、還沒重新啟動的是「重新啟動後才會裝好」。排定移除、上次啟動資料夾刪不掉的是「重新啟動後移除」。
+/// </summary>
 public sealed class PluginItemViewModel : ObservableObject, IPluginMenu
 {
+    private const string NotLoadedText = "沒有載入";
+
+    private static readonly string RemovingText = new PluginState(PluginCondition.Removing).Text;
+
     private readonly PluginsViewModel _page;
     private string _name;
     private StatusKind _statusKind;
     private string _statusText;
+    private bool _isRemoving;
+    private string? _removeProblem;
     private ActionState _toggleState = new(true, null);
     private ActionState _restartState = new(true, null);
     private ActionState _removeState = new(true, null);
@@ -42,7 +51,33 @@ public sealed class PluginItemViewModel : ObservableObject, IPluginMenu
         Problem = broken.Problem;
         Icon = PluginLook.Of(null, null).Icon;
         _statusKind = StatusKind.NotLoaded;
-        _statusText = "沒有載入";
+        _isRemoving = page.IsMarkedRemoved(broken);
+        _statusText = _isRemoving ? RemovingText : NotLoadedText;
+        RefreshActions();
+    }
+
+    internal PluginItemViewModel(PluginsViewModel page, PendingInstall install)
+    {
+        _page = page;
+        Install = install;
+        _name = install.Name;
+        Version = $"版本 {install.Version}";
+        Icon = PluginLook.Of(null, null).Icon;
+        _statusKind = StatusKind.NotLoaded;
+        _statusText = "重新啟動後才會裝好";
+        RefreshActions();
+    }
+
+    internal PluginItemViewModel(PluginsViewModel page, PendingRemoval removal)
+    {
+        _page = page;
+        Removal = removal;
+        _name = removal.Name;
+        Problem = "插件的檔案還刪不掉，下次啟動再刪。";
+        Icon = PluginLook.Of(null, null).Icon;
+        _statusKind = StatusKind.NotLoaded;
+        _isRemoving = true;
+        _statusText = RemovingText;
         RefreshActions();
     }
 
@@ -72,8 +107,18 @@ public sealed class PluginItemViewModel : ObservableObject, IPluginMenu
         private set => SetProperty(ref _statusText, value);
     }
 
-    /// <summary>沒有載入的原因，整理過。載入好的插件是 null。</summary>
+    /// <summary>沒有載入的原因，整理過。載入好的和剛從檔案安裝的是 null。</summary>
     public string? Problem { get; }
+
+    /// <summary>剛從檔案安裝、還沒重新啟動的版本，例如「版本 0.1.0」。其他的是 null。</summary>
+    public string? Version { get; }
+
+    /// <summary>移除失敗的原因，或移除時密碼刪不掉這類要讓使用者知道的事，顯示在標題下面。沒有的話是 null。</summary>
+    public string? RemoveProblem
+    {
+        get => _removeProblem;
+        internal set => SetProperty(ref _removeProblem, value);
+    }
 
     /// <summary>右欄顯示這一個的時候，插件都沒有載入，第一個項目一定是「啟用」。</summary>
     public string EnableText => "啟用";
@@ -113,8 +158,33 @@ public sealed class PluginItemViewModel : ObservableObject, IPluginMenu
 
     internal BrokenPlugin? Broken { get; }
 
+    internal PendingInstall? Install { get; }
+
+    internal PendingRemoval? Removal { get; }
+
+    /// <summary>「移除…」要交給 <see cref="PluginRemover.RemoveAsync"/> 的資料夾和識別碼。「讀不了放插件的資料夾」那一列和上次啟動資料夾刪不掉的那一列是 null。</summary>
+    internal (string Folder, string? Id)? RemoveTarget =>
+        Entry is { } entry ? (entry.FolderName, entry.Info.Id)
+        : Broken is { Folder: { } folder } broken ? (folder, broken.Id)
+        : Install is { } install ? (install.Folder, install.Id)
+        : null;
+
+    /// <summary>左欄重建時，用來找回原本選到的那一個。</summary>
+    internal bool IsSameAs(PluginItemViewModel? other) =>
+        other is not null
+        && ((Entry is not null && Entry == other.Entry)
+            || (Broken is not null && Broken == other.Broken)
+            || (Install is not null && Install == other.Install)
+            || (Removal is not null && Removal == other.Removal));
+
     internal void Refresh()
     {
+        if (Broken is not null)
+        {
+            _isRemoving = _page.IsMarkedRemoved(Broken);
+            StatusText = _isRemoving ? RemovingText : NotLoadedText;
+        }
+
         RefreshActions();
         if (Entry is null) return;
         var state = Entry.State;
@@ -130,8 +200,8 @@ public sealed class PluginItemViewModel : ObservableObject, IPluginMenu
     {
         var condition = Entry?.State.Condition;
         var context = new PluginActionContext(
-            IsLoaded: Entry is not null, IsRemoving: condition == PluginCondition.Removing, IsPendingInstall: false,
-            IsPlugin: Entry is not null || Broken?.Folder is not null, IsListReady: _page.IsListReady, IsBusy: false, condition);
+            IsLoaded: Entry is not null, IsRemoving: condition == PluginCondition.Removing || _isRemoving, IsPendingInstall: Install is not null,
+            IsPlugin: RemoveTarget is not null || Removal is not null, IsListReady: _page.IsListReady, IsBusy: false, condition);
         ToggleState = PluginActions.Toggle(context);
         RestartState = PluginActions.Restart(context);
         RemoveState = PluginActions.Remove(context);
@@ -139,12 +209,12 @@ public sealed class PluginItemViewModel : ObservableObject, IPluginMenu
 }
 
 /// <summary>
-/// 「插件」畫面：左欄是插件清單和「從檔案安裝…」，右欄是選到的插件的設定，上方是等著重新啟動才會裝好的插件。
+/// 「插件」畫面：左欄是插件清單和「從檔案安裝…」，右欄是選到的插件的設定，上方是等著重新啟動才會裝好或移除的插件。
 /// 插件的狀態變了就跟著變。只能在畫面執行緒上使用。
 /// </summary>
 /// <remarks>
 /// 匯入設定會換掉連線的設定，不能和這一頁的存檔、安裝同時做。匯入前先用 <see cref="WaitUntilIdleAsync"/> 等 <see cref="IsBusy"/> 變成 false，
-/// 再把 <see cref="IsBlocked"/> 設成 true，匯入完設回 false，表單會換成新的設定。「從檔案安裝…」也照這個做法。
+/// 再把 <see cref="IsBlocked"/> 設成 true，匯入完設回 false，表單會換成新的設定。「從檔案安裝…」和「移除…」也照這個做法。
 /// </remarks>
 public sealed class PluginsViewModel : ObservableObject, IDisposable
 {
@@ -158,6 +228,10 @@ public sealed class PluginsViewModel : ObservableObject, IDisposable
 
     private IReadOnlyList<PluginEntry> _knownPlugins = [];
     private IReadOnlyList<BrokenPlugin> _knownBroken = [];
+    private IReadOnlyList<PendingInstall> _knownInstalls = [];
+    private IReadOnlyList<PendingRemoval> _knownLeftovers = [];
+    private IReadOnlyList<PendingRemoval> _removals = [];
+    private readonly HashSet<string> _removedFolders = new(StringComparer.OrdinalIgnoreCase);
     private PluginItemViewModel? _selected;
     private object? _shown;
     private PluginItemViewModel? _pending;
@@ -168,6 +242,7 @@ public sealed class PluginsViewModel : ObservableObject, IDisposable
     private AppSettings? _blockedSettings;
     private int _working;
     private bool _isInstalling;
+    private bool _isRemoving;
     private string? _installProblem;
     private string? _pendingInstalls;
     private bool _isDisposed;
@@ -191,8 +266,8 @@ public sealed class PluginsViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
-    /// 左欄的插件，載入好的在前面，依顯示名稱排序。插件的狀態變了只更新文字，不會換掉項目，鍵盤的焦點才會留著。
-    /// 改了顯示名稱、順序跟著變的話，整份重建。
+    /// 左欄的插件，載入好的在前面，依顯示名稱排序，接著是沒有載入的、剛從檔案安裝還沒重新啟動的、上次啟動資料夾刪不掉的。
+    /// 插件的狀態變了只更新文字，不會換掉項目，鍵盤的焦點才會留著。改了顯示名稱、順序跟著變，或排進、取消安裝的話，整份重建。
     /// </summary>
     public ObservableCollection<PluginItemViewModel> Items { get; } = [];
 
@@ -231,7 +306,9 @@ public sealed class PluginsViewModel : ObservableObject, IDisposable
     /// <summary>「從檔案安裝…」不能按的原因，能按時是 null。安裝和匯入設定時整頁擋住，按鈕跟著不能按。</summary>
     public string? InstallTip => _isBlocked ? "正在安裝，完成後才能操作" : null;
 
-    /// <summary>排隊中的安裝，例如「重新啟動後才會裝好：示範插件 0.1.0」。沒有的話是 null。</summary>
+    /// <summary>
+    /// 排隊中的安裝和移除，例如「重新啟動後才會裝好：A 0.1.0。重新啟動後才會移除：示範插件」。只有一種時只寫那一句。沒有的話是 null。
+    /// </summary>
     public string? PendingInstalls
     {
         get => _pendingInstalls;
@@ -239,7 +316,7 @@ public sealed class PluginsViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
-    /// 存檔、啟用、停用或從檔案安裝正在進行，結束時變回 false 並觸發 <c>PropertyChanged</c>。匯入設定要等這個變成 false 才能開始。
+    /// 存檔、啟用、停用、從檔案安裝或移除正在進行，結束時變回 false 並觸發 <c>PropertyChanged</c>。匯入設定要等這個變成 false 才能開始。
     /// </summary>
     public bool IsBusy => _working > 0;
 
@@ -352,10 +429,64 @@ public sealed class PluginsViewModel : ObservableObject, IDisposable
                 IsBlocked = false;
                 WorkEnded();
             }
+
+            ShowInstalls();
         }
         finally
         {
             _isInstalling = false;
+        }
+    }
+
+    /// <summary>
+    /// 「移除…」：用 <paramref name="confirm"/> 問過，按了「移除」才移除左欄選到的插件。設定、密碼和通知馬上刪掉，插件的檔案重新啟動後才刪。
+    /// 剛從檔案安裝、還沒重新啟動的，等於取消安裝，那一列從左欄消失，改選左欄第一個。
+    /// 有還沒存的修改時不問要不要放棄，直接丟掉，因為設定本來就要刪。和「從檔案安裝…」一樣，先等存檔做完，移除時整頁擋住，
+    /// 這段時間也算在 <see cref="IsBusy"/> 裡。結果的訊息顯示在右欄標題下面。
+    /// </summary>
+    /// <param name="confirm">顯示確認視窗，使用者按「移除」時回傳 true。</param>
+    public async Task RemoveAsync(Func<RemoveViewModel, Task<bool>> confirm)
+    {
+        ArgumentNullException.ThrowIfNull(confirm);
+        if (_isRemoving || _isBlocked || _selected is not { RemoveTarget: { } target } item) return;
+        if (Shown is not IPluginMenu { RemoveState.IsEnabled: true }) return;
+
+        _isRemoving = true;
+        try
+        {
+            if (!await confirm(new RemoveViewModel(item.Name, item.Install is not null))) return;
+
+            await WaitUntilIdleAsync();
+
+            // 等的時候匯入可能已經擋住整頁，或使用者換到了別的插件
+            if (_isBlocked || !ReferenceEquals(_selected, item)) return;
+
+            ShowRemoveProblem(null);
+            WorkStarted();
+            IsBlocked = true;
+            (bool IsMarked, string? Problem) result;
+            try
+            {
+                result = await RemoveFolderAsync(target.Folder, target.Id);
+            }
+            finally
+            {
+                IsBlocked = false;
+                WorkEnded();
+            }
+
+            // 再按一次移除會找不到這個資料夾。排定移除後又裝了同一個插件時，plugins.json 不再記成排定移除，靠這份才知道這一列已經移除了
+            if (result.IsMarked) _removedFolders.Add(target.Folder);
+            ShowInstalls();
+
+            // 取消安裝的話，那一列已經不見了，改選了別的插件
+            if (!ReferenceEquals(_selected, item)) return;
+            if (result.IsMarked) Detail?.Reload();
+            ShowRemoveProblem(result.Problem);
+        }
+        finally
+        {
+            _isRemoving = false;
         }
     }
 
@@ -396,7 +527,11 @@ public sealed class PluginsViewModel : ObservableObject, IDisposable
     /// <summary><c>plugins.json</c> 讀得到，「移除…」才知道要刪哪個資料夾。</summary>
     internal bool IsListReady => _services.Installer.IsListReady;
 
-    /// <summary>存檔、啟用、停用或從檔案安裝開始了，結束時要呼叫 <see cref="WorkEnded"/>。</summary>
+    /// <summary>這個沒有載入的插件已經排定移除。</summary>
+    internal bool IsMarkedRemoved(BrokenPlugin broken) =>
+        broken.Folder is { } folder && (_removedFolders.Contains(folder) || _removals.Any(r => IsSame(r, broken)));
+
+    /// <summary>存檔、啟用、停用、從檔案安裝或移除開始了，結束時要呼叫 <see cref="WorkEnded"/>。</summary>
     internal void WorkStarted()
     {
         if (_working++ == 0) OnPropertyChanged(nameof(IsBusy));
@@ -506,10 +641,53 @@ public sealed class PluginsViewModel : ObservableObject, IDisposable
         }
     }
 
+    /// <returns>排定移除了是 true，沒有變或取消安裝是 false。另外回傳要顯示的訊息，沒有的話是 null。</returns>
+    private async Task<(bool IsMarked, string? Problem)> RemoveFolderAsync(string folder, string? pluginId)
+    {
+        try
+        {
+            // 取消安裝時要刪掉排隊的資料夾，插件檔解開最大 100 MB，不能卡住畫面
+            var result = await Task.Run(() => _services.Remover.RemoveAsync(folder, pluginId));
+            return result switch
+            {
+                RemoveResult.SecretsLeft => (true, "插件已經排定移除，但有些密碼刪不掉，詳細內容在 log"),
+                RemoveResult.InstallCancelled => (false, null),
+                _ => (true, null),
+            };
+        }
+        catch (PluginInstallException ex)
+        {
+            // PluginInstaller 已經記到 log 了
+            return (false, ex.Message);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // PluginRemover 已經記到 log 了。這時候插件已經排定移除，密碼和通知也刪了，只是設定檔裡還留著它的連線
+            return (true, "插件已經排定移除，但設定存不進去，詳細內容在 log");
+        }
+    }
+
+    private void ShowRemoveProblem(string? problem)
+    {
+        if (Detail is { } detail) detail.ShowProblem(problem);
+        else if (_selected is { } item) item.RemoveProblem = problem;
+    }
+
+    // PendingRemoval 沒有資料夾名稱，用識別碼對。手動放的資料夾沒載入過就沒有識別碼，這時候兩邊的名稱都是整理過的資料夾名稱
+    private static bool IsSame(PendingRemoval removal, BrokenPlugin broken) =>
+        broken.Id is not null ? removal.Id == broken.Id : removal.Id is null && removal.Name == broken.Name;
+
     private string? DescribePending()
     {
-        var pending = _services.Installer.Pending;
-        return pending.Count == 0 ? null : $"重新啟動後才會裝好：{string.Join('、', pending.Select(p => $"{p.Name} {p.Version}"))}";
+        var installer = _services.Installer;
+        var installs = installer.Pending;
+        var removals = installer.Removals;
+        string?[] parts =
+        [
+            installs.Count == 0 ? null : $"重新啟動後才會裝好：{string.Join('、', installs.Select(p => $"{p.Name} {p.Version}"))}",
+            removals.Count == 0 ? null : $"重新啟動後才會移除：{string.Join('、', removals.Select(r => r.Name))}",
+        ];
+        return parts.Any(p => p is not null) ? string.Join('。', parts.OfType<string>()) : null;
     }
 
     private void ShowSelection()
@@ -523,19 +701,29 @@ public sealed class PluginsViewModel : ObservableObject, IDisposable
 
         var plugins = _plugins.Plugins;
         var broken = _plugins.Broken;
-        if (!ReferenceEquals(plugins, _knownPlugins) || !ReferenceEquals(broken, _knownBroken))
+        _removals = _services.Installer.Removals;
+        IReadOnlyList<PendingInstall> installs = [.. _services.Installer.Pending.Where(p => p.IsNew)];
+
+        // 載入好的和沒有載入的已經在左欄了，這裡只剩上次啟動資料夾刪不掉、這次沒有載入的
+        IReadOnlyList<PendingRemoval> leftovers =
+            [.. _removals.Where(r => !plugins.Any(e => e.Info.Id == r.Id) && !broken.Any(b => b.Folder is not null && IsSame(r, b)))];
+        if (!ReferenceEquals(plugins, _knownPlugins) || !ReferenceEquals(broken, _knownBroken)
+            || !installs.SequenceEqual(_knownInstalls) || !leftovers.SequenceEqual(_knownLeftovers))
         {
-            // 插件只在啟動時載入一次，只有改了顯示名稱、順序跟著變時才換清單。換了的話整份重建，選到的插件還在就留著
+            // 插件只在啟動時載入一次，只有改了顯示名稱、順序跟著變，或排進、取消安裝時才換清單。換了的話整份重建，選到的插件還在就留著
             _knownPlugins = plugins;
             _knownBroken = broken;
-            var selectedEntry = _selected?.Entry;
-            var selectedBroken = _selected?.Broken;
+            _knownInstalls = installs;
+            _knownLeftovers = leftovers;
+            var selected = _selected;
             Items.Clear();
             foreach (var entry in plugins) Items.Add(new PluginItemViewModel(this, entry));
             foreach (var problem in broken) Items.Add(new PluginItemViewModel(this, problem));
+            foreach (var install in installs) Items.Add(new PluginItemViewModel(this, install));
+            foreach (var removal in leftovers) Items.Add(new PluginItemViewModel(this, removal));
             OnPropertyChanged(nameof(HasPlugins));
 
-            var keep = Items.FirstOrDefault(i => (i.Entry is not null && i.Entry == selectedEntry) || (i.Broken is not null && i.Broken == selectedBroken));
+            var keep = Items.FirstOrDefault(i => i.IsSameAs(selected));
             if (keep is null) Show(Items.FirstOrDefault());
             else
             {
@@ -552,13 +740,14 @@ public sealed class PluginsViewModel : ObservableObject, IDisposable
     private void OnPluginsChanged() => Dispatcher.UIThread.Post(Refresh);
 
     // 排隊在背景執行緒上做完，事件也在那裡觸發
-    private void OnInstallsChanged() => Dispatcher.UIThread.Post(() =>
+    private void OnInstallsChanged() => Dispatcher.UIThread.Post(ShowInstalls);
+
+    // 從檔案安裝和移除做完時也直接呼叫一次，不等事件排進畫面執行緒：回到畫面時清單已經換好，焦點才找得到還在的按鈕。
+    // 排進安裝或移除時會把 plugins.json 重建好，「移除…」可能從不能用變成能用，所以每一列都要重算
+    private void ShowInstalls()
     {
         if (_isDisposed) return;
         PendingInstalls = DescribePending();
-
-        // 排進安裝或移除時會把 plugins.json 重建好，「移除…」可能從不能用變成能用
-        foreach (var item in Items) item.RefreshActions();
-        Detail?.RefreshActions();
-    });
+        Refresh();
+    }
 }

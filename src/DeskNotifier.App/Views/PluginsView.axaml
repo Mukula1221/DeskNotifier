@@ -43,7 +43,7 @@
                       ToolTip.Tip="{Binding ToggleState.Reason}" ToolTip.ShowOnDisabled="True" />
             <MenuItem Header="重新啟動" Click="OnRestartClick" IsEnabled="{Binding RestartState.IsEnabled}"
                       ToolTip.Tip="{Binding RestartState.Reason}" ToolTip.ShowOnDisabled="True" />
-            <MenuItem Header="移除…" IsEnabled="{Binding RemoveState.IsEnabled}"
+            <MenuItem Header="移除…" Click="OnRemoveClick" IsEnabled="{Binding RemoveState.IsEnabled}"
                       ToolTip.Tip="{Binding RemoveState.Reason}" ToolTip.ShowOnDisabled="True" />
           </MenuFlyout>
         </Button.Flyout>
@@ -159,7 +159,7 @@
                   </StackPanel>
 
                   <!-- 焦點外框會超出控制項 4 個單位，四周要留位置 -->
-                  <ScrollViewer IsEnabled="{Binding !IsSaving}">
+                  <ScrollViewer IsEnabled="{Binding CanEdit}">
                     <StackPanel Margin="4">
                       <forms:FormView DataContext="{Binding NameForm}" />
                       <forms:FormView DataContext="{Binding Form}" />
@@ -168,7 +168,7 @@
                 </DockPanel>
               </DataTemplate>
 
-              <!-- 沒有載入的插件：只有原因 -->
+              <!-- 沒有載入、剛從檔案安裝還沒重新啟動、資料夾還刪不掉的插件：只有原因或版本 -->
               <DataTemplate DataType="vm:PluginItemViewModel">
                 <StackPanel Spacing="4">
                   <DockPanel>
@@ -176,6 +176,10 @@
                     <TextBlock Classes="heading" Text="{Binding Name}" ToolTip.Tip="{Binding Name}" VerticalAlignment="Center" />
                   </DockPanel>
                   <TextBlock Classes="caption" Text="{Binding StatusText}" />
+                  <TextBlock Classes="problem" Text="{Binding RemoveProblem}" TextWrapping="Wrap" Margin="0,4,0,0"
+                             IsVisible="{Binding RemoveProblem, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                  <TextBlock Text="{Binding Version}" Margin="0,4,0,0"
+                             IsVisible="{Binding Version, Converter={x:Static ObjectConverters.IsNotNull}}" />
                   <TextBlock Text="{Binding Problem}" TextWrapping="Wrap" Margin="0,4,0,0" />
                 </StackPanel>
               </DataTemplate>
