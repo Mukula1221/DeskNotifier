@@ -225,7 +225,7 @@ checkpoint 的內容：最後處理到的訊息時間（毫秒），加上第 6 
 
 測試用的主機資料由實作者手寫成 JSON，不用真的訊息。
 
-驗收（使用者用真的 Mattermost，寫成 `docs/stage3-mattermost-acceptance.md`，格式照 `docs/stage2-acceptance.md`）要涵蓋總設計第 15 節的第 3、4、5、7、8、11、12 條，以及：
+驗收（使用者用真的 Mattermost，寫成 `docs/stage3-mattermost-acceptance.md`，格式照 `docs/stage2-acceptance.md`）要涵蓋總設計第 15 節的第 3、4、5、7、8、11 條，以及下面幾項。第 12 條（插件連續出錯 5 次就停下來）是主程式的行為，用真的 Mattermost 做不出插件出錯，由第二階段驗收第 8 項「插件一直出錯」涵蓋（使用者 2026-12-07 決定）。
 
 - 同事私訊、@你、@channel、在你追蹤的討論串回覆、在指定頻道發言，各跳一次，文字和種類對。
 - 靜音頻道裡 @你 不跳。
