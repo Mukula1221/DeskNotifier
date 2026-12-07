@@ -16,7 +16,11 @@ public sealed record ActionState(bool IsEnabled, string? Reason);
 /// <param name="IsListReady"><c>plugins.json</c> 讀得到，移除時才知道要刪哪個資料夾。</param>
 /// <param name="IsBusy">正在儲存或測試連線。</param>
 /// <param name="Condition">插件的狀態，沒有載入的是 null。</param>
-public sealed record PluginActionContext(bool IsLoaded, bool IsRemoving, bool IsPendingInstall, bool IsPlugin, bool IsListReady, bool IsBusy, PluginCondition? Condition);
+public sealed record PluginActionContext(bool IsLoaded, bool IsRemoving, bool IsPendingInstall, bool IsPlugin, bool IsListReady, bool IsBusy, PluginCondition? Condition)
+{
+    /// <summary>正在忙的時候顯示的原因。null 是「正在儲存，完成後才能操作」。</summary>
+    public string? BusyReason { get; init; }
+}
 
 /// <summary>
 /// 「插件」畫面右欄「…」選單的三個項目什麼時候能用。不能用的原因有好幾個時，照設計文件的順序取第一個：
@@ -28,6 +32,8 @@ public static class PluginActions
     private const string PendingInstall = "重新啟動後才能使用";
     private const string NoList = "讀不到插件清單，重新啟動後再試";
     internal const string Busy = "正在儲存，完成後才能操作";
+    internal const string SavingAndEnabling = "正在儲存並啟用，完成後才能操作";
+    internal const string Enabling = "正在啟用，完成後才能操作";
     private const string NotLoaded = "插件沒有載入，不能啟用";
     private const string NotStopped = "插件出錯停止時才能重新啟動";
 
@@ -39,7 +45,7 @@ public static class PluginActions
         ArgumentNullException.ThrowIfNull(c);
         if (c.IsRemoving) return Off(Removing);
         if (c.IsPendingInstall) return Off(PendingInstall);
-        if (c.IsBusy) return Off(Busy);
+        if (c.IsBusy) return Off(c.BusyReason ?? Busy);
         return c.IsLoaded ? Usable : Off(NotLoaded);
     }
 
@@ -49,7 +55,7 @@ public static class PluginActions
         ArgumentNullException.ThrowIfNull(c);
         if (c.IsRemoving) return Off(Removing);
         if (c.IsPendingInstall) return Off(PendingInstall);
-        if (c.IsBusy) return Off(Busy);
+        if (c.IsBusy) return Off(c.BusyReason ?? Busy);
         return c.IsLoaded && c.Condition == PluginCondition.Stopped ? Usable : Off(NotStopped);
     }
 
@@ -60,7 +66,7 @@ public static class PluginActions
         if (c.IsRemoving) return Off(Removing);
         if (c.IsPendingInstall) return Usable;
         if (!c.IsPlugin || !c.IsListReady) return Off(NoList);
-        return c.IsBusy ? Off(Busy) : Usable;
+        return c.IsBusy ? Off(c.BusyReason ?? Busy) : Usable;
     }
 
     private static ActionState Off(string reason) => new(false, reason);

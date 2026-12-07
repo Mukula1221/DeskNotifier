@@ -39,6 +39,7 @@ public sealed class PluginDetailViewModel : ObservableObject, IPluginMenu, IDisp
     private bool _isSaving;
     private bool _isRunningPrimary;
     private string? _primaryTextWhileRunning;
+    private string? _runningPrimaryTip;
     private bool _isRemoving;
     private bool _isDisposed;
 
@@ -199,7 +200,7 @@ public sealed class PluginDetailViewModel : ObservableObject, IPluginMenu, IDisp
     public bool CanTest => CanEdit && _testing is null;
 
     /// <summary>「測試連線」不能按的原因，能按時是 null。</summary>
-    public string? TestTip => _isRemoving ? PluginActions.Removing : CanTest ? null : PluginActions.Busy;
+    public string? TestTip => _isRemoving ? PluginActions.Removing : CanTest ? null : _runningPrimaryTip ?? PluginActions.Busy;
 
     /// <summary>
     /// 主按鈕的文字。已啟用是「儲存」，沒啟用且有修改是「儲存並啟用」，沒啟用也沒修改是「啟用」。
@@ -216,7 +217,7 @@ public sealed class PluginDetailViewModel : ObservableObject, IPluginMenu, IDisp
     /// <summary>主按鈕不能按的原因，能按時是 null。</summary>
     public string? PrimaryTip =>
         CanPrimary ? null
-        : _isRunningPrimary ? PluginActions.Busy
+        : _isRunningPrimary ? _runningPrimaryTip
         : IsInUse ? SaveTip
         : (HasChanges ? SaveTip : null) ?? ToggleState.Reason;
 
@@ -248,6 +249,7 @@ public sealed class PluginDetailViewModel : ObservableObject, IPluginMenu, IDisp
 
         var hasChanges = HasChanges;
         _primaryTextWhileRunning = PrimaryText;
+        _runningPrimaryTip = hasChanges ? PluginActions.SavingAndEnabling : PluginActions.Enabling;
         _isRunningPrimary = true;
         OnRunningPrimaryChanged();
 
@@ -280,6 +282,7 @@ public sealed class PluginDetailViewModel : ObservableObject, IPluginMenu, IDisp
             _page.WorkEnded();
             _isRunningPrimary = false;
             _primaryTextWhileRunning = null;
+            _runningPrimaryTip = null;
             OnRunningPrimaryChanged();
         }
     }
@@ -418,7 +421,10 @@ public sealed class PluginDetailViewModel : ObservableObject, IPluginMenu, IDisp
         var condition = _entry.State.Condition;
         var context = new PluginActionContext(
             IsLoaded: true, IsRemoving: condition == PluginCondition.Removing, IsPendingInstall: false, IsPlugin: true,
-            IsListReady: _page.IsListReady, IsBusy: _isSaving || _isRunningPrimary || _testing is not null, condition);
+            IsListReady: _page.IsListReady, IsBusy: _isSaving || _isRunningPrimary || _testing is not null, condition)
+        {
+            BusyReason = _runningPrimaryTip,
+        };
         ToggleState = PluginActions.Toggle(context);
         RestartState = PluginActions.Restart(context);
         RemoveState = PluginActions.Remove(context);

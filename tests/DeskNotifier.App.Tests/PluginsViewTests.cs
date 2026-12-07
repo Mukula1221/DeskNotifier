@@ -2062,6 +2062,55 @@ public sealed class PluginsViewTests : IDisposable
     });
 
     [Fact]
+    public Task SaveAndEnable_WhileRunning_TipsSayWhatIsRunning() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync();
+        var window = desk.Window;
+        var page = ShowPage(window);
+        Type(window, Input<TextBox>(page, "帳號（必填）"), "tester");
+        Type(window, Input<TextBox>(page, "密碼（必填）"), FakePassword);
+        var detail = window.ViewModel.Plugins.Detail!;
+        string?[] Tips() => [detail.PrimaryTip, detail.TestTip, detail.ToggleState.Reason, detail.RestartState.Reason, detail.RemoveState.Reason];
+
+        // 存好之後擋住設定檔，讓啟用失敗，留下一個存好、沒啟用的插件，再按一次「啟用」
+        FileStream? locked = null;
+        string?[]? savingTips = null;
+        detail.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(PluginDetailViewModel.Message) && detail.Message == "啟用中…" && locked is null)
+            {
+                savingTips = Tips();
+                locked = new FileStream(Path.Combine(Data, "settings.json"), FileMode.Open, FileAccess.Read, FileShare.None);
+            }
+        };
+
+        try
+        {
+            Click(window, ButtonWith(page, "儲存並啟用"));
+            await HeadlessApp.Until(() => detail.Message?.StartsWith("已儲存，但沒有啟用：", StringComparison.Ordinal) == true, "沒有說啟用失敗");
+        }
+        finally
+        {
+            locked?.Dispose();
+        }
+
+        const string savingAndEnabling = "正在儲存並啟用，完成後才能操作";
+        Assert.Equal([savingAndEnabling, savingAndEnabling, savingAndEnabling, savingAndEnabling, savingAndEnabling], Assert.IsType<string?[]>(savingTips));
+
+        string?[]? enablingTips = null;
+        detail.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(PluginDetailViewModel.RemoveState) && !detail.CanPrimary && enablingTips is null)
+                enablingTips = Tips();
+        };
+        Click(window, ButtonWith(page, "啟用"));
+        await HeadlessApp.Until(() => detail.IsInUse, "按了「啟用」沒有啟用");
+
+        const string enabling = "正在啟用，完成後才能操作";
+        Assert.Equal([enabling, enabling, enabling, enabling, enabling], Assert.IsType<string?[]>(enablingTips));
+    });
+
+    [Fact]
     public Task PlainSave_DoesNotEnable() => HeadlessApp.RunAsync(async () =>
     {
         await using var desk = await OpenAsync();
