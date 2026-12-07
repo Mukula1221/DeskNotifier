@@ -18,6 +18,7 @@ public enum Page
     /// <summary>程式的設定。</summary>
     Settings,
 }
+
 /// <summary>
 /// 主視窗：現在在哪一頁、外觀，以及第一次執行、檔案壞掉、系統通知跳不出來的說明。只能在畫面執行緒上使用。
 /// </summary>
