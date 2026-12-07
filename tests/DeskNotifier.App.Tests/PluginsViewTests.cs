@@ -1686,6 +1686,31 @@ public sealed class PluginsViewTests : IDisposable
         Assert.Contains("還沒有通知", Texts(window));
     });
 
+    // 從插件檔裝的那一份載入失敗，手動放的資料夾是同一個識別碼、載入好了。兩列的通知是同一組連線
+    [Fact]
+    public Task Nav_ListsOneRowPerConnection_EvenWhenAFailedCopyHasTheSameId() => HeadlessApp.RunAsync(async () =>
+    {
+        var folder = new PluginFolder();
+        await using (await OpenAsync(folder, before: services =>
+        {
+            services.Installer.Stage(PluginPackage.Read(PluginFile("0.1.0"), PluginManager.HostVersion));
+            var queued = Assert.Single(Directory.GetDirectories(folder.Path));
+            File.WriteAllText(Path.Combine(queued, "DemoPlugin.dll"), "不是真的 DLL");
+            return Task.CompletedTask;
+        }))
+        {
+        }
+
+        folder.Add("Zzz", () => new FakePlugin { Info = Mail with { Id = "demo", Name = "手動放的示範插件" } });
+        await using var desk = await OpenAsync(folder, seenWelcome: true);
+        var window = desk.Window;
+        Assert.Equal(["手動放的示範插件", "示範插件"], window.ViewModel.Plugins.Items.Select(i => i.Name));
+        Assert.All(window.ViewModel.Plugins.Items, i => Assert.Equal("demo", i.ConnectionId));
+
+        Assert.Equal(["所有通知", "手動放的示範插件", "回收桶", "插件", "設定"], NavTexts(window));
+        Assert.Equal("plugin:demo", Assert.Single(window.ViewModel.Nav[0].Children).Key);
+    });
+
     [Fact]
     public Task RemovedPluginWhileSelected_FallsBackToAll() => HeadlessApp.RunAsync(async () =>
     {

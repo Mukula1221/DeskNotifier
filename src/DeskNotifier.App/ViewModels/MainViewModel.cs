@@ -90,7 +90,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     /// <summary>
     /// 左側選單，由上到下是「所有通知」、「回收桶」、「插件」、「設定」，每個插件是「所有通知」底下的一列。
-    /// 插件那幾列跟著「插件」畫面左欄，只少了上次啟動資料夾刪不掉的。改了名稱只改那一列；換了一批插件時，還在的插件留著同一列。
+    /// 插件那幾列跟著「插件」畫面左欄，只少了上次啟動資料夾刪不掉的，同一組連線只列一列。改了名稱只改那一列；換了一批插件時，還在的插件留著同一列。
     /// </summary>
     public IReadOnlyList<SideNavItem> Nav { get; }
 
@@ -278,10 +278,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _pluginRows.Clear();
 
         var rows = new List<SideNavItem>();
+        var connections = new HashSet<string>();
         for (var i = 0; i < Plugins.Items.Count; i++)
         {
             var plugin = Plugins.Items[i];
             if (plugin.IsLeftover) continue;
+
+            // 沒有載入的那一份可能和載入好的插件同一個識別碼，也就是同一組連線。一組連線只列一列，留排前面的載入好的那一份
+            if (plugin.ConnectionId is { } connection && !connections.Add(connection)) continue;
 
             var key = plugin.ConnectionId is { } id ? $"plugin:{id}" : $"plugin#{i}";
             if (old.Remove(key, out var row))

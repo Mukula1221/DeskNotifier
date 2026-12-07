@@ -6,7 +6,7 @@
         x:Class="DeskNotifier.App.Views.MainWindow"
         x:ClassModifier="internal"
         x:DataType="vm:MainViewModel"
-        Title="Desk Notifier" Width="860" Height="560" MinWidth="640" MinHeight="420">
+        Title="Desk Notifier" Width="860" Height="560" MinWidth="684" MinHeight="420">
 
   <!-- 左側選單的圖示。回收桶的 TrashIcon 和清單的「刪除」按鈕共用，放在 App.axaml -->
   <Window.Resources>
@@ -34,7 +34,9 @@
   </Window.Styles>
 
   <DockPanel>
-    <Border DockPanel.Dock="Left" Width="176" Padding="12,18" Background="{DynamicResource DeskKitPanelBrush}">
+    <!-- 插件那一列放得下圖示、「Mattermost」和兩位數未讀數的最小寬度（設計 §7）。改字型或樣式後要重量，看 Nav_IsJustWideEnoughForMattermostWithATwoDigitCount -->
+    <!-- 選單從 176 加寬時視窗的 MinWidth 跟著加 44，右邊的標題列才排得下搜尋框和按鈕，看 Header_FitsAtTheMinimumWindowWidth -->
+    <Border DockPanel.Dock="Left" Width="220" Padding="12,18" Background="{DynamicResource DeskKitPanelBrush}">
       <ui:SideNav Items="{Binding Nav}" SelectedItem="{Binding SelectedNav}" />
     </Border>
 

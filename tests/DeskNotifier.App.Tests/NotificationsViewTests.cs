@@ -1794,6 +1794,129 @@ public sealed class NotificationsViewTests : IDisposable
         Assert.True(summaryRight <= controlsLeft, $"「都看完了」的右邊 {summaryRight} 蓋到「只看未讀」的左邊 {controlsLeft}");
     });
 
+    // 設計 §7：選單的寬度是插件那一列放得下圖示、「Mattermost」和兩位數未讀數的最小寬度，取 4 的倍數。每一種外觀都要放得下
+    [Fact]
+    public Task Nav_IsJustWideEnoughForMattermostWithATwoDigitCount() => HeadlessApp.RunAsync(async () =>
+    {
+        var plugins = new PluginFolder();
+        plugins.Add("Mattermost", () => new FakePlugin { Info = Demo with { Id = "mattermost", Name = "Mattermost" } });
+        await using var desk = Open(plugins, seenWelcome: true);
+        var window = desk.Window;
+
+        // 只量排版，不用真的收 99 則
+        window.ViewModel.Nav[0].Children.Single().Count = 99;
+        var frame = Assert.IsType<Border>(window.GetVisualDescendants().OfType<SideNav>().Single().GetVisualParent());
+        var designed = frame.Width;
+        var needed = 0.0;
+        foreach (var look in EveryLook())
+        {
+            await ApplyLookAsync(desk, look);
+            for (var width = 120.0; ; width++)
+            {
+                Assert.True(width < 400, $"{look}：選單到 400 寬還放不下「Mattermost 99」");
+                frame.Width = width;
+                window.UpdateLayout();
+                if (IsWhole(NavRow(window, "Mattermost")))
+                {
+                    TestContext.Current.TestOutputHelper?.WriteLine($"{look}：{width}");
+                    needed = Math.Max(needed, width);
+                    break;
+                }
+            }
+        }
+
+        frame.Width = designed;
+        Assert.Equal(Math.Ceiling(needed / 4) * 4, designed);
+
+        // 擠到連一個字都放不下時，文字排成 0 寬，HasCollapsed 卻是 false。所以拿一樣字型、不限寬度量出來的寬度來比
+        static bool IsWhole(RadioButton row)
+        {
+            var texts = row.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible && t.Text is { Length: > 0 }).ToList();
+            return texts.Count == 2 && texts.All(t =>
+            {
+                var free = new TextBlock { Text = t.Text, FontFamily = t.FontFamily, FontSize = t.FontSize, FontWeight = t.FontWeight, FontStyle = t.FontStyle, FontStretch = t.FontStretch };
+                free.Measure(Size.Infinity);
+                return t.Bounds.Width + 0.5 >= free.DesiredSize.Width;
+            });
+        }
+    });
+
+    // 選單加寬之後，視窗縮到最小時標題旁的按鈕和搜尋框還是排得下，不會疊在一起
+    [Fact]
+    public Task Header_FitsAtTheMinimumWindowWidth() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open(seenWelcome: true);
+        var window = desk.Window;
+        Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(2));
+        await HeadlessApp.Until(() => HasButton(window, "全部標成已讀"), "沒有「全部標成已讀」");
+
+        foreach (var look in EveryLook())
+        {
+            await ApplyLookAsync(desk, look);
+            window.Width = window.MinWidth;
+            window.UpdateLayout();
+
+            var view = window.GetVisualDescendants().OfType<NotificationsView>().Single();
+            Control[] inOrder =
+            [
+                view.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "HeadingFrame"),
+                view.GetVisualDescendants().OfType<ToggleButton>().Single(b => b.Content as string == "只看未讀"),
+                SearchBox(window),
+                ButtonWith(view, "全部標成已讀"),
+            ];
+            for (var i = 1; i < inOrder.Length; i++)
+            {
+                var right = inOrder[i - 1].TranslatePoint(new Point(inOrder[i - 1].Bounds.Width, 0), window)!.Value.X;
+                var left = inOrder[i].TranslatePoint(default, window)!.Value.X;
+                Assert.True(right <= left, $"{look}：{inOrder[i - 1]} 的右邊 {right} 蓋到 {inOrder[i]} 的左邊 {left}");
+            }
+
+            var last = inOrder[^1];
+            var lastRight = last.TranslatePoint(new Point(last.Bounds.Width, 0), view)!.Value.X;
+            Assert.True(lastRight <= view.Bounds.Width + 0.5, $"{look}：「全部標成已讀」超出畫面 {lastRight - view.Bounds.Width}");
+            Assert.Contains("所有通知", TextsWithClass(view, "heading"));
+            Assert.True(TitleText(view).TextLayout.TextLines.All(l => !l.HasCollapsed), $"{look}：視窗最小時「所有通知」被截掉");
+        }
+
+        static TextBlock TitleText(Visual view) => view.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Classes.Contains("heading"));
+    });
+
+    // 設計 §7：名稱太長時用「…」截掉，滑鼠移上去顯示全名。最上層的列不會被截掉
+    [Fact]
+    public Task Nav_LongPluginName_IsCut_AndShowsTheFullNameOnHover() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open(seenWelcome: true);
+        var window = desk.Window;
+        Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(2));
+        var name = string.Concat(Enumerable.Repeat("很長的插件名稱", 7));
+        var demo = desk.Services.Plugins.Plugins.Single(p => p.ConnectionId == "demo");
+        Assert.Empty(await desk.Services.Plugins.SaveAsync("demo", demo.Values, new Dictionary<string, string>(), name));
+        await HeadlessApp.Until(() => NavNames(window).Contains($"{name} 1"), "選單沒有換成新的名稱和數字");
+        window.UpdateLayout();
+
+        var row = NavRow(window, name);
+        var text = row.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == name);
+        Assert.True(text.TextLayout.TextLines.Any(l => l.HasCollapsed), "太長的名稱沒有用 … 截掉");
+        Assert.Equal(name, ToolTip.GetTip(row));
+
+        foreach (var top in new[] { "所有通知", "回收桶", "插件", "設定" })
+        {
+            var topRow = NavRow(window, top);
+            Assert.All(topRow.GetVisualDescendants().OfType<TextBlock>(), t => Assert.True(t.TextLayout.TextLines.All(l => !l.HasCollapsed), $"「{t.Text}」被截掉"));
+            Assert.Null(ToolTip.GetTip(topRow));
+        }
+    });
+
+    private static IEnumerable<Appearance> EveryLook() =>
+        [Appearance.Default, .. Enum.GetValues<LookStyle>().SelectMany(style => new[] { ColorMode.Light, ColorMode.Dark }.Select(mode => new Appearance(style, mode, AccentColor.Teal)))];
+
+    private static async Task ApplyLookAsync(Desk desk, Appearance look)
+    {
+        desk.Services.Settings.Update(s => s with { Appearance = look });
+        await HeadlessApp.Until(() => desk.Window.Classes.Contains(look.Style.ToString().ToLowerInvariant()) && desk.Window.ViewModel.Appearance == look, $"{look} 沒有套用");
+        desk.Window.UpdateLayout();
+    }
+
     [Fact]
     public Task FirstStart_SaysItStartsWithWindows() => HeadlessApp.RunAsync(async () =>
     {
@@ -1901,13 +2024,7 @@ public sealed class NotificationsViewTests : IDisposable
         foreach (var text in window.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible && t.Text is { Length: > 0 }))
         {
             Assert.True(text.Bounds.Height >= text.TextLayout.Height - 0.5, $"{look}：「{text.Text}」的上面或下面被切掉了。");
-
-            // 左側選單寬度固定 176，插件那一列有數字時連四個字都放不下，照 SideNav 的設計截掉，滑鼠移上去看得到全名
-            if (text.FindAncestorOfType<SideNav>() is not null && text.FindAncestorOfType<RadioButton>() is { } row
-                && text.TextLayout.TextLines.Any(l => l.HasCollapsed))
-                Assert.Equal(text.Text, ToolTip.GetTip(row));
-            else
-                Assert.True(text.TextLayout.TextLines.All(l => !l.HasCollapsed), $"{look}：「{text.Text}」放不下，被截斷了。");
+            Assert.True(text.TextLayout.TextLines.All(l => !l.HasCollapsed), $"{look}：「{text.Text}」放不下，被截斷了。");
         }
     }
 
