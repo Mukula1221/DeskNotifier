@@ -5,6 +5,7 @@ using Avalonia.Controls.Documents;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.VisualTree;
+using DeskKit.Core.Look;
 using DeskKit.UI;
 using DeskNotifier.App.ViewModels;
 using DeskNotifier.App.Views;
@@ -404,6 +405,32 @@ public sealed partial class NotificationsViewTests
         Assert.DoesNotContain(visited, f => f is Control { DataContext: NotificationItemViewModel });
         Assert.Contains(visited, f => f is SelectableTextBlock t && IsLinkText(t));
         Assert.Contains(visited, f => f is Control c && c.FindAncestorOfType<ReadingView>() == reading);
+    });
+
+    [Fact]
+    public Task Reading_EveryLook_IsDrawn() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open(seenWelcome: true);
+        var window = desk.Window;
+        const string text = "**測試環境**好了，可以看了。\n\n- 登入頁\n- 報表\n\n> 有問題再找我\n\n```\ndotnet test\n```\n\n| 環境 | 狀態 |\n|---|---|\n| 測試 | 好了 |\n\n說明在 [文件](https://docs.example.com/guide)";
+        PublishContent(desk, "1", "同事 A", new MessageContent(text, ContentFormat.Markdown) { Attachments = Report.Attachments });
+        await HeadlessApp.Until(() => Titles(window).Count == 1, "清單沒有那一則");
+        Click(window, Item(window, "同事 A"));
+        await HeadlessApp.Until(() => ListOf(desk).Reading?.Blocks is { Count: > 0 }, "內文沒有讀出來");
+
+        foreach (var style in Enum.GetValues<LookStyle>())
+        {
+            foreach (var mode in new[] { ColorMode.Light, ColorMode.Dark })
+            {
+                var look = new Appearance(style, mode, AccentColor.Teal);
+                desk.Services.Settings.Update(s => s with { Appearance = look });
+                await HeadlessApp.Until(() => window.Classes.Contains(style.ToString().ToLowerInvariant()), $"{look} 沒有套用");
+                window.UpdateLayout();
+
+                HeadlessApp.SaveLook(window, $"reading-{style}-{mode}.png".ToLowerInvariant());
+                ExpectTextIsWhole(window, look);
+            }
+        }
     });
 
     private void PublishContent(Desk desk, string id, string title, MessageContent content) =>
