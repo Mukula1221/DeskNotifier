@@ -38,7 +38,9 @@ internal sealed partial class NotificationsView : UserControl
         _usedKeyboard = false;
 
         // 點開的那一則留在原地，連點兩下的第二下也點在它上面，網頁會開兩次
-        if (e.ClickCount > 1 && (e.Source as Visual)?.FindAncestorOfType<Button>(includeSelf: true) is { } button && button.Classes.Contains("item"))
+        // 圖示按鈕的第二下來的時候清單可能已經重排：「刪除」會按到補上來那一則，「標成已讀」會變成「標成未讀」
+        if (e.ClickCount > 1 && (e.Source as Visual)?.FindAncestorOfType<Button>(includeSelf: true) is { } button
+            && (button.Classes.Contains("item") || button.Classes.Contains("icon")))
             e.Handled = true;
     }
 

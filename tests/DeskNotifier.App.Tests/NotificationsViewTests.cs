@@ -222,6 +222,7 @@ public sealed class NotificationsViewTests : IDisposable
         Assert.Equal("2", Assert.Single(desk.Services.Notifications.Inbox, i => !i.IsRead).Item.Id);
         Assert.Empty(_opened);
 
+        await WaitOutDoubleClick();
         Click(window, toggle);
 
         await HeadlessApp.Until(() => !IsRead(window, "同事 A"), "按了「標成未讀」沒有變回未讀");
@@ -260,6 +261,41 @@ public sealed class NotificationsViewTests : IDisposable
 
         await HeadlessApp.Until(() => IsRead(window, "同事 A"), "打開的那一則沒有變成已讀");
         Assert.Equal([new Uri("https://demo.example.com/messages/1")], _opened);
+    });
+
+    // 第一下刪掉之後清單先重排，第二下會按在補上來那一則的「刪除」上
+    [Fact]
+    public Task DoubleClickDelete_MovesOnlyThatItemToTrash() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open();
+        var window = desk.Window;
+        var center = desk.Services.Notifications;
+        Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(1));
+        Publish(desk, Demo, "2", "同事 B", "明天會議改到下午三點", TimeSpan.FromMinutes(2));
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 A", "同事 B"]), "清單沒有準備好");
+
+        DoubleClick(window, ActionButton(window, "同事 A", "刪除"));
+
+        Assert.Equal("1", Assert.Single(center.Trash).Item.Id);
+        Assert.Equal(["同事 B"], Titles(window));
+
+        Click(window, ButtonWith(window, "復原"));
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 A", "同事 B"]), "「復原」救回來的不是第一下刪掉的那一則");
+    });
+
+    // 第一下之後清單已經變成已讀，第二下會變成「標成未讀」
+    [Fact]
+    public Task DoubleClickMarkRead_LeavesItRead() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open();
+        var window = desk.Window;
+        Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(1));
+        await HeadlessApp.Until(() => Titles(window).Count == 1, "清單沒有那一則");
+
+        DoubleClick(window, ActionButton(window, "同事 A", "標成已讀"));
+
+        Assert.True(IsRead(window, "同事 A"), "連點兩下「標成已讀」，那一則變回未讀");
+        Assert.Equal(0, desk.Services.Notifications.UnreadCount);
     });
 
     [Theory]
@@ -439,6 +475,23 @@ public sealed class NotificationsViewTests : IDisposable
     });
 
     [Fact]
+    public Task OnlyUnread_MarkAllRead_KeepsThemInTheList() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open();
+        var window = desk.Window;
+        Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(2));
+        Publish(desk, Demo, "2", "同事 B", "明天會議改到下午三點", TimeSpan.FromMinutes(1));
+        await HeadlessApp.Until(() => Titles(window).Count == 2, "清單沒有兩則");
+        Click(window, ButtonWith(window, "只看未讀"));
+
+        Click(window, ButtonWith(window, "全部標成已讀"));
+
+        await HeadlessApp.Until(() => desk.Services.Notifications.UnreadCount == 0, "沒有全部標成已讀");
+        Assert.Equal(["同事 B", "同事 A"], Titles(window));
+        Assert.All(["同事 A", "同事 B"], title => Assert.True(IsRead(window, title)));
+    });
+
+    [Fact]
     public Task OnlyUnread_StaysOnWhenChangingPlace() => HeadlessApp.RunAsync(async () =>
     {
         await using var desk = Open(TwoPlugins());
@@ -479,7 +532,6 @@ public sealed class NotificationsViewTests : IDisposable
 
         // 還在打字
         _time.Advance(TimeSpan.FromSeconds(0.1));
-        await Task.Delay(50, TestContext.Current.CancellationToken);
         Avalonia.Threading.Dispatcher.UIThread.RunJobs();
         Assert.Equal(3, Titles(window).Count);
 
@@ -489,6 +541,32 @@ public sealed class NotificationsViewTests : IDisposable
         SearchBox(window).Text = "  RELEASE ";
         _time.Advance(TimeSpan.FromSeconds(0.2));
         await HeadlessApp.Until(() => Titles(window).SequenceEqual(["Release notes"]), "沒有找標題");
+    });
+
+    [Fact]
+    public Task Search_TypingAgain_StartsThePauseOver() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open();
+        var window = desk.Window;
+        Publish(desk, Demo, "1", "同事 A", "Build passed", TimeSpan.FromMinutes(3));
+        Publish(desk, Demo, "2", "Release notes", "明天發布", TimeSpan.FromMinutes(2));
+        Publish(desk, Demo, "3", "同事 C", "這版的驗收清單麻煩看一下", TimeSpan.FromMinutes(1));
+        await HeadlessApp.Until(() => Titles(window).Count == 3, "清單沒有三則");
+        Click(window, SearchBox(window));
+
+        window.KeyTextInput("b");
+        _time.Advance(TimeSpan.FromSeconds(0.15));
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        window.KeyTextInput("u");
+        _time.Advance(TimeSpan.FromSeconds(0.15));
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+
+        // 第一個字打完已經過了 0.3 秒，但是第二個字打完才過 0.15 秒
+        Assert.Equal(3, Titles(window).Count);
+
+        _time.Advance(TimeSpan.FromSeconds(0.05));
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 A"]), "停止打字 0.2 秒後沒有找");
+        Assert.Equal("bu", ListOf(desk).SearchText);
     });
 
     // 搜尋框裡的 ✕ 是 Avalonia 內建的，打了字而且焦點在框裡才出現
@@ -670,7 +748,7 @@ public sealed class NotificationsViewTests : IDisposable
         Assert.Same(row, Item(window, "同事 A"));
     });
 
-    // 設計 §16 第 22 項。存檔是在畫面執行緒上做的，太慢的話要改成在背景存
+    // 設計 §16 第 22 項
     [Fact(Explicit = true)]
     public Task MarkRead_With4000LongItems_UpdatesWithin100ms() => HeadlessApp.RunAsync(async () =>
     {
@@ -701,6 +779,54 @@ public sealed class NotificationsViewTests : IDisposable
         var average = total.TotalMilliseconds / Rounds;
         TestContext.Current.TestOutputHelper?.WriteLine($"標成已讀到畫面變化平均 {average:F1} ms");
         Assert.True(average < 100, $"標成已讀到畫面變化平均 {average:F1} ms。");
+    });
+
+    // 設計沒有定門檻，量出來決定要不要改成只建看得到的那幾則（virtualization）
+    // 5 秒只擋太離譜的
+    [Fact(Explicit = true)]
+    public Task ShowList_With2000LongItems_LaysOutWithin5s() => HeadlessApp.RunAsync(async () =>
+    {
+        WriteInboxAndTrash(2000, 0, body: new string('字', 1000));
+        await using var desk = Open(seenWelcome: true);
+        var window = desk.Window;
+        var list = ListOf(desk);
+        await HeadlessApp.Until(() => list.Groups.Sum(g => g.Items.Count) == 2000, "收件夾沒有 2000 則");
+        LayOut(window);
+
+        const int Rounds = 5;
+        var watch = new System.Diagnostics.Stopwatch();
+        var opening = TimeSpan.Zero;
+        var fromTrash = TimeSpan.Zero;
+        for (var round = 0; round < Rounds; round++)
+        {
+            window.ViewModel.CurrentPage = Page.Settings;
+            LayOut(window);
+            watch.Restart();
+            window.ViewModel.CurrentPage = Page.Notifications;
+            LayOut(window);
+            opening += watch.Elapsed;
+            Assert.Equal(2000, Items(window).Count());
+
+            list.Show(ListPlace.Trash);
+            LayOut(window);
+            Assert.Empty(Items(window));
+            watch.Restart();
+            list.Show(ListPlace.All);
+            LayOut(window);
+            fromTrash += watch.Elapsed;
+            Assert.Equal(2000, Items(window).Count());
+        }
+
+        TestContext.Current.SendDiagnosticMessage(
+            $"切回「通知」畫面平均 {opening.TotalMilliseconds / Rounds:F1} ms，從回收桶切回所有通知平均 {fromTrash.TotalMilliseconds / Rounds:F1} ms");
+        Assert.True(opening / Rounds < TimeSpan.FromSeconds(5), $"切回「通知」畫面平均 {opening.TotalMilliseconds / Rounds:F1} ms。");
+        Assert.True(fromTrash / Rounds < TimeSpan.FromSeconds(5), $"從回收桶切回所有通知平均 {fromTrash.TotalMilliseconds / Rounds:F1} ms。");
+
+        static void LayOut(Window window)
+        {
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+        }
     });
 
     [Fact]
@@ -1056,10 +1182,16 @@ public sealed class NotificationsViewTests : IDisposable
         {
             window.MouseDown(center, MouseButton.Left);
             window.MouseUp(center, MouseButton.Left);
-        }
 
-        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            // 兩下之間，第一下排進畫面執行緒的工作可能先做完，清單先重排
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+        }
     }
+
+    // 同一個地方隔不到連點兩下的時間又按一次，Avalonia 會當成連點兩下。滑鼠事件用的是真的時間，所以要真的等
+    private static Task WaitOutDoubleClick() =>
+        Task.Delay(Application.Current!.PlatformSettings!.GetDoubleTapTime(PointerType.Mouse) + TimeSpan.FromMilliseconds(50), TestContext.Current.CancellationToken);
 
     // 打字之後過 0.2 秒才會找，找完的清單要等畫面執行緒處理
     private void Search(MainWindow window, string text)
