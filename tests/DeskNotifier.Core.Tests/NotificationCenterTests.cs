@@ -1664,7 +1664,8 @@ public sealed class NotificationCenterTests : IDisposable
         Assert.Single(_toasts.Visible);
         Assert.Single(_center.Inbox);
 
-        Assert.Throws<InvalidOperationException>(() => _center.MarkRead("mail", "1"));
+        // 標成已讀是背景存檔，handler 的例外寫進 Trace，不會從這裡丟出來
+        _center.MarkRead("mail", "1");
         Assert.Empty(_toasts.Visible);
         Assert.Equal(0, _center.UnreadCount);
 

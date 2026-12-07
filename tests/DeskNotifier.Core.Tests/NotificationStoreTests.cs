@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Runtime.ExceptionServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -21,19 +23,25 @@ public sealed class NotificationStoreTests : IDisposable
     private readonly MemorySecretStore _secrets = new();
     private readonly FakeTimeProvider _time = new(Start);
     private readonly Background _background = new();
+    private readonly HeldWrite _held = new();
 
-    public void Dispose() => WhenNobodyHoldsTheFile(() =>
+    public void Dispose()
     {
-        _folder.Delete(recursive: true);
-        return true;
-    });
+        // 測試失敗時，停在一半的寫檔才不會等到 Patience 用完
+        _held.Release();
+        WhenNobodyHoldsTheFile(() =>
+        {
+            _folder.Delete(recursive: true);
+            return true;
+        });
+    }
 
     private string FilePath => Path.Combine(_folder.FullName, "notifications.dat");
 
     private string BrokenPath => Path.Combine(_folder.FullName, "notifications.broken.dat");
 
-    // 每呼叫一次就是重開一次程式。背景存檔要等 _background.Run() 才做
-    private NotificationStore Open() => new(FilePath, _secrets, _time, _background.Add);
+    // 每呼叫一次就是重開一次程式。背景存檔要等 _background.Run() 才做，_held.Hold() 之後的下一次寫檔會停在一半
+    private NotificationStore Open() => new(FilePath, _secrets, _time, _background.Add, _held.Write);
 
     // 防毒軟體還在掃剛寫好的檔案時，不能改名也不能刪，會丟例外。等掃完再做一次
     internal static T WhenNobodyHoldsTheFile<T>(Func<T> act)
@@ -52,7 +60,7 @@ public sealed class NotificationStoreTests : IDisposable
         }
     }
 
-    // 給不是在測存檔的測試：背景存檔當場在呼叫的執行緒上做完，寫檔失敗和 SaveFailed 的例外照樣從改變的呼叫出來
+    // 給不是在測存檔的測試：背景存檔當場在呼叫的執行緒上做完，改變返回時檔案已經寫好
     // 測試結束刪掉資料夾之後，也不會有晚到的背景寫檔把資料夾建回來
     internal static void RunNow(Action work) => work();
 
@@ -190,7 +198,6 @@ public sealed class NotificationStoreTests : IDisposable
 
         store.ForgetConnection("mail");
         Assert.Equal("chat", Assert.Single(store.Items).ConnectionId);
-        _background.Run();
 
         var again = Open();
         Assert.True(again.Add("mail", Mail("1")));
@@ -814,7 +821,6 @@ public sealed class NotificationStoreTests : IDisposable
         _background.Run();
         Assert.Equal(2, failed);
         store.ForgetConnection("mail");
-        _background.Run();
         Assert.Equal(3, failed);
         Assert.Empty(store.Items);
         Assert.True(store.Add("mail", Mail("1")));
@@ -936,7 +942,6 @@ public sealed class NotificationStoreTests : IDisposable
         store.Add("mail", Mail("1"));
         BlockTheFile();
         store.ForgetConnection("mail");
-        _background.Run();
         UnblockTheFile();
 
         store.SavePending();
@@ -981,10 +986,10 @@ public sealed class NotificationStoreTests : IDisposable
                 Assert.True(store.Tidy());
             }
         },
-        { "忘記連線", (store, _) => store.ForgetConnection("mail") },
     };
 
-    // 4000 則、每則 1000 字的檔案寫一次要 55 到 135 ms，畫面按下去不能等。要等寫完的只有 Add，插件等它返回才存「上次看到哪裡」
+    // 4000 則、每則 1000 字的檔案寫一次要 55 到 135 ms，畫面按下去不能等
+    // 要等寫完的只有 Add 和 ForgetConnection，呼叫的人接著會存或刪掉插件「上次看到哪裡」的紀錄
     [Theory]
     [MemberData(nameof(ChangesSavedInTheBackground))]
     public void Change_ReturnsBeforeTheFileIsWritten_AndTheBackgroundWriteSavesIt(string name, Action<NotificationStore, FakeTimeProvider> change)
@@ -1008,32 +1013,83 @@ public sealed class NotificationStoreTests : IDisposable
         Assert.Equal(store.Items, Open().Items);
     }
 
-    // 寫完觸發 Saved 時，背景那一次還沒結束，要寫的內容早就取好了，和寫到一半時改變一樣
+    // 大的清單寫一次要 0.1 秒，這段時間畫面還會一直按
+    [Fact]
+    public void MarkRead_WhileAWriteIsStuck_ReturnsAtOnce()
+    {
+        var store = Open();
+        var writing = HoldTheNextBackgroundWrite(store);
+        IReadOnlyList<StoredItem> items = [];
+
+        var marking = new Aside(() =>
+        {
+            Assert.True(store.MarkRead("mail", "2"));
+            items = store.Items;
+        });
+
+        // 寫檔還停著，所以做得完就是沒有等寫檔
+        marking.Join();
+        Assert.Equal(["2", "1"], items.Where(i => i.IsRead).Select(i => i.Item.Id));
+        _held.Release();
+        writing.Join();
+    }
+
+    // 寫到一半時的改變，這一次寫不到，要再寫一次。改了幾次都只再寫一次
     [Fact]
     public void ManyChanges_WhileAWriteIsRunning_AreMergedIntoOneMoreWrite()
     {
         var store = Open();
-        for (var i = 1; i <= 4; i++) store.Add("mail", Mail(i));
+        var writing = HoldTheNextBackgroundWrite(store);
         var saved = 0;
-        store.Saved += () =>
-        {
-            if (++saved > 1) return;
-            store.MarkRead("mail", "2");
-            store.MarkRead("mail", "3");
-            store.MoveToTrash("mail", "4");
-        };
+        store.Saved += () => Interlocked.Increment(ref saved);
 
-        store.MarkRead("mail", "1");
-        _background.RunNext();
+        Assert.True(store.MarkRead("mail", "2"));
+        Assert.True(store.MarkRead("mail", "3"));
+        Assert.True(store.MoveToTrash("mail", "4"));
 
-        Assert.Equal(1, saved);
         Assert.Equal(1, _background.Waiting);
+        _held.Release();
+        writing.Join();
         Assert.Equal(["1"], Open().Items.Where(i => i.IsRead).Select(i => i.Item.Id));
 
         _background.Run();
 
         Assert.Equal(2, saved);
         Assert.Equal(store.Items, Open().Items);
+    }
+
+    // 關掉程式時背景可能正在寫。SavePending 不等的話，停在一半的那一次寫完時，會用舊的清單蓋掉新的
+    [Fact]
+    public void SavePending_WaitsForTheRunningWrite_AndWritesTheRest()
+    {
+        var store = Open();
+        var writing = HoldTheNextBackgroundWrite(store);
+        Assert.True(store.MarkRead("mail", "2"));
+
+        var saving = new Aside(store.SavePending);
+
+        Assert.True(saving.IsStuck(), "SavePending 沒有等正在寫的那一次。");
+        _held.Release();
+        writing.Join();
+        saving.Join();
+        Assert.Equal(store.Items, Open().Items);
+    }
+
+    // 背景寫到一半時插件送來新通知。Add 不等的話，停在一半的那一次寫完時，會用沒有新通知的清單蓋掉
+    [Fact]
+    public void OlderBackgroundWrite_DoesNotOverwriteANewerFile()
+    {
+        var store = Open();
+        var writing = HoldTheNextBackgroundWrite(store);
+
+        var adding = new Aside(() => Assert.True(store.Add("mail", Mail("5"))));
+
+        Assert.True(adding.IsStuck(), "Add 沒有等正在寫的那一次。");
+        _held.Release();
+        writing.Join();
+        adding.Join();
+        Assert.Equal(store.Items, Open().Items);
+        Assert.Contains("5", Ids(Open()));
     }
 
     // 插件等 Add 返回才存「上次看到哪裡」，檔案裡要是整份最新的清單
@@ -1051,7 +1107,7 @@ public sealed class NotificationStoreTests : IDisposable
 
     // 背景要寫的內容，輪到它寫的時候才取。比 Add 早排、比 Add 晚跑的那一次，不能寫出沒有新通知的舊清單
     [Fact]
-    public void OlderBackgroundWrite_DoesNotOverwriteANewerFile()
+    public void BackgroundWrite_QueuedBeforeAnAdd_DoesNotWriteAnOlderList()
     {
         var store = Open();
         store.Add("mail", Mail("1"));
@@ -1084,9 +1140,10 @@ public sealed class NotificationStoreTests : IDisposable
         Assert.Equal(1, saved);
     }
 
-    // 關掉程式時背景可能正在寫，要等那一次寫完再寫之後的改變。用真的背景執行緒，讓 Add、背景寫檔和 SavePending 交錯
+    // 用真的 thread pool，讓 Add、背景寫檔和 SavePending 交錯，看會不會互等卡住或少寫
+    // 會碰到哪些時機看運氣，固定的時機由上面停在一半的那幾個測試驗
     [Fact]
-    public async Task SavePending_WaitsForTheRunningWrite_AndWritesTheRest()
+    public async Task ChangesFromManyThreads_AllReachTheFile()
     {
         const int threads = 4;
         const int each = 25;
@@ -1135,6 +1192,83 @@ public sealed class NotificationStoreTests : IDisposable
         Assert.Single(errors);
         Assert.Equal(1, saved);
         Assert.True(Assert.Single(Open().Items).IsRead);
+    }
+
+    // 背景存檔沒有呼叫的人可以接例外，丟出去的話整個程式會結束
+    [Fact]
+    public void BackgroundWrite_ThatThrowsSomethingUnexpected_IsReportedAsAFailedSave_AndRetried()
+    {
+        var fails = false;
+        var store = new NotificationStore(FilePath, _secrets, _time, _background.Add, write =>
+        {
+            if (fails) throw new InvalidOperationException("意料外的錯誤");
+            write();
+        });
+        store.Add("mail", Mail("1"));
+        var errors = new List<Exception>();
+        store.SaveFailed += errors.Add;
+        fails = true;
+
+        Assert.True(store.MarkRead("mail", "1"));
+        _background.Run();
+
+        Assert.IsType<InvalidOperationException>(Assert.Single(errors));
+        Assert.False(Assert.Single(Open().Items).IsRead);
+
+        fails = false;
+        store.SavePending();
+        Assert.True(Assert.Single(Open().Items).IsRead);
+    }
+
+    // 背景存檔沒有呼叫的人可以接 handler 丟的例外，丟出去的話整個程式會結束
+    [Fact]
+    public void ThrowingHandler_InABackgroundSave_IsTraced_AndTheOtherHandlersStillHearIt()
+    {
+        // Trace 是整個程式共用的，所以只找這次測試的文字
+        var marker = $"{Guid.NewGuid()}";
+        var store = Open();
+        store.Add("mail", Mail("1"));
+        store.Add("mail", Mail("2"));
+        var heard = new List<string>();
+        store.Saved += () => throw new InvalidOperationException($"Saved {marker}");
+        store.Saved += () => heard.Add("saved");
+        store.SaveFailed += _ => throw new InvalidOperationException($"SaveFailed {marker}");
+        store.SaveFailed += _ => heard.Add("failed");
+        using var trace = new StringWriter();
+        using var listener = new TextWriterTraceListener(TextWriter.Synchronized(trace));
+        Trace.Listeners.Add(listener);
+        try
+        {
+            Assert.True(store.MarkRead("mail", "1"));
+            _background.Run();
+            BlockTheFile();
+            Assert.True(store.MarkRead("mail", "2"));
+            _background.Run();
+        }
+        finally
+        {
+            Trace.Listeners.Remove(listener);
+        }
+
+        Assert.Equal(["saved", "failed"], heard);
+        Assert.Contains($"Saved {marker}", trace.ToString());
+        Assert.Contains($"SaveFailed {marker}", trace.ToString());
+    }
+
+    // 呼叫的人接著會刪掉插件「上次看到哪裡」的紀錄，從頭收新帳號的通知。還沒寫進檔案就當機的話，重開會讀回舊帳號收過的 Id
+    [Fact]
+    public void ForgetConnection_WritesTheFileBeforeItReturns()
+    {
+        var store = Open();
+        store.Add("mail", Mail("1"));
+        store.Add("chat", Mail("2"));
+
+        store.ForgetConnection("mail");
+
+        Assert.Equal(0, _background.Waiting);
+        var again = Open();
+        Assert.Equal("chat", Assert.Single(again.Items).ConnectionId);
+        Assert.True(again.Add("mail", Mail("1")));
     }
 
     [Fact]
@@ -1418,7 +1552,6 @@ public sealed class NotificationStoreTests : IDisposable
         store.ForgetConnection("mail");
 
         Assert.Equal([("chat", "4", true), ("chat", "3", false)], store.Items.Select(i => (i.ConnectionId, i.Item.Id, i.IsInTrash)));
-        _background.Run();
         Assert.Equal(store.Items, Open().Items);
 
         // 收過的 Id 也忘了，別的連線的不動
@@ -1739,6 +1872,18 @@ public sealed class NotificationStoreTests : IDisposable
 
     private void UnblockTheFile() => Directory.Delete(FilePath);
 
+    // 收件夾有 1 到 4，標 1 已讀，在另一個執行緒上背景寫這一次，停在寫檔的一半。回傳在寫的那個執行緒
+    private Aside HoldTheNextBackgroundWrite(NotificationStore store)
+    {
+        for (var i = 1; i <= 4; i++) store.Add("mail", Mail(i));
+        _held.Hold();
+        Assert.True(store.MarkRead("mail", "1"));
+
+        var writing = new Aside(_background.RunNext);
+        _held.WaitUntilWriting();
+        return writing;
+    }
+
     // 第 2 版檔案的一則。號碼和時間都由呼叫的人給，才能直接寫出收件夾和回收桶各 2000 則的檔案
     private static string V2Entry(
         string id, DateTimeOffset receivedAt, bool isRead = false, DateTimeOffset? inboxSince = null, DateTimeOffset? trashedAt = null, string body = "主旨")
@@ -1812,7 +1957,7 @@ public sealed class NotificationStoreTests : IDisposable
     private List<string> ReadReceived(string connectionId) =>
         [.. JsonNode.Parse(EncryptedFile().Read())!["Received"]![connectionId]!.AsArray().Select(id => (string)id!)];
 
-    // 排進背景的工作先放著，由測試決定什麼時候在測試的執行緒上做
+    // 排進背景的工作先放著，由測試決定什麼時候做、在哪個執行緒上做
     private sealed class Background
     {
         private readonly ConcurrentQueue<Action> _work = new();
@@ -1831,6 +1976,72 @@ public sealed class NotificationStoreTests : IDisposable
         {
             Assert.True(_work.TryDequeue(out var work), "沒有排進背景的工作。");
             work();
+        }
+    }
+
+    // Hold 之後的下一次寫檔停在一半，等 Release 才寫。停著的時候還拿著寫檔的鎖，和寫一個很大的檔案一樣
+    private sealed class HeldWrite
+    {
+        private readonly ManualResetEventSlim _writing = new();
+        private readonly ManualResetEventSlim _released = new();
+        private int _isHeld;
+
+        public void Hold() => Volatile.Write(ref _isHeld, 1);
+
+        public void Write(Action write)
+        {
+            if (Interlocked.Exchange(ref _isHeld, 0) == 1)
+            {
+                _writing.Set();
+
+                // 比 Aside.Join 等得久。Join 等不到的時候寫檔一定還停著，才分得出是在等寫檔
+                if (!_released.Wait(Patience * 2)) throw new TimeoutException("停在一半的寫檔一直沒有放行。");
+            }
+
+            write();
+        }
+
+        public void WaitUntilWriting() => Assert.True(_writing.Wait(Patience), "一直沒有開始寫檔。");
+
+        public void Release() => _released.Set();
+    }
+
+    // 在另一個執行緒上做，測試的執行緒才能看它有沒有停下來等
+    private sealed class Aside
+    {
+        private readonly Thread _thread;
+        private ExceptionDispatchInfo? _error;
+
+        public Aside(Action act)
+        {
+            _thread = new Thread(() =>
+            {
+                try
+                {
+                    act();
+                }
+                catch (Exception ex)
+                {
+                    _error = ExceptionDispatchInfo.Capture(ex);
+                }
+            }) { IsBackground = true };
+            _thread.Start();
+        }
+
+        // 鎖沒辦法問有誰在等，所以看執行緒：做完了就是沒有卡住，停下來等就是卡住了
+        public bool IsStuck()
+        {
+            Assert.True(
+                SpinWait.SpinUntil(() => !_thread.IsAlive || (_thread.ThreadState & System.Threading.ThreadState.WaitSleepJoin) != 0, Patience),
+                "一直在跑，沒有做完，也沒有停下來等。");
+            return _thread.IsAlive;
+        }
+
+        // 在那個執行緒上失敗的話，從這裡丟出來
+        public void Join()
+        {
+            Assert.True(_thread.Join(Patience), "一直沒有做完。");
+            _error?.Throw();
         }
     }
 

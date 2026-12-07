@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -28,7 +29,7 @@ public sealed record StoredItem(
 /// </summary>
 /// <remarks>
 /// <para>
-/// <see cref="Add"/> 寫完檔案才返回。其他改變只改清單就返回，馬上在背景寫進檔案，因為清單大的時候寫一次要 0.1 秒左右，畫面不能等。
+/// <see cref="Add"/> 和 <see cref="ForgetConnection"/> 寫完檔案才返回。其他改變只改清單就返回，馬上在背景寫進檔案，因為清單大的時候寫一次要 0.1 秒左右，畫面不能等。
 /// 背景正在寫的時候又有改變，等那一次寫完再一起寫一次。程式結束前要呼叫 <see cref="SavePending"/>，不然最後的改變可能還沒寫進去。
 /// </para>
 /// <para>
@@ -73,6 +74,7 @@ public sealed class NotificationStore
     private readonly TimeProvider _time;
     private readonly EncryptedJsonFile<Content> _file;
     private readonly Action<Action> _runInBackground;
+    private readonly Action<Action> _writeFile;
     private readonly object _gate = new();
 
     // 要寫的內容拿到這個鎖之後才取，所以後寫的一定比先寫的新，舊的內容不會蓋掉新的
@@ -120,7 +122,8 @@ public sealed class NotificationStore
     /// <param name="secrets">保管金鑰的地方。</param>
     /// <param name="time">收到的時間和過期都看這裡。</param>
     /// <param name="runInBackground">收到要在背景做的事，可以之後在任何執行緒上做，也可以馬上做。</param>
-    internal NotificationStore(string path, ISecretStore secrets, TimeProvider time, Action<Action> runInBackground)
+    /// <param name="writeFile">收到寫檔案的動作，要在同一個執行緒上呼叫它，寫完才返回。測試用來讓寫檔停在一半。null 就直接寫。</param>
+    internal NotificationStore(string path, ISecretStore secrets, TimeProvider time, Action<Action> runInBackground, Action<Action>? writeFile = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
         ArgumentNullException.ThrowIfNull(secrets);
@@ -129,6 +132,7 @@ public sealed class NotificationStore
 
         _time = time;
         _runInBackground = runInBackground;
+        _writeFile = writeFile ?? (write => write());
         _file = new EncryptedJsonFile<Content>(path, "notifications", SecretKey.GetOrCreate(secrets, "store-key"), FormatVersion, Options);
 
         var content = Read(path, out var wasBroken);
@@ -158,15 +162,21 @@ public sealed class NotificationStore
     /// 每次寫失敗都會觸發，包含 <see cref="SavePending"/>。
     /// </summary>
     /// <remarks>
-    /// <see cref="Add"/> 和 <see cref="SavePending"/> 寫的，在呼叫的那個執行緒上觸發，handler 丟的例外會傳給呼叫的人，也就是插件。
-    /// 其他改變是在背景寫的，在 thread pool 的執行緒上觸發，handler 丟的例外沒有人接，程式會結束。所以 handler 不要丟例外。
-    /// 觸發時沒有占住清單，handler 可以呼叫這個物件的成員。
+    /// <para>
+    /// <see cref="Add"/>、<see cref="ForgetConnection"/> 和 <see cref="SavePending"/> 寫的，在呼叫的那個執行緒上觸發，handler 丟的例外會從那個呼叫丟出去。
+    /// 呼叫 <see cref="Add"/> 的是插件，丟出去會被當成插件壞掉，所以 handler 不要丟例外。
+    /// </para>
+    /// <para>
+    /// 其他改變是在背景寫的，在 thread pool 的執行緒上觸發。背景寫檔時丟出的任何例外都算寫不進去，交給這個事件。
+    /// handler 丟的例外沒有人能接，所以寫進 <see cref="Trace"/>，其他 handler 照樣會收到。
+    /// </para>
+    /// <para>觸發時沒有占住清單，handler 可以呼叫這個物件的成員。</para>
     /// </remarks>
     public event Action<Exception>? SaveFailed;
 
     /// <summary>
     /// 寫進檔案了，之前寫失敗的也一起存好了。什麼都沒有變、沒有寫的呼叫不會觸發。
-    /// 在哪個執行緒上觸發和 <see cref="SaveFailed"/> 一樣，handler 不要丟例外。
+    /// 在哪個執行緒上觸發，handler 丟的例外去哪裡，都和 <see cref="SaveFailed"/> 一樣。
     /// </summary>
     public event Action? Saved;
 
@@ -349,8 +359,14 @@ public sealed class NotificationStore
     /// 有 <see cref="NotificationCenter"/> 的話，呼叫 <see cref="NotificationCenter.ForgetConnection"/>，跳出來的通知才會一起收回。
     /// </summary>
     /// <remarks>
+    /// <para>
     /// <b>要先停掉那組連線的插件，等到它真的停下來。</b>還在執行的話，接著送來的是舊帳號的通知，會留在清單裡，
     /// 收過的 Id 也會擋掉新帳號一樣的 Id。
+    /// </para>
+    /// <para>
+    /// 寫完檔案才返回，背景正在寫的話先等那一次寫完。呼叫的人已經刪掉插件「上次看到哪裡」的紀錄，接著用新帳號從頭收。
+    /// 還沒寫進檔案就當機的話，重開會讀回舊帳號的通知和收過的 Id，新帳號一樣 Id 的通知會被當成收過，不會跳出來。
+    /// </para>
     /// </remarks>
     /// <param name="connectionId">哪一組連線。</param>
     /// <exception cref="ArgumentNullException"><paramref name="connectionId"/> 是 null。</exception>
@@ -362,7 +378,7 @@ public sealed class NotificationStore
         {
             var hadItems = _entries.RemoveAll(e => e.ConnectionId == connectionId) > 0;
             return _received.Remove(connectionId) || hadItems;
-        });
+        }, isSavedNow: true);
     }
 
     /// <summary>
@@ -394,7 +410,7 @@ public sealed class NotificationStore
         return true;
     }
 
-    // isQueued 是背景存檔。Add 和 SavePending 也走這裡，所以會先等正在寫的那一次寫完
+    // isQueued 是背景存檔。Add、ForgetConnection 和 SavePending 也走這裡，所以會先等正在寫的那一次寫完
     private void Save(bool isQueued)
     {
         Exception? error;
@@ -413,28 +429,53 @@ public sealed class NotificationStore
                 version = _version;
             }
 
-            error = TryWrite(content);
+            error = TryWrite(content, isQueued);
             if (error is null) _savedVersion = version;
         }
 
-        Report(error);
+        Report(error, isQueued);
     }
 
     // 寫過檔才呼叫。在兩個鎖外面呼叫：handler 可能會等另一個執行緒，而那個執行緒正在等其中一個鎖
-    private void Report(Exception? error)
+    private void Report(Exception? error, bool isQueued)
     {
-        if (error is not null) SaveFailed?.Invoke(error);
-        else Saved?.Invoke();
+        if (!isQueued)
+        {
+            if (error is not null) SaveFailed?.Invoke(error);
+            else Saved?.Invoke();
+            return;
+        }
+
+        if (error is not null) RaiseInBackground(SaveFailed, handler => handler(error), $"{Environment.NewLine}沒有存進去的原因：{error}");
+        else RaiseInBackground(Saved, handler => handler(), "");
     }
 
-    private Exception? TryWrite(Content content)
+    // 背景存檔沒有呼叫的人，handler 的例外丟出去程式會結束，所以寫進 Trace
+    // 每個 handler 各包一次，一個壞掉時其他的還是收得到
+    private static void RaiseInBackground<T>(T? handlers, Action<T> call, string detail) where T : Delegate
+    {
+        foreach (var handler in Delegate.EnumerateInvocationList(handlers))
+        {
+            try
+            {
+                call(handler);
+            }
+            catch (Exception ex)
+            {
+                Trace.TraceError($"通知清單存檔事件的 handler 失敗：{ex}{detail}");
+            }
+        }
+    }
+
+    private Exception? TryWrite(Content content, bool isQueued)
     {
         try
         {
-            _file.Write(content);
+            _writeFile(() => _file.Write(content));
             return null;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        // 背景存檔沒有呼叫的人可以接，所以什麼例外都算寫不進去，交給 SaveFailed，之後再寫
+        catch (Exception ex) when (isQueued || ex is IOException or UnauthorizedAccessException)
         {
             return ex;
         }
