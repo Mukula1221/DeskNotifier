@@ -183,8 +183,8 @@ public sealed class PluginDetailViewModel : ObservableObject, IPluginMenu, IDisp
         }
     }
 
-    /// <summary>沒有在儲存，也沒有排定移除，表單才能改。排定移除的插件存檔和測試連線都會出錯，改了也存不進去。</summary>
-    public bool CanEdit => !_isSaving && !_isRemoving;
+    /// <summary>沒有在儲存、沒有在跑主按鈕（儲存並啟用），也沒有排定移除，表單才能改。排定移除的插件存檔和測試連線都會出錯，改了也存不進去。</summary>
+    public bool CanEdit => !_isSaving && !_isRunningPrimary && !_isRemoving;
 
     /// <summary>連線設定或顯示名稱有改過、沒有在儲存，也沒有排定移除，「儲存」和「放棄修改」才能按。</summary>
     public bool CanSave => HasChanges && CanEdit;
@@ -228,6 +228,7 @@ public sealed class PluginDetailViewModel : ObservableObject, IPluginMenu, IDisp
     /// </summary>
     public async Task SaveAsync()
     {
+        if (!CanSave) return;
         if (await TrySaveAsync(progress: null)) ShowMessage("已儲存", isProblem: false);
     }
 
@@ -248,8 +249,7 @@ public sealed class PluginDetailViewModel : ObservableObject, IPluginMenu, IDisp
         var hasChanges = HasChanges;
         _primaryTextWhileRunning = PrimaryText;
         _isRunningPrimary = true;
-        OnPrimaryStateChanged();
-        RefreshActions();
+        OnRunningPrimaryChanged();
 
         // 存完到開始啟用中間不能有空檔，不然這時開始匯入設定，會在存好的設定上又被蓋掉
         _page.WorkStarted();
@@ -280,15 +280,15 @@ public sealed class PluginDetailViewModel : ObservableObject, IPluginMenu, IDisp
             _page.WorkEnded();
             _isRunningPrimary = false;
             _primaryTextWhileRunning = null;
-            OnPrimaryStateChanged();
-            RefreshActions();
+            OnRunningPrimaryChanged();
         }
     }
 
     // progress 是存的時候顯示的訊息，plain 的「儲存」不顯示。有問題時訊息留著，由呼叫的人決定要不要清
     private async Task<bool> TrySaveAsync(string? progress)
     {
-        if (!CanSave || _page.IsBlocked) return false;
+        // 主按鈕的「儲存並啟用」執行中 CanSave 是 false，所以這裡不能用它
+        if (!HasChanges || _isSaving || _isRemoving || _page.IsBlocked) return false;
 
         var form = _form;
         var displayName = _nameForm.HasChanges ? _nameForm.Values[NameKey] : null;
@@ -324,7 +324,7 @@ public sealed class PluginDetailViewModel : ObservableObject, IPluginMenu, IDisp
     /// <summary>用表單上還沒存的值測試連線，什麼都不存。測試中再呼叫一次會取消前一次，重新測試。</summary>
     public async Task TestAsync()
     {
-        if (_page.IsBlocked || _isRemoving) return;
+        if (_page.IsBlocked || _isRemoving || _isRunningPrimary) return;
 
         CancelTest();
         var testing = _testing = new CancellationTokenSource();
@@ -358,7 +358,7 @@ public sealed class PluginDetailViewModel : ObservableObject, IPluginMenu, IDisp
     /// <summary>「放棄修改」：清掉輸入過的密碼，換回存好的設定。</summary>
     public void Discard()
     {
-        if (_isSaving) return;
+        if (_isSaving || _isRunningPrimary) return;
         Reload();
     }
 
@@ -498,6 +498,13 @@ public sealed class PluginDetailViewModel : ObservableObject, IPluginMenu, IDisp
         OnPropertyChanged(nameof(SaveTip));
         OnPropertyChanged(nameof(DiscardTip));
         OnPrimaryStateChanged();
+    }
+
+    private void OnRunningPrimaryChanged()
+    {
+        OnPropertyChanged(nameof(CanEdit));
+        OnSaveStateChanged();
+        OnTestStateChanged();
     }
 
     private void OnPrimaryStateChanged()

@@ -392,7 +392,12 @@ public sealed class PluginsViewTests : IDisposable
 
         Assert.False(HasButton(page, "重新啟動"));
         Assert.False(HasButton(page, "停用"));
+
+        // 按鈕列的主按鈕可以是「啟用」，標題那一列只有「…」
         var more = ButtonWith(page, "…");
+        var header = more.GetVisualAncestors().OfType<DockPanel>()
+            .First(d => d.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Classes.Contains("heading")));
+        Assert.DoesNotContain(header.GetVisualDescendants().OfType<Button>(), b => b.Content as string is "啟用" or "停用" or "重新啟動");
         Assert.Contains("flat", more.Classes);
         Assert.Contains("accent", more.Classes);
         Assert.Equal("更多操作", ToolTip.GetTip(more));
@@ -2115,6 +2120,36 @@ public sealed class PluginsViewTests : IDisposable
         // 已經啟用，沒有修改，再按也不會再存或啟用
         await detail.SaveOrEnableAsync();
         Assert.Equal(["儲存中…", "啟用中…", "已儲存並啟用"], messages);
+    });
+
+    [Fact]
+    public Task SaveAndEnable_WhileEnabling_NothingElseCanBeUsed() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync();
+        var window = desk.Window;
+        var page = ShowPage(window);
+        Type(window, Input<TextBox>(page, "帳號（必填）"), "tester");
+        Type(window, Input<TextBox>(page, "密碼（必填）"), FakePassword);
+        var detail = window.ViewModel.Plugins.Detail!;
+        var seen = new List<string>();
+        detail.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName != nameof(PluginDetailViewModel.Message) || detail.Message != "啟用中…") return;
+
+            // 存好了，正在啟用
+            // 表單在 ScrollViewer 裡，它關掉，裡面的欄位就都不能改
+            if (page.GetVisualDescendants().OfType<ScrollViewer>().First(s => ReferenceEquals(s.DataContext, detail)).IsEffectivelyEnabled) seen.Add("欄位能改");
+            foreach (var text in new[] { "測試連線", "儲存", "放棄修改" })
+                if (ButtonWith(page, text).IsEffectivelyEnabled) seen.Add($"「{text}」能按");
+            seen.Add("checked");
+        };
+
+        Click(window, ButtonWith(page, "儲存並啟用"));
+        await HeadlessApp.Until(() => Texts(page).Contains("已儲存並啟用"), "沒有說存好並啟用了");
+
+        Assert.Equal(["checked"], seen);
+        Assert.True(Input<TextBox>(page, "帳號（必填）").IsEffectivelyEnabled);
+        Assert.True(ButtonWith(page, "測試連線").IsEffectivelyEnabled);
     });
 
     [Fact]
