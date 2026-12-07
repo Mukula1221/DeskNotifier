@@ -4,13 +4,13 @@
 
 這份驗收用真的 Mattermost，需要同事幫忙傳訊息。照下面的步驟操作一遍，每一項填「通過」或「不通過」。
 
-更新日期：2026-12-07。
+更新日期：2026-12-08。第 21–23 項是 2026-12-08 加的「通知內容」。
 
 文件裡的網址一律寫 `https://chat.example.com`，驗收時換成你們公司真的網址。
 
 ## 打包和啟動
 
-主程式和插件都要用這一版（`feature/inbox-and-trash`）重新打包。主程式是 0.2.0，插件檔名是 `-0.2.0.dnplugin`。舊版主程式不認得「標成已讀」和「來源刪掉了」，第 8 項會不通過。先關掉正在跑的 Desk Notifier 再打包。
+主程式用 `desk-notifier` 的 `feature/stage2-main-app` 打包，版本是 0.2.0。插件用 `desk-notifier-plugins` 含「通知內容」的那一版打包，檔名是 `-0.3.0.dnplugin`。舊版主程式不認得「標成已讀」和「來源刪掉了」，第 8 項會不通過。先關掉正在跑的 Desk Notifier 再打包。
 
 需要 .NET 10 SDK，`desk-notifier`、`deskkit`、`desk-notifier-plugins` 放在同一層。打開 PowerShell，先在 `desk-notifier` 的根目錄打包主程式：
 
@@ -24,7 +24,7 @@ dotnet publish src/DeskNotifier.App -c Release -r win-x64 --self-contained -o ar
 dotnet run --project ../desk-notifier/src/DeskNotifier.PluginPack -- src/Mattermost/Mattermost.csproj --output artifacts
 ```
 
-第二段做出 `artifacts/Mattermost-0.2.0.dnplugin`。回到 `desk-notifier` 的根目錄啟動，每次重開也用這一行：
+第二段做出 `artifacts/Mattermost-0.3.0.dnplugin`。回到 `desk-notifier` 的根目錄啟動，每次重開也用這一行：
 
 ```powershell
 .\artifacts\app-win\DeskNotifier.exe
@@ -32,7 +32,7 @@ dotnet run --project ../desk-notifier/src/DeskNotifier.PluginPack -- src/Matterm
 
 - 用預設的資料夾 `%LOCALAPPDATA%\DeskNotifier`，開機啟動和點舊通知重新啟動才會是同一份。
 - 之前驗收第二階段留下的東西沒清的話，先照最後的「驗收完要清掉的東西」清一次。
-- 插件從「插件」畫面的「從檔案安裝…」裝，選 `desk-notifier-plugins/artifacts/Mattermost-0.2.0.dnplugin`，按「安裝」，再按畫面上方的「重新啟動」。
+- 插件從「插件」畫面的「從檔案安裝…」裝，選 `desk-notifier-plugins/artifacts/Mattermost-0.3.0.dnplugin`，按「安裝」，再按畫面上方的「重新啟動」。已經裝了 0.2.0 的，一樣從檔案安裝，確認視窗會寫「要把「Mattermost」換成 0.3.0 嗎？」，原本的設定保留。
 
 ## 事前準備
 
@@ -163,6 +163,25 @@ dotnet run --project ../desk-notifier/src/DeskNotifier.PluginPack -- src/Matterm
       1. 照樣跳。
       2. 第一張的通知內文是卡片的 `fallback` 文字，第二張的內文是「傳了一則訊息」。
       3. 照樣跳。在結果欄記下主機給的 `force_notification` 值是 `true` 還是字串 `"true"`。
+    - 結果：
+
+21. **通知內容的欄位**
+    - 做：到「插件」畫面選「Mattermost」，看「通知內容」。把「通知內容」改成「提及、私人訊息與群組訊息」，看「這些頻道不用每則都通知」。再改回「所有的新訊息」。
+    - 預期：「通知內容」在「密碼」下面，三個選項依序是「所有的新訊息」「提及、私人訊息與群組訊息」「無」。從 0.2.0 升上來的設定也顯示「所有的新訊息」。選「提及、私人訊息與群組訊息」時，「這些頻道不用每則都通知」不見了。改回「所有的新訊息」後，「這些頻道不用每則都通知」又出現，之前勾的頻道還在。
+    - 結果：
+
+22. **只通知提及、私人訊息與群組訊息**
+    - 做：「通知內容」選「提及、私人訊息與群組訊息」，按「儲存」。關掉網頁。請同事依序做四件事，每件之間隔幾秒：
+      1. 在一個沒勾的頻道直接發一則沒有 @你 的訊息。這個頻道在「所有的新訊息」時每則都會跳。
+      2. 在測試頻道發一則 `@你的帳號 你好`。
+      3. 私訊你一句話。
+      4. 在你追蹤的討論串裡回覆一則。
+    - 預期：第 1 件不跳，「通知」清單也沒有這一則。第 2、3、4 件各跳一次，種類依序是「提到你」「私訊」「討論串回覆」。
+    - 結果：
+
+23. **通知內容選「無」**
+    - 做：「通知內容」選「無」，按「儲存」。關掉網頁。請同事私訊你一句話，再在測試頻道 @你。等 1 分鐘。做完把「通知內容」改回「所有的新訊息」，按「儲存」，請同事再私訊一則。
+    - 預期：選「無」時兩件都沒有通知，「通知」清單也沒有新增。插件狀態維持「正常」，沒有變成「連不上」或「需要重新登入」。改回「所有的新訊息」後，最後那則私訊照樣跳。
     - 結果：
 
 ## 這一階段沒有的
