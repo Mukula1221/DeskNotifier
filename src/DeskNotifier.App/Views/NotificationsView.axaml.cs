@@ -165,6 +165,20 @@ internal sealed partial class NotificationsView : UserControl
         else button.Focus(method);
     }
 
+    // 全部標完就沒有未讀，「全部標成已讀」跟著藏起來，焦點就不見了，下一次 Tab 會從視窗最前面開始。用鍵盤的人改到第一則，清單是空的就到搜尋框
+    private void OnMarkAllReadClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button button || MethodOf(button) != NavigationMethod.Tab) return;
+
+        // Click 比 Command 先執行，按鈕要等清單重算之後才藏起來，所以排在比較後面
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (button.IsEffectivelyVisible || _list is null) return;
+            if (_list.Rows.OfType<NotificationItemViewModel>().FirstOrDefault() is { } first) FocusOn(first, NavigationMethod.Tab);
+            else Search.Focus(NavigationMethod.Tab);
+        }, DispatcherPriority.Background);
+    }
+
     // 那一則離開清單後要給焦點的：下一則，最後一則的話是上一則，都沒有是 null
     private NotificationItemViewModel? NextAfter(NotificationItemViewModel leaving)
     {

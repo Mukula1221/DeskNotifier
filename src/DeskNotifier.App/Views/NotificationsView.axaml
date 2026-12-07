@@ -96,7 +96,7 @@
         <ToggleButton Classes="chip" Content="只看未讀" IsChecked="{Binding OnlyUnread}" IsVisible="{Binding !IsTrash}" />
         <TextBox x:Name="Search" Classes="clearButton" Width="180" PlaceholderText="搜尋" AutomationProperties.Name="搜尋"
                  Text="{Binding SearchText}" KeyDown="OnSearchKeyDown" />
-        <Button Classes="flat" Content="全部標成已讀" Command="{Binding MarkAllReadCommand}" IsVisible="{Binding CanMarkAllRead}" />
+        <Button Classes="flat" Content="全部標成已讀" Command="{Binding MarkAllReadCommand}" Click="OnMarkAllReadClick" IsVisible="{Binding CanMarkAllRead}" />
       </StackPanel>
       <Border x:Name="HeadingFrame" Focusable="{Binding !HasItems}" HorizontalAlignment="Left" VerticalAlignment="Center">
         <!-- 插件的顯示名稱會當成標題，太長時標題截掉，旁邊的未讀數留著。橫的 StackPanel 不限寬度，標題截不掉 -->

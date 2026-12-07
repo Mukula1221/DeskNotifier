@@ -465,6 +465,50 @@ public sealed class NotificationsViewTests : IDisposable
         Assert.DoesNotContain("全部標成已讀", Texts(window));
     });
 
+    // 按完「全部標成已讀」按鈕就藏起來，焦點要留在看得到的地方，下一次 Tab 才不會從視窗最前面開始
+    [Fact]
+    public Task Keyboard_MarkAllRead_FocusMovesToTheFirstItem() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open(seenWelcome: true);
+        var window = desk.Window;
+        Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(3));
+        Publish(desk, Demo, "2", "同事 B", "明天會議改到下午三點", TimeSpan.FromMinutes(2));
+        Publish(desk, Demo, "3", "同事 C", "這版的驗收清單麻煩看一下", TimeSpan.FromMinutes(1));
+        await HeadlessApp.Until(() => Titles(window).Count == 3, "清單沒有三則");
+
+        ButtonWith(window, "全部標成已讀").Focus(NavigationMethod.Tab);
+        Press(window, PhysicalKey.Enter);
+
+        await HeadlessApp.Until(() => Texts(window).Contains("都看完了"), "全部標成已讀，沒有說「都看完了」");
+        await HeadlessApp.Until(() => IsItem(Focused(window), "3"), "按了「全部標成已讀」，焦點沒有移到第一則");
+        Assert.Contains(":focus-visible", Item(window, "同事 C").Classes);
+        Assert.False(HasButton(window, "全部標成已讀"));
+    });
+
+    // 按下去的同時，清單上的通知都在來源被刪掉了
+    [Fact]
+    public Task Keyboard_MarkAllRead_EmptyList_FocusMovesToTheSearchBox() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open(seenWelcome: true);
+        var window = desk.Window;
+        var center = desk.Services.Notifications;
+        Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(2));
+        Publish(desk, Demo, "2", "同事 B", "明天會議改到下午三點", TimeSpan.FromMinutes(1));
+        await HeadlessApp.Until(() => Titles(window).Count == 2, "清單沒有兩則");
+        var markAllRead = ButtonWith(window, "全部標成已讀");
+        markAllRead.Click += (_, _) =>
+        {
+            center.Delete("demo", "1");
+            center.Delete("demo", "2");
+        };
+
+        markAllRead.Focus(NavigationMethod.Tab);
+        Press(window, PhysicalKey.Enter);
+
+        await HeadlessApp.Until(() => Texts(window).Contains("還沒有通知"), "清單沒有變成空的");
+        await HeadlessApp.Until(() => Focused(window) == SearchBox(window), "按了「全部標成已讀」，清單是空的，焦點沒有移到搜尋框");
+    });
+
     [Fact]
     public Task MarkAllRead_OnlyTheShownItems() => HeadlessApp.RunAsync(async () =>
     {
