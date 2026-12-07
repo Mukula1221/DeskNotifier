@@ -18,14 +18,8 @@ public enum Page
     /// <summary>程式的設定。</summary>
     Settings,
 }
-
-/// <summary>左側下方一個插件的狀態，例如「示範插件 正常」。</summary>
-/// <param name="Text">插件名稱和狀態。</param>
-/// <param name="Kind">狀態圖示，和「插件」畫面左欄同一個插件的圖示一樣。</param>
-public sealed record PluginStatus(string Text, StatusKind Kind);
-
 /// <summary>
-/// 主視窗：現在在哪一頁、插件的狀態、外觀，以及第一次執行、檔案壞掉、系統通知跳不出來的說明。只能在畫面執行緒上使用。
+/// 主視窗：現在在哪一頁、外觀，以及第一次執行、檔案壞掉、系統通知跳不出來的說明。只能在畫面執行緒上使用。
 /// </summary>
 public sealed partial class MainViewModel : ObservableObject, IDisposable
 {
@@ -33,7 +27,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private readonly AppServices _services;
     private Page _currentPage;
-    private IReadOnlyList<PluginStatus> _statuses;
     private Appearance _appearance;
     private bool _showsWelcome;
     private string? _brokenFiles;
@@ -56,14 +49,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         DismissWelcomeCommand = new RelayCommand(DismissWelcome);
         DismissBrokenFilesCommand = new RelayCommand(() => BrokenFiles = null);
 
-        _statuses = ReadStatuses();
         _appearance = services.Settings.Current.Appearance;
         _showsWelcome = !services.Settings.Current.HasSeenWelcome;
         _brokenFiles = DescribeBrokenFiles();
         _toastProblem = services.ToastProblem;
 
         services.Settings.Changed += OnSettingsChanged;
-        services.Plugins.Changed += OnPluginsChanged;
         services.ToastProblemChanged += OnToastProblemChanged;
     }
 
@@ -110,13 +101,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         get => CurrentPage == Page.Settings;
         set => Choose(Page.Settings, value);
-    }
-
-    /// <summary>每個插件的狀態，順序和「插件」畫面一樣。</summary>
-    public IReadOnlyList<PluginStatus> Statuses
-    {
-        get => _statuses;
-        private set => SetProperty(ref _statuses, value);
     }
 
     /// <summary>設定裡的外觀，改了馬上跟著變。</summary>
@@ -180,7 +164,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _isDisposed = true;
 
         _services.Settings.Changed -= OnSettingsChanged;
-        _services.Plugins.Changed -= OnPluginsChanged;
         _services.ToastProblemChanged -= OnToastProblemChanged;
         Notifications.Dispose();
         Plugins.Dispose();
@@ -200,9 +183,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         return lines.Count == 0 ? null : string.Join('\n', lines);
     }
 
-    private IReadOnlyList<PluginStatus> ReadStatuses() =>
-        [.. _services.Plugins.Plugins.Select(p => new PluginStatus($"{p.DisplayName} {p.State.Label}", StatusKinds.Of(p.State)))];
-
     private void DismissWelcome()
     {
         ShowsWelcome = false;
@@ -217,17 +197,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    // 下面三個事件可能在任何執行緒上觸發。用 Post 不用 Invoke，關閉時等插件停下來才不會互相等
+    // 下面兩個事件可能在任何執行緒上觸發。用 Post 不用 Invoke，關閉時等插件停下來才不會互相等
     private void OnSettingsChanged() => Dispatcher.UIThread.Post(() =>
     {
         if (_isDisposed) return;
         Appearance = _services.Settings.Current.Appearance;
-    });
-
-    private void OnPluginsChanged() => Dispatcher.UIThread.Post(() =>
-    {
-        if (_isDisposed) return;
-        Statuses = ReadStatuses();
     });
 
     private void OnToastProblemChanged() => Dispatcher.UIThread.Post(() =>

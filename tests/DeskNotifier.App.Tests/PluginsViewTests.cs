@@ -599,21 +599,21 @@ public sealed class PluginsViewTests : IDisposable
         await using var desk = await OpenAsync(folder);
         var page = ShowPage(desk.Window);
 
-        await ExpectIconAsync("示範插件", StatusKind.Idle, "已停用");
-        await ExpectIconAsync("Broken", StatusKind.NotLoaded, "沒有載入");
+        ExpectIcon("示範插件", StatusKind.Idle, "已停用");
+        ExpectIcon("Broken", StatusKind.NotLoaded, "沒有載入");
 
         await desk.Services.Plugins.SetEnabledAsync("failing", true);
         await HeadlessApp.Until(() => KindOf("出錯") == StatusKind.Attention, "連不上沒有換成驚嘆號");
-        await ExpectIconAsync("出錯", StatusKind.Attention, "連不上：插件發生錯誤，等一下再試");
+        ExpectIcon("出錯", StatusKind.Attention, "連不上：插件發生錯誤，等一下再試");
 
         await SaveDemoAsync(desk.Services, "sign-in");
         await desk.Services.Plugins.SetEnabledAsync("demo", true);
         await HeadlessApp.Until(() => KindOf("示範插件") == StatusKind.Attention, "需要重新登入沒有換成驚嘆號");
-        await ExpectIconAsync("示範插件", StatusKind.Attention, "需要重新登入：帳號或密碼錯誤");
+        ExpectIcon("示範插件", StatusKind.Attention, "需要重新登入：帳號或密碼錯誤");
 
         await SaveDemoAsync(desk.Services, "normal");
         await HeadlessApp.Until(() => KindOf("示範插件") == StatusKind.Ok, "連上了沒有換成實心圓");
-        await ExpectIconAsync("示範插件", StatusKind.Ok, "正常");
+        ExpectIcon("示範插件", StatusKind.Ok, "正常");
 
         // 插件一直出錯，每次等一段時間再試，第 5 次就停下來
         await SaveDemoAsync(desk.Services, "crash");
@@ -625,11 +625,11 @@ public sealed class PluginsViewTests : IDisposable
             },
             "插件一直出錯，沒有停下來");
         await HeadlessApp.Until(() => StatusOf(page, "示範插件").StartsWith("出錯已停止", StringComparison.Ordinal), "左欄沒有換成出錯已停止");
-        await ExpectIconAsync("示範插件", StatusKind.Attention, "出錯已停止：插件發生錯誤，已經試了 5 次");
+        ExpectIcon("示範插件", StatusKind.Attention, "出錯已停止：插件發生錯誤，已經試了 5 次");
 
         StatusKind KindOf(string name) => Assert.IsType<PluginItemViewModel>(PluginButton(page, name).DataContext).StatusKind;
 
-        async Task ExpectIconAsync(string name, StatusKind kind, string text)
+        void ExpectIcon(string name, StatusKind kind, string text)
         {
             Assert.Equal(kind, KindOf(name));
             var icon = StatusIcon(page, name);
@@ -647,24 +647,7 @@ public sealed class PluginsViewTests : IDisposable
                 _ => (shape.Stroke, "DeskKitProblemBrush"),
             };
             Assert.Same(shape.FindResource(key), brush);
-
-            // 主視窗左側下方只列載入好的插件，同一個插件要畫一樣的圖示
-            if (kind == StatusKind.NotLoaded)
-            {
-                Assert.Null(MainListIcon(name));
-                return;
-            }
-
-            await HeadlessApp.Until(() => MainListIcon(name) is { } drawn && drawn.Data == shape.Data, $"左側下方的「{name}」和插件清單的圖示不一樣");
-            var other = MainListIcon(name)!;
-            Assert.True(other.IsEffectivelyVisible);
-            Assert.Same(brush, kind == StatusKind.Ok ? other.Fill : other.Stroke);
         }
-
-        PathShape? MainListIcon(string name) => desk.Window.FindControl<ItemsControl>("StatusList")!.GetVisualDescendants().OfType<StackPanel>()
-            .Where(row => row.Children.OfType<TextBlock>().Any(t => t.Text?.StartsWith(name + " ", StringComparison.Ordinal) == true))
-            .Select(row => Assert.Single(row.Children.OfType<PathShape>()))
-            .SingleOrDefault();
     });
 
     // Review Focus 1：新版沒有裝上去、繼續用舊版時，右欄要看得到原因
@@ -1785,9 +1768,8 @@ public sealed class PluginsViewTests : IDisposable
         await HeadlessApp.Until(() => PluginNames(page).SequenceEqual(["公司郵件", "郵件"]), "左欄沒有換成新名稱");
         Assert.True(PluginButton(page, "公司郵件").IsChecked);
         Assert.Contains("公司郵件", Headings(page));
-        await HeadlessApp.Until(
-            () => window.ViewModel.Statuses.Select(s => s.Text).Order(StringComparer.Ordinal).SequenceEqual(["公司郵件 已停用", "郵件 已停用"]),
-            "狀態清單沒有換成新名稱");
+        Assert.Equal("已停用", StatusOf(page, "公司郵件"));
+        Assert.Equal("已停用", StatusOf(page, "郵件"));
     });
 
     [Fact]

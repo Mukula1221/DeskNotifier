@@ -48,21 +48,6 @@
   <DockPanel>
     <Border DockPanel.Dock="Left" Width="176" Padding="12,18" Background="{DynamicResource DeskKitPanelBrush}">
       <DockPanel>
-        <ItemsControl x:Name="StatusList" DockPanel.Dock="Bottom" ItemsSource="{Binding Statuses}" Margin="10,0,0,0">
-          <ItemsControl.ItemTemplate>
-            <DataTemplate x:DataType="vm:PluginStatus">
-              <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,4">
-                <Path Classes="status" VerticalAlignment="Center"
-                      Classes.ok="{Binding Kind, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:StatusKind.Ok}}"
-                      Classes.idle="{Binding Kind, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:StatusKind.Idle}}"
-                      Classes.attention="{Binding Kind, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:StatusKind.Attention}}"
-                      Classes.notloaded="{Binding Kind, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:StatusKind.NotLoaded}}" />
-                <TextBlock Classes="caption" Text="{Binding Text}" TextTrimming="CharacterEllipsis" MaxWidth="128" ToolTip.Tip="{Binding Text}" />
-              </StackPanel>
-            </DataTemplate>
-          </ItemsControl.ItemTemplate>
-        </ItemsControl>
-
         <StackPanel Spacing="4">
           <RadioButton x:Name="NotificationsPage" Classes="chip page" GroupName="page" IsChecked="{Binding ShowsNotifications}">
             <StackPanel Orientation="Horizontal" Spacing="10">

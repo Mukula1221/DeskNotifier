@@ -3,7 +3,7 @@ using DeskNotifier.Core.Plugins;
 namespace DeskNotifier.App.ViewModels;
 
 /// <summary>
-/// 插件的狀態圖示畫哪一種，對到 DeskKit 的 <c>Path.status</c> 樣式。「插件」畫面左欄和主視窗左側下方用同一套，同一個插件兩邊的圖示一樣。
+/// 插件的狀態圖示畫哪一種，對到 DeskKit 的 <c>Path.status</c> 樣式。「插件」畫面左欄用。
 /// </summary>
 public enum StatusKind
 {

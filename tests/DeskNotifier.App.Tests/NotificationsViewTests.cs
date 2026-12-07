@@ -59,7 +59,7 @@ public sealed class NotificationsViewTests : IDisposable
     }
 
     [Fact]
-    public Task Window_HasThreePages_AndPluginStatus() => HeadlessApp.RunAsync(async () =>
+    public Task Window_HasThreePages_AndNoStatusList() => HeadlessApp.RunAsync(async () =>
     {
         await using var desk = Open();
         var window = desk.Window;
@@ -79,11 +79,13 @@ public sealed class NotificationsViewTests : IDisposable
         Assert.Equal(Page.Notifications, window.ViewModel.CurrentPage);
         Assert.Contains("都看完了", Texts(window));
 
-        // 狀態一直在左側下方，換到哪一頁都看得到
-        Assert.Contains("示範插件 已停用", Texts(window));
-        await EnableDemoAsync(desk.Services);
-        await HeadlessApp.Until(() => Texts(window).Contains("示範插件 正常"), "插件連上了，左側沒有顯示「正常」");
+        // 插件的狀態只看「插件」畫面左欄，主視窗左側不再列
+        Assert.Null(window.FindControl<Control>("StatusList"));
         Assert.DoesNotContain("示範插件 已停用", Texts(window));
+        await EnableDemoAsync(desk.Services);
+        await Task.Delay(200);
+        Assert.Null(window.FindControl<Control>("StatusList"));
+        Assert.DoesNotContain("示範插件 正常", Texts(window));
     });
 
     [Fact]
@@ -412,7 +414,7 @@ public sealed class NotificationsViewTests : IDisposable
         Publish(desk, Mail, "2", "同事 B", "明天會議改到下午三點", TimeSpan.FromMinutes(15));
         Publish(desk, Demo, "3", "同事 C 在「專案公告」提到你", "這版的驗收清單麻煩看一下", TimeSpan.FromHours(1));
         Publish(desk, Mail, "4", "人事公告", "年底特休結算說明", TimeSpan.FromHours(16) + TimeSpan.FromMinutes(40));
-        await HeadlessApp.Until(() => Titles(window).Count == 4 && Texts(window).Contains("示範插件 正常"), "清單或插件狀態沒有準備好");
+        await HeadlessApp.Until(() => Titles(window).Count == 4, "清單沒有準備好");
 
         var drawn = new List<byte[]>();
         foreach (var style in Enum.GetValues<LookStyle>())
