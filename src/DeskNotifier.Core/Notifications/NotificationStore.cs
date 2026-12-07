@@ -280,7 +280,7 @@ public sealed class NotificationStore
 
             var now = _time.GetUtcNow();
             _entries[index] = _entries[index] with { TrashedAt = now };
-            TidyAt(now);
+            TidyAt(now, (connectionId, itemId));
             return true;
         });
     }
@@ -302,7 +302,7 @@ public sealed class NotificationStore
 
             var now = _time.GetUtcNow();
             _entries[index] = _entries[index] with { TrashedAt = null, InboxSince = now };
-            TidyAt(now);
+            TidyAt(now, (connectionId, itemId));
             return true;
         });
     }
@@ -419,13 +419,15 @@ public sealed class NotificationStore
         return true;
     }
 
-    // 回傳有沒有改到東西。順序不能換：先修時間，再把到期的移進回收桶，這樣剛移進去的不會馬上被當成到期的刪掉
-    private bool TidyAt(DateTimeOffset now)
+    // keep 是這次呼叫剛移動的那一則。時間往回調時，很多則的時間會一樣，不排除的話，剛移動的那一則可能馬上又被移走或刪掉
+    private bool TidyAt(DateTimeOffset now, (string ConnectionId, string ItemId)? keep = null)
     {
         var changed = false;
         var cutoff = now - KeepFor;
+        bool IsKept(int index) => keep is { } k && _entries[index].ConnectionId == k.ConnectionId && _entries[index].Item.Id == k.ItemId;
 
         // 電腦的時間曾經太快的話，那時候的時間改成現在，不然會一直不過期，還排在新的前面
+        // 這一步要最先做，後面的到期判斷才看得到修好的時間
         for (var i = 0; i < _entries.Count; i++)
         {
             var entry = _entries[i];
@@ -440,11 +442,12 @@ public sealed class NotificationStore
             changed = true;
         }
 
+        // 這一步要在刪除之前，收件夾超量移進去的才會算進回收桶的上限
         // 同一個時間的，先收到的（在清單後面）先處理
         var inbox = IndexesWhere(e => e.TrashedAt is null);
         if (inbox.Count > MaxInbox)
         {
-            foreach (var i in inbox.OrderBy(i => _entries[i].InboxSince).ThenByDescending(i => i).Take(inbox.Count - MaxInbox))
+            foreach (var i in inbox.Where(i => !IsKept(i)).OrderBy(i => _entries[i].InboxSince).ThenByDescending(i => i).Take(inbox.Count - MaxInbox))
                 _entries[i] = _entries[i] with { TrashedAt = now };
             changed = true;
         }
@@ -454,7 +457,7 @@ public sealed class NotificationStore
         var trash = IndexesWhere(e => e.TrashedAt is not null);
         if (trash.Count > MaxTrash)
         {
-            var drop = trash.OrderBy(i => _entries[i].TrashedAt).ThenBy(i => _entries[i].InboxSince).ThenByDescending(i => i)
+            var drop = trash.Where(i => !IsKept(i)).OrderBy(i => _entries[i].TrashedAt).ThenBy(i => _entries[i].InboxSince).ThenByDescending(i => i)
                 .Take(trash.Count - MaxTrash).ToHashSet();
             var kept = _entries.Where((_, i) => !drop.Contains(i)).ToList();
             _entries.Clear();

@@ -1395,6 +1395,57 @@ public sealed class NotificationStoreTests : IDisposable
         Assert.Contains("2000", Ids(store));
     }
 
+    // 時間往回調之後，全部的 InboxSince 都變成現在。剛移回來的那一則不能因為是最早收到的，又被移走
+    [Fact]
+    public void Restore_WithAFullInbox_AfterTheClockMovedBack_KeepsTheRestoredItem()
+    {
+        var inbox = Enumerable.Range(1, NotificationStore.MaxInbox).Select(i => $"i{i}");
+        var entries = inbox.Select(id => V2Entry(id, Start.AddHours(-1))).Append(V2Entry("restored", Start.AddHours(-1), trashedAt: Start.AddMinutes(-30)));
+        WriteVersion2(entries, []);
+        _time.AdjustTime(Start.AddDays(-1));
+        var store = Open();
+
+        Assert.True(store.Restore("mail", "restored"));
+
+        Assert.False(Find(store, "restored").IsInTrash);
+        Assert.Equal(["i2000"], store.Items.Where(i => i.IsInTrash).Select(i => i.Item.Id));
+        Assert.Equal(store.Items, Open().Items);
+    }
+
+    // 回收桶滿了，其他則的 TrashedAt 也變成現在。剛刪除的那則不能因為收件夾的時間最舊，直接被永久刪除
+    [Fact]
+    public void MoveToTrash_WithAFullTrash_AfterTheClockMovedBack_KeepsTheTrashedItem()
+    {
+        var trash = Enumerable.Range(1, NotificationStore.MaxTrash).Select(i => V2Entry($"t{i}", Start.AddHours(-1), trashedAt: Start));
+        WriteVersion2([V2Entry("trashed", Start.AddDays(-2)), .. trash], []);
+        _time.AdjustTime(Start.AddDays(-1));
+        var store = Open();
+
+        Assert.True(store.MoveToTrash("mail", "trashed"));
+
+        Assert.True(Find(store, "trashed").IsInTrash);
+        Assert.DoesNotContain("t2000", Ids(store));
+        Assert.Equal(NotificationStore.MaxTrash, store.Items.Count);
+    }
+
+    [Fact]
+    public void TrashedAtInTheFuture_CountsFromNow()
+    {
+        var store = Open();
+        store.Add("mail", Mail("1"));
+        store.MoveToTrash("mail", "1");
+        _time.AdjustTime(Start.AddDays(-10));
+        store = Open();
+
+        _time.Advance(TimeSpan.FromDays(30));
+        Assert.False(store.Tidy());
+        Assert.Single(store.Items);
+        _time.Advance(TimeSpan.FromSeconds(1));
+        Assert.True(store.Tidy());
+
+        Assert.Empty(store.Items);
+    }
+
     [Fact]
     public void RestoredItem_IsNotMovedAgainByTheNextTidy()
     {
@@ -1456,8 +1507,11 @@ public sealed class NotificationStoreTests : IDisposable
             store.Items);
         Assert.False(store.Add("mail", Mail("1")));
 
-        // 轉換的同時有整理，要記得還沒存
+        // 轉換的同時有整理，所以要寫成第 2 版
+        var before = File.ReadAllBytes(FilePath);
         store.SavePending();
+        Assert.NotEqual(before, File.ReadAllBytes(FilePath));
+        Assert.StartsWith("""{"Version":2,""", Encoding.UTF8.GetString(EncryptedFile().Read()!));
         Assert.Equal(store.Items, Open().Items);
     }
 
