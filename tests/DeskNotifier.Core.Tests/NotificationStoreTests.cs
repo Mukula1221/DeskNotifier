@@ -186,6 +186,27 @@ public sealed class NotificationStoreTests : IDisposable
     }
 
     [Fact]
+    public void HasReceived_FollowsTheSameRulesAsAdd()
+    {
+        var store = Open();
+        var longId = new string('長', 300);
+        store.Add("mail", Mail("1"));
+        store.Add("mail", Mail("2"));
+        store.Add("mail", Mail(longId));
+        store.MoveToTrash("mail", "1");
+        store.Remove("mail", "2");
+
+        Assert.True(store.HasReceived("mail", "1"));
+        Assert.True(store.HasReceived("mail", "2"));
+        Assert.True(store.HasReceived("mail", longId));
+        Assert.False(store.HasReceived("mail", "3"));
+        Assert.False(store.HasReceived("chat", "1"));
+
+        store.ForgetConnection("mail");
+        Assert.False(store.HasReceived("mail", "2"));
+    }
+
+    [Fact]
     public void ForgetConnection_AllowsItsItemsAgain()
     {
         var store = Open();

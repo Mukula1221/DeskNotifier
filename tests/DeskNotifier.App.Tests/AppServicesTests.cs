@@ -53,9 +53,11 @@ public sealed class AppServicesTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task WholeFlow_FromPluginToToastToBrowser()
+    public async Task WholeFlow_FromPluginToToastToReadingToBrowser()
     {
         var services = Create();
+        var read = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        services.Notifications.ReadRequested += (connectionId, itemId) => read.Enqueue($"{connectionId} {itemId}");
         services.Start();
 
         await EnableDemoAsync(services, "burst");
@@ -64,9 +66,15 @@ public sealed class AppServicesTests : IAsyncDisposable
 
         _toasts.Click("item|demo|demo-1");
 
-        await Until(() => !_opened.IsEmpty, "點了通知沒有打開瀏覽器");
-        Assert.Equal([new Uri("https://demo.example.com/messages/1")], _opened);
+        await Until(() => !read.IsEmpty, "點了通知沒有要打開閱讀畫面");
+        Assert.Equal(["demo demo-1"], read);
         Assert.Equal(4, services.Notifications.UnreadCount);
+        Assert.Empty(_opened);
+
+        // 閱讀畫面的「在瀏覽器打開」
+        services.Notifications.Open("demo", "demo-1");
+        await Until(() => !_opened.IsEmpty, "在瀏覽器打開沒有打開瀏覽器");
+        Assert.Equal([new Uri("https://demo.example.com/messages/1")], _opened);
     }
 
     [Fact]

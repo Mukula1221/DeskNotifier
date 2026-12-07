@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using DeskKit.Core.Secrets;
 using DeskKit.Core.Storage;
 using DeskNotifier.PluginSdk;
@@ -69,6 +70,8 @@ public sealed class NotificationStore
         RespectRequiredConstructorParameters = true,
         // 預設會把中文寫成 \uXXXX，變成兩倍大。那是為了安全地放進網頁，這個檔案用不到
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        // 完整內文另外存在 ContentStore。連 "Content": null 都不寫，檔案才和 0.2.0 存的一模一樣，20 KB 的上限也不受影響
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { WithoutContent } },
     };
 
     private readonly TimeProvider _time;
@@ -209,6 +212,24 @@ public sealed class NotificationStore
             TidyAt(now);
             return true;
         }, isSavedNow: true);
+    }
+
+    /// <summary>
+    /// 這組連線收過這個 Id 嗎：在收件夾、回收桶，或在收過的紀錄裡（永久刪除的也算）。和 <see cref="Add"/> 判斷重複的規則一樣。
+    /// </summary>
+    /// <param name="connectionId">哪一組連線。</param>
+    /// <param name="itemId"><see cref="NotificationItem.Id"/>。</param>
+    /// <returns>收過就是 true，這時候 <see cref="Add"/> 會回傳 false。</returns>
+    /// <exception cref="ArgumentNullException">任何參數是 null。</exception>
+    public bool HasReceived(string connectionId, string itemId)
+    {
+        ArgumentNullException.ThrowIfNull(connectionId);
+        ArgumentNullException.ThrowIfNull(itemId);
+
+        lock (_gate)
+        {
+            return (_received.TryGetValue(connectionId, out var ids) && ids.Contains(ShortId(itemId))) || IndexOf(connectionId, itemId) >= 0;
+        }
     }
 
     /// <summary>永久刪除一則，收件夾或回收桶裡的都可以。之後再收到也不會加入。</summary>
@@ -493,6 +514,12 @@ public sealed class NotificationStore
         {
             return ex;
         }
+    }
+
+    private static void WithoutContent(JsonTypeInfo info)
+    {
+        if (info.Type != typeof(NotificationItem)) return;
+        foreach (var property in info.Properties.Where(p => p.Name == nameof(NotificationItem.Content)).ToList()) info.Properties.Remove(property);
     }
 
     private static HashSet<(string, string)> KeysOf(IReadOnlyCollection<StoredItem> items) => items.Select(i => (i.ConnectionId, i.Item.Id)).ToHashSet();

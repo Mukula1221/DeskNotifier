@@ -98,6 +98,13 @@ public sealed class PluginContractChecksTests : IDisposable
     [InlineData("標題有密碼")]
     [InlineData("內文有密碼")]
     [InlineData("網址有密碼")]
+    [InlineData("完整內文有密碼")]
+    [InlineData("附件檔名有密碼")]
+    [InlineData("完整內文是 null")]
+    [InlineData("附件清單是 null")]
+    [InlineData("附件裡有 null")]
+    [InlineData("log 寫了完整內文")]
+    [InlineData("log 寫了附件檔名")]
     [InlineData("通知的 Id 有密碼")]
     [InlineData("種類有密碼")]
     [InlineData("已讀的 Id 有密碼")]
@@ -589,6 +596,25 @@ public sealed class PluginContractChecksTests : IDisposable
         ["內文有密碼"] = (LeakingItem(i => i with { Body = $"內文 {Secret}" }), "內文"),
         ["網址有密碼"] = (LeakingItem(i => i with { OpenUri = new Uri($"https://example.com/?t={Uri.EscapeDataString(Secret)}") }), "OpenUri"),
         ["通知的 Id 有密碼"] = (LeakingItem(i => i with { Id = Secret }), "Id"),
+        ["完整內文有密碼"] = (LeakingItem(i => i with { Content = new($"登入用 {Secret}", ContentFormat.PlainText) }), "完整內文"),
+        ["附件檔名有密碼"] = (LeakingItem(i => i with { Content = new("內文", ContentFormat.PlainText) { Attachments = [new(Secret, 1)] } }), "附件"),
+        ["完整內文是 null"] = (Item(i => i with { Content = new(null!, ContentFormat.PlainText) }), "Content"),
+        ["附件清單是 null"] = (Item(i => i with { Content = new("內文", ContentFormat.PlainText) { Attachments = null! } }), "Content"),
+        ["附件裡有 null"] = (Item(i => i with { Content = new("內文", ContentFormat.PlainText) { Attachments = [null!] } }), "Content"),
+        ["log 寫了完整內文"] = (Calls(c =>
+        {
+            c.Publish(FakePlugin.Item("1") with { Content = new("明天早上十點在三樓會議室開季度檢討會議，請準時", ContentFormat.PlainText) });
+            c.SaveCheckpoint("1");
+            c.Log("收到：明天早上十點在三樓會議室開季度檢討會議，請準時");
+            c.CatchUpFinished();
+        }), "Log"),
+        ["log 寫了附件檔名"] = (Calls(c =>
+        {
+            c.Publish(FakePlugin.Item("1") with { Content = new("內文", ContentFormat.PlainText) { Attachments = [new("報價單.pdf", 1)] } });
+            c.SaveCheckpoint("1");
+            c.Log("附件 報價單.pdf");
+            c.CatchUpFinished();
+        }), "Log"),
         ["種類有密碼"] = (LeakingItem(i => i with { Kind = new("則", Secret) }), "Kind"),
         ["已讀的 Id 有密碼"] = (Leak(c => c.MarkRead(Secret)), "MarkRead"),
         ["刪掉的 Id 有密碼"] = (Leak(c => c.MarkDeleted(Secret)), "MarkDeleted"),

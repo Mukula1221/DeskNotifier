@@ -141,6 +141,7 @@ internal sealed partial class App : Application
         services.Plugins.Changed += UpdateTrayLater;
         services.ToastProblemChanged += UpdateTrayLater;
         services.Notifications.ListRequested += () => Dispatcher.UIThread.Post(() => ShowWindow(page => page.ShowListOnRequest()));
+        services.Notifications.ReadRequested += (connectionId, itemId) => Dispatcher.UIThread.Post(() => ShowWindow(page => page.ShowItem(connectionId, itemId)));
         services.Notifications.StatusRequested += connectionId => Dispatcher.UIThread.Post(() => ShowWindow(page => page.ShowConnection(connectionId)));
 
         services.Start();

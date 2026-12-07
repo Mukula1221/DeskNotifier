@@ -41,6 +41,17 @@ public static class RelativeTime
         };
     }
 
+    /// <summary>完整的日期時間：今天 14:02、昨天 17:20、12/1 09:05，不同年份寫 2025/12/1 09:05。</summary>
+    /// <param name="time">要描述的時間。任何值都可以。</param>
+    /// <param name="now">現在，時區是使用者的時區。</param>
+    /// <returns>哪一天加上幾點幾分。</returns>
+    public static string Full(DateTimeOffset time, DateTimeOffset now)
+    {
+        var local = ToLocal(time, now);
+        var day = local.Year != now.Year && (now.Date - local.Date).Days > 1 ? local.ToString("yyyy/M/d", CultureInfo.InvariantCulture) : Day(time, now);
+        return string.Create(CultureInfo.InvariantCulture, $"{day} {local:HH:mm}");
+    }
+
     // 不用 ToOffset：插件給的時間可能是西元 1 年 1 月 1 日，換成西邊的時區會超出範圍而丟例外
     private static DateTime ToLocal(DateTimeOffset time, DateTimeOffset now) =>
         time >= now ? now.DateTime : new DateTime(Math.Max(0, time.UtcTicks + now.Offset.Ticks));

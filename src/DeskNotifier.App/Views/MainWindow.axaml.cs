@@ -96,6 +96,8 @@ internal sealed partial class MainWindow : Window
         base.OnClosed(e);
     }
 
+    private void OnNavInvoked(object? sender, SideNavItem item) => ViewModel.OnNavInvoked(item);
+
     private Geometry NavIcon(string key) =>
         this.TryFindResource(key, out var icon) && icon is Geometry geometry ? geometry : throw new InvalidOperationException($"找不到圖示 {key}。");
 

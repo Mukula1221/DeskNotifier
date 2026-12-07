@@ -25,7 +25,7 @@ using Page = DeskNotifier.App.ViewModels.Page;
 
 namespace DeskNotifier.App.Tests;
 
-public sealed class NotificationsViewTests : IDisposable
+public sealed partial class NotificationsViewTests : IDisposable
 {
     private const string Welcome = "圖示可能收在「^」裡面";
     private const string StartsWithWindows = "開機時會自動啟動";
@@ -285,7 +285,7 @@ public sealed class NotificationsViewTests : IDisposable
     });
 
     [Fact]
-    public Task ClickItem_OpensAndMarksRead_AndStays() => HeadlessApp.RunAsync(async () =>
+    public Task ClickItem_OpensTheReadingScreen_AndMarksRead_AndStays() => HeadlessApp.RunAsync(async () =>
     {
         await using var desk = Open();
         var window = desk.Window;
@@ -295,16 +295,18 @@ public sealed class NotificationsViewTests : IDisposable
 
         Click(window, Item(window, "同事 A"));
 
+        await HeadlessApp.Until(() => ListOf(desk).Reading?.Title == "同事 A", "沒有打開閱讀畫面");
+        Assert.Empty(_opened);
+        ListOf(desk).Reading!.BackCommand.Execute(null);
         await HeadlessApp.Until(() => IsRead(window, "同事 A"), "打開的那一則沒有變成已讀");
         Assert.Equal(["同事 B", "同事 A"], Titles(window));
-        Assert.Equal([new Uri("https://demo.example.com/messages/1")], _opened);
         Assert.Equal(2, desk.Services.Notifications.Inbox.Count);
         Assert.Equal("2", Assert.Single(desk.Services.Notifications.Inbox, i => !i.IsRead).Item.Id);
     });
 
     // 點開之後那一則留在原地，連點兩下的第二下也會點在同一則上
     [Fact]
-    public Task DoubleClickItem_OpensOnlyOnce() => HeadlessApp.RunAsync(async () =>
+    public Task DoubleClickItem_OpensTheReadingScreenOnce() => HeadlessApp.RunAsync(async () =>
     {
         await using var desk = Open();
         var window = desk.Window;
@@ -313,8 +315,9 @@ public sealed class NotificationsViewTests : IDisposable
 
         DoubleClick(window, Item(window, "同事 A"));
 
-        await HeadlessApp.Until(() => IsRead(window, "同事 A"), "打開的那一則沒有變成已讀");
-        Assert.Equal([new Uri("https://demo.example.com/messages/1")], _opened);
+        await HeadlessApp.Until(() => ListOf(desk).Reading?.Title == "同事 A", "沒有打開閱讀畫面");
+        Assert.Empty(_opened);
+        Assert.True(ListOf(desk).Reading!.IsRead);
     });
 
     // 第一下刪掉之後清單先重排，第二下會按在補上來那一則的「刪除」上
@@ -625,6 +628,8 @@ public sealed class NotificationsViewTests : IDisposable
         // 自己標成已讀和點開的先留著，不然按下去那一則馬上不見
         Click(window, ActionButton(window, "同事 C", "標成已讀"));
         Click(window, Item(window, "同事 B"));
+        await HeadlessApp.Until(() => ListOf(desk).Reading?.Title == "同事 B", "沒有打開閱讀畫面");
+        ListOf(desk).Reading!.BackCommand.Execute(null);
         await HeadlessApp.Until(() => IsRead(window, "同事 C") && IsRead(window, "同事 B"), "沒有變成已讀");
         Assert.Equal(["同事 C", "同事 B", "同事 A"], Titles(window));
 
@@ -1654,7 +1659,7 @@ public sealed class NotificationsViewTests : IDisposable
     });
 
     [Fact]
-    public Task ClickTrashItem_OpensAndStaysInTrash() => HeadlessApp.RunAsync(async () =>
+    public Task ClickTrashItem_OpensTheReadingScreen_AndStaysInTrash() => HeadlessApp.RunAsync(async () =>
     {
         await using var desk = Open();
         var window = desk.Window;
@@ -1666,8 +1671,10 @@ public sealed class NotificationsViewTests : IDisposable
 
         Click(window, Item(window, "同事 A"));
 
+        await HeadlessApp.Until(() => ListOf(desk).Reading is { IsInTrash: true, Title: "同事 A" }, "沒有打開閱讀畫面");
+        Assert.Empty(_opened);
+        ListOf(desk).Reading!.BackCommand.Execute(null);
         await HeadlessApp.Until(() => IsRead(window, "同事 A"), "打開的那一則沒有變成已讀");
-        Assert.Equal([new Uri("https://demo.example.com/messages/1")], _opened);
         Assert.Equal(["同事 A"], Titles(window));
         Assert.Equal(ListKind.Trash, ListOf(desk).Place.Kind);
         Assert.True(Assert.Single(center.Trash).IsRead);

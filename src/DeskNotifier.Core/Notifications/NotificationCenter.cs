@@ -51,6 +51,7 @@ public sealed class NotificationCenter : IDisposable
     private static readonly TimeSpan TidyEvery = TimeSpan.FromHours(1);
 
     private readonly NotificationStore _store;
+    private readonly ContentStore? _contents;
     private readonly IToastService _toasts;
     private readonly TimeProvider _time;
     private readonly ActionQueue _outputs;
@@ -77,6 +78,9 @@ public sealed class NotificationCenter : IDisposable
 
     private IReadOnlyList<StoredItem> _followed;
     private List<Countdown> _newCountdowns = [];
+
+    // 清單裡不見的，出了鎖才交給 ContentStore 刪內文檔
+    private List<(string ConnectionId, string ItemId)> _vanished = [];
     private bool _hasChanged;
     private bool _hideContent;
     private volatile bool _isDisposed;
@@ -86,14 +90,21 @@ public sealed class NotificationCenter : IDisposable
     /// <param name="store">收件夾和回收桶的通知。之後加入和改變都要透過這裡，不然要到下一次呼叫才會收回通知。</param>
     /// <param name="toasts">跳系統通知的地方。</param>
     /// <param name="time">所有的等待都用這個時間。</param>
-    /// <exception cref="ArgumentNullException">任何參數是 null。</exception>
-    public NotificationCenter(NotificationStore store, IToastService toasts, TimeProvider time)
+    /// <param name="contents">
+    /// 完整內文。null 的話不存內文，<see cref="LoadContent"/> 一律是 null。有的話要接著 <paramref name="store"/>，建立後在背景清一次用不到的內文檔。
+    /// </param>
+    /// <exception cref="ArgumentNullException">任何參數是 null，<paramref name="contents"/> 除外。</exception>
+    /// <exception cref="ArgumentException"><paramref name="contents"/> 接的不是 <paramref name="store"/>。</exception>
+    public NotificationCenter(NotificationStore store, IToastService toasts, TimeProvider time, ContentStore? contents = null)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(toasts);
         ArgumentNullException.ThrowIfNull(time);
+        if (contents is not null && !ReferenceEquals(contents.Notifications, store))
+            throw new ArgumentException("內文要和通知存在同一份清單。", nameof(contents));
 
         _store = store;
+        _contents = contents;
         _toasts = toasts;
         _time = time;
         _outputs = new ActionQueue(Report);
@@ -113,6 +124,7 @@ public sealed class NotificationCenter : IDisposable
         // 程式開著沒有新通知的時候，30 天到期的通知也要移走
         _tidyTimer = time.CreateTimer(_ => Tidy(), null, TidyEvery, TidyEvery);
         toasts.Clicked += OnClicked;
+        contents?.CleanUpLater();
     }
 
     /// <summary><see cref="Inbox"/> 或 <see cref="Trash"/> 有看得到的改變，包含已讀和未讀。還在等 <see cref="NotificationItem.HoldFor"/> 的不算。</summary>
@@ -122,6 +134,12 @@ public sealed class NotificationCenter : IDisposable
     /// 使用者要打開一則通知，參數是要用瀏覽器開的網址，一定是 <c>https</c>，而且沒有帳號或密碼。那一則已經標成已讀了。
     /// </summary>
     public event Action<Uri>? OpenRequested;
+
+    /// <summary>
+    /// 使用者點了一則的系統通知，要在閱讀畫面看那一則。參數是連線和 <see cref="NotificationItem.Id"/>，那一則已經標成已讀了。
+    /// 那一則已經不在清單裡的話，改成觸發 <see cref="ListRequested"/>。
+    /// </summary>
+    public event Action<string, string>? ReadRequested;
 
     /// <summary>使用者要看通知清單，例如點了合併的通知，或要打開的那一則網址不能用。</summary>
     public event Action? ListRequested;
@@ -183,6 +201,7 @@ public sealed class NotificationCenter : IDisposable
     /// <summary>收到一則新內容。先整理文字再存進收件夾，以前收過同一個 <see cref="NotificationItem.Id"/> 就不理會，不管讀過了沒有，也不管在不在回收桶。</summary>
     /// <remarks>
     /// 標題最多 200 字，內文 1000 字，種類的量詞 10 字、名稱 30 字，插件名稱 50 字。
+    /// 完整內文用 <see cref="ContentCleaner"/> 整理，先寫進內文檔再加進清單，清單裡的那一則不帶 <see cref="NotificationItem.Content"/>。
     /// 標題沒有看得見的字，就用種類的名稱代替。清單和通知用同一份。
     /// <see cref="Dispose"/> 之後還是會存，下次啟動時在清單裡。
     /// </remarks>
@@ -200,9 +219,14 @@ public sealed class NotificationCenter : IDisposable
         ArgumentNullException.ThrowIfNull(item);
 
         name = NameOf(name);
-        var cleaned = Clean(item);
+        var cleaned = Clean(item) with { Content = null };
+        var content = _contents is null ? null : ContentCleaner.Clean(item.Content);
         lock (_gate) ConnectionOf(connectionId).Name = name;
-        ChangeList(() => _store.Add(connectionId, cleaned));
+        ChangeList(() =>
+        {
+            if (_contents is null) _store.Add(connectionId, cleaned);
+            else _contents.Add(connectionId, cleaned, content);
+        });
     }
 
     /// <summary>
@@ -293,6 +317,19 @@ public sealed class NotificationCenter : IDisposable
         Open(_store.Items.FirstOrDefault(i => i.ConnectionId == connectionId && i.Item.Id == itemId));
     }
 
+    /// <summary>讀出一則的完整內文。會讀檔案，任何執行緒都可以呼叫，不要在畫面執行緒上做。</summary>
+    /// <param name="connectionId">哪一組連線的。</param>
+    /// <param name="itemId"><see cref="NotificationItem.Id"/>。</param>
+    /// <returns>整理好的內文。插件沒有送、沒有接 <see cref="ContentStore"/>，或內文檔讀不到，都是 null。</returns>
+    /// <exception cref="ArgumentNullException">任何參數是 null。</exception>
+    public StoredContent? LoadContent(string connectionId, string itemId)
+    {
+        ArgumentNullException.ThrowIfNull(connectionId);
+        ArgumentNullException.ThrowIfNull(itemId);
+
+        return _contents?.Read(connectionId, itemId);
+    }
+
     /// <summary>一組連線開始連線，接著會補上漏掉的。每次連線都要呼叫，重試也要。已經在補的話，只會更新插件的名稱。</summary>
     /// <remarks>
     /// 好幾組一起開始的話，例如程式啟動或電腦醒來，<b>先全部呼叫一遍，再真的開始連線</b>。
@@ -349,7 +386,11 @@ public sealed class NotificationCenter : IDisposable
     {
         ArgumentNullException.ThrowIfNull(connectionId);
 
-        ChangeList(() => _store.ForgetConnection(connectionId), () =>
+        ChangeList(() =>
+        {
+            if (_contents is null) _store.ForgetConnection(connectionId);
+            else _contents.ForgetConnection(connectionId);
+        }, () =>
         {
             // 不然新帳號的第一則會被當成和舊帳號的同一陣
             _connections.Remove(connectionId);
@@ -415,7 +456,22 @@ public sealed class NotificationCenter : IDisposable
             return;
         }
 
-        Open(_store.Items.FirstOrDefault(i => ItemToastId(i.ConnectionId, i.Item.Id) == toastId));
+        Read(_store.Items.FirstOrDefault(i => ItemToastId(i.ConnectionId, i.Item.Id) == toastId));
+    }
+
+    private void Read(StoredItem? item)
+    {
+        if (_isDisposed) return;
+
+        if (item is null)
+        {
+            Decide(() => Raise(ListRequested, handler => handler()));
+            return;
+        }
+
+        ChangeList(
+            () => _store.MarkRead(item.ConnectionId, item.Item.Id),
+            () => Raise(ReadRequested, handler => handler(item.ConnectionId, item.Item.Id)));
     }
 
     private void Open(StoredItem? item)
@@ -454,9 +510,17 @@ public sealed class NotificationCenter : IDisposable
         }
     }
 
-    // 和設定裡的網址用同一個檢查，所以 https://chat.example.com@evil.example/ 這種也擋得下來
-    private static Uri? SafeAddress(Uri address)
+    /// <summary>
+    /// 網址可不可以用瀏覽器打開：完整的 <c>https</c> 網址，沒有帳號或密碼。和設定裡的網址用同一個檢查，
+    /// 所以 <c>https://chat.example.com@evil.example/</c> 這種也擋得下來。
+    /// </summary>
+    /// <param name="address">插件給的網址。</param>
+    /// <returns>可以打開的網址，不行就是 null。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="address"/> 是 null。</exception>
+    public static Uri? SafeAddress(Uri address)
     {
+        ArgumentNullException.ThrowIfNull(address);
+
         try
         {
             return new FieldValues(new Dictionary<string, string> { ["address"] = address.OriginalString }, readSecret: _ => null).Url("address");
@@ -510,6 +574,7 @@ public sealed class NotificationCenter : IDisposable
     private void Decide(Action? decide = null)
     {
         List<Countdown> countdowns;
+        List<(string, string)> vanished;
         lock (_gate)
         {
             FollowTheList();
@@ -517,9 +582,11 @@ public sealed class NotificationCenter : IDisposable
             if (_hasChanged) Raise(Changed, handler => handler());
             _hasChanged = false;
             (countdowns, _newCountdowns) = (_newCountdowns, []);
+            (vanished, _vanished) = (_vanished, []);
         }
 
         foreach (var countdown in countdowns) countdown.Start(_time);
+        if (vanished.Count > 0) _contents?.DeleteLater(vanished);
         _outputs.Run();
     }
 
@@ -735,6 +802,7 @@ public sealed class NotificationCenter : IDisposable
     {
         if (!entry.IsHeld) _hasChanged = true;
         _entries.Remove(entry.Item);
+        _vanished.Add((entry.ConnectionId, entry.Item.Id));
         Withdraw(entry);
     }
 

@@ -66,7 +66,7 @@
     <!-- 插件那一列放得下圖示、「Mattermost」和兩位數未讀數的最小寬度（設計 §7）。改字型或樣式後要重量，看 Nav_IsJustWideEnoughForMattermostWithATwoDigitCount -->
     <!-- 選單從 176 加寬時視窗的 MinWidth 跟著加 44，右邊的標題列才排得下搜尋框和按鈕，看 Header_FitsAtTheMinimumWindowWidth -->
     <Border x:Name="NavPane" DockPanel.Dock="Left" Width="220" Padding="12,18">
-      <ui:SideNav Items="{Binding Nav}" SelectedItem="{Binding SelectedNav}" />
+      <ui:SideNav Items="{Binding Nav}" SelectedItem="{Binding SelectedNav}" ItemInvoked="OnNavInvoked" />
     </Border>
 
     <Border x:Name="ContentArea">

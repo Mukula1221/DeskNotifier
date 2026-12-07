@@ -53,7 +53,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         ArgumentNullException.ThrowIfNull(time);
 
         _services = services;
-        Notifications = new NotificationsViewModel(services.Notifications, services.Plugins, services.Settings, time);
+        Notifications = new NotificationsViewModel(services.Notifications, services.Plugins, services.Settings, time, services.OpenLink);
         Plugins = new PluginsViewModel(services, pluginFiles);
         Settings = new SettingsViewModel(services, Plugins, files);
         DismissWelcomeCommand = new RelayCommand(DismissWelcome);
@@ -205,6 +205,31 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         // 使用者在清單裡點開的那一則網址不能開，也會走到這裡，不能把人帶離開原本在看的地方
         if (ShowsNotifications && Notifications.IsShown) return;
         ShowList();
+    }
+
+    /// <summary>
+    /// 換到「通知」頁，打開一則的閱讀畫面，例如點了那一則的系統通知。在目前的地方看得到那一則就留在原地，看不到就換到「所有通知」。
+    /// </summary>
+    /// <param name="connectionId">哪一組連線的。</param>
+    /// <param name="itemId">通知的 Id。</param>
+    public void ShowItem(string connectionId, string itemId)
+    {
+        ArgumentNullException.ThrowIfNull(connectionId);
+        ArgumentNullException.ThrowIfNull(itemId);
+
+        CurrentPage = Page.Notifications;
+        Notifications.Read(connectionId, itemId, ShowList);
+    }
+
+    /// <summary>
+    /// 使用者在左側選單點了一列，點已經選到的那一列也算。點的是通知的地方（所有通知、插件、回收桶）就關掉閱讀畫面，顯示那裡的清單。
+    /// 「插件」和「設定」不關，換回來時閱讀畫面還在。
+    /// </summary>
+    /// <param name="item">點的那一列。</param>
+    public void OnNavInvoked(SideNavItem item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        if (item != PluginsNav && item != SettingsNav) Notifications.CloseReading();
     }
 
     /// <summary>

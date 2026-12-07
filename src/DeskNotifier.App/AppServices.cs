@@ -6,6 +6,7 @@ using System.Security;
 using System.Security.Cryptography;
 using DeskKit.Core.Secrets;
 using DeskKit.Core.Storage;
+using DeskKit.Core.Text;
 using DeskKit.Core.Toasts;
 using DeskKit.Platform;
 using DeskNotifier.Core;
@@ -155,7 +156,11 @@ public sealed class AppServices : IAsyncDisposable
         };
         _store.Saved += () => Solve(Problem.NotSaved);
 
-        Notifications = new NotificationCenter(_store, platform.Toasts, time);
+        // 金鑰和通知清單是同一把，通知清單讀得到的話這裡也拿得到
+        var contents = Open(
+            () => new ContentStore(Path.Combine(folders.Data, "contents"), platform.Secrets, _store, Log),
+            reason => $"加密用的金鑰存不進 Windows 認證管理員，所以沒有啟動。再啟動一次試試看。\n\n{reason}");
+        Notifications = new NotificationCenter(_store, platform.Toasts, time, contents);
         Notifications.Failed += OnNotificationsFailed;
         Notifications.OpenRequested += OpenInBrowser;
         Notifications.HideContent = Settings.Current.HideToastContent;
@@ -319,6 +324,21 @@ public sealed class AppServices : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// 用瀏覽器打開內文裡的連結，呼叫的人已經問過使用者。只開 http 和 https，而且不能有帳號密碼，其他的記到 log。
+    /// 打不開的話記到 log，並放進 <see cref="ToastProblem"/>。
+    /// </summary>
+    internal void OpenLink(Uri address)
+    {
+        if (!RichLinks.TryCreate(address.OriginalString, out var link))
+        {
+            Log.Write(LogSource, $"內文的連結不能打開（{address.Scheme}），沒有打開");
+            return;
+        }
+
+        Browse(link);
+    }
+
     /// <summary>用瀏覽器打開通知的網址。只開 https，其他的記到 log。打不開的話記到 log，並放進 <see cref="ToastProblem"/>。</summary>
     internal void OpenInBrowser(Uri address)
     {
@@ -329,6 +349,11 @@ public sealed class AppServices : IAsyncDisposable
             return;
         }
 
+        Browse(address);
+    }
+
+    private void Browse(Uri address)
+    {
         try
         {
             _platform.OpenBrowser(address);

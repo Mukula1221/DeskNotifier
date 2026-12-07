@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -21,6 +22,9 @@ internal sealed partial class NotificationsView : UserControl
 
     // 訊息列開著時，Ctrl+Z 要復原的那一則
     private (NotificationsViewModel? List, NotificationItemViewModel Item)? _undoable;
+
+    // 打開閱讀畫面時從哪一則、清單的第幾列、用什麼打開，以及清單捲到哪裡。回到清單時照這個放回去
+    private (NotificationItemViewModel? Item, int Row, NavigationMethod Method, Vector Offset)? _readingFrom;
 
     // 清單整份換掉之前焦點在哪一則的第幾個按鈕
     private (NotificationItemViewModel Item, int Stop, NavigationMethod Method)? _focusBeforeReplace;
@@ -60,6 +64,7 @@ internal sealed partial class NotificationsView : UserControl
             _list.MovedToTrash -= OnMovedToTrash;
             _list.RowsReplacing -= OnRowsReplacing;
             _list.RowsReplaced -= OnRowsReplaced;
+            _list.PropertyChanged -= OnListPropertyChanged;
         }
 
         _list = DataContext as NotificationsViewModel;
@@ -68,9 +73,41 @@ internal sealed partial class NotificationsView : UserControl
             _list.MovedToTrash += OnMovedToTrash;
             _list.RowsReplacing += OnRowsReplacing;
             _list.RowsReplaced += OnRowsReplaced;
+            _list.PropertyChanged += OnListPropertyChanged;
         }
 
         base.OnDataContextChanged(e);
+    }
+
+    private void OnListPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(NotificationsViewModel.Reading) || _list is null) return;
+
+        if (_list.Reading is { } reading)
+        {
+            // 換一則時還是第一次打開時的那一則，回去時回到清單上原本的位置
+            var method = _usedKeyboard ? NavigationMethod.Tab : NavigationMethod.Pointer;
+            _readingFrom ??= (reading.OpenedFrom, reading.OpenedFrom is { } from ? _list.Rows.IndexOf(from) : -1, method, ListScroll.Offset);
+            Dispatcher.UIThread.Post(() => Reading.FocusHeader(method), DispatcherPriority.Loaded);
+            return;
+        }
+
+        if (_readingFrom is not { } back) return;
+        _readingFrom = null;
+        // 在閱讀畫面刪掉的那一則，清單要等通知中心的事件才拿掉。Background 排在那之後，才不會把焦點放回要拿掉的那一則
+        Dispatcher.UIThread.Post(() => ComeBack(back.Item, back.Row, back.Method, back.Offset), DispatcherPriority.Background);
+    }
+
+    // 回到打開之前的捲動位置。那一則還在就把焦點放回去，不在了就放在原本位置的下一則，清單是空的放在標題
+    private void ComeBack(NotificationItemViewModel? item, int row, NavigationMethod method, Vector offset)
+    {
+        if (_list is null) return;
+
+        ListScroll.Offset = offset;
+        var target = (item is null ? null : FindShown(item))
+            ?? _list.Rows.Skip(Math.Max(0, row)).OfType<NotificationItemViewModel>().FirstOrDefault()
+            ?? _list.Rows.OfType<NotificationItemViewModel>().LastOrDefault();
+        FocusOn(target, method);
     }
 
     private void OnRowsReplacing()
@@ -100,6 +137,7 @@ internal sealed partial class NotificationsView : UserControl
     // 只建看得到的列之後，每找一列就建一列，兩千則要好幾百 ms，所以在清單裡直接攔掉。PageUp、PageDown 照舊交給 ScrollViewer 捲一頁
     private void OnArrowKeyDown(object? sender, KeyEventArgs e)
     {
+        if (_list is { IsReading: true }) return;
         if (e.Key is Key.Up or Key.Down or Key.Home or Key.End && ItemOf(TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement()) is not null)
             e.Handled = true;
     }
@@ -231,7 +269,8 @@ internal sealed partial class NotificationsView : UserControl
     // 所以清單裡的 Tab 自己照清單的順序找
     private void OnTabKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Key != Key.Tab || e.KeyModifiers is not (KeyModifiers.None or KeyModifiers.Shift) || _list is null) return;
+        // 閱讀畫面開著時清單藏起來了，Tab 照 Avalonia 原本的順序走，內文的連結自己處理 Tab
+        if (e.Key != Key.Tab || e.KeyModifiers is not (KeyModifiers.None or KeyModifiers.Shift) || _list is null or { IsReading: true }) return;
         var focusManager = TopLevel.GetTopLevel(this)?.FocusManager;
         if (focusManager?.GetFocusedElement() is not { } focused) return;
 

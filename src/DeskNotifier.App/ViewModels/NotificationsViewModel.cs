@@ -6,6 +6,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DeskKit.Core.Look;
 using DeskKit.Core.Storage;
+using DeskKit.Core.Text;
 using DeskKit.UI.Look;
 using DeskNotifier.Core;
 using DeskNotifier.Core.Notifications;
@@ -50,6 +51,7 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
     private readonly PluginManager _plugins;
     private readonly JsonStore<AppSettings> _settings;
     private readonly TimeProvider _time;
+    private readonly Action<Uri> _openLink;
     private readonly Dictionary<PluginEntry, PluginLook> _looks = new(ReferenceEqualityComparer.Instance);
 
     // 「只看未讀」打開後，使用者在這個畫面自己標成已讀的。先留在清單上，不然按下去那一則馬上不見，鍵盤的焦點也跟著跳走
@@ -79,11 +81,14 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
     // 確認視窗開著的時候又按了一次，不再開第二個
     private bool _isAsking;
 
+    private ReadingViewModel? _reading;
+
     /// <param name="center">收件夾和回收桶的通知。</param>
     /// <param name="plugins">插件的名稱、圖示和代表色從這裡讀。</param>
     /// <param name="settings">依時間或依來源排列。</param>
     /// <param name="time">「5 分鐘前」這類文字和搜尋的延遲用這個時間。</param>
-    public NotificationsViewModel(NotificationCenter center, PluginManager plugins, JsonStore<AppSettings> settings, TimeProvider time)
+    /// <param name="openLink">用瀏覽器打開內文的連結，已經問過使用者。只會給 http 和 https，沒有帳號密碼。</param>
+    public NotificationsViewModel(NotificationCenter center, PluginManager plugins, JsonStore<AppSettings> settings, TimeProvider time, Action<Uri>? openLink = null)
     {
         ArgumentNullException.ThrowIfNull(center);
         ArgumentNullException.ThrowIfNull(plugins);
@@ -94,6 +99,7 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
         _plugins = plugins;
         _settings = settings;
         _time = time;
+        _openLink = openLink ?? (_ => { });
         MarkAllReadCommand = new RelayCommand(MarkAllRead);
 
         center.Changed += OnCenterChanged;
@@ -150,6 +156,52 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
 
     /// <summary>在回收桶，而且回收桶不是空的，搜尋找不到的時候也算。清單上方要說超過 30 天會自動刪除，旁邊是「清空回收桶」。</summary>
     public bool ShowsTrashNotice => IsTrash && _countHere > 0;
+
+    /// <summary>
+    /// 正在看的那一則，沒有在看是 null。開著的時候清單藏起來，不拿掉，捲動位置和畫面物件都留著。
+    /// 那一則被永久刪除的話自動關掉。換到「插件」或「設定」再回來還在。
+    /// </summary>
+    public ReadingViewModel? Reading
+    {
+        get => _reading;
+        private set
+        {
+            if (SetProperty(ref _reading, value)) OnPropertyChanged(nameof(IsReading));
+        }
+    }
+
+    /// <summary>閱讀畫面開著。</summary>
+    public bool IsReading => _reading is not null;
+
+    /// <summary>
+    /// 打開一則的閱讀畫面，例如點了那一則的系統通知（通知中心已經標成已讀）。那一則在目前的清單上看不到的話，
+    /// 先呼叫 <paramref name="showAll"/> 換到「所有通知」。打開「只看未讀」時那一則留在清單上，回來時看得到。清單裡沒有這一則就什麼都不做。
+    /// </summary>
+    /// <param name="connectionId">哪一組連線的。</param>
+    /// <param name="itemId">通知的 Id。</param>
+    /// <param name="showAll">換到「所有通知」，例如改左側選單選到的那一列。</param>
+    /// <exception cref="ArgumentNullException">任何參數是 null。</exception>
+    public void Read(string connectionId, string itemId, Action showAll)
+    {
+        ArgumentNullException.ThrowIfNull(connectionId);
+        ArgumentNullException.ThrowIfNull(itemId);
+        ArgumentNullException.ThrowIfNull(showAll);
+
+        Keep(connectionId, itemId);
+        Refresh();
+        if (!_shown.Any(i => i.ConnectionId == connectionId && i.Item.Id == itemId))
+        {
+            // 換地方會清掉 _kept，所以換完再留一次
+            showAll();
+            Keep(connectionId, itemId);
+            Refresh();
+        }
+
+        OpenReading(connectionId, itemId, FindShown(connectionId, itemId));
+    }
+
+    /// <summary>關掉閱讀畫面，回到清單。沒開著就什麼都不做。</summary>
+    public void CloseReading() => Reading = null;
 
     /// <summary>現在的外觀，打開確認視窗時用。</summary>
     public Appearance Appearance => _settings.Current.Appearance;
@@ -301,11 +353,65 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
         StopSearchTimer();
     }
 
+    // 清單點一則：標成已讀，打開閱讀畫面。「在瀏覽器打開」在閱讀畫面上
     internal void Open(NotificationItemViewModel item)
     {
         Keep(item.ConnectionId, item.ItemId);
-        _center.Open(item.ConnectionId, item.ItemId);
+        _center.MarkRead(item.ConnectionId, item.ItemId);
+        OpenReading(item.ConnectionId, item.ItemId, item);
     }
+
+    internal void KeepShown(string connectionId, string itemId) => Keep(connectionId, itemId);
+
+    internal void DeleteReading(ReadingViewModel reading)
+    {
+        var stored = _center.Inbox.FirstOrDefault(i => i.ConnectionId == reading.ConnectionId && i.Item.Id == reading.ItemId);
+        if (stored is null || !_center.MoveToTrash(reading.ConnectionId, reading.ItemId)) return;
+
+        // 「復原」只看連線和 Id。那一則不在目前的清單上時（例如從系統通知打開），也要能復原
+        var item = FindShown(reading.ConnectionId, reading.ItemId) ?? reading.OpenedFrom
+            ?? new NotificationItemViewModel(stored, _unknownPlugin ??= PluginLook.Of(null, null), this, _time.GetLocalNow());
+        CloseReading();
+        MovedToTrash?.Invoke(item);
+    }
+
+    internal async Task<bool> DeleteReadingForeverAsync(ReadingViewModel reading, Func<ConfirmViewModel, Task<bool>> confirm)
+    {
+        ArgumentNullException.ThrowIfNull(confirm);
+
+        if (!await AskAsync(confirm, new ConfirmViewModel("要永久刪除這則通知嗎？", "刪除後找不回來。", "刪除"))) return false;
+        _center.Delete(reading.ConnectionId, reading.ItemId);
+        if (ReferenceEquals(Reading, reading)) CloseReading();
+        return true;
+    }
+
+    internal async Task<bool> OpenLinkAsync(RichLink link, Func<ConfirmViewModel, Task<bool>> confirm)
+    {
+        ArgumentNullException.ThrowIfNull(link);
+        ArgumentNullException.ThrowIfNull(confirm);
+
+        if (LinkCheck.Check(link.Text, link.Target) is not { } decision) return false;
+        if (decision.NeedsConfirmation && !await AskAsync(confirm, new ConfirmViewModel(decision.Title!, decision.Details!, "打開"))) return false;
+
+        _openLink(decision.Target);
+        return true;
+    }
+
+    private void OpenReading(string connectionId, string itemId, NotificationItemViewModel? shown)
+    {
+        if (FindStored(connectionId, itemId) is not { } stored) return;
+
+        var look = shown?.Look ?? LookOf(_plugins.Plugins.FirstOrDefault(p => p.ConnectionId == connectionId));
+        var reading = new ReadingViewModel(stored, shown, look, shown?.IconBrush ?? IconBrush(look.Color, _palette), _center, this, _time.GetLocalNow());
+        Reading = reading;
+        reading.Load(() => ReferenceEquals(Reading, reading));
+    }
+
+    private StoredItem? FindStored(string connectionId, string itemId) =>
+        _center.Inbox.Concat(_center.Trash).FirstOrDefault(i => i.ConnectionId == connectionId && i.Item.Id == itemId);
+
+    private NotificationItemViewModel? FindShown(string connectionId, string itemId) =>
+        Groups.SelectMany(g => g.Items).FirstOrDefault(i => i.ConnectionId == connectionId && i.ItemId == itemId);
 
     internal void ToggleRead(NotificationItemViewModel item)
     {
@@ -419,6 +525,13 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
         }).ToList();
         Sync(Groups, groups);
         SyncRows([.. groups.SelectMany(g => g.Items.Prepend<object>(g))]);
+
+        // 看的時候那一則被永久刪除了（例如在來源被刪掉），自動回到清單。被移到回收桶的話按鈕跟著換
+        if (_reading is { } reading)
+        {
+            if (FindStored(reading.ConnectionId, reading.ItemId) is { } current) reading.Update(current);
+            else CloseReading();
+        }
 
         OnPropertyChanged(nameof(Summary));
         OnPropertyChanged(nameof(HasItems));

@@ -22,6 +22,7 @@ public sealed class NotificationCenterTests : IDisposable
     private readonly FakeTimeProvider _time = new(Start);
 
     private readonly List<string> _opened = [];
+    private readonly List<string> _read = [];
     private readonly List<string> _statusRequests = [];
     private int _listRequests;
     private int _changes;
@@ -51,6 +52,7 @@ public sealed class NotificationCenterTests : IDisposable
         _store = NotificationStoreTests.WhenNobodyHoldsTheFile(() => new NotificationStore(FilePath, _secrets, _time, NotificationStoreTests.RunNow));
         _center = new NotificationCenter(_store, _toasts, _time);
         _center.OpenRequested += address => _opened.Add(address.OriginalString);
+        _center.ReadRequested += (connectionId, itemId) => _read.Add($"{connectionId} {itemId}");
         _center.ListRequested += () => _listRequests++;
         _center.StatusRequested += _statusRequests.Add;
         _center.Changed += () => _changes++;
@@ -790,7 +792,7 @@ public sealed class NotificationCenterTests : IDisposable
 
         Assert.Equal(new Toast("item|mail|1", "信箱：寄件人 1", "主旨 1"), Assert.Single(_toasts.Visible));
         _toasts.Click("item|mail|1");
-        Assert.Equal(["https://mail.example.com/1"], _opened);
+        Assert.Equal(["mail 1"], _read);
     }
 
     [Fact]
@@ -885,13 +887,14 @@ public sealed class NotificationCenterTests : IDisposable
     }
 
     [Fact]
-    public void ClickingAnItem_OpensIt_AndRemovesIt()
+    public void ClickingAnItem_AsksToReadIt_AndRemovesIt()
     {
         PublishMail(1, 2);
 
         _toasts.Click("item|mail|1");
 
-        Assert.Equal(["https://mail.example.com/1"], _opened);
+        Assert.Equal(["mail 1"], _read);
+        Assert.Empty(_opened);
         Assert.Equal(["mail 2"], UnseenIds);
         Assert.Equal(["item|mail|2"], VisibleIds);
         Assert.Equal(0, _listRequests);
@@ -948,7 +951,7 @@ public sealed class NotificationCenterTests : IDisposable
         Restart();
         _toasts.Click(old);
 
-        Assert.Equal(["https://mail.example.com/1"], _opened);
+        Assert.Equal(["mail " + longId + "1"], _read);
         Assert.Equal(["mail " + longId + "2"], UnseenIds);
     }
 
@@ -973,7 +976,7 @@ public sealed class NotificationCenterTests : IDisposable
 
         Assert.Equal(2, _toasts.Visible.Count);
         _toasts.Click(_toasts.Visible[1].Id);
-        Assert.Equal(["https://mail.example.com/2"], _opened);
+        Assert.Equal([$"mail {shortened}"], _read);
     }
 
     [Theory]
@@ -988,10 +991,11 @@ public sealed class NotificationCenterTests : IDisposable
     {
         _center.Publish("mail", MailPlugin.Name, Mail(1) with { OpenUri = new Uri(address, kind) });
 
+        // 系統通知打開的是閱讀畫面，那裡不顯示「在瀏覽器打開」
         _toasts.Click("item|mail|1");
-        Assert.Equal(1, _listRequests);
+        Assert.Equal(["mail 1"], _read);
         _center.Open("mail", "1");
-        Assert.Equal(2, _listRequests);
+        Assert.Equal(1, _listRequests);
 
         Assert.Empty(_opened);
         Assert.Empty(UnseenIds);
@@ -1031,7 +1035,7 @@ public sealed class NotificationCenterTests : IDisposable
         Assert.Equal(("寄件人 1", "主旨 1"), (_center.Inbox[0].Item.Title, _center.Inbox[0].Item.Body));
 
         _toasts.Click("item|mail|1");
-        Assert.Equal(["https://mail.example.com/1"], _opened);
+        Assert.Equal(["mail 1"], _read);
     }
 
     [Fact]
@@ -1540,7 +1544,7 @@ public sealed class NotificationCenterTests : IDisposable
         // 點了也一樣：開得了，也從清單拿掉
         _toasts.Click("item|mail|1");
         Assert.Equal(2, errors.Count);
-        Assert.Single(_opened);
+        Assert.Single(_read);
         Assert.Equal(0, _center.UnreadCount);
 
         isBroken = false;
@@ -1554,15 +1558,15 @@ public sealed class NotificationCenterTests : IDisposable
     {
         var errors = new List<Exception>();
         _center.Failed += errors.Add;
-        _center.OpenRequested += _ => throw new InvalidOperationException("open");
+        _center.ReadRequested += (_, _) => throw new InvalidOperationException("read");
         _center.ListRequested += () => throw new InvalidOperationException("list");
         PublishMail(1);
 
         _toasts.Click("item|mail|1");
         _toasts.Click("nonsense");
 
-        Assert.Equal(["open", "list"], errors.Select(e => e.Message));
-        Assert.Equal(["https://mail.example.com/1"], _opened);
+        Assert.Equal(["read", "list"], errors.Select(e => e.Message));
+        Assert.Equal(["mail 1"], _read);
         Assert.Equal(1, _listRequests);
     }
 

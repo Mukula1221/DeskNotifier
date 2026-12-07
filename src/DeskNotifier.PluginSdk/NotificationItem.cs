@@ -13,7 +13,7 @@ public sealed record NotificationKind(string Unit, string Name);
 /// <remarks>
 /// <para>
 /// 這裡不會檢查內容，主程式收到後才處理：標題和內文拿掉控制字元和看不見的字元，換行變成空白，標題最多 200 字，內文最多 1000 字，超過就截斷。
-/// 內容只當成純文字，HTML 和 Markdown 會原樣顯示。
+/// 標題和內文只當成純文字，HTML 和 Markdown 會原樣顯示。使用者點開這一則時看到的完整內文放在 <see cref="Content"/>。
 /// </para>
 /// <para>以後要增加內容，只會加上有預設值的 init 屬性，不會改這裡的參數，舊的插件才不用重新編譯。</para>
 /// </remarks>
@@ -41,6 +41,19 @@ public sealed record NotificationItem(
     /// </summary>
     /// <remarks>負的當作 0，超過 1 分鐘當作 1 分鐘。<see cref="IsCatchUp"/> 是 true 的不會等，因為本來就要等補漏完成才跳。</remarks>
     public TimeSpan HoldFor { get; init; }
+
+    /// <summary>
+    /// 完整內文，使用者點開這一則時顯示在閱讀畫面。預設是 null，閱讀畫面改顯示 <see cref="Body"/>。
+    /// </summary>
+    /// <remarks>
+    /// <para>主程式 0.3.0 才有，用到的插件 <see cref="PluginInfo.MinimumHostVersion"/> 要 0.3.0 以上。</para>
+    /// <para>
+    /// 只在 <see cref="INotifierPlugin.RunAsync"/> 或 <see cref="PollingNotifierPlugin.PollAsync"/> 裡設定。
+    /// 在建構式、<see cref="INotifierPlugin.Info"/> 或 <see cref="INotifierPlugin.Fields"/> 用到的話，舊主程式會載入不了插件。
+    /// </para>
+    /// <para>系統通知和清單那一行仍然用 <see cref="Title"/> 和 <see cref="Body"/>，不會用到這裡。</para>
+    /// </remarks>
+    public MessageContent? Content { get; init; }
 
     /// <summary>只有 <see cref="Id"/>。刻意不列出標題、內文和網址，不小心寫進 log 才不會洩漏信件和訊息。</summary>
     public override string ToString() => $"NotificationItem（{Id}）";

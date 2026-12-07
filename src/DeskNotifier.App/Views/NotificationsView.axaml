@@ -2,15 +2,10 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ui="using:DeskKit.UI"
              xmlns:vm="using:DeskNotifier.App.ViewModels"
+             xmlns:views="using:DeskNotifier.App.Views"
              x:Class="DeskNotifier.App.Views.NotificationsView"
              x:ClassModifier="internal"
              x:DataType="vm:NotificationsViewModel">
-
-  <UserControl.Resources>
-    <!-- 24x24 的線條。未讀的按下去會打開信封，已讀的按下去會封起來 -->
-    <StreamGeometry x:Key="MarkReadIcon">M3.5 10v9.5h17V10 M3.5 10L12 4l8.5 6 M3.5 10l8.5 6l8.5-6</StreamGeometry>
-    <StreamGeometry x:Key="MarkUnreadIcon">M3.5 6h17v12.5h-17z M3.5 6l8.5 7l8.5-7</StreamGeometry>
-  </UserControl.Resources>
 
   <UserControl.Styles>
     <Style Selector="TextBlock.group">
@@ -116,106 +111,113 @@
   </UserControl.Styles>
 
   <!-- 由上到下照順序放，用 Tab 走的順序才會和看到的一樣。訊息列疊在清單上面，但宣告在清單後面，Tab 才會先走清單 -->
-  <Grid RowDefinitions="Auto,Auto,*">
-    <DockPanel Margin="0,0,0,6">
-      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-        <ToggleButton Classes="chip" Content="只看未讀" IsChecked="{Binding OnlyUnread}" IsVisible="{Binding !IsTrash}" />
-        <TextBox x:Name="Search" Classes="clearButton" Width="180" PlaceholderText="搜尋" AutomationProperties.Name="搜尋"
-                 Text="{Binding SearchText}" KeyDown="OnSearchKeyDown" />
-        <Button Classes="flat" Content="全部標成已讀" Command="{Binding MarkAllReadCommand}" Click="OnMarkAllReadClick" IsVisible="{Binding CanMarkAllRead}" />
+  <Grid>
+    <!-- 閱讀畫面開著時清單只藏起來，不拿掉，捲動位置和每一列的畫面物件都留著 -->
+    <Grid x:Name="ListArea" RowDefinitions="Auto,Auto,*" IsVisible="{Binding !IsReading}">
+      <DockPanel Margin="0,0,0,6">
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <ToggleButton Classes="chip" Content="只看未讀" IsChecked="{Binding OnlyUnread}" IsVisible="{Binding !IsTrash}" />
+          <TextBox x:Name="Search" Classes="clearButton" Width="180" PlaceholderText="搜尋" AutomationProperties.Name="搜尋"
+                   Text="{Binding SearchText}" KeyDown="OnSearchKeyDown" />
+          <Button Classes="flat" Content="全部標成已讀" Command="{Binding MarkAllReadCommand}" Click="OnMarkAllReadClick" IsVisible="{Binding CanMarkAllRead}" />
+        </StackPanel>
+        <Border x:Name="HeadingFrame" Focusable="{Binding !HasItems}" HorizontalAlignment="Left" VerticalAlignment="Center">
+          <!-- 插件的顯示名稱會當成標題，太長時標題截掉，旁邊的未讀數留著。橫的 StackPanel 不限寬度，標題截不掉 -->
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Classes="heading" Text="{Binding Heading}" />
+            <TextBlock Grid.Column="1" Classes="caption" Margin="10,0,0,0" Text="{Binding Summary}" VerticalAlignment="Center"
+                       IsVisible="{Binding Summary, Converter={x:Static ObjectConverters.IsNotNull}}" />
+          </Grid>
+        </Border>
+      </DockPanel>
+
+      <StackPanel Grid.Row="1">
+        <Border Classes="notice" IsVisible="{Binding ShowsTrashNotice}">
+          <DockPanel>
+            <Button DockPanel.Dock="Right" Classes="flat accent" Content="清空回收桶" Click="OnEmptyTrashClick" />
+            <TextBlock Text="超過 30 天的通知會自動刪除" />
+          </DockPanel>
+        </Border>
       </StackPanel>
-      <Border x:Name="HeadingFrame" Focusable="{Binding !HasItems}" HorizontalAlignment="Left" VerticalAlignment="Center">
-        <!-- 插件的顯示名稱會當成標題，太長時標題截掉，旁邊的未讀數留著。橫的 StackPanel 不限寬度，標題截不掉 -->
-        <Grid ColumnDefinitions="*,Auto">
-          <TextBlock Classes="heading" Text="{Binding Heading}" />
-          <TextBlock Grid.Column="1" Classes="caption" Margin="10,0,0,0" Text="{Binding Summary}" VerticalAlignment="Center"
-                     IsVisible="{Binding Summary, Converter={x:Static ObjectConverters.IsNotNull}}" />
-        </Grid>
-      </Border>
-    </DockPanel>
 
-    <StackPanel Grid.Row="1">
-      <Border Classes="notice" IsVisible="{Binding ShowsTrashNotice}">
-        <DockPanel>
-          <Button DockPanel.Dock="Right" Classes="flat accent" Content="清空回收桶" Click="OnEmptyTrashClick" />
-          <TextBlock Text="超過 30 天的通知會自動刪除" />
-        </DockPanel>
-      </Border>
-    </StackPanel>
+      <TextBlock x:Name="Empty" Grid.Row="2" Text="{Binding EmptyText}"
+                 IsVisible="{Binding EmptyText, Converter={x:Static ObjectConverters.IsNotNull}}" />
 
-    <TextBlock x:Name="Empty" Grid.Row="2" Text="{Binding EmptyText}"
-               IsVisible="{Binding EmptyText, Converter={x:Static ObjectConverters.IsNotNull}}" />
-
-    <ScrollViewer Grid.Row="2">
-      <!-- 下面多留訊息列的高度，最後一則才捲得到訊息列上面 -->
-      <ItemsControl x:Name="List" ItemsSource="{Binding Rows}" Margin="0,0,0,72">
-        <!-- 只建看得到的列。收件夾平常就有上千則，全部建出來換一次地方要好幾秒 -->
-        <ItemsControl.ItemsPanel>
-          <ItemsPanelTemplate>
-            <!-- 畫面外先建好的列也要排版。上下多建半個畫面時，兩千則從回收桶切回所有通知要 300 ms 以上 -->
-            <VirtualizingStackPanel CacheLength="0" />
-          </ItemsPanelTemplate>
-        </ItemsControl.ItemsPanel>
-        <ItemsControl.DataTemplates>
-          <DataTemplate x:DataType="vm:NotificationGroup">
-            <TextBlock Classes="caption group" Text="{Binding Title}" />
-          </DataTemplate>
-          <DataTemplate x:DataType="vm:NotificationItemViewModel">
-            <!--
-              按整則打開網頁並標成已讀。右邊的兩個按鈕疊在整則上面，不放在整則按鈕裡面，螢幕報讀程式才念得到
-              收件夾是兩個圖示按鈕，回收桶是兩個文字按鈕。同一列會拿去給收件夾和回收桶的通知用，所以四個都放著，看在哪裡顯示
-            -->
-            <Grid Classes="row">
-              <Button Classes="item" Command="{Binding OpenCommand}" AutomationProperties.Name="{Binding ItemName}">
-                <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="13">
-                  <StackPanel Orientation="Horizontal" Spacing="8">
-                    <Ellipse Classes="dot" Classes.read="{Binding IsRead}" />
-                    <Border Classes="tile">
-                      <Viewbox MaxWidth="20" MaxHeight="20">
-                        <!-- 圖示是插件給的，超出 24x24 的部分不能畫到別的地方 -->
-                        <Canvas Width="24" Height="24" ClipToBounds="True">
-                          <Path Data="{Binding Icon}" Stroke="{Binding IconBrush}" />
-                        </Canvas>
-                      </Viewbox>
-                    </Border>
-                  </StackPanel>
-                  <DockPanel Grid.Column="1" VerticalAlignment="Center">
-                    <TextBlock Classes="title" Classes.read="{Binding IsRead}" Text="{Binding Title}" />
-                    <TextBlock Classes="preview" Text="{Binding Body}" />
-                  </DockPanel>
-                  <TextBlock Grid.Column="2" Classes="caption" Text="{Binding TimeText}" VerticalAlignment="Center" />
-                  <!-- 留位置給疊在上面的圖示按鈕 -->
-                  <Panel Grid.Column="3" Width="{Binding #Actions.Bounds.Width}" />
-                </Grid>
-              </Button>
-              <StackPanel x:Name="Actions" Classes="actions">
-                <Button Classes="flat icon" Command="{Binding ToggleReadCommand}" IsVisible="{Binding !IsInTrash}"
-                        ToolTip.Tip="{Binding ReadToggleText}" AutomationProperties.Name="{Binding ReadToggleText}">
-                  <Viewbox>
-                    <Canvas Width="24" Height="24">
-                      <Path Data="{StaticResource MarkReadIcon}" IsVisible="{Binding !IsRead}" />
-                      <Path Data="{StaticResource MarkUnreadIcon}" IsVisible="{Binding IsRead}" />
-                    </Canvas>
-                  </Viewbox>
+      <ScrollViewer x:Name="ListScroll" Grid.Row="2">
+        <!-- 下面多留訊息列的高度，最後一則才捲得到訊息列上面 -->
+        <ItemsControl x:Name="List" ItemsSource="{Binding Rows}" Margin="0,0,0,72">
+          <!-- 只建看得到的列。收件夾平常就有上千則，全部建出來換一次地方要好幾秒 -->
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <!-- 畫面外先建好的列也要排版。上下多建半個畫面時，兩千則從回收桶切回所有通知要 300 ms 以上 -->
+              <VirtualizingStackPanel CacheLength="0" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.DataTemplates>
+            <DataTemplate x:DataType="vm:NotificationGroup">
+              <TextBlock Classes="caption group" Text="{Binding Title}" />
+            </DataTemplate>
+            <DataTemplate x:DataType="vm:NotificationItemViewModel">
+              <!--
+                按整則打開閱讀畫面並標成已讀。右邊的兩個按鈕疊在整則上面，不放在整則按鈕裡面，螢幕報讀程式才念得到
+                收件夾是兩個圖示按鈕，回收桶是兩個文字按鈕。同一列會拿去給收件夾和回收桶的通知用，所以四個都放著，看在哪裡顯示
+              -->
+              <Grid Classes="row">
+                <Button Classes="item" Command="{Binding OpenCommand}" AutomationProperties.Name="{Binding ItemName}">
+                  <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="13">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <Ellipse Classes="dot" Classes.read="{Binding IsRead}" />
+                      <Border Classes="tile">
+                        <Viewbox MaxWidth="20" MaxHeight="20">
+                          <!-- 圖示是插件給的，超出 24x24 的部分不能畫到別的地方 -->
+                          <Canvas Width="24" Height="24" ClipToBounds="True">
+                            <Path Data="{Binding Icon}" Stroke="{Binding IconBrush}" />
+                          </Canvas>
+                        </Viewbox>
+                      </Border>
+                    </StackPanel>
+                    <DockPanel Grid.Column="1" VerticalAlignment="Center">
+                      <TextBlock Classes="title" Classes.read="{Binding IsRead}" Text="{Binding Title}" />
+                      <TextBlock Classes="preview" Text="{Binding Body}" />
+                    </DockPanel>
+                    <TextBlock Grid.Column="2" Classes="caption" Text="{Binding TimeText}" VerticalAlignment="Center" />
+                    <!-- 留位置給疊在上面的圖示按鈕 -->
+                    <Panel Grid.Column="3" Width="{Binding #Actions.Bounds.Width}" />
+                  </Grid>
                 </Button>
-                <Button Classes="flat icon" Command="{Binding DeleteCommand}" Click="OnLeaveClick" IsVisible="{Binding !IsInTrash}"
-                        ToolTip.Tip="刪除" AutomationProperties.Name="刪除">
-                  <Viewbox>
-                    <Canvas Width="24" Height="24">
-                      <Path Data="{StaticResource TrashIcon}" />
-                    </Canvas>
-                  </Viewbox>
-                </Button>
-                <Button Classes="flat" Content="移回收件夾" Command="{Binding RestoreCommand}" Click="OnLeaveClick" IsVisible="{Binding IsInTrash}" />
-                <Button Classes="flat" Content="永久刪除" Click="OnDeleteForeverClick" IsVisible="{Binding IsInTrash}" />
-              </StackPanel>
-            </Grid>
-          </DataTemplate>
-        </ItemsControl.DataTemplates>
-      </ItemsControl>
-    </ScrollViewer>
+                <StackPanel x:Name="Actions" Classes="actions">
+                  <Button Classes="flat icon" Command="{Binding ToggleReadCommand}" IsVisible="{Binding !IsInTrash}"
+                          ToolTip.Tip="{Binding ReadToggleText}" AutomationProperties.Name="{Binding ReadToggleText}">
+                    <Viewbox>
+                      <Canvas Width="24" Height="24">
+                        <Path Data="{StaticResource MarkReadIcon}" IsVisible="{Binding !IsRead}" />
+                        <Path Data="{StaticResource MarkUnreadIcon}" IsVisible="{Binding IsRead}" />
+                      </Canvas>
+                    </Viewbox>
+                  </Button>
+                  <Button Classes="flat icon" Command="{Binding DeleteCommand}" Click="OnLeaveClick" IsVisible="{Binding !IsInTrash}"
+                          ToolTip.Tip="刪除" AutomationProperties.Name="刪除">
+                    <Viewbox>
+                      <Canvas Width="24" Height="24">
+                        <Path Data="{StaticResource TrashIcon}" />
+                      </Canvas>
+                    </Viewbox>
+                  </Button>
+                  <Button Classes="flat" Content="移回收件夾" Command="{Binding RestoreCommand}" Click="OnLeaveClick" IsVisible="{Binding IsInTrash}" />
+                  <Button Classes="flat" Content="永久刪除" Click="OnDeleteForeverClick" IsVisible="{Binding IsInTrash}" />
+                </StackPanel>
+              </Grid>
+            </DataTemplate>
+          </ItemsControl.DataTemplates>
+        </ItemsControl>
+      </ScrollViewer>
+    </Grid>
 
-    <ui:MessageBar x:Name="UndoBar" Grid.Row="2" Margin="0,0,0,16" MaxWidth="480" MinWidth="280"
+    <Panel IsVisible="{Binding IsReading}">
+      <views:ReadingView x:Name="Reading" DataContext="{Binding Reading}" />
+    </Panel>
+
+    <ui:MessageBar x:Name="UndoBar" Margin="0,0,0,16" MaxWidth="480" MinWidth="280"
                    HorizontalAlignment="Center" VerticalAlignment="Bottom" ActionTip="Ctrl+Z" />
   </Grid>
 </UserControl>

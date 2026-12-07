@@ -69,7 +69,7 @@ public static class PluginContractChecks
 
     /// <summary>
     /// 檢查一次執行送給主程式的東西：有回報已連上和補漏完成、第一次連上有記住位置、先 Publish 再 SaveCheckpoint、
-    /// Id 不是空的也沒有重複、OpenUri 是 https 而且沒有帳號密碼。
+    /// Id 不是空的也沒有重複、OpenUri 是 https 而且沒有帳號密碼、完整內文沒有 null，也沒有寫進 log。
     /// </summary>
     /// <remarks>
     /// 至少要等到補漏完成才檢查，而且要停在存完 checkpoint 之後，不要停在送到一半的時候。
@@ -105,6 +105,12 @@ public static class PluginContractChecks
 
         foreach (var problem in items.Select(i => FindAddressProblem(i.OpenUri)).OfType<string>().Distinct())
             problems.Add($"有通知的 OpenUri 不能用：{problem}。主程式不會打開，使用者點了只會看到通知清單。");
+
+        var contents = items.Select(i => i.Content).OfType<MessageContent>().ToList();
+        if (contents.Any(c => c.Text is null || c.Attachments is null || c.Attachments.Any(a => a is null)))
+            problems.Add("有通知的 Content.Text、Content.Attachments 或附件是 null，主程式會當成沒有內文。沒有內文就不要設定 Content，沒有附件就不要設定 Attachments。");
+        if (LogsContent(calls, contents))
+            problems.Add("Log 寫了通知的完整內文或附件檔名。內文是使用者的信件和訊息，log 只寫動作和數量。");
 
         ThrowIfAny(problems);
     }
@@ -329,12 +335,24 @@ public static class PluginContractChecks
         FormRules.Check([AddressField], new Dictionary<string, string> { [AddressField.Key] = address?.OriginalString ?? "" }, _ => false)
             .Select(p => p.Message == "必填" ? "沒有網址" : p.Message).FirstOrDefault();
 
+    // 內文不到 20 字的不比，太短的字很容易剛好出現在別的 log 裡
+    private static bool LogsContent(IReadOnlyList<RecordingContext.Call> calls, IReadOnlyList<MessageContent> contents)
+    {
+        string[] leaks =
+        [
+            .. contents.Select(c => c.Text).OfType<string>().Where(t => t.Length >= 20).Select(t => t[..20]),
+            .. contents.SelectMany(c => c.Attachments ?? []).Select(a => a?.Name).OfType<string>().Where(n => n.Length > 0),
+        ];
+        return leaks.Length > 0 && calls.Any(c => c.Name == nameof(IPluginContext.Log) && leaks.Any(leak => Contains(c.Argument, leak)));
+    }
+
     private static IEnumerable<(string Place, string? Text)> TextsOf(RecordingContext.Call call) => call.Item is not { } item
         ? [($"{call.Name} 的內容", call.Argument)]
         :
         [
             ("通知的 Id ", item.Id), ("通知的標題", item.Title), ("通知的內文", item.Body), ("通知的 OpenUri ", item.OpenUri?.OriginalString),
-            ("通知的 Kind ", $"{item.Kind?.Unit} {item.Kind?.Name}"),
+            ("通知的 Kind ", $"{item.Kind?.Unit} {item.Kind?.Name}"), ("通知的完整內文", item.Content?.Text),
+            .. (item.Content?.Attachments ?? []).Select(a => ("附件的檔名", a?.Name)),
         ];
 
     private static bool Contains(string? text, string secret) =>
