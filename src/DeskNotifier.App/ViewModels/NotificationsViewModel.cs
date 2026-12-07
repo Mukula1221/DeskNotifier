@@ -74,6 +74,7 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
     private ITimer? _ticker;
     private bool _isShown;
     private bool _isDisposed;
+    private int _isRefreshQueued;
 
     // 確認視窗開著的時候又按了一次，不再開第二個
     private bool _isAsking;
@@ -494,7 +495,17 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
     }
 
     // 下面三個事件可能在任何執行緒上觸發。用 Post 不用 Invoke，關閉時等插件停下來才不會互相等
-    private void OnCenterChanged() => Dispatcher.UIThread.Post(Refresh);
+    // 補漏一次送來上百則時每一則都會觸發，Refresh 每次都要走過整個收件夾，所以一連串的變化只排一次
+    private void OnCenterChanged()
+    {
+        if (Interlocked.Exchange(ref _isRefreshQueued, 1) == 1) return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            // 先放開再讀通知中心，讀的時候又有變化的話會再排一次
+            Interlocked.Exchange(ref _isRefreshQueued, 0);
+            Refresh();
+        });
+    }
 
     private void OnPluginsChanged() => Dispatcher.UIThread.Post(() =>
     {

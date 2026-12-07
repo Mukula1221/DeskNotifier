@@ -813,6 +813,34 @@ public sealed class NotificationsViewTests : IDisposable
         Assert.Same(row, Item(window, "同事 A"));
     });
 
+    // 補漏一次送來很多則時，通知中心每一則都觸發一次 Changed。畫面執行緒還沒空處理之前的變化，清單只重算一次
+    [Fact]
+    public Task ManyChangesInARow_RefreshTheListOnce() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open(seenWelcome: true);
+        var center = desk.Services.Notifications;
+        var list = ListOf(desk);
+        Publish(desk, Demo, "0", "同事 0", "測試環境好了，可以看了", TimeSpan.FromMinutes(30));
+        await HeadlessApp.Until(() => list.Rows.OfType<NotificationItemViewModel>().Count() == 1, "清單沒有那一則");
+        var refreshes = 0;
+        list.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(NotificationsViewModel.Summary)) refreshes++;
+        };
+
+        for (var i = 1; i <= 20; i++) Publish(desk, Demo, $"{i}", $"同事 {i}", "明天會議改到下午三點", TimeSpan.FromMinutes(30 - i));
+        center.MarkRead("demo", "0");
+        center.MoveToTrash("demo", "5");
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+
+        Assert.Equal(1, refreshes);
+        Assert.Equal(
+            [.. Enumerable.Range(0, 21).Reverse().Where(i => i != 5).Select(i => $"同事 {i}")],
+            list.Rows.OfType<NotificationItemViewModel>().Select(i => i.Title).ToList());
+        Assert.Equal("19 則未讀", list.Summary);
+        Assert.True(list.Rows.OfType<NotificationItemViewModel>().Single(i => i.ItemId == "0").IsRead);
+    });
+
     // 設計 §16 第 22 項
     [Fact(Explicit = true)]
     public Task MarkRead_With4000LongItems_UpdatesWithin100ms() => HeadlessApp.RunAsync(async () =>
