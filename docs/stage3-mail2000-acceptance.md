@@ -29,7 +29,7 @@ dotnet publish src/DeskNotifier.App -c Release -r win-x64 --self-contained -o ar
 dotnet run --project ../desk-notifier/src/DeskNotifier.PluginPack -- src/Mail2000/Mail2000.csproj --output artifacts
 ```
 
-第二段做出 `artifacts/Mail2000-0.1.0.dnplugin`。回到 `desk-notifier` 的根目錄啟動，每次重開也用這一行：
+打包插件的那一行指令，會做出 `artifacts/Mail2000-0.1.0.dnplugin`。回到 `desk-notifier` 的根目錄啟動，每次重開也用這一行：
 
 ```powershell
 .\artifacts\app-win\DeskNotifier.exe
@@ -47,7 +47,7 @@ dotnet run --project ../desk-notifier/src/DeskNotifier.PluginPack -- src/Mail200
   - 「專案」，底下兩個子資料夾「客戶A」「客戶B」。
   - 「電子報」，底下一個子資料夾「廠商A」。
   - 「報價單」。
-- 先設好下面的過濾規則，第 5、6、7 項要用：
+- 先設好規則甲、乙、丙，第 5、6、7 項要用。規則丁等到第 7 項再設：
   - 規則甲：主旨含「驗收-資料夾」的信，放進「報價單」。
   - 規則乙：主旨含「驗收-回收」的信，丟進「資源回收筒」。
   - 規則丙：主旨含「驗收-電子報」的信，放進「電子報」。
@@ -75,15 +75,18 @@ dotnet run --project ../desk-notifier/src/DeskNotifier.PluginPack -- src/Mail200
      1. 看清單的內容和縮排。
      2. 勾「電子報」，看底下的「廠商A」。
      3. 取消「電子報」，再勾「專案」下面的「客戶A」，然後勾「專案」。
-     4. 勾好「電子報」，按「儲存」。關掉這個畫面，再打開，先不要按「載入清單」。
+     4. 取消「專案」和「電子報」，只勾「專案」底下的「客戶B」，再勾「電子報」，按「儲存」。關掉這個畫面，再打開，先不要按「載入清單」。
    - 預期：
-     1. 清單只有你自己建的資料夾，子資料夾往右縮一格，全部展開。看不到「收件夾」，也看不到「寄件備份」「草稿夾」「垃圾郵件」「資源回收筒」。
+     1. 清單只有你自己建的資料夾，子資料夾往右縮一格，全部展開。看不到「收件夾」，也看不到「寄件備份」「草稿夾」「垃圾郵件」「資源回收筒」。別人分享給你的資料夾也不會出現在清單裡。
      2. 「廠商A」跟著打勾，變灰，不能單獨取消。
      3. 取消「電子報」後，「廠商A」變回沒勾也不是灰的。勾「專案」後，「客戶A」變成打勾變灰，原本自己勾的那個勾不見了。取消「專案」後，「客戶A」變回沒勾。
-     4. 重新打開還沒按「載入清單」，就看得到「電子報」「廠商A」的層次，「電子報」是勾的。
+     4. 重新打開還沒按「載入清單」：
+        - 「專案」沒勾，底下縮一格有「客戶B」，是勾的，看不到「客戶A」。
+        - 「電子報」是勾的，看不到「廠商A」。
+        - 按「載入清單」後，「廠商A」出現在「電子報」底下，打勾變灰。
    - 結果：
 
-   測完把「專案」取消勾選，「電子報」保留勾著，按「儲存」。第 7 項要用「電子報」。
+   測完把「客戶B」取消勾選，「電子報」保留勾著，按「儲存」。第 7 項要用「電子報」。
 
 4. **新信跳通知**
    - 做：關掉信箱網頁。從別的信箱寄一封信到這個信箱，主旨隨便寫，例如「驗收-新信」。等 2 分鐘。點通知。再開網頁看這封信。
@@ -243,4 +246,4 @@ Remove-Item -Path 'HKCU:\Software\Classes\AppUserModelId\DeskNotifier' -Recurse 
 Remove-Item -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\DeskNotifier' -Recurse -ErrorAction SilentlyContinue
 ```
 
-最後刪掉 `desk-notifier/artifacts/app-win` 和 `desk-notifier-plugins/artifacts`。驗收時建的資料夾（「專案」「電子報」「報價單」等）、過濾規則甲和乙、測試信，和第 13 項改過的密碼，也記得到信箱網頁處理。
+最後刪掉 `desk-notifier/artifacts/app-win` 和 `desk-notifier-plugins/artifacts`。驗收時建的資料夾（「專案」「電子報」「報價單」等）、過濾規則甲、乙、丙、丁、測試信，和第 13 項改過的密碼，也記得到信箱網頁處理。
