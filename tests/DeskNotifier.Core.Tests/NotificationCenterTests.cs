@@ -109,7 +109,7 @@ public sealed class NotificationCenterTests : IDisposable
         PublishMail(1);
 
         Assert.Equal(new Toast("item|mail|1", "信箱：寄件人 1", "主旨 1"), Assert.Single(_toasts.Visible));
-        Assert.Equal(new UnseenItem("mail", Mail(1), Start), Assert.Single(_center.Unseen));
+        Assert.Equal(new StoredItem("mail", Mail(1), Start, false, Start, null), Assert.Single(_center.Unseen));
         Assert.Equal(1, _changes);
     }
 

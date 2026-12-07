@@ -71,7 +71,7 @@ public sealed class NotificationCenter : IDisposable
     // 收到漏掉的內容，正在等其他人補完。null 代表沒有在等
     private Countdown? _catchUpWait;
 
-    private IReadOnlyList<UnseenItem> _followed;
+    private IReadOnlyList<StoredItem> _followed;
     private List<Countdown> _newCountdowns = [];
     private bool _hasChanged;
     private bool _hideContent;
@@ -94,7 +94,7 @@ public sealed class NotificationCenter : IDisposable
         _outputs = new ActionQueue(Report);
 
         _followed = store.Items;
-        foreach (var item in _followed) TryHold(Remember(item), item.VisibleAt);
+        foreach (var item in Unread(_followed)) TryHold(Remember(item), item.VisibleAt);
         Decide();
         toasts.Clicked += OnClicked;
     }
@@ -144,11 +144,11 @@ public sealed class NotificationCenter : IDisposable
     /// <summary>
     /// 使用者看得到的清單，新的在前，不含還在等 <see cref="NotificationItem.HoldFor"/> 的。每次讀都是當下的一份，之後不會變。
     /// </summary>
-    public IReadOnlyList<UnseenItem> Unseen
+    public IReadOnlyList<StoredItem> Unseen
     {
         get
         {
-            lock (_gate) return [.. _store.Items.Where(i => _entries.TryGetValue(i.Item, out var entry) && !entry.IsHeld)];
+            lock (_gate) return [.. Unread(_store.Items).Where(i => _entries.TryGetValue(i.Item, out var entry) && !entry.IsHeld)];
         }
     }
 
@@ -192,7 +192,7 @@ public sealed class NotificationCenter : IDisposable
     /// <summary>使用者按了「全部看過了」。只拿掉傳進來的，按下去的瞬間剛到的要留著。只寫一次檔案。</summary>
     /// <param name="shown">畫面上看得到的，就是畫面上次讀到的 <see cref="Unseen"/>。</param>
     /// <exception cref="ArgumentNullException"><paramref name="shown"/> 是 null。</exception>
-    public void MarkAllSeen(IReadOnlyCollection<UnseenItem> shown) => ChangeList(() => _store.Remove(shown));
+    public void MarkAllSeen(IReadOnlyCollection<StoredItem> shown) => ChangeList(() => _store.Remove(shown));
 
     /// <summary>
     /// 打開一則，並標成看過。網址可以開就觸發 <see cref="OpenRequested"/>。不能開，或清單裡已經沒有這一則，就觸發 <see cref="ListRequested"/>，
@@ -206,7 +206,7 @@ public sealed class NotificationCenter : IDisposable
         ArgumentNullException.ThrowIfNull(connectionId);
         ArgumentNullException.ThrowIfNull(itemId);
 
-        Open(_store.Items.FirstOrDefault(i => i.ConnectionId == connectionId && i.Item.Id == itemId));
+        Open(Unread(_store.Items).FirstOrDefault(i => i.ConnectionId == connectionId && i.Item.Id == itemId));
     }
 
     /// <summary>一組連線開始連線，接著會補上漏掉的。每次連線都要呼叫，重試也要。已經在補的話，只會更新插件的名稱。</summary>
@@ -330,10 +330,10 @@ public sealed class NotificationCenter : IDisposable
             return;
         }
 
-        Open(_store.Items.FirstOrDefault(i => ItemToastId(i.ConnectionId, i.Item.Id) == toastId));
+        Open(Unread(_store.Items).FirstOrDefault(i => ItemToastId(i.ConnectionId, i.Item.Id) == toastId));
     }
 
-    private void Open(UnseenItem? item)
+    private void Open(StoredItem? item)
     {
         if (_isDisposed) return;
 
@@ -445,9 +445,11 @@ public sealed class NotificationCenter : IDisposable
     // 加入之後、決定之前，那一則可能已經被別的執行緒標成讀過
     private void FollowTheList()
     {
-        var items = _store.Items;
-        if (ReferenceEquals(items, _followed)) return;
-        _followed = items;
+        var all = _store.Items;
+        if (ReferenceEquals(all, _followed)) return;
+        _followed = all;
+
+        var items = Unread(all);
 
         var inList = new HashSet<NotificationItem>(items.Select(i => i.Item), ReferenceEqualityComparer.Instance);
         foreach (var entry in _entries.Values.Where(e => !inList.Contains(e.Item)).ToList()) Forget(entry);
@@ -459,7 +461,10 @@ public sealed class NotificationCenter : IDisposable
         }
     }
 
-    private void Arrive(UnseenItem item)
+    // 已讀和在回收桶的，對這裡來說就是從清單消失，畫面行為才會和改版前一樣
+    private static IEnumerable<StoredItem> Unread(IEnumerable<StoredItem> items) => items.Where(i => !i.IsRead && !i.IsInTrash);
+
+    private void Arrive(StoredItem item)
     {
         var entry = Remember(item);
         if (item.Item.IsCatchUp)
@@ -484,7 +489,7 @@ public sealed class NotificationCenter : IDisposable
         }
     }
 
-    private Entry Remember(UnseenItem item)
+    private Entry Remember(StoredItem item)
     {
         var entry = new Entry(item.ConnectionId, item.Item);
         _entries.Add(item.Item, entry);

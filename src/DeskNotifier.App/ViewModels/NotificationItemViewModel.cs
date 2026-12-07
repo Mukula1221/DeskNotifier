@@ -12,7 +12,7 @@ public sealed class NotificationItemViewModel : ObservableObject
     private string _timeText;
     private IBrush? _iconBrush;
 
-    internal NotificationItemViewModel(UnseenItem unseen, PluginLook look, NotificationCenter center, DateTimeOffset now)
+    internal NotificationItemViewModel(StoredItem unseen, PluginLook look, NotificationCenter center, DateTimeOffset now)
     {
         _center = center;
         ConnectionId = unseen.ConnectionId;

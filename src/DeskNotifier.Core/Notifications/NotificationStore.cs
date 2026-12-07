@@ -9,30 +9,50 @@ using DeskNotifier.PluginSdk;
 
 namespace DeskNotifier.Core.Notifications;
 
-/// <summary>使用者還沒看的一則通知。</summary>
+/// <summary>收件夾或回收桶裡的一則通知。</summary>
 /// <param name="ConnectionId">哪一組連線收到的。</param>
 /// <param name="Item">通知的內容。</param>
 /// <param name="VisibleAt">到這個時間才讓使用者看到，是收到的時間加上 <see cref="NotificationItem.HoldFor"/>。</param>
-public sealed record UnseenItem(string ConnectionId, NotificationItem Item, DateTimeOffset VisibleAt);
+/// <param name="IsRead">使用者讀過了。在回收桶裡的也有已讀和未讀。</param>
+/// <param name="InboxSince">進收件夾的時間，收件夾的 30 天從這裡算。從回收桶移回來的，是移回來的時間。</param>
+/// <param name="TrashedAt">移進回收桶的時間，回收桶的 30 天從這裡算。在收件夾裡就是 null。</param>
+public sealed record StoredItem(
+    string ConnectionId, NotificationItem Item, DateTimeOffset VisibleAt, bool IsRead, DateTimeOffset InboxSince, DateTimeOffset? TrashedAt)
+{
+    /// <summary>在回收桶裡就是 true。</summary>
+    public bool IsInTrash => TrashedAt is not null;
+}
 
 /// <summary>
-/// 使用者還沒看的通知，以及每組連線最近收過哪些 Id。存成加密的檔案，所以重開程式之後清單還在，看過的也不會再跳一次。
+/// 收到的通知，分成收件夾和回收桶，以及每組連線最近收過哪些 Id。存成加密的檔案，所以重開程式之後清單還在，看過的也不會再跳一次。
 /// </summary>
 /// <remarks>
 /// <para>
 /// 每次改變都馬上寫進檔案，寫完才返回。寫不進去也不會丟例外，而是觸發 <see cref="SaveFailed"/>，因為呼叫的是插件，丟出去會被當成插件壞掉。
 /// 下一次清單真的有變，或呼叫 <see cref="SavePending"/> 時，會再寫一次。什麼都沒有變的呼叫不會寫。
 /// </para>
-/// <para>清單最多 1000 則，滿了就丟掉最舊的。收到超過 30 天的也會丟掉，在建立和加入新的一則時檢查。丟掉的仍然算收過。</para>
+/// <para>
+/// 收件夾的通知放 30 天，從進收件夾算起，最多 <see cref="MaxInbox"/> 則。到期或超過的移進回收桶。
+/// 回收桶也放 30 天，從移進去算起，最多 <see cref="MaxTrash"/> 則。到期或超過的永久刪除。
+/// 這個整理在建立、加入新的一則、移動和呼叫 <see cref="Tidy"/> 時做。永久刪除的仍然算收過。
+/// </para>
 /// <para>可以從多個執行緒使用。一個檔案只能用一個 <see cref="NotificationStore"/>。</para>
 /// </remarks>
 public sealed class NotificationStore
 {
-    private const int FormatVersion = 1;
-    private const int MaxItems = 1000;
-    private const int MaxReceivedIds = 2000;
+    /// <summary>收件夾最多放幾則，超過的把最舊的移進回收桶。</summary>
+    public const int MaxInbox = 2000;
+
+    /// <summary>回收桶最多放幾則，超過的把最舊的永久刪除。</summary>
+    public const int MaxTrash = 2000;
+
+    private const int FormatVersion = 2;
+
+    // 收件夾加回收桶的上限。永久刪除的還要記得，不然插件再送一次就又出現了
+    private const int MaxReceivedIds = 4000;
     private const int MaxIdLength = 200;
     private const int MaxEntryBytes = 20 * 1024;
+    private const string NewerFileMessage = "通知清單是比較新的 Desk Notifier 存的，這一版讀不懂。請更新 Desk Notifier。";
 
     private static readonly TimeSpan KeepFor = TimeSpan.FromDays(30);
     private static readonly TimeSpan LongestHold = TimeSpan.FromMinutes(1);
@@ -47,25 +67,26 @@ public sealed class NotificationStore
     };
 
     private readonly TimeProvider _time;
-    private readonly EncryptedFile _file;
+    private readonly EncryptedJsonFile<Content> _file;
     private readonly object _gate = new();
 
-    // 新的在前
+    // 收件夾和回收桶放在一起，新的在前
     private readonly List<Entry> _entries;
 
     // 連線對到收過的 Id，最近收到的在最後
     private readonly Dictionary<string, List<string>> _received;
 
     // 另外放一份，畫面讀清單時才不用等別人寫完檔案
-    private volatile IReadOnlyList<UnseenItem> _items;
+    private volatile IReadOnlyList<StoredItem> _items;
 
-    // 清單有改變還沒寫進檔案，因為上次寫檔失敗
+    // 清單有改變還沒寫進檔案，因為上次寫檔失敗，或建立時整理過
     private bool _isUnsaved;
 
     /// <summary>讀取清單。檔案不存在就是空的。</summary>
     /// <param name="path">檔案的路徑。</param>
     /// <param name="secrets">保管金鑰的地方，金鑰的名稱是 <c>store-key</c>，沒有就產生一把。</param>
     /// <param name="time">收到的時間和過期都看這裡。</param>
+    /// <remarks>第 1 版的檔案讀進來全部是收件夾的未讀。建立時沒有寫檔，整理過的話會記成還沒存，等 <see cref="SavePending"/> 或下一次改變才寫。</remarks>
     /// <exception cref="ArgumentNullException">任何參數是 null。</exception>
     /// <exception cref="ArgumentException"><paramref name="path"/> 是空字串。</exception>
     /// <exception cref="IOException">讀不到檔案，例如別的程式正開著，或壞掉的檔案改不了名。檔案沒有變。</exception>
@@ -80,18 +101,14 @@ public sealed class NotificationStore
         ArgumentNullException.ThrowIfNull(time);
 
         _time = time;
-        _file = new EncryptedFile(path, "notifications", SecretKey.GetOrCreate(secrets, "store-key"));
+        _file = new EncryptedJsonFile<Content>(path, "notifications", SecretKey.GetOrCreate(secrets, "store-key"), FormatVersion, Options);
 
-        var content = TryRead(_file);
-        if (content is null)
-        {
-            File.Move(path, BrokenPath(path), overwrite: true);
-            WasBroken = true;
-        }
+        var content = Read(path, out var wasBroken);
+        WasBroken = wasBroken;
 
         _entries = content?.Items ?? [];
         _received = content?.Received ?? [];
-        AdjustTo(_time.GetUtcNow());
+        _isUnsaved = TidyAt(_time.GetUtcNow());
         _items = Snapshot();
     }
 
@@ -100,8 +117,11 @@ public sealed class NotificationStore
     /// </summary>
     public bool WasBroken { get; }
 
-    /// <summary>還沒看的通知，依收到的時間排，新的在前。同時收到的，後加入的在前。每次讀都是當下的一份，之後不會變。</summary>
-    public IReadOnlyList<UnseenItem> Items => _items;
+    /// <summary>
+    /// 收件夾和回收桶全部的通知，依收到的順序排，新的在前。同時收到的，後加入的在前。
+    /// 每次讀都是當下的一份，之後不會變。沒有變的那幾則，<see cref="StoredItem.Item"/> 是同一個物件。
+    /// </summary>
+    public IReadOnlyList<StoredItem> Items => _items;
 
     /// <summary>
     /// 寫不進檔案。<see cref="Items"/> 已經更新了，之後寫成功時會一起存進去，在那之前關掉程式的話就不見了。
@@ -116,10 +136,11 @@ public sealed class NotificationStore
     /// </summary>
     public event Action? Saved;
 
-    /// <summary>加入一則剛收到的通知。</summary>
+    /// <summary>加入一則剛收到的通知，放進收件夾，未讀。</summary>
     /// <param name="connectionId">哪一組連線收到的。</param>
     /// <param name="item">通知的內容，會原樣存起來，所以文字要先整理過。</param>
-    /// <returns>加入了就是 true。這組連線以前收過同一個 <see cref="NotificationItem.Id"/> 就是 false，不管使用者看過了沒有。</returns>
+    /// <returns>加入了就是 true。這組連線以前收過同一個 <see cref="NotificationItem.Id"/> 就是 false，不管讀過了沒有，也不管在不在回收桶。</returns>
+    /// <remarks>寫完檔案才返回。插件等 <c>Publish</c> 返回才存「上次看到哪裡」，所以不能改成背景存。</remarks>
     /// <exception cref="ArgumentNullException">任何參數是 null。</exception>
     /// <exception cref="ArgumentException">
     /// <paramref name="connectionId"/> 或 <see cref="NotificationItem.Id"/> 是空的，<paramref name="item"/> 裡有 null，
@@ -129,7 +150,7 @@ public sealed class NotificationStore
     {
         ArgumentException.ThrowIfNullOrEmpty(connectionId);
         ThrowIfIncomplete(item);
-        ThrowIfUnreadable(new Entry(connectionId, item, ReceivedAt: default));
+        ThrowIfUnreadable(new Entry(connectionId, item, ReceivedAt: default, IsRead: false, InboxSince: default, TrashedAt: null));
 
         return Change(() =>
         {
@@ -137,14 +158,13 @@ public sealed class NotificationStore
             if (!Remember(connectionId, item.Id) || IndexOf(connectionId, item.Id) >= 0) return false;
 
             var now = _time.GetUtcNow();
-            AdjustTo(now);
-            _entries.Insert(0, new Entry(connectionId, item, now));
-            if (_entries.Count > MaxItems) _entries.RemoveRange(MaxItems, _entries.Count - MaxItems);
+            _entries.Insert(0, new Entry(connectionId, item, now, IsRead: false, InboxSince: now, TrashedAt: null));
+            TidyAt(now);
             return true;
         });
     }
 
-    /// <summary>拿掉一則，因為使用者看過了，或在別的地方讀過。之後再收到也不會加入。</summary>
+    /// <summary>永久刪除一則，收件夾或回收桶裡的都可以。之後再收到也不會加入。</summary>
     /// <param name="connectionId">哪一組連線的。</param>
     /// <param name="itemId"><see cref="NotificationItem.Id"/>。</param>
     /// <returns>清單裡有這一則就是 true。</returns>
@@ -165,22 +185,145 @@ public sealed class NotificationStore
     }
 
     /// <summary>
-    /// 一次拿掉很多則，只寫一次檔案。只拿掉傳進來的，所以使用者按「全部看過了」的時候，傳畫面上看得到的那些，
-    /// 剛到的和還沒到 <see cref="UnseenItem.VisibleAt"/> 的才不會跟著不見。之後再收到也不會加入。
+    /// 一次永久刪除很多則，只寫一次檔案。只刪傳進來的，所以使用者在畫面上選的那些以外，剛到的和還沒到 <see cref="StoredItem.VisibleAt"/> 的才不會跟著不見。
+    /// 之後再收到也不會加入。
     /// </summary>
-    /// <param name="items">要拿掉的。只看 <see cref="UnseenItem.ConnectionId"/> 和 <see cref="NotificationItem.Id"/>，已經不在清單裡的會略過。</param>
+    /// <param name="items">要刪的。只看 <see cref="StoredItem.ConnectionId"/> 和 <see cref="NotificationItem.Id"/>，已經不在清單裡的會略過。</param>
     /// <exception cref="ArgumentNullException"><paramref name="items"/> 是 null。</exception>
-    public void Remove(IReadOnlyCollection<UnseenItem> items)
+    public void Remove(IReadOnlyCollection<StoredItem> items)
     {
         ArgumentNullException.ThrowIfNull(items);
 
         // 在鎖外面先讀完，傳進來的清單才不會讓別人等
-        var seen = items.Select(i => (i.ConnectionId, i.Item.Id)).ToHashSet();
-        Change(() => _entries.RemoveAll(e => seen.Contains((e.ConnectionId, e.Item.Id))) > 0);
+        var keys = KeysOf(items);
+        Change(() => _entries.RemoveAll(e => keys.Contains((e.ConnectionId, e.Item.Id))) > 0);
     }
 
     /// <summary>
-    /// 拿掉一組連線的所有通知，也忘記收過哪些 Id。換了伺服器或帳號時用，因為新的那一邊可能有一樣的 Id。
+    /// 標成已讀。還沒到 <see cref="StoredItem.VisibleAt"/> 的，使用者根本沒看過，直接永久刪除，之後再收到也不會加入。
+    /// 在回收桶裡的只標已讀，仍然在回收桶。
+    /// </summary>
+    /// <param name="connectionId">哪一組連線的。</param>
+    /// <param name="itemId"><see cref="NotificationItem.Id"/>。</param>
+    /// <returns>有改變就是 true。找不到，或本來就是已讀，就是 false。</returns>
+    /// <exception cref="ArgumentNullException">任何參數是 null。</exception>
+    public bool MarkRead(string connectionId, string itemId)
+    {
+        ArgumentNullException.ThrowIfNull(connectionId);
+        ArgumentNullException.ThrowIfNull(itemId);
+
+        return Change(() =>
+        {
+            var index = IndexOf(connectionId, itemId);
+            return index >= 0 && MarkReadAt(index, _time.GetUtcNow());
+        });
+    }
+
+    /// <summary>一次標成已讀，規則和 <see cref="MarkRead(string, string)"/> 一樣，只寫一次檔案。</summary>
+    /// <param name="items">要標的。只看 <see cref="StoredItem.ConnectionId"/> 和 <see cref="NotificationItem.Id"/>，已經不在清單裡的會略過。</param>
+    /// <returns>有任何一則改變就是 true。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="items"/> 是 null。</exception>
+    public bool MarkRead(IReadOnlyCollection<StoredItem> items)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+
+        var keys = KeysOf(items);
+        return Change(() =>
+        {
+            var now = _time.GetUtcNow();
+            var changed = false;
+
+            // 由後往前，刪掉的才不會讓還沒看的位置跑掉
+            for (var i = _entries.Count - 1; i >= 0; i--)
+            {
+                if (keys.Contains((_entries[i].ConnectionId, _entries[i].Item.Id))) changed |= MarkReadAt(i, now);
+            }
+
+            return changed;
+        });
+    }
+
+    /// <summary>標成未讀。只對收件夾有效，回收桶裡的不能標。</summary>
+    /// <param name="connectionId">哪一組連線的。</param>
+    /// <param name="itemId"><see cref="NotificationItem.Id"/>。</param>
+    /// <returns>有改變就是 true。找不到、在回收桶，或本來就是未讀，就是 false。</returns>
+    /// <exception cref="ArgumentNullException">任何參數是 null。</exception>
+    public bool MarkUnread(string connectionId, string itemId)
+    {
+        ArgumentNullException.ThrowIfNull(connectionId);
+        ArgumentNullException.ThrowIfNull(itemId);
+
+        return Change(() =>
+        {
+            var index = IndexOf(connectionId, itemId);
+            if (index < 0 || _entries[index] is not { IsRead: true, TrashedAt: null } entry) return false;
+
+            _entries[index] = entry with { IsRead = false };
+            return true;
+        });
+    }
+
+    /// <summary>從收件夾移進回收桶，已讀或未讀的狀態不變。回收桶滿了的話，最舊的會永久刪除。</summary>
+    /// <param name="connectionId">哪一組連線的。</param>
+    /// <param name="itemId"><see cref="NotificationItem.Id"/>。</param>
+    /// <returns>有改變就是 true。找不到，或已經在回收桶，就是 false。</returns>
+    /// <exception cref="ArgumentNullException">任何參數是 null。</exception>
+    public bool MoveToTrash(string connectionId, string itemId)
+    {
+        ArgumentNullException.ThrowIfNull(connectionId);
+        ArgumentNullException.ThrowIfNull(itemId);
+
+        return Change(() =>
+        {
+            var index = IndexOf(connectionId, itemId);
+            if (index < 0 || _entries[index].TrashedAt is not null) return false;
+
+            var now = _time.GetUtcNow();
+            _entries[index] = _entries[index] with { TrashedAt = now };
+            TidyAt(now);
+            return true;
+        });
+    }
+
+    /// <summary>從回收桶移回收件夾，已讀或未讀的狀態不變。在收件夾的 30 天重新算。收件夾滿了的話，最舊的會移進回收桶。</summary>
+    /// <param name="connectionId">哪一組連線的。</param>
+    /// <param name="itemId"><see cref="NotificationItem.Id"/>。</param>
+    /// <returns>有改變就是 true。找不到，或不在回收桶，就是 false。</returns>
+    /// <exception cref="ArgumentNullException">任何參數是 null。</exception>
+    public bool Restore(string connectionId, string itemId)
+    {
+        ArgumentNullException.ThrowIfNull(connectionId);
+        ArgumentNullException.ThrowIfNull(itemId);
+
+        return Change(() =>
+        {
+            var index = IndexOf(connectionId, itemId);
+            if (index < 0 || _entries[index].TrashedAt is null) return false;
+
+            var now = _time.GetUtcNow();
+            _entries[index] = _entries[index] with { TrashedAt = null, InboxSince = now };
+            TidyAt(now);
+            return true;
+        });
+    }
+
+    /// <summary>永久刪除回收桶裡全部的通知。收件夾的不動，之後再收到也不會加入。</summary>
+    /// <returns>刪了幾則。</returns>
+    public int EmptyTrash()
+    {
+        var count = 0;
+        Change(() => (count = _entries.RemoveAll(e => e.TrashedAt is not null)) > 0);
+        return count;
+    }
+
+    /// <summary>
+    /// 整理一次：到期的收件夾通知移進回收桶，到期的回收桶通知永久刪除，超過上限的也一樣處理。要定時呼叫，程式開著沒有新通知的時候才會整理。
+    /// </summary>
+    /// <returns>有整理掉東西就是 true。</returns>
+    public bool Tidy() => Change(() => TidyAt(_time.GetUtcNow()));
+
+    /// <summary>
+    /// 拿掉一組連線的所有通知，收件夾和回收桶的都拿掉，也忘記收過哪些 Id。換了伺服器或帳號時用，因為新的那一邊可能有一樣的 Id。
     /// 有 <see cref="NotificationCenter"/> 的話，呼叫 <see cref="NotificationCenter.ForgetConnection"/>，跳出來的通知才會一起收回。
     /// </summary>
     /// <remarks>
@@ -200,7 +343,7 @@ public sealed class NotificationStore
         });
     }
 
-    /// <summary>上次寫檔失敗的話再寫一次，不然什麼都不做。定時呼叫，關掉程式之前也呼叫，沒有新通知的時候才不會一直沒有存到。</summary>
+    /// <summary>上次寫檔失敗，或建立時整理過還沒存的話再寫一次，不然什麼都不做。定時呼叫，關掉程式之前也呼叫，沒有新通知的時候才不會一直沒有存到。</summary>
     public void SavePending()
     {
         Exception? error;
@@ -241,7 +384,7 @@ public sealed class NotificationStore
         _isUnsaved = true;
         try
         {
-            _file.Write(JsonSerializer.SerializeToUtf8Bytes(new Content(FormatVersion, _entries, _received), Options));
+            _file.Write(new Content(_entries, _received));
             _isUnsaved = false;
             return null;
         }
@@ -251,7 +394,10 @@ public sealed class NotificationStore
         }
     }
 
-    private IReadOnlyList<UnseenItem> Snapshot() => [.. _entries.Select(e => new UnseenItem(e.ConnectionId, e.Item, VisibleAt(e)))];
+    private static HashSet<(string, string)> KeysOf(IReadOnlyCollection<StoredItem> items) => items.Select(i => (i.ConnectionId, i.Item.Id)).ToHashSet();
+
+    private IReadOnlyList<StoredItem> Snapshot() =>
+        [.. _entries.Select(e => new StoredItem(e.ConnectionId, e.Item, VisibleAt(e), e.IsRead, e.InboxSince, e.TrashedAt))];
 
     private static DateTimeOffset VisibleAt(Entry entry)
     {
@@ -260,16 +406,67 @@ public sealed class NotificationStore
         return entry.ReceivedAt > DateTimeOffset.MaxValue - hold ? DateTimeOffset.MaxValue : entry.ReceivedAt + hold;
     }
 
-    private void AdjustTo(DateTimeOffset now)
+    // 收件夾裡還在等 HoldFor 的，使用者根本沒看過，留著也沒有意義，所以整則刪掉。Id 還留在收過的清單
+    private bool MarkReadAt(int index, DateTimeOffset now)
     {
-        // 電腦的時間曾經太快的話，那時候收到的改成現在收到的，不然會一直不過期，還排在新的前面
+        var entry = _entries[index];
+        if (entry.IsRead) return false;
+
+        if (entry.TrashedAt is null && VisibleAt(entry) > now)
+            _entries.RemoveAt(index);
+        else
+            _entries[index] = entry with { IsRead = true };
+        return true;
+    }
+
+    // 回傳有沒有改到東西。順序不能換：先修時間，再把到期的移進回收桶，這樣剛移進去的不會馬上被當成到期的刪掉
+    private bool TidyAt(DateTimeOffset now)
+    {
+        var changed = false;
+        var cutoff = now - KeepFor;
+
+        // 電腦的時間曾經太快的話，那時候的時間改成現在，不然會一直不過期，還排在新的前面
         for (var i = 0; i < _entries.Count; i++)
         {
-            if (_entries[i].ReceivedAt > now) _entries[i] = _entries[i] with { ReceivedAt = now };
+            var entry = _entries[i];
+            var tidy = entry;
+            if (tidy.ReceivedAt > now) tidy = tidy with { ReceivedAt = now };
+            if (tidy.InboxSince > now) tidy = tidy with { InboxSince = now };
+            if (tidy.TrashedAt > now) tidy = tidy with { TrashedAt = now };
+            if (tidy.TrashedAt is null && tidy.InboxSince < cutoff) tidy = tidy with { TrashedAt = now };
+            if (ReferenceEquals(tidy, entry)) continue;
+
+            _entries[i] = tidy;
+            changed = true;
         }
 
-        _entries.RemoveAll(e => now - e.ReceivedAt > KeepFor);
+        // 同一個時間的，先收到的（在清單後面）先處理
+        var inbox = IndexesWhere(e => e.TrashedAt is null);
+        if (inbox.Count > MaxInbox)
+        {
+            foreach (var i in inbox.OrderBy(i => _entries[i].InboxSince).ThenByDescending(i => i).Take(inbox.Count - MaxInbox))
+                _entries[i] = _entries[i] with { TrashedAt = now };
+            changed = true;
+        }
+
+        if (_entries.RemoveAll(e => e.TrashedAt < cutoff) > 0) changed = true;
+
+        var trash = IndexesWhere(e => e.TrashedAt is not null);
+        if (trash.Count > MaxTrash)
+        {
+            var drop = trash.OrderBy(i => _entries[i].TrashedAt).ThenBy(i => _entries[i].InboxSince).ThenByDescending(i => i)
+                .Take(trash.Count - MaxTrash).ToHashSet();
+            var kept = _entries.Where((_, i) => !drop.Contains(i)).ToList();
+            _entries.Clear();
+            _entries.AddRange(kept);
+            changed = true;
+        }
+
+        return changed;
     }
+
+    private List<int> IndexesWhere(Func<Entry, bool> predicate) =>
+        [.. Enumerable.Range(0, _entries.Count).Where(i => predicate(_entries[i]))];
 
     private int IndexOf(string connectionId, string itemId) => _entries.FindIndex(e => e.ConnectionId == connectionId && e.Item.Id == itemId);
 
@@ -329,35 +526,58 @@ public sealed class NotificationStore
         throw new ArgumentException($"通知太大，存起來最多 {MaxEntryBytes / 1024} KB。", "item");
     }
 
-    // 回傳 null 代表檔案壞了
-    private static Content? TryRead(EncryptedFile file)
+    // 回傳 null 代表檔案不存在，或壞了
+    private Content? Read(string path, out bool wasBroken)
     {
+        wasBroken = false;
         try
         {
-            if (file.Read() is not { } bytes) return new Content(FormatVersion, [], []);
-
-            // 比較新的格式，其他欄位可能完全不一樣，所以先只讀版本。當成壞掉的話，裝回新版之後清單就不見了
-            if (JsonSerializer.Deserialize<Header>(bytes, Options)?.Version > FormatVersion)
-                throw new NotSupportedException("還沒看的通知是比較新的 Desk Notifier 存的，這一版讀不懂。請更新 Desk Notifier。");
-
-            var content = JsonSerializer.Deserialize<Content>(bytes, Options);
+            var content = _file.Read(Upgrade);
+            if (content is null)
+            {
+                wasBroken = _file.WasBroken;
+                return null;
+            }
 
             // RespectNullableAnnotations 不管清單和字典裡面的 null
-            return content is null || content.Items.Contains(null!) || content.Received.Values.Any(ids => ids is null || ids.Contains(null!)) ? null : content;
+            if (!HasNull(content)) return content;
         }
-        catch (Exception ex) when (ex is CryptographicException or JsonException or IndexOutOfRangeException)
+        catch (NewerFileVersionException ex)
         {
-            return null;
+            // 比較新的格式，其他欄位可能完全不一樣。當成壞掉的話，裝回新版之後清單就不見了
+            throw new NotSupportedException(NewerFileMessage, ex);
         }
+        // .NET 的 Uri 讀某些文字的時候，丟的是 IndexOutOfRangeException，EncryptedJsonFile 不會當成壞掉的檔案
+        catch (IndexOutOfRangeException)
+        {
+        }
+
+        File.Move(path, BrokenPath(path), overwrite: true);
+        wasBroken = true;
+        return null;
+    }
+
+    private static bool HasNull(Content content) => content.Items.Contains(null!) || content.Received.Values.Any(ids => ids is null || ids.Contains(null!));
+
+    // 第 1 版沒有已讀和回收桶，每一則都是收件夾裡的未讀。轉換的結果要等下一次存檔才寫進檔案
+    private static Content Upgrade(int fileVersion, JsonElement root)
+    {
+        var old = root.Deserialize<ContentV1>(Options) ?? throw new JsonException("檔案的內容是 null。");
+        if (old.Items.Contains(null!) || old.Received.Values.Any(ids => ids is null || ids.Contains(null!)))
+            throw new JsonException("清單裡有 null。");
+
+        return new Content([.. old.Items.Select(e => new Entry(e.ConnectionId, e.Item, e.ReceivedAt, IsRead: false, InboxSince: e.ReceivedAt, TrashedAt: null))], old.Received);
     }
 
     private static string BrokenPath(string path) =>
         Path.Combine(Path.GetDirectoryName(path) ?? "", $"{Path.GetFileNameWithoutExtension(path)}.broken{Path.GetExtension(path)}");
 
-    private sealed record Header(int Version);
+    // 檔案的內容，版本由 EncryptedJsonFile 記。以後加欄位一定要有預設值，舊的檔案才讀得進來。舊版會讀錯的改變，要調高 FormatVersion
+    private sealed record Content(List<Entry> Items, Dictionary<string, List<string>> Received);
 
-    // 檔案的內容。以後加欄位一定要有預設值，舊的檔案才讀得進來。舊版會讀錯的改變，要調高 FormatVersion
-    private sealed record Content(int Version, List<Entry> Items, Dictionary<string, List<string>> Received);
+    private sealed record Entry(string ConnectionId, NotificationItem Item, DateTimeOffset ReceivedAt, bool IsRead, DateTimeOffset InboxSince, DateTimeOffset? TrashedAt);
 
-    private sealed record Entry(string ConnectionId, NotificationItem Item, DateTimeOffset ReceivedAt);
+    private sealed record ContentV1(List<EntryV1> Items, Dictionary<string, List<string>> Received);
+
+    private sealed record EntryV1(string ConnectionId, NotificationItem Item, DateTimeOffset ReceivedAt);
 }

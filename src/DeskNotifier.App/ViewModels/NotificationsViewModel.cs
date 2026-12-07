@@ -49,7 +49,7 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
     private readonly TimeProvider _time;
     private readonly Dictionary<PluginEntry, PluginLook> _looks = new(ReferenceEqualityComparer.Instance);
 
-    private IReadOnlyList<UnseenItem> _shown = [];
+    private IReadOnlyList<StoredItem> _shown = [];
     private IReadOnlyList<(PluginEntry Entry, string Name)> _knownPlugins = [];
     private PaletteColors _palette = DeskKit.UI.Look.Palette.Get(dark: false, DeskKit.Core.Look.AccentColor.Teal);
     private PluginLook? _unknownPlugin;
