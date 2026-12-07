@@ -37,6 +37,8 @@ public sealed class PluginDetailViewModel : ObservableObject, IPluginMenu, IDisp
     private string? _message;
     private bool _messageIsProblem;
     private bool _isSaving;
+    private bool _isRunningPrimary;
+    private string? _primaryTextWhileRunning;
     private bool _isRemoving;
     private bool _isDisposed;
 
@@ -108,7 +110,9 @@ public sealed class PluginDetailViewModel : ObservableObject, IPluginMenu, IDisp
         get => _isInUse;
         private set
         {
-            if (SetProperty(ref _isInUse, value)) OnPropertyChanged(nameof(EnableText));
+            if (!SetProperty(ref _isInUse, value)) return;
+            OnPropertyChanged(nameof(EnableText));
+            OnPrimaryStateChanged();
         }
     }
 
@@ -119,7 +123,10 @@ public sealed class PluginDetailViewModel : ObservableObject, IPluginMenu, IDisp
     public ActionState ToggleState
     {
         get => _toggleState;
-        private set => SetProperty(ref _toggleState, value);
+        private set
+        {
+            if (SetProperty(ref _toggleState, value)) OnPrimaryStateChanged();
+        }
     }
 
     /// <inheritdoc />
@@ -194,6 +201,25 @@ public sealed class PluginDetailViewModel : ObservableObject, IPluginMenu, IDisp
     /// <summary>「測試連線」不能按的原因，能按時是 null。</summary>
     public string? TestTip => _isRemoving ? PluginActions.Removing : CanTest ? null : PluginActions.Busy;
 
+    /// <summary>
+    /// 主按鈕的文字。已啟用是「儲存」，沒啟用且有修改是「儲存並啟用」，沒啟用也沒修改是「啟用」。
+    /// 執行到一半時表單已經換成新的，文字維持按下去時的樣子，不跟著變。
+    /// </summary>
+    public string PrimaryText => _primaryTextWhileRunning ?? (IsInUse ? "儲存" : HasChanges ? "儲存並啟用" : "啟用");
+
+    /// <summary>沒啟用的時候，主按鈕旁邊還有一個只存不啟用的「儲存」。</summary>
+    public bool ShowsPlainSave => !IsInUse;
+
+    /// <summary>主按鈕能不能按。已啟用時等於 <see cref="CanSave"/>，沒啟用時還要「啟用」能用。進行中不能再按。</summary>
+    public bool CanPrimary => !_isRunningPrimary && (IsInUse ? CanSave : (HasChanges ? CanSave && ToggleState.IsEnabled : ToggleState.IsEnabled));
+
+    /// <summary>主按鈕不能按的原因，能按時是 null。</summary>
+    public string? PrimaryTip =>
+        CanPrimary ? null
+        : _isRunningPrimary ? PluginActions.Busy
+        : IsInUse ? SaveTip
+        : (HasChanges ? SaveTip : null) ?? ToggleState.Reason;
+
     /// <summary>連線設定或顯示名稱有還沒存的修改。</summary>
     internal bool HasChanges => _form.HasChanges || _nameForm.HasChanges;
 
@@ -202,11 +228,72 @@ public sealed class PluginDetailViewModel : ObservableObject, IPluginMenu, IDisp
     /// </summary>
     public async Task SaveAsync()
     {
-        if (!CanSave || _page.IsBlocked) return;
+        if (await TrySaveAsync(progress: null)) ShowMessage("已儲存", isProblem: false);
+    }
+
+    /// <summary>
+    /// 主按鈕：已啟用時是「儲存」。沒啟用時有修改是「儲存並啟用」，先存再啟用，沒有修改是「啟用」，等於「…」選單的「啟用」。
+    /// <see cref="CanPrimary"/> 是 false 時什麼都不做。
+    /// </summary>
+    public async Task SaveOrEnableAsync()
+    {
+        if (IsInUse)
+        {
+            await SaveAsync();
+            return;
+        }
+
+        if (!CanPrimary || _page.IsBlocked) return;
+
+        var hasChanges = HasChanges;
+        _primaryTextWhileRunning = PrimaryText;
+        _isRunningPrimary = true;
+        OnPrimaryStateChanged();
+        RefreshActions();
+
+        // 存完到開始啟用中間不能有空檔，不然這時開始匯入設定，會在存好的設定上又被蓋掉
+        _page.WorkStarted();
+        try
+        {
+            Problem = null;
+            if (!hasChanges)
+            {
+                Problem = await TryEnableAsync();
+                return;
+            }
+
+            if (!await TrySaveAsync("儲存中…"))
+            {
+                Message = null;
+                return;
+            }
+
+            if (_isDisposed) return;
+            ShowMessage("啟用中…", isProblem: false);
+            var reason = await TryEnableAsync();
+            if (_isDisposed) return;
+            if (reason is null) ShowMessage("已儲存並啟用", isProblem: false);
+            else ShowMessage($"已儲存，但沒有啟用：{reason}", isProblem: true);
+        }
+        finally
+        {
+            _page.WorkEnded();
+            _isRunningPrimary = false;
+            _primaryTextWhileRunning = null;
+            OnPrimaryStateChanged();
+            RefreshActions();
+        }
+    }
+
+    // progress 是存的時候顯示的訊息，plain 的「儲存」不顯示。有問題時訊息留著，由呼叫的人決定要不要清
+    private async Task<bool> TrySaveAsync(string? progress)
+    {
+        if (!CanSave || _page.IsBlocked) return false;
 
         var form = _form;
         var displayName = _nameForm.HasChanges ? _nameForm.Values[NameKey] : null;
         Message = null;
+        if (progress is not null) ShowMessage(progress, isProblem: false);
         IsSaving = true;
         _page.WorkStarted();
         IReadOnlyList<FieldProblem> problems;
@@ -220,18 +307,18 @@ public sealed class PluginDetailViewModel : ObservableObject, IPluginMenu, IDisp
             _page.WorkEnded();
         }
 
-        if (_isDisposed) return;
+        if (_isDisposed) return false;
         if (problems.Count > 0)
         {
             form.ShowProblems(problems);
-            return;
+            return false;
         }
 
         form.ForgetTypedSecrets();
         Form = CreateForm();
         NameForm = CreateNameForm();
-        ShowMessage("已儲存", isProblem: false);
         Refresh();
+        return true;
     }
 
     /// <summary>用表單上還沒存的值測試連線，什麼都不存。測試中再呼叫一次會取消前一次，重新測試。</summary>
@@ -331,7 +418,7 @@ public sealed class PluginDetailViewModel : ObservableObject, IPluginMenu, IDisp
         var condition = _entry.State.Condition;
         var context = new PluginActionContext(
             IsLoaded: true, IsRemoving: condition == PluginCondition.Removing, IsPendingInstall: false, IsPlugin: true,
-            IsListReady: _page.IsListReady, IsBusy: _isSaving || _testing is not null, condition);
+            IsListReady: _page.IsListReady, IsBusy: _isSaving || _isRunningPrimary || _testing is not null, condition);
         ToggleState = PluginActions.Toggle(context);
         RestartState = PluginActions.Restart(context);
         RemoveState = PluginActions.Remove(context);
@@ -353,6 +440,15 @@ public sealed class PluginDetailViewModel : ObservableObject, IPluginMenu, IDisp
         if (_page.IsBlocked) return;
 
         Problem = null;
+        Problem = await TrySetEnabledAsync(isEnabled);
+    }
+
+    private Task<string?> TryEnableAsync() => TrySetEnabledAsync(true);
+
+    /// <summary>啟用或停用。成功是 null，設定存不進去時是給使用者看的原因。</summary>
+    private async Task<string?> TrySetEnabledAsync(bool isEnabled)
+    {
+        string? reason = null;
         _page.WorkStarted();
         try
         {
@@ -361,7 +457,7 @@ public sealed class PluginDetailViewModel : ObservableObject, IPluginMenu, IDisp
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             _log.Write(LogSource, ex);
-            Problem = SettingsMessages.NotSaved;
+            reason = SettingsMessages.NotSaved;
         }
         finally
         {
@@ -370,6 +466,7 @@ public sealed class PluginDetailViewModel : ObservableObject, IPluginMenu, IDisp
 
         // 狀態已經變了，馬上更新，選單和狀態文字不用等插件的 Changed 事件排進畫面執行緒
         Refresh();
+        return reason;
     }
 
     // 表單建立時還沒有 FormModel，載入清單時才讀得到表單上填的值
@@ -400,6 +497,15 @@ public sealed class PluginDetailViewModel : ObservableObject, IPluginMenu, IDisp
         OnPropertyChanged(nameof(CanSave));
         OnPropertyChanged(nameof(SaveTip));
         OnPropertyChanged(nameof(DiscardTip));
+        OnPrimaryStateChanged();
+    }
+
+    private void OnPrimaryStateChanged()
+    {
+        OnPropertyChanged(nameof(PrimaryText));
+        OnPropertyChanged(nameof(ShowsPlainSave));
+        OnPropertyChanged(nameof(CanPrimary));
+        OnPropertyChanged(nameof(PrimaryTip));
     }
 
     private void OnTestStateChanged()

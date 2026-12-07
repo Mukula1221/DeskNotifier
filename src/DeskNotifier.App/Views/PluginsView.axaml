@@ -149,7 +149,9 @@
                     <WrapPanel ItemSpacing="8">
                       <Button x:Name="TestButton" Classes="flat accent flush" Content="測試連線" IsEnabled="{Binding CanTest}" Click="OnTestClick"
                               ToolTip.Tip="{Binding TestTip}" ToolTip.ShowOnDisabled="True" />
-                      <Button Classes="primary" Content="儲存" IsEnabled="{Binding CanSave}" Click="OnSaveClick"
+                      <Button Classes="primary" Content="{Binding PrimaryText}" IsEnabled="{Binding CanPrimary}" Click="OnPrimaryClick"
+                              ToolTip.Tip="{Binding PrimaryTip}" ToolTip.ShowOnDisabled="True" />
+                      <Button Classes="flat accent" Content="儲存" IsVisible="{Binding ShowsPlainSave}" IsEnabled="{Binding CanSave}" Click="OnSaveClick"
                               ToolTip.Tip="{Binding SaveTip}" ToolTip.ShowOnDisabled="True" />
                       <Button Classes="flat accent" Content="放棄修改" IsEnabled="{Binding CanSave}" Click="OnDiscardClick"
                               ToolTip.Tip="{Binding DiscardTip}" ToolTip.ShowOnDisabled="True" />

@@ -391,7 +391,6 @@ public sealed class PluginsViewTests : IDisposable
         var page = ShowPage(desk.Window);
 
         Assert.False(HasButton(page, "重新啟動"));
-        Assert.False(HasButton(page, "啟用"));
         Assert.False(HasButton(page, "停用"));
         var more = ButtonWith(page, "…");
         Assert.Contains("flat", more.Classes);
@@ -1902,6 +1901,268 @@ public sealed class PluginsViewTests : IDisposable
         var stored = desk.Services.Settings.Current.Connections.Single();
         Assert.Equal(("公司的聊天室", false), (stored.DisplayName, stored.IsEnabled));
     });
+
+    [Fact]
+    public Task NotEnabled_WithChanges_PrimaryIsSaveAndEnable() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync();
+        var window = desk.Window;
+        var page = ShowPage(window);
+
+        Type(window, Input<TextBox>(page, "帳號（必填）"), "tester");
+
+        Assert.True(ButtonWith(page, "儲存並啟用").IsEffectivelyEnabled);
+        Assert.True(ButtonWith(page, "儲存").IsEffectivelyEnabled);
+        Assert.False(HasButton(page, "啟用"));
+        Assert.Contains("primary", ButtonWith(page, "儲存並啟用").Classes);
+        Assert.DoesNotContain("primary", ButtonWith(page, "儲存").Classes);
+        Assert.Equal(["測試連線", "儲存並啟用", "儲存", "放棄修改"], ActionButtons(page));
+        Assert.True(ToolTip.GetShowOnDisabled(ButtonWith(page, "儲存並啟用")));
+    });
+
+    [Fact]
+    public Task NotEnabled_NoChanges_PrimaryIsEnable() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync(before: services => SaveDemoAsync(services, "normal"));
+        var window = desk.Window;
+        var page = ShowPage(window);
+
+        Assert.Equal(["測試連線", "啟用", "儲存", "放棄修改"], ActionButtons(page));
+        Assert.True(ButtonWith(page, "啟用").IsEffectivelyEnabled);
+        Assert.False(ButtonWith(page, "儲存").IsEffectivelyEnabled);
+
+        Click(window, ButtonWith(page, "啟用"));
+
+        // 等於「…」選單的「啟用」，不顯示訊息
+        await HeadlessApp.Until(() => HasMenuItem(window, page, "停用"), "按了「啟用」沒有啟用");
+        Assert.Null(window.ViewModel.Plugins.Detail!.Message);
+        Assert.Equal(["測試連線", "儲存", "放棄修改"], ActionButtons(page));
+    });
+
+    [Fact]
+    public Task Enabled_OnlySave() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync(before: async services =>
+        {
+            await SaveDemoAsync(services, "normal");
+            await services.Plugins.SetEnabledAsync("demo", true);
+        });
+        var window = desk.Window;
+        var page = ShowPage(window);
+
+        Assert.Equal(["測試連線", "儲存", "放棄修改"], ActionButtons(page));
+        Assert.Contains("primary", ButtonWith(page, "儲存").Classes);
+        Assert.False(ButtonWith(page, "儲存").IsEffectivelyEnabled);
+
+        Type(window, Input<TextBox>(page, "帳號（必填）"), "other");
+
+        Assert.Equal(["測試連線", "儲存", "放棄修改"], ActionButtons(page));
+        Assert.True(ButtonWith(page, "儲存").IsEffectivelyEnabled);
+    });
+
+    [Fact]
+    public Task SaveAndEnable_SavesEnablesAndSaysSo() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync();
+        var window = desk.Window;
+        var page = ShowPage(window);
+        Type(window, Input<TextBox>(page, "帳號（必填）"), "tester");
+        Type(window, Input<TextBox>(page, "密碼（必填）"), FakePassword);
+
+        Click(window, ButtonWith(page, "儲存並啟用"));
+
+        await HeadlessApp.Until(() => Texts(page).Contains("已儲存並啟用"), "按了「儲存並啟用」沒有說存好並啟用了");
+        Assert.True(desk.Services.Settings.Current.Connections.Single(c => c.ConnectionId == "demo").IsEnabled);
+        Assert.Equal("tester", DemoOf(desk).Values["account"]);
+        Assert.True(HasMenuItem(window, page, "停用"));
+        Assert.Equal(["測試連線", "儲存", "放棄修改"], ActionButtons(page));
+        Assert.False(window.ViewModel.Plugins.Detail!.MessageIsProblem);
+    });
+
+    [Fact]
+    public Task SaveAndEnable_ShowsProgress() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync();
+        var window = desk.Window;
+        var page = ShowPage(window);
+        Type(window, Input<TextBox>(page, "帳號（必填）"), "tester");
+        Type(window, Input<TextBox>(page, "密碼（必填）"), FakePassword);
+        var detail = window.ViewModel.Plugins.Detail!;
+        var messages = new List<string>();
+        detail.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(PluginDetailViewModel.Message) && detail.Message is { } message) messages.Add(message);
+        };
+
+        Click(window, ButtonWith(page, "儲存並啟用"));
+
+        await HeadlessApp.Until(() => Texts(page).Contains("已儲存並啟用"), "按了「儲存並啟用」沒有說存好並啟用了");
+        Assert.Equal(["儲存中…", "啟用中…", "已儲存並啟用"], messages);
+    });
+
+    [Fact]
+    public Task SaveAndEnable_FieldProblems_NothingSavedOrEnabled() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync();
+        var window = desk.Window;
+        var page = ShowPage(window);
+        Replace(window, Input<TextBox>(page, "Server 網址（必填）"), "");
+
+        Click(window, ButtonWith(page, "儲存並啟用"));
+
+        await HeadlessApp.Until(() => Problems(page).Count == 3, "沒有三個「必填」");
+        var detail = window.ViewModel.Plugins.Detail!;
+        Assert.Null(detail.Message);
+        Assert.DoesNotContain(Texts(page), t => t is "儲存中…" or "啟用中…" or "已儲存並啟用");
+        Assert.Empty(desk.Services.Settings.Current.Connections);
+        Assert.False(detail.IsInUse);
+        Assert.True(ButtonWith(page, "儲存並啟用").IsEffectivelyEnabled);
+        Assert.True(HasMenuItem(window, page, "啟用"));
+    });
+
+    [Fact]
+    public Task SaveAndEnable_EnableFails_SaysSavedButNotEnabled() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync();
+        var window = desk.Window;
+        var page = ShowPage(window);
+        Type(window, Input<TextBox>(page, "帳號（必填）"), "tester");
+        Type(window, Input<TextBox>(page, "密碼（必填）"), FakePassword);
+        var detail = window.ViewModel.Plugins.Detail!;
+
+        // 設定存好了，在要啟用之前像別的程式開著 settings.json
+        FileStream? locked = null;
+        detail.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(PluginDetailViewModel.Message) && detail.Message == "啟用中…" && locked is null)
+                locked = new FileStream(Path.Combine(Data, "settings.json"), FileMode.Open, FileAccess.Read, FileShare.None);
+        };
+
+        try
+        {
+            Click(window, ButtonWith(page, "儲存並啟用"));
+            await HeadlessApp.Until(() => detail.Message?.StartsWith("已儲存，但沒有啟用：", StringComparison.Ordinal) == true, "沒有說啟用失敗");
+        }
+        finally
+        {
+            locked?.Dispose();
+        }
+
+        Assert.Equal("已儲存，但沒有啟用：設定檔存不進去，可能有別的程式正開著，請再試一次。", detail.Message);
+        Assert.True(detail.MessageIsProblem);
+        Assert.Equal("tester", DemoOf(desk).Values["account"]);
+        Assert.False(detail.IsInUse);
+        Assert.True(HasMenuItem(window, page, "啟用"));
+        Assert.Equal(["測試連線", "啟用", "儲存", "放棄修改"], ActionButtons(page));
+    });
+
+    [Fact]
+    public Task PlainSave_DoesNotEnable() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync();
+        var window = desk.Window;
+        var page = ShowPage(window);
+        Type(window, Input<TextBox>(page, "帳號（必填）"), "tester");
+        Type(window, Input<TextBox>(page, "密碼（必填）"), FakePassword);
+
+        Click(window, ButtonWith(page, "儲存"));
+
+        await HeadlessApp.Until(() => Texts(page).Contains("已儲存"), "按了儲存沒有說存好了");
+        Assert.False(desk.Services.Settings.Current.Connections.Single(c => c.ConnectionId == "demo").IsEnabled);
+        Assert.True(HasMenuItem(window, page, "啟用"));
+        Assert.Equal(["測試連線", "啟用", "儲存", "放棄修改"], ActionButtons(page));
+    });
+
+    [Fact]
+    public Task SaveAndEnable_PressedTwice_RunsOnce() => HeadlessApp.RunAsync(async () =>
+    {
+        var mail = new FakePlugin
+        {
+            Info = Mail,
+            Fields = [new SettingField("server", "信箱網址", FieldKind.Url) { IsRequired = true, Default = "https://mail.example.com" }],
+        };
+        var folder = new PluginFolder();
+        folder.Add("Mail", () => mail);
+        await using var desk = await OpenAsync(folder);
+        var window = desk.Window;
+        var page = ShowPage(window);
+        Replace(window, Input<TextBox>(page, "信箱網址（必填）"), "https://other.example.com");
+        var detail = window.ViewModel.Plugins.Detail!;
+        var messages = new List<string>();
+        var again = new List<Task>();
+        detail.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName != nameof(PluginDetailViewModel.Message) || detail.Message is not { } message) return;
+            messages.Add(message);
+
+            // 存的時候，和存好之後、啟用之前的空檔，又按一次
+            if (message is "儲存中…" or "啟用中…")
+            {
+                Assert.False(detail.CanPrimary, $"「{message}」的時候主按鈕還能按");
+                again.Add(detail.SaveOrEnableAsync());
+            }
+        };
+
+        Click(window, ButtonWith(page, "儲存並啟用"));
+        await HeadlessApp.Until(() => Texts(page).Contains("已儲存並啟用"), "沒有說存好並啟用了");
+        await Task.WhenAll(again);
+
+        await mail.NextRunAsync();
+        await mail.ExpectNoNewRunAsync();
+        Assert.Equal(1, mail.Runs);
+        Assert.Equal(["儲存中…", "啟用中…", "已儲存並啟用"], messages);
+
+        // 已經啟用，沒有修改，再按也不會再存或啟用
+        await detail.SaveOrEnableAsync();
+        Assert.Equal(["儲存中…", "啟用中…", "已儲存並啟用"], messages);
+    });
+
+    [Fact]
+    public Task SaveAndEnable_Buttons_FitAtTheMinimumWindowWidth() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync(seenWelcome: true);
+        var window = desk.Window;
+        var page = ShowPage(window);
+        Type(window, Input<TextBox>(page, "帳號（必填）"), "tester");
+
+        Appearance[] looks =
+        [
+            Appearance.Default,
+            .. from style in Enum.GetValues<LookStyle>() from mode in new[] { ColorMode.Light, ColorMode.Dark } select new Appearance(style, mode, AccentColor.Teal),
+        ];
+        foreach (var look in looks)
+        {
+            desk.Services.Settings.Update(s => s with { Appearance = look });
+            await HeadlessApp.Until(() => window.Classes.Contains(look.Style.ToString().ToLowerInvariant()) && window.ViewModel.Appearance == look, $"{look} 沒有套用");
+            window.Width = window.MinWidth;
+            window.UpdateLayout();
+
+            var buttons = ActionButtons(page).Select(text => ButtonWith(page, text)).ToList();
+            Assert.Equal(4, buttons.Count);
+            for (var i = 0; i < buttons.Count; i++)
+            {
+                var area = Area(buttons[i], page);
+                Assert.True(area.Left >= -0.5 && area.Right <= page.Bounds.Width + 0.5, $"{look}：「{buttons[i].Content}」超出畫面，右邊 {area.Right}，畫面寬 {page.Bounds.Width}");
+                for (var j = 0; j < i; j++)
+                    Assert.False(area.Intersects(Area(buttons[j], page).Deflate(0.5)), $"{look}：「{buttons[i].Content}」蓋到「{buttons[j].Content}」");
+
+                foreach (var text in buttons[i].GetVisualDescendants().OfType<TextBlock>().Where(t => t.Text is { Length: > 0 }))
+                {
+                    Assert.True(text.TextLayout.TextLines.All(l => !l.HasCollapsed), $"{look}：「{text.Text}」被截掉");
+                    Assert.True(text.Bounds.Height >= text.TextLayout.Height - 0.5, $"{look}：「{text.Text}」上下被切掉");
+                }
+            }
+        }
+    });
+
+    private static List<string> ActionButtons(PluginsView page)
+    {
+        var names = new[] { "測試連線", "啟用", "儲存並啟用", "儲存", "放棄修改" };
+        return [.. page.GetVisualDescendants().OfType<Button>()
+            .Where(b => b.IsEffectivelyVisible && b.Content is string text && names.Contains(text))
+            .OrderBy(b => Area(b, page).Top).ThenBy(b => Area(b, page).Left)
+            .Select(b => (string)b.Content!)];
+    }
 
     // 會安裝插件的測試用自己的 plugins 資料夾。共用的那一份別的測試也在用，啟動時會刪掉沒記錄的資料夾
     private static PluginFolder WithDemo()

@@ -15,6 +15,8 @@ internal sealed partial class PluginsView : UserControl
 
     private async void OnSaveClick(object? sender, RoutedEventArgs e) => await RunAsync(sender, "TestButton", detail => detail.SaveAsync());
 
+    private async void OnPrimaryClick(object? sender, RoutedEventArgs e) => await RunAsync(sender, "TestButton", detail => detail.SaveOrEnableAsync());
+
     private async void OnTestClick(object? sender, RoutedEventArgs e) => await RunAsync(sender, "TestButton", detail => detail.TestAsync());
 
     private async void OnEnableClick(object? sender, RoutedEventArgs e) => await RunAsync(sender, "MoreButton", detail => detail.ToggleEnabledAsync());
