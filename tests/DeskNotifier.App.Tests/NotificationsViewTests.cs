@@ -1004,6 +1004,85 @@ public sealed class NotificationsViewTests : IDisposable
         Assert.Equal(deleted.ItemId, Assert.Single(desk.Services.Notifications.Trash).Item.Id);
     });
 
+    // 方向鍵、Home、End 和只建看得到的列之前一樣什麼都不做，PageDown、PageUp 一樣捲一頁
+    // Avalonia 的 ItemsControl 按這幾個鍵會一列一列往下找能給焦點的列，每找一列就建一列
+    [Fact]
+    public Task ArrowKeys_InTheList_DoNotMoveOrBuildEveryRow() => HeadlessApp.RunAsync(async () =>
+    {
+        WriteInboxAndTrash(2000, 0, body: "測試環境好了，可以看了");
+        await using var desk = Open(seenWelcome: true);
+        var window = desk.Window;
+        await HeadlessApp.Until(() => ListOf(desk).Groups.Sum(g => g.Items.Count) == 2000, "收件夾沒有 2000 則");
+        var list = Items(window).First().FindAncestorOfType<ItemsControl>()!;
+        var prepared = 0;
+        list.ContainerPrepared += (_, _) => prepared++;
+
+        foreach (var key in new[] { PhysicalKey.ArrowDown, PhysicalKey.ArrowUp, PhysicalKey.ArrowLeft, PhysicalKey.ArrowRight, PhysicalKey.Home, PhysicalKey.End, PhysicalKey.PageDown, PhysicalKey.PageUp })
+        {
+            ListViewer(window).Offset = new Vector(0, 200);
+            window.UpdateLayout();
+            var item = Item(window, "同事 i5");
+            item.Focus(NavigationMethod.Tab);
+            window.UpdateLayout();
+            var before = ListViewer(window).Offset.Y;
+            prepared = 0;
+
+            Press(window, key);
+            window.UpdateLayout();
+
+            Assert.Same(item, Focused(window));
+            Assert.True(prepared <= 30, $"按 {key} 建了 {prepared} 列");
+            var after = ListViewer(window).Offset.Y;
+            if (key == PhysicalKey.PageDown) Assert.True(after > before, "按 PageDown 沒有往下捲一頁");
+            else if (key == PhysicalKey.PageUp) Assert.True(after < before, "按 PageUp 沒有往上捲一頁");
+            else Assert.Equal(before, after);
+        }
+    });
+
+    // 一次進來的通知比畫面上原本的還多時（分段標題和兩則，進來四則），清單會整份換掉，焦點要留在原來那一則的同一個按鈕
+    [Fact]
+    public Task ManyNewItemsAtOnce_KeepTheFocusWhereItWas() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open(seenWelcome: true);
+        var window = desk.Window;
+        Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(1));
+        Publish(desk, Demo, "2", "同事 B", "明天會議改到下午三點", TimeSpan.FromMinutes(2));
+        await HeadlessApp.Until(() => Titles(window).Count == 2, "清單沒有兩則");
+        var delete = ActionButton(window, "同事 B", "刪除");
+        TabTo(window, delete);
+
+        Publish(desk, Demo, "3", "同事 C", "這版的驗收清單麻煩看一下", TimeSpan.Zero);
+        Publish(desk, Demo, "4", "同事 D", "新的訊息", TimeSpan.Zero);
+        Publish(desk, Demo, "5", "同事 E", "下週的值班表", TimeSpan.Zero);
+        Publish(desk, Demo, "6", "同事 F", "午餐訂便當", TimeSpan.Zero);
+        await HeadlessApp.Until(() => Titles(window).Count == 6, "新的通知沒有出現");
+
+        var focused = Assert.IsAssignableFrom<Button>(Focused(window));
+        Assert.Equal("同事 B", Assert.IsType<NotificationItemViewModel>(focused.DataContext).Title);
+        Assert.Equal("刪除", AutomationProperties.GetName(focused));
+        Assert.Contains(":focus-visible", focused.Classes);
+    });
+
+    // 「復原」沒出現時清單是視窗裡最後一個能按的。從側邊第一個按鈕按 Shift+Tab 會繞到最後，要落在最後一則，不是最後建出來的那一列
+    [Fact]
+    public Task ShiftTab_WrappingFromTheTopOfTheWindow_LandsOnTheLastItem() => HeadlessApp.RunAsync(async () =>
+    {
+        WriteInboxAndTrash(2000, 0, body: "測試環境好了，可以看了");
+        await using var desk = Open(seenWelcome: true);
+        var window = desk.Window;
+        await HeadlessApp.Until(() => ListOf(desk).Groups.Sum(g => g.Items.Count) == 2000, "收件夾沒有 2000 則");
+        Assert.DoesNotContain("同事 i2000", Titles(window));
+        var first = Assert.IsAssignableFrom<Control>(FocusManager.FindFirstFocusableElement(window));
+        first.Focus(NavigationMethod.Tab);
+
+        Press(window, PhysicalKey.Tab, RawInputModifiers.Shift);
+
+        var focused = Assert.IsAssignableFrom<Button>(Focused(window));
+        Assert.Equal("同事 i2000", Assert.IsType<NotificationItemViewModel>(focused.DataContext).Title);
+        Assert.Equal("刪除", AutomationProperties.GetName(focused));
+        Assert.True(IsInView(Item(window, "同事 i2000")), "焦點移到最後一則，但是那一則沒有捲進來");
+    });
+
     // 焦點所在的那一則捲到很遠的地方，那一列不會被拿去給別則用，按 Enter 刪的還是原來那一則
     [Fact]
     public Task Focus_StaysOnItsItem_WhenScrolledFarAway() => HeadlessApp.RunAsync(async () =>

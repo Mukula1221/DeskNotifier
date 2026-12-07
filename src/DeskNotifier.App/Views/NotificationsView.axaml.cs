@@ -16,6 +16,11 @@ internal sealed partial class NotificationsView : UserControl
     // 按「復原」時訊息列先關掉，焦點跟著不見，事後看不出是用鍵盤還是滑鼠按的，所以自己記
     private bool _usedKeyboard;
 
+    private TopLevel? _window;
+
+    // 清單整份換掉之前焦點在哪一則的第幾個按鈕
+    private (NotificationItemViewModel Item, int Stop, NavigationMethod Method)? _focusBeforeReplace;
+
     public NotificationsView()
     {
         InitializeComponent();
@@ -23,16 +28,71 @@ internal sealed partial class NotificationsView : UserControl
         // Tunnel 才會在按鈕之前收到
         AddHandler(PointerPressedEvent, OnPointerPressed, RoutingStrategies.Tunnel);
         AddHandler(KeyDownEvent, (_, _) => _usedKeyboard = true, RoutingStrategies.Tunnel);
-        AddHandler(KeyDownEvent, OnTabKeyDown, RoutingStrategies.Tunnel);
+        AddHandler(KeyDownEvent, OnArrowKeyDown, RoutingStrategies.Tunnel);
         List.AddHandler(GotFocusEvent, OnListGotFocus);
+    }
+
+    // 從側邊第一個按鈕按 Shift+Tab 會繞到視窗最後面進清單，那次按鍵不會經過這個畫面，所以掛在整個視窗上
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        _window = TopLevel.GetTopLevel(this);
+        _window?.AddHandler(KeyDownEvent, OnTabKeyDown, RoutingStrategies.Tunnel);
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        _window?.RemoveHandler(KeyDownEvent, OnTabKeyDown);
+        _window = null;
+        base.OnDetachedFromVisualTree(e);
     }
 
     protected override void OnDataContextChanged(EventArgs e)
     {
-        if (_list is not null) _list.MovedToTrash -= OnMovedToTrash;
+        if (_list is not null)
+        {
+            _list.MovedToTrash -= OnMovedToTrash;
+            _list.RowsReplacing -= OnRowsReplacing;
+            _list.RowsReplaced -= OnRowsReplaced;
+        }
+
         _list = DataContext as NotificationsViewModel;
-        if (_list is not null) _list.MovedToTrash += OnMovedToTrash;
+        if (_list is not null)
+        {
+            _list.MovedToTrash += OnMovedToTrash;
+            _list.RowsReplacing += OnRowsReplacing;
+            _list.RowsReplaced += OnRowsReplaced;
+        }
+
         base.OnDataContextChanged(e);
+    }
+
+    private void OnRowsReplacing()
+    {
+        var focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
+        _focusBeforeReplace = ItemOf(focused) is { } item && focused is Control control && List.ContainerFromItem(item) is { } row
+            ? (item, TabStops(row).IndexOf(control), control.Classes.Contains(":focus-visible") ? NavigationMethod.Tab : NavigationMethod.Pointer)
+            : null;
+    }
+
+    // 那一則還在清單裡才放回去，已經不在的話焦點就跟著那一則不見，和一列一列拿掉時一樣
+    private void OnRowsReplaced()
+    {
+        if (_focusBeforeReplace is not { } before || _list is null) return;
+        _focusBeforeReplace = null;
+        var (item, stop, method) = before;
+        if (!_list.Rows.Contains(item) || ScrollIntoRow(item) is not { } row) return;
+
+        var stops = TabStops(row);
+        if (stop >= 0 && stop < stops.Count) stops[stop].Focus(method);
+    }
+
+    // 方向鍵、Home、End 本來就不會移動焦點，但是 ItemsControl 會一列一列往下找能給焦點的列
+    // 只建看得到的列之後，每找一列就建一列，兩千則要好幾百 ms，所以在清單裡直接攔掉。PageUp、PageDown 照舊交給 ScrollViewer 捲一頁
+    private void OnArrowKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key is Key.Up or Key.Down or Key.Home or Key.End && ItemOf(TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement()) is not null)
+            e.Handled = true;
     }
 
     private void OnPointerPressed(object? sender, PointerPressedEventArgs e)

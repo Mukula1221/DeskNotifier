@@ -102,6 +102,12 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
     /// <summary>按了「刪除」，那一則已經移到回收桶。畫面要顯示「復原」。</summary>
     public event Action<NotificationItemViewModel>? MovedToTrash;
 
+    /// <summary><see cref="Rows"/> 要整份換掉之前觸發。換掉時畫面上每一列都重建，焦點會不見。</summary>
+    public event Action? RowsReplacing;
+
+    /// <summary><see cref="Rows"/> 整份換掉之後觸發。</summary>
+    public event Action? RowsReplaced;
+
     /// <summary>
     /// 清單，每一段至少有一則。還在清單裡的段落和通知一直是同一個物件，只加上和拿掉有變的。
     /// </summary>
@@ -300,7 +306,7 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
         }
     }
 
-    // 一列一列加的話，畫面要處理上千次。整份換掉只處理一次，但是畫面上的列會全部重建，鍵盤的焦點也會不見
+    // 一列一列加的話，畫面要處理上千次。整份換掉只處理一次，但是畫面上的列會全部重建，焦點要靠畫面在 RowsReplaced 放回去
     private void SyncRows(List<object> wanted)
     {
         var shown = new HashSet<object>(Rows, ReferenceEqualityComparer.Instance);
@@ -311,8 +317,10 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
             return;
         }
 
+        RowsReplacing?.Invoke();
         Rows.Clear();
         Rows.AddRange(wanted);
+        RowsReplaced?.Invoke();
     }
 
     private static string NameOf(string connectionId, Dictionary<string, PluginEntry> plugins) =>
