@@ -244,6 +244,21 @@ public sealed class NotificationsViewTests : IDisposable
     });
 
     [Fact]
+    public Task Item_ScreenReaderNameSaysUnread() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open();
+        var window = desk.Window;
+        Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(2));
+        await HeadlessApp.Until(() => Titles(window).Count == 1, "清單沒有一則");
+        Assert.Equal("未讀，同事 A，測試環境好了，可以看了，2 分鐘前", AutomationProperties.GetName(Item(window, "同事 A")));
+
+        Click(window, ActionButton(window, "同事 A", "標成已讀"));
+
+        await HeadlessApp.Until(() => IsRead(window, "同事 A"), "按了「標成已讀」沒有變成已讀");
+        Assert.Equal("同事 A，測試環境好了，可以看了，2 分鐘前", AutomationProperties.GetName(Item(window, "同事 A")));
+    });
+
+    [Fact]
     public Task ClickItem_OpensAndMarksRead_AndStays() => HeadlessApp.RunAsync(async () =>
     {
         await using var desk = Open();

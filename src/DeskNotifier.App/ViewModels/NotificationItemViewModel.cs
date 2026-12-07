@@ -49,7 +49,10 @@ public sealed class NotificationItemViewModel : ObservableObject
     public string TimeText
     {
         get => _timeText;
-        private set => SetProperty(ref _timeText, value);
+        private set
+        {
+            if (SetProperty(ref _timeText, value)) OnPropertyChanged(nameof(ItemName));
+        }
     }
 
     /// <summary>插件的圖示。</summary>
@@ -68,7 +71,9 @@ public sealed class NotificationItemViewModel : ObservableObject
         get => _isRead;
         private set
         {
-            if (SetProperty(ref _isRead, value)) OnPropertyChanged(nameof(ReadToggleText));
+            if (!SetProperty(ref _isRead, value)) return;
+            OnPropertyChanged(nameof(ReadToggleText));
+            OnPropertyChanged(nameof(ItemName));
         }
     }
 
@@ -78,6 +83,9 @@ public sealed class NotificationItemViewModel : ObservableObject
         get => _isInTrash;
         private set => SetProperty(ref _isInTrash, value);
     }
+
+    /// <summary>螢幕報讀程式念的整則名稱。畫面上靠粗體分已讀未讀，報讀程式看不到，所以未讀的前面加「未讀」。</summary>
+    public string ItemName => string.Join("，", new[] { IsRead ? null : "未讀", Title, Body, TimeText }.Where(s => !string.IsNullOrEmpty(s)));
 
     /// <summary>已讀未讀按鈕的名稱，滑鼠移上去和螢幕報讀程式都用這個。</summary>
     public string ReadToggleText => IsRead ? "標成未讀" : "標成已讀";
