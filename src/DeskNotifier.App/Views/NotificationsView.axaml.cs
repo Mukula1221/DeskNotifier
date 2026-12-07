@@ -23,6 +23,8 @@ internal sealed partial class NotificationsView : UserControl
         // Tunnel 才會在按鈕之前收到
         AddHandler(PointerPressedEvent, OnPointerPressed, RoutingStrategies.Tunnel);
         AddHandler(KeyDownEvent, (_, _) => _usedKeyboard = true, RoutingStrategies.Tunnel);
+        AddHandler(KeyDownEvent, OnTabKeyDown, RoutingStrategies.Tunnel);
+        List.AddHandler(GotFocusEvent, OnListGotFocus);
     }
 
     protected override void OnDataContextChanged(EventArgs e)
@@ -73,6 +75,94 @@ internal sealed partial class NotificationsView : UserControl
         });
     }
 
+    // 清單只建看得到的列，新建和重複使用的列不一定照順序排在畫面物件裡，Avalonia 的 Tab 卻照畫面物件的順序走
+    // 所以清單裡的 Tab 自己照清單的順序找
+    private void OnTabKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Tab || e.KeyModifiers is not (KeyModifiers.None or KeyModifiers.Shift) || _list is null) return;
+        var focusManager = TopLevel.GetTopLevel(this)?.FocusManager;
+        if (focusManager?.GetFocusedElement() is not { } focused) return;
+
+        var back = e.KeyModifiers == KeyModifiers.Shift;
+        IInputElement? target;
+        if (ItemOf(focused) is { } item)
+        {
+            // 焦點那一列捲到畫面外時是靠 TabOnceActiveElement 留著的，在同一列裡換按鈕會改掉它，那一列就被拿去重複使用，所以先捲回來
+            List<IInputElement> stops = ScrollIntoRow(item) is { } row ? TabStops(row) : [];
+            var at = stops.IndexOf(focused) + (back ? -1 : 1);
+            target = at >= 0 && at < stops.Count ? stops[at] : NextRow(item, back) ?? OutOfList(focusManager, back);
+        }
+        else
+        {
+            var usual = focusManager.FindNextElement(back ? NavigationDirection.Previous : NavigationDirection.Next, new FindNextElementOptions()) as Visual;
+            if (usual is null || !List.IsVisualAncestorOf(usual)) return;
+            target = EndOfList(last: back);
+        }
+
+        if (target is null) return;
+        target.Focus(NavigationMethod.Tab, e.KeyModifiers);
+        e.Handled = true;
+    }
+
+    private NotificationItemViewModel? ItemOf(object? focused) =>
+        focused is Control { DataContext: NotificationItemViewModel item } control && List.IsVisualAncestorOf(control) ? item : null;
+
+    // 清單捲動時，VirtualizingStackPanel 會留住 TabOnceActiveElement 那一列，不拿去重複使用，焦點才不會跟著不見
+    // ItemsControl 自己記的是有焦點的按鈕，不是整列，所以改成記整列
+    private void OnListGotFocus(object? sender, FocusChangedEventArgs e)
+    {
+        if (ItemOf(e.Source) is { } item && List.ContainerFromItem(item) is { } row)
+            KeyboardNavigation.SetTabOnceActiveElement(List, row);
+    }
+
+    private static List<IInputElement> TabStops(Control row) =>
+        [.. row.GetVisualDescendants().OfType<InputElement>().Where(i => i.Focusable && i.IsTabStop && i.IsEffectivelyVisible && i.IsEffectivelyEnabled)];
+
+    // 往下走是下一則的第一個按鈕，往上走是上一則的最後一個按鈕
+    private IInputElement? NextRow(NotificationItemViewModel from, bool back)
+    {
+        var at = _list?.Rows.IndexOf(from) ?? -1;
+        if (_list is null || at < 0) return null;
+
+        var step = back ? -1 : 1;
+        for (var i = at + step; i >= 0 && i < _list.Rows.Count; i += step)
+        {
+            if (_list.Rows[i] is NotificationItemViewModel item) return EdgeOf(item, last: back);
+        }
+
+        return null;
+    }
+
+    // 從上面進清單是第一則，從下面進清單是最後一則，和全部建出來時一樣
+    private IInputElement? EndOfList(bool last)
+    {
+        if (_list is null) return null;
+
+        var rows = _list.Rows;
+        var item = last ? rows.LastOrDefault(r => r is NotificationItemViewModel) : rows.FirstOrDefault(r => r is NotificationItemViewModel);
+        return item is NotificationItemViewModel shown ? EdgeOf(shown, last) : null;
+    }
+
+    // Avalonia 從一列的第一個按鈕往前找會繞回同一列的最後一個按鈕，從清單本身往前找也會找進清單裡，所以往前從包住清單的 ScrollViewer 找
+    // 往後從清單裡畫面物件順序的最後一個按鈕找，找到的就是清單外面的下一個
+    private IInputElement? OutOfList(IFocusManager focusManager, bool back)
+    {
+        IInputElement? from = back ? List.FindAncestorOfType<ScrollViewer>() : FocusManager.FindLastFocusableElement(List);
+        var direction = back ? NavigationDirection.Previous : NavigationDirection.Next;
+        var found = from is null ? null : focusManager.FindNextElement(direction, new FindNextElementOptions { FocusedElement = from });
+        return found is Visual visual && List.IsVisualAncestorOf(visual) ? null : found;
+    }
+
+    private IInputElement? EdgeOf(NotificationItemViewModel item, bool last) =>
+        ScrollIntoRow(item) is { } row && TabStops(row) is { Count: > 0 } stops ? last ? stops[^1] : stops[0] : null;
+
+    // 清單只建看得到的列，那一則在畫面外的話還沒有按鈕，要先捲進來才建得出來
+    private Control? ScrollIntoRow(NotificationItemViewModel item)
+    {
+        List.ScrollIntoView(item);
+        return List.ContainerFromItem(item);
+    }
+
     private void OnSearchKeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Key != Key.Escape || DataContext is not NotificationsViewModel list) return;
@@ -88,7 +178,7 @@ internal sealed partial class NotificationsView : UserControl
     {
         Control? target = item is null
             ? HeadingFrame
-            : this.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Classes.Contains("item") && b.DataContext == item);
+            : ScrollIntoRow(item)?.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Classes.Contains("item"));
         target?.Focus(method);
     }
 }

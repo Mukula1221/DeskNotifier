@@ -781,10 +781,10 @@ public sealed class NotificationsViewTests : IDisposable
         Assert.True(average < 100, $"標成已讀到畫面變化平均 {average:F1} ms。");
     });
 
-    // 設計沒有定門檻，量出來決定要不要改成只建看得到的那幾則（virtualization）
-    // 5 秒只擋太離譜的
+    // 設計沒有定門檻，300 ms 是 Task 7c 定的
+    // 測試的電腦忙起來時差很多，所以看中位數
     [Fact(Explicit = true)]
-    public Task ShowList_With2000LongItems_LaysOutWithin5s() => HeadlessApp.RunAsync(async () =>
+    public Task ShowList_With2000LongItems_TakesUnder300ms() => HeadlessApp.RunAsync(async () =>
     {
         WriteInboxAndTrash(2000, 0, body: new string('字', 1000));
         await using var desk = Open(seenWelcome: true);
@@ -795,8 +795,9 @@ public sealed class NotificationsViewTests : IDisposable
 
         const int Rounds = 5;
         var watch = new System.Diagnostics.Stopwatch();
-        var opening = TimeSpan.Zero;
-        var fromTrash = TimeSpan.Zero;
+        var opening = new List<double>();
+        var fromTrash = new List<double>();
+        var clearing = new List<double>();
         for (var round = 0; round < Rounds; round++)
         {
             window.ViewModel.CurrentPage = Page.Settings;
@@ -804,8 +805,8 @@ public sealed class NotificationsViewTests : IDisposable
             watch.Restart();
             window.ViewModel.CurrentPage = Page.Notifications;
             LayOut(window);
-            opening += watch.Elapsed;
-            Assert.Equal(2000, Items(window).Count());
+            opening.Add(watch.Elapsed.TotalMilliseconds);
+            Assert.Equal("同事 i1", Titles(window)[0]);
 
             list.Show(ListPlace.Trash);
             LayOut(window);
@@ -813,20 +814,240 @@ public sealed class NotificationsViewTests : IDisposable
             watch.Restart();
             list.Show(ListPlace.All);
             LayOut(window);
-            fromTrash += watch.Elapsed;
-            Assert.Equal(2000, Items(window).Count());
+            fromTrash.Add(watch.Elapsed.TotalMilliseconds);
+            Assert.Equal("同事 i1", Titles(window)[0]);
+
+            Search(window, "i1999");
+            await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 i1999"]), "沒有只剩符合的那一則");
+            watch.Restart();
+            Press(window, PhysicalKey.Escape);
+            LayOut(window);
+            clearing.Add(watch.Elapsed.TotalMilliseconds);
+            Assert.Equal(2000, list.Groups.Sum(g => g.Items.Count));
+            Assert.Equal("同事 i1", Titles(window)[0]);
         }
 
-        TestContext.Current.SendDiagnosticMessage(
-            $"切回「通知」畫面平均 {opening.TotalMilliseconds / Rounds:F1} ms，從回收桶切回所有通知平均 {fromTrash.TotalMilliseconds / Rounds:F1} ms");
-        Assert.True(opening / Rounds < TimeSpan.FromSeconds(5), $"切回「通知」畫面平均 {opening.TotalMilliseconds / Rounds:F1} ms。");
-        Assert.True(fromTrash / Rounds < TimeSpan.FromSeconds(5), $"從回收桶切回所有通知平均 {fromTrash.TotalMilliseconds / Rounds:F1} ms。");
+        // 用 --output Detailed 才看得到
+        var summary = string.Join('\n', Describe("從設定切到「通知」畫面", opening), Describe("從回收桶切回所有通知", fromTrash), Describe("按 Esc 清掉搜尋", clearing));
+        TestContext.Current.TestOutputHelper?.WriteLine(summary);
+        Assert.True(Median(opening) <= 300, summary);
+        Assert.True(Median(fromTrash) <= 300, summary);
+        Assert.True(Median(clearing) <= 300, summary);
 
         static void LayOut(Window window)
         {
             Avalonia.Threading.Dispatcher.UIThread.RunJobs();
             window.UpdateLayout();
         }
+
+        static double Median(List<double> times) => times.Order().ElementAt(times.Count / 2);
+
+        static string Describe(string action, List<double> times) =>
+            $"{action}：中位數 {Median(times):F1} ms，平均 {times.Average():F1} ms（{string.Join("、", times.Select(t => $"{t:F1}"))}）";
+    });
+
+    [Fact]
+    public Task ManyItems_BuildsOnlyTheVisibleRows() => HeadlessApp.RunAsync(async () =>
+    {
+        WriteInboxAndTrash(2000, 0, body: "測試環境好了，可以看了");
+        await using var desk = Open(seenWelcome: true);
+        var window = desk.Window;
+        await HeadlessApp.Until(() => ListOf(desk).Groups.Sum(g => g.Items.Count) == 2000, "收件夾沒有 2000 則");
+        window.UpdateLayout();
+
+        var built = Items(window, includeHidden: true).Count();
+        Assert.True(built < 100, $"2000 則建了 {built} 列。");
+        Assert.Equal(["今天"], Groups(window));
+        Assert.Equal("同事 i1", Titles(window)[0]);
+
+        // 沒建的列也算在捲動的範圍裡，捲到最下面看得到最後一則
+        ListViewer(window).ScrollToEnd();
+        window.UpdateLayout();
+        Assert.True(IsInView(Item(window, "同事 i2000")), "捲到最下面，看不到最後一則");
+    });
+
+    // 每一則有整則、標成已讀、刪除三個按鈕。一路按 Tab 往下，不能跳回前面，也不能跑出清單
+    [Fact]
+    public Task Keyboard_ReachesTheLastOfManyItems() => HeadlessApp.RunAsync(async () =>
+    {
+        WriteInboxAndTrash(300, 0, body: "測試環境好了，可以看了");
+        await using var desk = Open(seenWelcome: true);
+        var window = desk.Window;
+        await HeadlessApp.Until(() => ListOf(desk).Groups.Sum(g => g.Items.Count) == 300, "收件夾沒有 300 則");
+        TabTo(window, Item(window, "同事 i1"));
+
+        var reached = 1;
+        for (var presses = 0; reached < 300; presses++)
+        {
+            Assert.True(presses < 3 * 300, $"按了 {presses} 次 Tab，停在第 {reached} 則");
+            Press(window, PhysicalKey.Tab);
+            var at = Focused(window) is Control { DataContext: NotificationItemViewModel item } ? int.Parse(item.ItemId[1..]) : 0;
+            Assert.True(at == reached || at == reached + 1, $"焦點從第 {reached} 則跳到{(at == 0 ? "清單外面" : $"第 {at} 則")}");
+            reached = at;
+        }
+
+        Assert.Same(Item(window, "同事 i300"), Focused(window));
+        Assert.True(IsInView(Item(window, "同事 i300")), "焦點走到最後一則，但是那一則沒有捲進來");
+    });
+
+    [Fact]
+    public Task Keyboard_ShiftTab_ReachesTheFirstOfManyItems() => HeadlessApp.RunAsync(async () =>
+    {
+        WriteInboxAndTrash(300, 0, body: "測試環境好了，可以看了");
+        await using var desk = Open(seenWelcome: true);
+        var window = desk.Window;
+        await HeadlessApp.Until(() => ListOf(desk).Groups.Sum(g => g.Items.Count) == 300, "收件夾沒有 300 則");
+        ListViewer(window).ScrollToEnd();
+        window.UpdateLayout();
+        ActionButton(window, "同事 i300", "刪除").Focus(NavigationMethod.Tab);
+
+        var reached = 300;
+        for (var presses = 0; reached > 1 || !IsItem(Focused(window), "i1"); presses++)
+        {
+            Assert.True(presses < 3 * 300, $"按了 {presses} 次 Shift+Tab，停在第 {reached} 則");
+            Press(window, PhysicalKey.Tab, RawInputModifiers.Shift);
+            var at = Focused(window) is Control { DataContext: NotificationItemViewModel item } ? int.Parse(item.ItemId[1..]) : 0;
+            Assert.True(at == reached || at == reached - 1, $"焦點從第 {reached} 則跳到{(at == 0 ? "清單外面" : $"第 {at} 則")}");
+            reached = at;
+        }
+
+        Assert.True(IsInView(Item(window, "同事 i1")), "焦點走到第一則，但是那一則沒有捲進來");
+    });
+
+    // 新建和重複使用的列不一定照順序排在畫面物件裡，Tab 還是要照畫面上由上到下的順序
+    [Fact]
+    public Task Keyboard_TabOrderFollowsTheScreen_AfterTheListChanges() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open(TwoPlugins(), seenWelcome: true);
+        var window = desk.Window;
+        Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(1));
+        Publish(desk, Mail, "2", "同事 B", "明天會議改到下午三點", TimeSpan.FromMinutes(2));
+        Publish(desk, Demo, "3", "同事 C", "這版的驗收清單麻煩看一下", TimeSpan.FromMinutes(3));
+        Publish(desk, Mail, "4", "人事公告", "年底特休結算說明", TimeSpan.FromMinutes(4));
+        await HeadlessApp.Until(() => Titles(window).Count == 4, "清單沒有四則");
+
+        Click(window, ActionButton(window, "同事 A", "刪除"));
+        await HeadlessApp.Until(() => Titles(window).Count == 3, "刪除的那一則還在清單裡");
+        Click(window, ButtonWith(window, "復原"));
+        await HeadlessApp.Until(() => Titles(window).Count == 4, "按了「復原」沒有回到清單");
+        Assert.Equal(["同事 A", "同事 B", "同事 C", "人事公告"], TabOrder(window));
+
+        Publish(desk, Mail, "5", "同事 D", "新的訊息", TimeSpan.Zero);
+        await HeadlessApp.Until(() => Titles(window).Count == 5, "新的通知沒有出現");
+        Assert.Equal(["同事 D", "同事 A", "同事 B", "同事 C", "人事公告"], TabOrder(window));
+
+        desk.Services.Settings.Update(s => s with { GroupBySource = true });
+        await HeadlessApp.Until(() => Groups(window).SequenceEqual(["信箱", "示範插件"]), "沒有依來源分段");
+        Assert.Equal(["同事 D", "同事 B", "人事公告", "同事 A", "同事 C"], TabOrder(window));
+
+        desk.Services.Settings.Update(s => s with { GroupBySource = false });
+        await HeadlessApp.Until(() => Groups(window).SequenceEqual(["今天"]), "沒有改回依時間");
+        Assert.Equal(["同事 D", "同事 A", "同事 B", "同事 C", "人事公告"], TabOrder(window));
+    });
+
+    // 清單的頭尾接回清單外面的控制項。新通知的那一列排在畫面物件的最後面，照畫面物件的順序走會走錯
+    [Fact]
+    public Task Keyboard_LeavesTheListAtBothEnds() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open(seenWelcome: true);
+        var window = desk.Window;
+        Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(1));
+        Publish(desk, Demo, "2", "同事 B", "明天會議改到下午三點", TimeSpan.FromMinutes(2));
+        Publish(desk, Demo, "3", "同事 C", "這版的驗收清單麻煩看一下", TimeSpan.FromMinutes(3));
+        await HeadlessApp.Until(() => Titles(window).Count == 3, "清單沒有三則");
+        Click(window, ActionButton(window, "同事 B", "刪除"));
+        await HeadlessApp.Until(() => Titles(window).Count == 2, "刪除的那一則還在清單裡");
+        Publish(desk, Demo, "4", "同事 D", "新的訊息", TimeSpan.Zero);
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 D", "同事 A", "同事 C"]), "新的通知沒有出現");
+
+        ActionButton(window, "同事 C", "刪除").Focus(NavigationMethod.Tab);
+        Press(window, PhysicalKey.Tab);
+        Assert.Same(ButtonWith(window, "復原"), Focused(window));
+
+        Item(window, "同事 D").Focus(NavigationMethod.Tab);
+        Press(window, PhysicalKey.Tab, RawInputModifiers.Shift);
+        Assert.Same(ButtonWith(window, "全部標成已讀"), Focused(window));
+
+        // 從清單外面進來，落在畫面上的第一則和最後一則
+        Press(window, PhysicalKey.Tab);
+        Assert.Same(Item(window, "同事 D"), Focused(window));
+        ButtonWith(window, "復原").Focus(NavigationMethod.Tab);
+        Press(window, PhysicalKey.Tab, RawInputModifiers.Shift);
+        Assert.Same(ActionButton(window, "同事 C", "刪除"), Focused(window));
+    });
+
+    // 焦點在最後一個建好的列的「刪除」，再把清單捲回最上面：那一列還留著，下一列還沒建出來
+    [Fact]
+    public Task Delete_FocusMovesToTheNextItem_EvenIfItWasNotBuiltYet() => HeadlessApp.RunAsync(async () =>
+    {
+        WriteInboxAndTrash(300, 0, body: "測試環境好了，可以看了");
+        await using var desk = Open(seenWelcome: true);
+        var window = desk.Window;
+        await HeadlessApp.Until(() => ListOf(desk).Groups.Sum(g => g.Items.Count) == 300, "收件夾沒有 300 則");
+        var rows = ListOf(desk).Rows;
+        var lastBuilt = Items(window).First().FindAncestorOfType<VirtualizingStackPanel>()!.LastRealizedIndex;
+        var deleted = (NotificationItemViewModel)rows[lastBuilt];
+        var next = (NotificationItemViewModel)rows[lastBuilt + 1];
+        var delete = ActionButton(window, deleted.Title, "刪除");
+        delete.Focus(NavigationMethod.Tab);
+        window.UpdateLayout();
+        ListViewer(window).Offset = default;
+        window.UpdateLayout();
+        Assert.Same(delete, Focused(window));
+        Assert.DoesNotContain(next.Title, Titles(window));
+
+        Press(window, PhysicalKey.Enter);
+
+        await HeadlessApp.Until(() => IsItem(Focused(window), next.ItemId), "刪除後焦點沒有移到下一則");
+        Assert.True(IsInView(Item(window, next.Title)), "焦點移到下一則，但是那一則沒有捲進來");
+        Assert.Contains(":focus-visible", Item(window, next.Title).Classes);
+        Assert.Equal(deleted.ItemId, Assert.Single(desk.Services.Notifications.Trash).Item.Id);
+    });
+
+    // 焦點所在的那一則捲到很遠的地方，那一列不會被拿去給別則用，按 Enter 刪的還是原來那一則
+    [Fact]
+    public Task Focus_StaysOnItsItem_WhenScrolledFarAway() => HeadlessApp.RunAsync(async () =>
+    {
+        WriteInboxAndTrash(300, 0, body: "測試環境好了，可以看了");
+        await using var desk = Open(seenWelcome: true);
+        var window = desk.Window;
+        await HeadlessApp.Until(() => ListOf(desk).Groups.Sum(g => g.Items.Count) == 300, "收件夾沒有 300 則");
+        var first = (NotificationItemViewModel)ListOf(desk).Rows[1];
+        var second = (NotificationItemViewModel)ListOf(desk).Rows[2];
+        var delete = ActionButton(window, first.Title, "刪除");
+        delete.Focus(NavigationMethod.Tab);
+        ListViewer(window).ScrollToEnd();
+        window.UpdateLayout();
+        Assert.True(IsInView(Item(window, "同事 i300")), "清單沒有捲到最下面");
+        Assert.Same(delete, Focused(window));
+        Assert.Same(first, delete.DataContext);
+
+        Press(window, PhysicalKey.Enter);
+
+        await HeadlessApp.Until(() => IsItem(Focused(window), second.ItemId), "刪除後焦點沒有移到下一則");
+        Assert.True(IsInView(Item(window, second.Title)), "焦點移到下一則，但是那一則沒有捲進來");
+        Assert.Equal(first.ItemId, Assert.Single(desk.Services.Notifications.Trash).Item.Id);
+    });
+
+    // 刪除後把清單捲到最下面再按「復原」，移回來的那一則在畫面外，還沒建出來
+    [Fact]
+    public Task Undo_ScrollsTheRestoredItemIntoView_AndFocusesIt() => HeadlessApp.RunAsync(async () =>
+    {
+        WriteInboxAndTrash(300, 0, body: "測試環境好了，可以看了");
+        await using var desk = Open(seenWelcome: true);
+        var window = desk.Window;
+        await HeadlessApp.Until(() => ListOf(desk).Groups.Sum(g => g.Items.Count) == 300, "收件夾沒有 300 則");
+        Click(window, ActionButton(window, "同事 i1", "刪除"));
+        await HeadlessApp.Until(() => ListOf(desk).Groups.Sum(g => g.Items.Count) == 299, "刪除的那一則還在清單裡");
+        ListViewer(window).ScrollToEnd();
+        window.UpdateLayout();
+        Assert.DoesNotContain("同事 i3", Titles(window));
+
+        Click(window, ButtonWith(window, "復原"));
+
+        await HeadlessApp.Until(() => IsItem(Focused(window), "i1"), "按了「復原」，焦點沒有移到移回來的那一則");
+        Assert.True(IsInView(Item(window, "同事 i1")), "移回來的那一則沒有捲進來");
+        Assert.Empty(desk.Services.Notifications.Trash);
     });
 
     [Fact]
@@ -1112,7 +1333,12 @@ public sealed class NotificationsViewTests : IDisposable
 
     // 視窗收起來時什麼都看不到，includeHidden 才讀得到畫面上留著的文字
     private static List<string> TextsWithClass(Visual root, string name, bool includeHidden = false) =>
-        [.. root.GetVisualDescendants().OfType<TextBlock>().Where(t => (includeHidden || t.IsEffectivelyVisible) && t.Classes.Contains(name)).Select(t => t.Text!)];
+        [.. OnScreen(root, root.GetVisualDescendants().OfType<TextBlock>().Where(t => (includeHidden || t.IsEffectivelyVisible) && t.Classes.Contains(name))).Select(t => t.Text!)];
+
+    // 清單只建看得到的列，畫面物件的順序不一定是畫面上的順序，所以照畫面上由上到下排
+    private static IEnumerable<T> OnScreen<T>(Visual root, IEnumerable<T> visuals)
+        where T : Visual =>
+        visuals.OrderBy(v => v.TranslatePoint(default, root)?.Y ?? double.MaxValue);
 
     private static List<string> Titles(MainWindow window) => [.. Items(window).Select(i => TextsWithClass(i, "title").Single())];
 
@@ -1122,7 +1348,7 @@ public sealed class NotificationsViewTests : IDisposable
     private static List<string> Groups(MainWindow window) => TextsWithClass(window, "group");
 
     private static IEnumerable<Button> Items(MainWindow window, bool includeHidden = false) =>
-        window.GetVisualDescendants().OfType<Button>().Where(b => b.Classes.Contains("item") && (includeHidden || b.IsEffectivelyVisible));
+        OnScreen(window, window.GetVisualDescendants().OfType<Button>().Where(b => b.Classes.Contains("item") && (includeHidden || b.IsEffectivelyVisible)));
 
     private static Button Item(MainWindow window, string title) => Items(window).Single(i => TextsWithClass(i, "title").Contains(title));
 
@@ -1136,6 +1362,20 @@ public sealed class NotificationsViewTests : IDisposable
     // 圖示按鈕和整則是同一列裡的按鈕，用螢幕報讀程式念的名稱找
     private static Button ActionButton(MainWindow window, string title, string name) =>
         Item(window, title).GetVisualParent()!.GetVisualDescendants().OfType<Button>().Single(b => b.IsEffectivelyVisible && AutomationProperties.GetName(b) == name);
+
+    // 搜尋框裡面也有一個 ScrollViewer，所以從清單裡的一則往上找
+    private static ScrollViewer ListViewer(MainWindow window) => Items(window).First().FindAncestorOfType<ScrollViewer>()!;
+
+    // 整則的上下兩邊都在清單捲動的範圍裡
+    private static bool IsInView(Control control)
+    {
+        var viewer = control.FindAncestorOfType<ScrollViewer>()!;
+        var top = control.TranslatePoint(default, viewer)!.Value.Y;
+        return control.IsEffectivelyVisible && top >= 0 && top + control.Bounds.Height <= viewer.Viewport.Height + 0.5;
+    }
+
+    private static bool IsItem(IInputElement? focused, string itemId) =>
+        focused is Button { DataContext: NotificationItemViewModel item } button && button.Classes.Contains("item") && item.ItemId == itemId;
 
     private static TextBox SearchBox(MainWindow window) => window.GetVisualDescendants().OfType<TextBox>().Single(t => t.PlaceholderText == "搜尋");
 
@@ -1201,11 +1441,31 @@ public sealed class NotificationsViewTests : IDisposable
         _time.Advance(TimeSpan.FromSeconds(0.2));
     }
 
-    private static void Press(Window window, PhysicalKey key)
+    private static void Press(Window window, PhysicalKey key, RawInputModifiers modifiers = RawInputModifiers.None)
     {
-        window.KeyPressQwerty(key, RawInputModifiers.None);
-        window.KeyReleaseQwerty(key, RawInputModifiers.None);
+        window.KeyPressQwerty(key, modifiers);
+        window.KeyReleaseQwerty(key, modifiers);
         Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+    }
+
+    // 從搜尋框開始一路按 Tab，記下走過的每一則，走出清單就停
+    private static List<string> TabOrder(MainWindow window)
+    {
+        SearchBox(window).Focus(NavigationMethod.Tab);
+        var titles = new List<string>();
+        for (var presses = 0; presses < 60; presses++)
+        {
+            Press(window, PhysicalKey.Tab);
+            if (Focused(window) is not Control { DataContext: NotificationItemViewModel item } focused)
+            {
+                if (titles.Count > 0) break;
+                continue;
+            }
+
+            if (focused.Classes.Contains("item")) titles.Add(item.Title);
+        }
+
+        return titles;
     }
 
     private static PluginFolder TwoPlugins()

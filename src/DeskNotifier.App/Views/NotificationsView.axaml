@@ -112,66 +112,67 @@
                IsVisible="{Binding EmptyText, Converter={x:Static ObjectConverters.IsNotNull}}" />
 
     <ScrollViewer Grid.Row="2">
-      <ItemsControl ItemsSource="{Binding Groups}" Margin="0,0,0,20">
-        <ItemsControl.ItemTemplate>
+      <ItemsControl x:Name="List" ItemsSource="{Binding Rows}" Margin="0,0,0,20">
+        <!-- 只建看得到的列。收件夾平常就有上千則，全部建出來換一次地方要好幾秒 -->
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate>
+            <!-- 畫面外先建好的列也要排版。上下多建半個畫面時，兩千則從回收桶切回所有通知要 300 ms 以上 -->
+            <VirtualizingStackPanel CacheLength="0" />
+          </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.DataTemplates>
           <DataTemplate x:DataType="vm:NotificationGroup">
-            <StackPanel>
-              <TextBlock Classes="caption group" Text="{Binding Title}" />
-              <ItemsControl ItemsSource="{Binding Items}">
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="vm:NotificationItemViewModel">
-                    <!--
-                      按整則打開網頁並標成已讀。右邊的兩個圖示按鈕疊在整則上面，不放在整則按鈕裡面，螢幕報讀程式才念得到
-                    -->
-                    <Grid>
-                      <Button Classes="item" Command="{Binding OpenCommand}">
-                        <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="13">
-                          <StackPanel Orientation="Horizontal" Spacing="8">
-                            <Ellipse Classes="dot" Classes.read="{Binding IsRead}" />
-                            <Border Classes="tile">
-                              <Viewbox MaxWidth="20" MaxHeight="20">
-                                <!-- 圖示是插件給的，超出 24x24 的部分不能畫到別的地方 -->
-                                <Canvas Width="24" Height="24" ClipToBounds="True">
-                                  <Path Data="{Binding Icon}" Stroke="{Binding IconBrush}" />
-                                </Canvas>
-                              </Viewbox>
-                            </Border>
-                          </StackPanel>
-                          <DockPanel Grid.Column="1" VerticalAlignment="Center">
-                            <TextBlock Classes="title" Classes.read="{Binding IsRead}" Text="{Binding Title}" />
-                            <TextBlock Classes="preview" Text="{Binding Body}" />
-                          </DockPanel>
-                          <TextBlock Grid.Column="2" Classes="caption" Text="{Binding TimeText}" VerticalAlignment="Center" />
-                          <!-- 留位置給疊在上面的圖示按鈕 -->
-                          <Panel Grid.Column="3" Width="{Binding #Actions.Bounds.Width}" />
-                        </Grid>
-                      </Button>
-                      <StackPanel x:Name="Actions" Classes="actions">
-                        <Button Classes="flat icon" Command="{Binding ToggleReadCommand}"
-                                ToolTip.Tip="{Binding ReadToggleText}" AutomationProperties.Name="{Binding ReadToggleText}">
-                          <Viewbox>
-                            <Canvas Width="24" Height="24">
-                              <Path Data="{StaticResource MarkReadIcon}" IsVisible="{Binding !IsRead}" />
-                              <Path Data="{StaticResource MarkUnreadIcon}" IsVisible="{Binding IsRead}" />
-                            </Canvas>
-                          </Viewbox>
-                        </Button>
-                        <Button Classes="flat icon" Command="{Binding DeleteCommand}" Click="OnDeleteClick"
-                                ToolTip.Tip="刪除" AutomationProperties.Name="刪除">
-                          <Viewbox>
-                            <Canvas Width="24" Height="24">
-                              <Path Data="{StaticResource DeleteIcon}" />
-                            </Canvas>
-                          </Viewbox>
-                        </Button>
-                      </StackPanel>
-                    </Grid>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-            </StackPanel>
+            <TextBlock Classes="caption group" Text="{Binding Title}" />
           </DataTemplate>
-        </ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:NotificationItemViewModel">
+            <!--
+              按整則打開網頁並標成已讀。右邊的兩個圖示按鈕疊在整則上面，不放在整則按鈕裡面，螢幕報讀程式才念得到
+            -->
+            <Grid>
+              <Button Classes="item" Command="{Binding OpenCommand}">
+                <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="13">
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Ellipse Classes="dot" Classes.read="{Binding IsRead}" />
+                    <Border Classes="tile">
+                      <Viewbox MaxWidth="20" MaxHeight="20">
+                        <!-- 圖示是插件給的，超出 24x24 的部分不能畫到別的地方 -->
+                        <Canvas Width="24" Height="24" ClipToBounds="True">
+                          <Path Data="{Binding Icon}" Stroke="{Binding IconBrush}" />
+                        </Canvas>
+                      </Viewbox>
+                    </Border>
+                  </StackPanel>
+                  <DockPanel Grid.Column="1" VerticalAlignment="Center">
+                    <TextBlock Classes="title" Classes.read="{Binding IsRead}" Text="{Binding Title}" />
+                    <TextBlock Classes="preview" Text="{Binding Body}" />
+                  </DockPanel>
+                  <TextBlock Grid.Column="2" Classes="caption" Text="{Binding TimeText}" VerticalAlignment="Center" />
+                  <!-- 留位置給疊在上面的圖示按鈕 -->
+                  <Panel Grid.Column="3" Width="{Binding #Actions.Bounds.Width}" />
+                </Grid>
+              </Button>
+              <StackPanel x:Name="Actions" Classes="actions">
+                <Button Classes="flat icon" Command="{Binding ToggleReadCommand}"
+                        ToolTip.Tip="{Binding ReadToggleText}" AutomationProperties.Name="{Binding ReadToggleText}">
+                  <Viewbox>
+                    <Canvas Width="24" Height="24">
+                      <Path Data="{StaticResource MarkReadIcon}" IsVisible="{Binding !IsRead}" />
+                      <Path Data="{StaticResource MarkUnreadIcon}" IsVisible="{Binding IsRead}" />
+                    </Canvas>
+                  </Viewbox>
+                </Button>
+                <Button Classes="flat icon" Command="{Binding DeleteCommand}" Click="OnDeleteClick"
+                        ToolTip.Tip="刪除" AutomationProperties.Name="刪除">
+                  <Viewbox>
+                    <Canvas Width="24" Height="24">
+                      <Path Data="{StaticResource DeleteIcon}" />
+                    </Canvas>
+                  </Viewbox>
+                </Button>
+              </StackPanel>
+            </Grid>
+          </DataTemplate>
+        </ItemsControl.DataTemplates>
       </ItemsControl>
     </ScrollViewer>
 

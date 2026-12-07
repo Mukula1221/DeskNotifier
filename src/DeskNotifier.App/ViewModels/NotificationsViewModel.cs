@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using Avalonia.Collections;
 using Avalonia.Media;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -102,9 +103,17 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
     public event Action<NotificationItemViewModel>? MovedToTrash;
 
     /// <summary>
-    /// 清單，每一段至少有一則。還在清單裡的段落和通知一直是同一個物件，只加上和拿掉有變的，畫面上的按鈕和鍵盤的焦點才會留著。
+    /// 清單，每一段至少有一則。還在清單裡的段落和通知一直是同一個物件，只加上和拿掉有變的。
     /// </summary>
     public ObservableCollection<NotificationGroup> Groups { get; } = [];
+
+    /// <summary>
+    /// 畫面用的清單：<see cref="Groups"/> 攤平，每一段的 <see cref="NotificationGroup"/> 後面接那一段的 <see cref="NotificationItemViewModel"/>。
+    /// 畫面只建看得到的列，分段標題要和通知在同一個清單裡，才能一起只建看得到的。
+    /// 物件和 <see cref="Groups"/> 裡的是同一個。平常只加上和拿掉有變的，畫面上的按鈕和鍵盤的焦點才會留著。
+    /// 留下來的不到一半時（例如換地方、清掉搜尋）整份換掉，畫面只要處理一次。
+    /// </summary>
+    public AvaloniaList<object> Rows { get; } = [];
 
     /// <summary>現在看的地方，用 <see cref="Show"/> 換。</summary>
     public ListPlace Place => _place;
@@ -273,7 +282,7 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
                 : palette.Accent);
 
     // 換掉 target 的內容，讓它和 wanted 一樣。兩邊都有的不動，畫面上的按鈕才不會重建
-    private static void Sync<T>(ObservableCollection<T> target, IReadOnlyList<T> wanted)
+    private static void Sync<T>(IList<T> target, IReadOnlyList<T> wanted)
         where T : class
     {
         var keep = new HashSet<T>(wanted, ReferenceEqualityComparer.Instance);
@@ -286,9 +295,24 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
         {
             if (i < target.Count && ReferenceEquals(target[i], wanted[i])) continue;
             var at = target.IndexOf(wanted[i]);
-            if (at >= 0) target.Move(at, i);
-            else target.Insert(i, wanted[i]);
+            if (at >= 0) target.RemoveAt(at);
+            target.Insert(i, wanted[i]);
         }
+    }
+
+    // 一列一列加的話，畫面要處理上千次。整份換掉只處理一次，但是畫面上的列會全部重建，鍵盤的焦點也會不見
+    private void SyncRows(List<object> wanted)
+    {
+        var shown = new HashSet<object>(Rows, ReferenceEqualityComparer.Instance);
+        var kept = wanted.Count(shown.Contains);
+        if (kept * 2 >= Math.Max(Rows.Count, wanted.Count))
+        {
+            Sync(Rows, wanted);
+            return;
+        }
+
+        Rows.Clear();
+        Rows.AddRange(wanted);
     }
 
     private static string NameOf(string connectionId, Dictionary<string, PluginEntry> plugins) =>
@@ -339,6 +363,7 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
             return group;
         }).ToList();
         Sync(Groups, groups);
+        SyncRows([.. groups.SelectMany(g => g.Items.Prepend<object>(g))]);
 
         OnPropertyChanged(nameof(Summary));
         OnPropertyChanged(nameof(HasItems));
