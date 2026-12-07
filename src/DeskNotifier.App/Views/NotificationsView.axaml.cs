@@ -4,6 +4,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using DeskKit.UI.Look;
 using DeskNotifier.App.ViewModels;
 
 namespace DeskNotifier.App.Views;
@@ -83,6 +84,9 @@ internal sealed partial class NotificationsView : UserControl
     // 那一則還在清單裡才放回去，已經不在的話焦點就跟著那一則不見，和一列一列拿掉時一樣
     private void OnRowsReplaced()
     {
+        // 「所有通知」、單一插件、回收桶之間切換時，整份清單換掉，淡入才看得出換了
+        Entrance.Play(List, EntranceKind.Fade);
+
         if (_focusBeforeReplace is not { } before || _list is null) return;
         _focusBeforeReplace = null;
         var (item, stop, method) = before;

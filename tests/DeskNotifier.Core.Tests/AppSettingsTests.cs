@@ -82,7 +82,8 @@ public sealed class AppSettingsTests : IDisposable
         var again = Open();
 
         Assert.False(again.WasBroken);
-        Assert.Equal(new Appearance(LookStyle.Lines, ColorMode.Light, AccentColor.Teal), again.Current.Appearance);
+        // 舊檔沒有寫主題色，用現在的預設
+        Assert.Equal(new Appearance(LookStyle.Lines, ColorMode.Light, AccentColor.System), again.Current.Appearance);
         Assert.Equal((true, false, true, false, true), (
             again.Current.GroupBySource, again.Current.StartWithSystem, again.Current.AlertWhenDisconnected,
             again.Current.HideToastContent, again.Current.HasSeenWelcome));

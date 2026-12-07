@@ -13,7 +13,7 @@ internal sealed class Tray : IDisposable
     private const string Exclamation = "M12 4.5v10 M12 19.5h.01";
 
     // 設計文件第 6 節配色表的綠和橘，和畫面上的圖示同一個顏色
-    private static readonly Color Normal = Color.Parse("#0F6E56");
+    internal static readonly Color Normal = Color.Parse("#0F6E56");
     private static readonly Color Problem = Color.Parse("#993C1D");
 
     private readonly TrayIcon _icon;

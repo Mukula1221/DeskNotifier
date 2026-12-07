@@ -4,6 +4,8 @@
     <!-- 使用者在工作管理員和開機啟動看到的名稱 -->
     <AssemblyName>DeskNotifier</AssemblyName>
     <Description>Desk Notifier 的主程式：啟動、常駐圖示和畫面。</Description>
+    <!-- 檔案總管、工作列釘選看到的圖示。視窗和常駐圖示是程式畫的同一個圖案 -->
+    <ApplicationIcon>Assets/DeskNotifier.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia.Desktop" />

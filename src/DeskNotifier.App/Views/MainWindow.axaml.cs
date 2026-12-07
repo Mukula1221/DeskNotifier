@@ -1,6 +1,9 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Threading;
+using DeskKit.Platform;
 using DeskKit.UI;
 using DeskKit.UI.Look;
 using DeskNotifier.App.ViewModels;
@@ -13,12 +16,16 @@ internal sealed partial class MainWindow : Window
     private const int MaxPluginFileBytes = 100 * 1024 * 1024;
 
     private readonly LookManager _look;
+    private readonly Bitmap _icon;
+    // 存成 IDisposable，關視窗時不用再判斷是不是 Windows
+    private readonly IDisposable? _animation;
 
     /// <param name="services">主程式的零件。</param>
     /// <param name="time">「5 分鐘前」這類文字用這個時間。</param>
     /// <param name="files">匯出和匯入設定時選檔案，null 的話用作業系統選擇檔案的視窗。測試傳假的進來。</param>
     /// <param name="pluginFiles">「從檔案安裝…」選插件檔，null 的話用作業系統選擇檔案的視窗。測試傳假的進來。</param>
-    public MainWindow(AppServices services, TimeProvider time, IFilePicker? files = null, IFilePicker? pluginFiles = null)
+    /// <param name="effects">要不要用 Windows 11 的樣子：標題列延伸進視窗、Mica、跟著 Windows「動畫效果」設定的動畫。測試不開，截圖才穩定。</param>
+    public MainWindow(AppServices services, TimeProvider time, IFilePicker? files = null, IFilePicker? pluginFiles = null, bool effects = false)
     {
         InitializeComponent();
         ViewModel = new MainViewModel(
@@ -32,9 +39,23 @@ internal sealed partial class MainWindow : Window
         ViewModel.PluginsNav.Icon = NavIcon("PlugIcon");
         ViewModel.SettingsNav.Icon = NavIcon("GearIcon");
 
+        // 和常駐圖示同一個圖案。執行檔的圖示是 Assets/DeskNotifier.ico，用同一個顏色畫的
+        _icon = BadgeIcon.Draw(Tray.Normal, Tray.Bell, null);
+        Icon = new WindowIcon(_icon);
+        TitleIcon.Source = _icon;
+
         // 一定要在 InitializeComponent 之後，不然顏色可能會不見，而且沒有錯誤訊息
         _look = new LookManager(this);
         ShowLook();
+        if (effects && OperatingSystem.IsWindows())
+        {
+            ExtendClientAreaToDecorationsHint = true;
+            _look.Mica = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000);
+            var animation = new ClientAreaAnimation();
+            _animation = animation;
+            _look.Motion = animation.IsOn;
+            animation.Changed += on => Dispatcher.UIThread.Post(() => _look.Motion = on);
+        }
         ViewModel.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(MainViewModel.Appearance)) ShowLook();
@@ -70,6 +91,8 @@ internal sealed partial class MainWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         ViewModel.Dispose();
+        _animation?.Dispose();
+        _icon.Dispose();
         base.OnClosed(e);
     }
 

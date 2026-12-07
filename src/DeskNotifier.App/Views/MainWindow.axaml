@@ -3,6 +3,7 @@
         xmlns:vm="using:DeskNotifier.App.ViewModels"
         xmlns:views="using:DeskNotifier.App.Views"
         xmlns:ui="using:DeskKit.UI"
+        xmlns:look="using:DeskKit.UI.Look"
         x:Class="DeskNotifier.App.Views.MainWindow"
         x:ClassModifier="internal"
         x:DataType="vm:MainViewModel"
@@ -20,7 +21,7 @@
       <Setter Property="Background" Value="{DynamicResource DeskKitCardBrush}" />
       <Setter Property="BorderBrush" Value="{DynamicResource DeskKitLineBrush}" />
       <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="CornerRadius" Value="{DynamicResource DeskKitCardCornerRadius}" />
       <Setter Property="Padding" Value="14,8,8,8" />
       <Setter Property="Margin" Value="0,0,0,12" />
     </Style>
@@ -31,46 +32,76 @@
     <Style Selector="Border.notice Button.flat">
       <Setter Property="Margin" Value="12,0,0,0" />
     </Style>
+
+    <Style Selector="Border#TitleBar, Border#NavPane">
+      <Setter Property="Background" Value="{DynamicResource DeskKitPanelBrush}" />
+    </Style>
+    <Style Selector="Border#ContentArea">
+      <Setter Property="Background" Value="{DynamicResource DeskKitBackgroundBrush}" />
+    </Style>
+    <!-- Mica：標題列和左側選單不畫底色，讓 Mica 透出來。內容區像一張紙放在上面，左上角圓的 -->
+    <Style Selector="Window.mica Border#TitleBar, Window.mica Border#NavPane">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="Window.mica Border#ContentArea">
+      <Setter Property="CornerRadius" Value="8,0,0,0" />
+      <Setter Property="BorderThickness" Value="1,1,0,0" />
+      <Setter Property="BorderBrush" Value="{DynamicResource DeskKitLineBrush}" />
+    </Style>
   </Window.Styles>
 
   <DockPanel>
+    <!--
+      標題列延伸進視窗時，最上面這一條是自己畫的標題，系統的最小化、最大化、關閉按鈕照樣畫在右上角。
+      和左側選單同一個底色，開 Mica 時兩個都透明，看起來是同一塊
+    -->
+    <Border x:Name="TitleBar" DockPanel.Dock="Top" Height="32" IsVisible="{Binding $parent[Window].ExtendClientAreaToDecorationsHint}"
+            WindowDecorationProperties.ElementRole="TitleBar">
+      <StackPanel Orientation="Horizontal" Spacing="12" Margin="16,0" VerticalAlignment="Center">
+        <Image x:Name="TitleIcon" Width="16" Height="16" />
+        <TextBlock Text="Desk Notifier" FontSize="12" VerticalAlignment="Center" />
+      </StackPanel>
+    </Border>
+
     <!-- 插件那一列放得下圖示、「Mattermost」和兩位數未讀數的最小寬度（設計 §7）。改字型或樣式後要重量，看 Nav_IsJustWideEnoughForMattermostWithATwoDigitCount -->
     <!-- 選單從 176 加寬時視窗的 MinWidth 跟著加 44，右邊的標題列才排得下搜尋框和按鈕，看 Header_FitsAtTheMinimumWindowWidth -->
-    <Border DockPanel.Dock="Left" Width="220" Padding="12,18" Background="{DynamicResource DeskKitPanelBrush}">
+    <Border x:Name="NavPane" DockPanel.Dock="Left" Width="220" Padding="12,18">
       <ui:SideNav Items="{Binding Nav}" SelectedItem="{Binding SelectedNav}" />
     </Border>
 
-    <DockPanel Margin="26,20,26,0">
-      <StackPanel DockPanel.Dock="Top">
-        <TextBlock x:Name="ToastProblem" Text="{Binding ToastProblem}" IsVisible="{Binding ToastProblem, Converter={x:Static ObjectConverters.IsNotNull}}"
-                   Foreground="{DynamicResource DeskKitProblemBrush}" TextWrapping="Wrap" Margin="0,0,0,12" />
+    <Border x:Name="ContentArea">
+      <DockPanel Margin="26,20,26,0">
+        <StackPanel DockPanel.Dock="Top">
+          <TextBlock x:Name="ToastProblem" Text="{Binding ToastProblem}" IsVisible="{Binding ToastProblem, Converter={x:Static ObjectConverters.IsNotNull}}"
+                     Foreground="{DynamicResource DeskKitProblemBrush}" TextWrapping="Wrap" Margin="0,0,0,12" />
 
-        <Border x:Name="Welcome" Classes="notice" IsVisible="{Binding ShowsWelcome}">
-          <DockPanel>
-            <Button DockPanel.Dock="Right" Classes="flat accent" Content="知道了" Command="{Binding DismissWelcomeCommand}" />
-            <TextBlock Text="{Binding WelcomeText}" />
-          </DockPanel>
-        </Border>
+          <Border x:Name="Welcome" Classes="notice" IsVisible="{Binding ShowsWelcome}">
+            <DockPanel>
+              <Button DockPanel.Dock="Right" Classes="flat accent" Content="知道了" Command="{Binding DismissWelcomeCommand}" />
+              <TextBlock Text="{Binding WelcomeText}" />
+            </DockPanel>
+          </Border>
 
-        <Border x:Name="BrokenFiles" Classes="notice" IsVisible="{Binding BrokenFiles, Converter={x:Static ObjectConverters.IsNotNull}}">
-          <DockPanel>
-            <Button DockPanel.Dock="Right" Classes="flat accent" Content="知道了" Command="{Binding DismissBrokenFilesCommand}" />
-            <TextBlock Text="{Binding BrokenFiles}" />
-          </DockPanel>
-        </Border>
-      </StackPanel>
+          <Border x:Name="BrokenFiles" Classes="notice" IsVisible="{Binding BrokenFiles, Converter={x:Static ObjectConverters.IsNotNull}}">
+            <DockPanel>
+              <Button DockPanel.Dock="Right" Classes="flat accent" Content="知道了" Command="{Binding DismissBrokenFilesCommand}" />
+              <TextBlock Text="{Binding BrokenFiles}" />
+            </DockPanel>
+          </Border>
+        </StackPanel>
 
-      <Panel>
-        <Panel IsVisible="{Binding ShowsNotifications}">
-          <views:NotificationsView DataContext="{Binding Notifications}" />
+        <Panel>
+          <Panel IsVisible="{Binding ShowsNotifications}" look:Entrance.Kind="Up">
+            <views:NotificationsView DataContext="{Binding Notifications}" />
+          </Panel>
+          <Panel x:Name="Plugins" IsVisible="{Binding ShowsPlugins}" look:Entrance.Kind="Up">
+            <views:PluginsView DataContext="{Binding Plugins}" />
+          </Panel>
+          <Panel x:Name="Settings" IsVisible="{Binding ShowsSettings}" look:Entrance.Kind="Up">
+            <views:SettingsView DataContext="{Binding Settings}" />
+          </Panel>
         </Panel>
-        <Panel x:Name="Plugins" IsVisible="{Binding ShowsPlugins}">
-          <views:PluginsView DataContext="{Binding Plugins}" />
-        </Panel>
-        <Panel x:Name="Settings" IsVisible="{Binding ShowsSettings}">
-          <views:SettingsView DataContext="{Binding Settings}" />
-        </Panel>
-      </Panel>
-    </DockPanel>
+      </DockPanel>
+    </Border>
   </DockPanel>
 </Window>

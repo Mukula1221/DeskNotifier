@@ -61,7 +61,8 @@
     </Border>
 
     <Panel>
-      <StackPanel Spacing="8" IsVisible="{Binding !HasPlugins}" IsEnabled="{Binding !IsBlocked}">
+      <StackPanel Spacing="8" IsVisible="{Binding !HasPlugins}" IsEnabled="{Binding !IsBlocked}"
+                  HorizontalAlignment="Center" VerticalAlignment="Center">
         <TextBlock Classes="heading" Text="還沒有插件" />
         <ContentControl Content="{Binding}" ContentTemplate="{StaticResource Install}" ClipToBounds="False" />
       </StackPanel>
@@ -74,7 +75,7 @@
               <ItemsControl ItemsSource="{Binding Items}" ToggleButton.IsCheckedChanged="OnPluginCheckedChanged">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:PluginItemViewModel">
-                    <RadioButton Classes="chip plugin" GroupName="plugin" IsChecked="{Binding IsSelected}">
+                    <RadioButton Classes="chip nav plugin" GroupName="plugin" IsChecked="{Binding IsSelected}">
                       <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
                         <Viewbox Width="16" Height="16" VerticalAlignment="Center">
                           <!--
@@ -156,8 +157,11 @@
                       <Button Classes="flat accent" Content="放棄修改" IsEnabled="{Binding CanSave}" Click="OnDiscardClick"
                               ToolTip.Tip="{Binding DiscardTip}" ToolTip.ShowOnDisabled="True" />
                     </WrapPanel>
-                    <TextBlock Text="{Binding Message}" Classes.problem="{Binding MessageIsProblem}" TextWrapping="Wrap"
-                               IsVisible="{Binding Message, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                    <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding Message, Converter={x:Static ObjectConverters.IsNotNull}}">
+                      <!-- 只有一行「測試中…」的話，分不出是卡住還是在跑 -->
+                      <ProgressBar IsIndeterminate="True" Width="120" VerticalAlignment="Center" IsVisible="{Binding MessageIsProgress}" />
+                      <TextBlock Text="{Binding Message}" Classes.problem="{Binding MessageIsProblem}" TextWrapping="Wrap" />
+                    </StackPanel>
                   </StackPanel>
 
                   <!-- 焦點外框會超出控制項 4 個單位，四周要留位置 -->

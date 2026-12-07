@@ -84,7 +84,8 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         Modes = [Look("mode", "跟著系統", a => a.Mode == ColorMode.System, a => a with { Mode = ColorMode.System }),
             Look("mode", "淺色", a => a.Mode == ColorMode.Light, a => a with { Mode = ColorMode.Light }),
             Look("mode", "深色", a => a.Mode == ColorMode.Dark, a => a with { Mode = ColorMode.Dark })];
-        Accents = [Look("accent", "綠", a => a.Accent == AccentColor.Teal, a => a with { Accent = AccentColor.Teal }),
+        Accents = [Look("accent", "跟著 Windows", a => a.Accent == AccentColor.System, a => a with { Accent = AccentColor.System }),
+            Look("accent", "綠", a => a.Accent == AccentColor.Teal, a => a with { Accent = AccentColor.Teal }),
             Look("accent", "藍", a => a.Accent == AccentColor.Blue, a => a with { Accent = AccentColor.Blue }),
             Look("accent", "橘", a => a.Accent == AccentColor.Coral, a => a with { Accent = AccentColor.Coral })];
         Arrangements = [Choice("arrangement", "依時間", s => !s.GroupBySource, s => s with { GroupBySource = false }),
@@ -108,7 +109,7 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
     /// <summary>明暗：跟著系統、淺色、深色。</summary>
     public IReadOnlyList<SettingOption> Modes { get; }
 
-    /// <summary>主題色：綠、藍、橘。</summary>
+    /// <summary>主題色：跟著 Windows、綠、藍、橘。</summary>
     public IReadOnlyList<SettingOption> Accents { get; }
 
     /// <summary>「通知」畫面的排列：依時間、依來源。</summary>

@@ -76,11 +76,37 @@
     <Style Selector=":is(Window).compact TextBlock.group">
       <Setter Property="Margin" Value="0,4,0,4" />
     </Style>
+    <!--
+      收件夾的兩個圖示按鈕平常藏起來，滑鼠移到那一則或鍵盤停在裡面才出現，清單看起來才不像表格。
+      用 Opacity 不用 IsVisible：按鈕要留在 Tab 順序和螢幕報讀裡，Tab 的處理也靠按鈕的可見性
+    -->
+    <Style Selector="Grid.row StackPanel.actions Button.icon">
+      <Setter Property="Opacity" Value="0" />
+    </Style>
+    <Style Selector="Grid.row:pointerover StackPanel.actions Button.icon, Grid.row:focus-within StackPanel.actions Button.icon">
+      <Setter Property="Opacity" Value="1" />
+    </Style>
+    <Style Selector=":is(Window).motion StackPanel.actions Button.icon">
+      <Setter Property="Transitions">
+        <Transitions>
+          <DoubleTransition Property="Opacity" Duration="0:0:0.083" />
+          <BrushTransition Property="Background" Duration="0:0:0.083" />
+          <BrushTransition Property="Foreground" Duration="0:0:0.083" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="TextBlock#Empty">
+      <Setter Property="FontSize" Value="14" />
+      <Setter Property="Foreground" Value="{DynamicResource DeskKitSubtleBrush}" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
     <!-- 清單是空的時候，鍵盤的焦點停在這裡，要看得出來 -->
     <Style Selector="Border#HeadingFrame">
       <Setter Property="BorderThickness" Value="2" />
       <Setter Property="BorderBrush" Value="Transparent" />
-      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="CornerRadius" Value="{DynamicResource DeskKitControlCornerRadius}" />
       <Setter Property="Padding" Value="4,0" />
       <Setter Property="Margin" Value="-6,0,0,0" />
     </Style>
@@ -89,8 +115,8 @@
     </Style>
   </UserControl.Styles>
 
-  <!-- 由上到下照順序放，用 Tab 走的順序才會和看到的一樣，訊息列在清單後面 -->
-  <Grid RowDefinitions="Auto,Auto,*,Auto">
+  <!-- 由上到下照順序放，用 Tab 走的順序才會和看到的一樣。訊息列疊在清單上面，但宣告在清單後面，Tab 才會先走清單 -->
+  <Grid RowDefinitions="Auto,Auto,*">
     <DockPanel Margin="0,0,0,6">
       <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
         <ToggleButton Classes="chip" Content="只看未讀" IsChecked="{Binding OnlyUnread}" IsVisible="{Binding !IsTrash}" />
@@ -115,12 +141,14 @@
           <TextBlock Text="超過 30 天的通知會自動刪除" />
         </DockPanel>
       </Border>
-      <TextBlock Classes="preview" Margin="0,4,0,0" Text="{Binding EmptyText}"
-                 IsVisible="{Binding EmptyText, Converter={x:Static ObjectConverters.IsNotNull}}" />
     </StackPanel>
 
+    <TextBlock x:Name="Empty" Grid.Row="2" Text="{Binding EmptyText}"
+               IsVisible="{Binding EmptyText, Converter={x:Static ObjectConverters.IsNotNull}}" />
+
     <ScrollViewer Grid.Row="2">
-      <ItemsControl x:Name="List" ItemsSource="{Binding Rows}" Margin="0,0,0,20">
+      <!-- 下面多留訊息列的高度，最後一則才捲得到訊息列上面 -->
+      <ItemsControl x:Name="List" ItemsSource="{Binding Rows}" Margin="0,0,0,72">
         <!-- 只建看得到的列。收件夾平常就有上千則，全部建出來換一次地方要好幾秒 -->
         <ItemsControl.ItemsPanel>
           <ItemsPanelTemplate>
@@ -137,7 +165,7 @@
               按整則打開網頁並標成已讀。右邊的兩個按鈕疊在整則上面，不放在整則按鈕裡面，螢幕報讀程式才念得到
               收件夾是兩個圖示按鈕，回收桶是兩個文字按鈕。同一列會拿去給收件夾和回收桶的通知用，所以四個都放著，看在哪裡顯示
             -->
-            <Grid>
+            <Grid Classes="row">
               <Button Classes="item" Command="{Binding OpenCommand}" AutomationProperties.Name="{Binding ItemName}">
                 <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="13">
                   <StackPanel Orientation="Horizontal" Spacing="8">
@@ -187,6 +215,7 @@
       </ItemsControl>
     </ScrollViewer>
 
-    <ui:MessageBar x:Name="UndoBar" Grid.Row="3" Margin="0,4,0,16" ActionTip="Ctrl+Z" />
+    <ui:MessageBar x:Name="UndoBar" Grid.Row="2" Margin="0,0,0,16" MaxWidth="480" MinWidth="280"
+                   HorizontalAlignment="Center" VerticalAlignment="Bottom" ActionTip="Ctrl+Z" />
   </Grid>
 </UserControl>

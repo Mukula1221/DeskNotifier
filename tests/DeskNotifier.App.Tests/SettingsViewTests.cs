@@ -70,8 +70,8 @@ public sealed class SettingsViewTests : IDisposable
             var window = desk.Window;
             var page = ShowPage(window);
 
-            Assert.Equal(["卡片", "簡潔", "緊湊", "跟著系統", "淺色", "深色", "綠", "藍", "橘", "依時間", "依來源"], Chips(page).Select(c => c.Content as string));
-            Assert.Equal(["卡片", "跟著系統", "綠", "依時間"], Chips(page).Where(c => c.IsChecked == true).Select(c => c.Content as string));
+            Assert.Equal(["卡片", "簡潔", "緊湊", "跟著系統", "淺色", "深色", "跟著 Windows", "綠", "藍", "橘", "依時間", "依來源"], Chips(page).Select(c => c.Content as string));
+            Assert.Equal(["卡片", "跟著系統", "跟著 Windows", "依時間"], Chips(page).Where(c => c.IsChecked == true).Select(c => c.Content as string));
             Assert.Contains("風格", Texts(page));
             Assert.Contains("明暗", Texts(page));
             Assert.Contains("主題色", Texts(page));

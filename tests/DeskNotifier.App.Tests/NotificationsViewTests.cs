@@ -66,6 +66,32 @@ public sealed class NotificationsViewTests : IDisposable
     }
 
     [Fact]
+    public Task Window_HasTheProgramIcon_AndTheSystemTitleBar_InTests() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open();
+        var window = desk.Window;
+
+        Assert.NotNull(window.Icon);
+        Assert.False(window.FindControl<Border>("TitleBar")!.IsVisible);
+        Assert.DoesNotContain("mica", window.Classes);
+        Assert.DoesNotContain("motion", window.Classes);
+    });
+
+    [Fact]
+    public Task Window_WithEffects_DrawsItsOwnTitleBar_AndUsesMicaOnWindows11() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open(effects: true);
+        var window = desk.Window;
+
+        Assert.True(window.ExtendClientAreaToDecorationsHint);
+        var titleBar = window.FindControl<Border>("TitleBar")!;
+        Assert.True(titleBar.IsVisible);
+        Assert.Contains("Desk Notifier", titleBar.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text));
+        Assert.NotNull(window.FindControl<Image>("TitleIcon")!.Source);
+        Assert.Equal(OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000), window.Classes.Contains("mica"));
+    });
+
+    [Fact]
     public Task Window_Nav_HasAllNotificationsPluginsTrashPluginsAndSettings() => HeadlessApp.RunAsync(async () =>
     {
         await using var desk = Open(TwoPlugins());
@@ -2505,14 +2531,14 @@ public sealed class NotificationsViewTests : IDisposable
     }
 
     /// <summary>啟動主程式的零件，打開主視窗。和重新啟動一樣，每次都從資料夾讀設定和通知清單。</summary>
-    private Desk Open(PluginFolder? plugins = null, bool seenWelcome = false, FakeStartup? startup = null)
+    private Desk Open(PluginFolder? plugins = null, bool seenWelcome = false, FakeStartup? startup = null, bool effects = false)
     {
         var platform = new PlatformServices(_secrets, _toasts, startup ?? new FakeStartup(), new FakeWakeMonitor()) { OpenBrowser = _opened.Enqueue };
         var services = new AppServices(new AppFolders(Data, plugins?.Path ?? PluginFolder.WithDemoPlugin), platform, _time);
         services.Start();
         if (seenWelcome) services.Settings.Update(s => s with { HasSeenWelcome = true });
 
-        var window = new MainWindow(services, _time);
+        var window = new MainWindow(services, _time, effects: effects);
         window.Show();
         return new Desk(services, window);
     }

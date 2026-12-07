@@ -221,7 +221,7 @@ internal sealed partial class App : Application
         if (_window is null)
         {
             if (_services is not { } services) return;
-            var window = _window = new MainWindow(services, TimeProvider.System);
+            var window = _window = new MainWindow(services, TimeProvider.System, effects: true);
             window.Closed += (_, _) => _window = null;
         }
 

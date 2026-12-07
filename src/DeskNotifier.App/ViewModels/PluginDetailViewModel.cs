@@ -161,8 +161,14 @@ public sealed class PluginDetailViewModel : ObservableObject, IPluginMenu, IDisp
     public string? Message
     {
         get => _message;
-        private set => SetProperty(ref _message, value);
+        private set
+        {
+            if (SetProperty(ref _message, value)) OnPropertyChanged(nameof(MessageIsProgress));
+        }
     }
+
+    /// <summary><see cref="Message"/> 是「測試中…」「儲存中…」這類還在跑的事，畫面在前面放一條進度條。</summary>
+    public bool MessageIsProgress => _message?.EndsWith('…') == true;
 
     /// <summary><see cref="Message"/> 是失敗的原因。</summary>
     public bool MessageIsProblem
