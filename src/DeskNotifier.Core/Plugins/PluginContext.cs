@@ -196,6 +196,25 @@ public sealed class PluginContext : IPluginContext
     });
 
     /// <inheritdoc />
+    public void MarkDeleted(string itemId) => IfOpen(() =>
+    {
+        if (itemId is null)
+        {
+            Write("略過 MarkDeleted：插件送了 null");
+            return;
+        }
+
+        try
+        {
+            _center.Delete(_connectionId, itemId);
+        }
+        catch (Exception ex)
+        {
+            Write($"MarkDeleted 沒有處理完。{ErrorText.WithoutMessages(ex)}");
+        }
+    });
+
+    /// <inheritdoc />
     public void CatchUpFinished() => IfOpen(FinishCatchUp);
 
     /// <inheritdoc />

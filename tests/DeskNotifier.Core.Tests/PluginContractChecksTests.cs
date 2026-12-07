@@ -591,6 +591,7 @@ public sealed class PluginContractChecksTests : IDisposable
         ["通知的 Id 有密碼"] = (LeakingItem(i => i with { Id = Secret }), "Id"),
         ["種類有密碼"] = (LeakingItem(i => i with { Kind = new("則", Secret) }), "Kind"),
         ["已讀的 Id 有密碼"] = (Leak(c => c.MarkRead(Secret)), "MarkRead"),
+        ["刪掉的 Id 有密碼"] = (Leak(c => c.MarkDeleted(Secret)), "MarkDeleted"),
         ["checkpoint 有密碼"] = (Leak(c => c.SaveCheckpoint($"{Secret}:1")), "SaveCheckpoint"),
         ["第二次執行才寫出密碼"] = (Leak(c =>
         {

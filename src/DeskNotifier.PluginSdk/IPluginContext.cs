@@ -48,10 +48,21 @@ public interface IPluginContext
     void Publish(NotificationItem item);
 
     /// <summary>
-    /// 某一則已經在別的地方讀過，例如手機或網頁。主程式還沒跳的話就不跳，跳過的就收回，並從清單拿掉。
+    /// 某一則在別的地方讀過了，例如手機或網頁。主程式還沒跳的話就不跳，也不放進清單。已經在清單的標成已讀，跳過的就收回。
     /// </summary>
     /// <param name="itemId"><see cref="NotificationItem.Id"/>。沒有送過的 Id 沒有作用，所以不用先記住送過哪些。</param>
     void MarkRead(string itemId);
+
+    /// <summary>
+    /// 某一則在來源刪掉了，例如傳的人刪掉訊息、信被刪掉或搬走。主程式還沒跳的話就不跳。
+    /// 已經在清單的，收件夾和回收桶都會拿掉，跳過的就收回。
+    /// </summary>
+    /// <remarks>
+    /// 主程式 0.2.0 才有，用到的插件 <see cref="PluginInfo.MinimumHostVersion"/> 要 0.2.0 以上。
+    /// 預設實作呼叫 <see cref="MarkRead"/>，給自己實作 <see cref="IPluginContext"/> 的測試替身用。
+    /// </remarks>
+    /// <param name="itemId"><see cref="NotificationItem.Id"/>。沒有送過的 Id 沒有作用。</param>
+    void MarkDeleted(string itemId) => MarkRead(itemId);
 
     /// <summary>
     /// 漏掉的都送完了。每次連上都要呼叫，沒有漏掉的也要。

@@ -36,7 +36,7 @@ public sealed record NotificationItem(
     string Id, string Title, string Body, DateTimeOffset Time, Uri OpenUri, NotificationKind Kind, bool IsCatchUp)
 {
     /// <summary>
-    /// 先等這麼久再跳，預設是 0，馬上跳。這段時間內呼叫 <see cref="IPluginContext.MarkRead"/>，就不會跳，也不會放進清單。
+    /// 先等這麼久再跳，預設是 0，馬上跳。這段時間內呼叫 <see cref="IPluginContext.MarkRead"/> 或 <see cref="IPluginContext.MarkDeleted"/>，就不會跳，也不會放進清單。
     /// 給知道使用者讀到哪裡的服務用：使用者正在網頁上聊天的話，訊息很快就會變成已讀，不需要通知。
     /// </summary>
     /// <remarks>負的當作 0，超過 1 分鐘當作 1 分鐘。<see cref="IsCatchUp"/> 是 true 的不會等，因為本來就要等補漏完成才跳。</remarks>

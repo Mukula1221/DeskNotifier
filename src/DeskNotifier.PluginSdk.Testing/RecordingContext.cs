@@ -52,7 +52,7 @@ public sealed class RecordingContext(FieldValues values, string? checkpoint = nu
 
     /// <summary>
     /// 到目前為止的呼叫，依照順序。寫法是方法名稱，有參數的話空一格再接參數，例如
-    /// <c>LoadCheckpoint</c>、<c>ReportConnected</c>、<c>Publish mail-1</c>（通知的 Id）、<c>MarkRead mail-1</c>、
+    /// <c>LoadCheckpoint</c>、<c>ReportConnected</c>、<c>Publish mail-1</c>（通知的 Id）、<c>MarkRead mail-1</c>、<c>MarkDeleted mail-1</c>、
     /// <c>SaveCheckpoint 42</c>、<c>CatchUpFinished</c>、<c>Log 斷線</c>。每次讀取都是新的一份。
     /// </summary>
     public IReadOnlyList<string> Calls => [.. Recorded.Select(c => c.Text)];
@@ -152,6 +152,13 @@ public sealed class RecordingContext(FieldValues values, string? checkpoint = nu
     {
         ArgumentNullException.ThrowIfNull(itemId);
         Record(new Call(nameof(MarkRead), itemId));
+    }
+
+    /// <inheritdoc />
+    public void MarkDeleted(string itemId)
+    {
+        ArgumentNullException.ThrowIfNull(itemId);
+        Record(new Call(nameof(MarkDeleted), itemId));
     }
 
     /// <inheritdoc />

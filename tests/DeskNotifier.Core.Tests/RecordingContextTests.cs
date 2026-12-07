@@ -1,0 +1,70 @@
+using DeskKit.Forms;
+using DeskNotifier.PluginSdk;
+using DeskNotifier.PluginSdk.Testing;
+
+namespace DeskNotifier.Core.Tests;
+
+public sealed class RecordingContextTests
+{
+    private static readonly FieldValues Values = new(new Dictionary<string, string>(), _ => null);
+
+    [Fact]
+    public void MarkDeleted_IsRecorded()
+    {
+        var context = new RecordingContext(Values);
+
+        context.MarkDeleted("mail-1");
+
+        Assert.Equal(["MarkDeleted mail-1"], context.Calls);
+    }
+
+    [Fact]
+    public void MarkDeleted_Null_Throws()
+    {
+        var context = new RecordingContext(Values);
+
+        Assert.Throws<ArgumentNullException>(() => context.MarkDeleted(null!));
+    }
+
+    // 舊的測試替身只實作 0.1.0 就有的成員，MarkDeleted 要退回 MarkRead
+    [Fact]
+    public void OldContext_MarkDeleted_FallsBackToMarkRead()
+    {
+        var old = new OldContext();
+
+        ((IPluginContext)old).MarkDeleted("1");
+
+        Assert.Equal(["1"], old.Read);
+    }
+
+    private sealed class OldContext : IPluginContext
+    {
+        public List<string> Read { get; } = [];
+
+        public FieldValues Values => RecordingContextTests.Values;
+
+        public string? LoadCheckpoint() => null;
+
+        public void SaveCheckpoint(string value)
+        {
+        }
+
+        public void ReportConnected()
+        {
+        }
+
+        public void Publish(NotificationItem item)
+        {
+        }
+
+        public void MarkRead(string itemId) => Read.Add(itemId);
+
+        public void CatchUpFinished()
+        {
+        }
+
+        public void Log(string message)
+        {
+        }
+    }
+}

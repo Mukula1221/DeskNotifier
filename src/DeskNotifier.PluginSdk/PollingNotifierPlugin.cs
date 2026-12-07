@@ -23,6 +23,12 @@ public sealed record PollResult(string Checkpoint, IReadOnlyList<NotificationIte
     /// 要知道哪些變成已讀，可以把還沒讀的 Id 記在 <see cref="Checkpoint"/>，下一輪再問服務那幾則讀過了沒有。
     /// </summary>
     public IReadOnlyList<string> ReadElsewhere { get; init; } = [];
+
+    /// <summary>
+    /// 在來源刪掉了的 <see cref="NotificationItem.Id"/>，例如傳的人刪掉訊息、信被刪掉或搬走，預設是空的。
+    /// 用法和 <see cref="ReadElsewhere"/> 一樣。分不出是讀過還是刪掉的，放 <see cref="ReadElsewhere"/>，因為刪掉的找不回來。
+    /// </summary>
+    public IReadOnlyList<string> DeletedElsewhere { get; init; } = [];
 }
 
 /// <summary>
@@ -33,7 +39,7 @@ public sealed record PollResult(string Checkpoint, IReadOnlyList<NotificationIte
 /// <remarks>
 /// <para>
 /// 每次 <see cref="RunAsync"/> 的第一輪算補漏，第一次查詢成功才回報已連上。每一輪的順序固定：
-/// 送出新內容、標記已讀，checkpoint 有變才存。第一輪最後回報補漏完成，沒有漏掉的也會。
+/// 送出新內容、標記已讀、標記在來源刪掉的，checkpoint 有變才存。第一輪最後回報補漏完成，沒有漏掉的也會。
 /// </para>
 /// <para>
 /// 沒有存過 checkpoint 的時候（使用者剛設定好，或換了帳號），第一輪只記住位置，
@@ -162,6 +168,7 @@ public abstract class PollingNotifierPlugin : INotifierPlugin
     {
         foreach (var item in result.Items) context.Publish(item with { IsCatchUp = isCatchUp });
         foreach (var id in result.ReadElsewhere) context.MarkRead(id);
+        foreach (var id in result.DeletedElsewhere) context.MarkDeleted(id);
     }
 
     // 沒有 checkpoint 就永遠算第一次，畫面上一切正常，但是不會有任何通知，所以要明講
@@ -173,8 +180,10 @@ public abstract class PollingNotifierPlugin : INotifierPlugin
             { Checkpoint: null } => "Checkpoint 不能是 null",
             { Items: null } => "Items 不能是 null",
             { ReadElsewhere: null } => "ReadElsewhere 不能是 null",
+            { DeletedElsewhere: null } => "DeletedElsewhere 不能是 null",
             _ when result.Items.Contains(null) => "Items 裡不能有 null",
             _ when result.ReadElsewhere.Contains(null) => "ReadElsewhere 裡不能有 null",
+            _ when result.DeletedElsewhere.Contains(null) => "DeletedElsewhere 裡不能有 null",
             _ => null,
         };
         if (problem is not null) throw new InvalidOperationException($"{GetType().Name} 的 PollAsync 回傳的 {problem}。");

@@ -93,6 +93,33 @@ public sealed class PollingNotifierPluginTests : IDisposable
     }
 
     [Fact]
+    public async Task Polling_PassesOnWhatWasDeletedElsewhere()
+    {
+        var plugin = new FakePolling(_time, new PollResult("12", [Item("11")]) { ReadElsewhere = ["7"], DeletedElsewhere = ["8"] });
+        var context = new RecordingContext(Values, checkpoint: "10");
+
+        await RunUntilWaitingAsync(plugin, context, rounds: 1);
+
+        Assert.Equal(["LoadCheckpoint", "ReportConnected", "Publish 11", "MarkRead 7", "MarkDeleted 8", "SaveCheckpoint 12", "CatchUpFinished"], context.Calls);
+    }
+
+    [Theory]
+    [InlineData("DeletedElsewhere 不能是 null")]
+    [InlineData("DeletedElsewhere 裡不能有 null")]
+    public async Task DeletedElsewhereWithNull_IsRejected(string problem)
+    {
+        var result = problem == "DeletedElsewhere 不能是 null"
+            ? new PollResult("11", []) { DeletedElsewhere = null! }
+            : new PollResult("11", []) { DeletedElsewhere = [null!] };
+        var context = new RecordingContext(Values, checkpoint: "10");
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => new FakePolling(_time, result).RunAsync(context, _stop.Token));
+
+        Assert.Contains(problem, error.Message);
+        Assert.Equal(["LoadCheckpoint"], context.Calls);
+    }
+
+    [Fact]
     public async Task Polling_WaitsTheInterval_AndStopsAtOnce()
     {
         var plugin = new FakePolling(_time, new PollResult("10", []), new PollResult("11", [Item("11")])) { Interval = TimeSpan.FromMinutes(1) };

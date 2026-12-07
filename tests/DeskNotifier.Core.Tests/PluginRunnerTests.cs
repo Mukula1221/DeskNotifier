@@ -449,6 +449,40 @@ public sealed class PluginRunnerTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task MarkDeleted_RemovesItFromInboxAndTrash()
+    {
+        var plugin = new FakePlugin();
+        var runner = Create(plugin);
+        runner.Start();
+        var context = (await plugin.NextRunAsync()).Context;
+        context.Publish(Mail(1));
+        context.Publish(Mail(2));
+        context.Publish(Mail(3));
+        _center.MoveToTrash("fake", "2");
+
+        context.MarkDeleted("1");
+        context.MarkDeleted("2");
+
+        Assert.Equal(["3"], _center.Inbox.Select(i => i.Item.Id));
+        Assert.Empty(_center.Trash);
+    }
+
+    [Fact]
+    public async Task MarkDeleted_Null_IsLoggedAndSkipped()
+    {
+        var plugin = new FakePlugin();
+        var runner = Create(plugin);
+        runner.Start();
+        var context = (await plugin.NextRunAsync()).Context;
+        context.Publish(Mail(1));
+
+        context.MarkDeleted(null!);
+
+        Assert.Equal(["1"], _center.Inbox.Select(i => i.Item.Id));
+        Assert.Contains("略過 MarkDeleted：插件送了 null", LogText);
+    }
+
+    [Fact]
     public async Task CheckpointThatCannotBeSaved_IsLogged()
     {
         // 放 checkpoint 的資料夾名稱被一個檔案占走，資料夾建不起來

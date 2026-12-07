@@ -23,6 +23,7 @@ Desk Notifier 每支援一個服務（信箱、團隊聊天、公告網站），
 | 使用者點了通知，要開哪個網址？ | `NotificationItem.OpenUri` |
 | 密碼錯誤的時候，服務會回傳什麼？登入過期的時候呢？ | 看[出錯的時候](#出錯的時候) |
 | 服務會不會告訴你，哪些已經在手機或網頁讀過？ | 看[在別的地方讀過的](#在別的地方讀過的) |
+| 服務會不會告訴你，哪些在來源被刪掉了？ | 看[在來源刪掉的](#在來源刪掉的) |
 
 checkpoint 是插件自己決定的一段文字，主程式幫你存起來，下次原樣還給你。電腦關機一個晚上，隔天就是靠 checkpoint 補上漏掉的。
 
@@ -379,13 +380,26 @@ public sealed class MailPlugin(Func<IMailbox> createMailbox, TimeProvider time) 
 
 ### 在別的地方讀過的
 
-使用者在手機或網頁讀過的，通知應該跟著消失。做法看服務怎麼告訴你：
+使用者在手機或網頁讀過的，通知應該在 Desk Notifier 裡標成已讀。做法看服務怎麼告訴你：
 
 - **服務會主動說哪一則讀過了**（即時連線）：收到就呼叫 `MarkRead`。使用者可能正在網頁上看，所以把 `HoldFor` 設成幾秒，這段時間內呼叫 `MarkRead` 就不會跳。`HoldFor` 最長 1 分鐘，補漏的不會等。
 - **只能問「這幾則讀過了沒有」**（定時查詢）：把送過、還沒讀的 `Id` 一起記在 checkpoint，例如 `{"newest":42,"unread":["40","42"]}`。每一輪除了問新的，也問 `unread` 裡的那幾則，變成已讀的放進 `ReadElsewhere`，並從 `unread` 拿掉。`unread` 要有上限，例如最新的 100 則，不然永遠不讀的會越積越多。
-- **服務沒有這種資訊**：不用做。使用者可以在主程式按「看過了」。
+- **服務沒有這種資訊**：不用做。使用者可以在主程式標成已讀。
 
 送過哪些 `Id` 不用記在物件裡，重開程式就不見了。checkpoint 才會留著。
+
+### 在來源刪掉的
+
+傳的人刪掉訊息、信被刪掉或搬走，這一則就不該留在 Desk Notifier。做法和上面一樣，只是換成：
+
+- 即時連線：收到服務說「刪掉了」，就呼叫 `MarkDeleted`。
+- 定時查詢：把刪掉的 `Id` 放進 `PollResult.DeletedElsewhere`。
+
+主程式會把這一則從收件夾和回收桶永久拿掉。還沒跳的就不跳，跳過的收回。
+
+分不出是讀過還是刪掉的，就用 `MarkRead`，因為刪掉的找不回來。
+
+`MarkDeleted` 和 `DeletedElsewhere` 從主程式 0.2.0 才有，用到的插件要把 `MinimumHostVersion` 設成 0.2.0。
 
 ## 欄位怎麼定義
 
@@ -480,6 +494,8 @@ dotnet run --project src/DeskNotifier.PluginPack -- samples/DemoPlugin/DemoPlugi
 - 介面只會加上有預設實作的成員。
 - `PluginInfo`、`NotificationItem`、`NotificationKind` 和 `PollResult` 只會加上有預設值的屬性。
 - `PollRequest` 只會加上成員。
+
+主程式 0.2.0 加了 `MarkDeleted` 和 `DeletedElsewhere`。
 
 用到新版才有的功能，就調高 `MinimumHostVersion`。使用者的主程式太舊時：
 
