@@ -5,7 +5,7 @@ using DeskKit.UI;
 
 namespace DeskNotifier.App;
 
-/// <summary>工作列右邊的常駐圖示。正常是綠底鈴鐺，有異常是橘底驚嘆號，右下角是還沒看的數量。只能在畫面執行緒上使用。</summary>
+/// <summary>工作列右邊的常駐圖示。正常是綠底鈴鐺，有異常是橘底驚嘆號，右下角是未讀的數量。只能在畫面執行緒上使用。</summary>
 internal sealed class Tray : IDisposable
 {
     /// <summary>鈴鐺，24x24 的 SVG path。插件的圖示讀不懂時，通知也用這個。</summary>
