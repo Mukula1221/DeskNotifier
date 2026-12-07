@@ -256,6 +256,22 @@ public sealed class NotificationCenter : IDisposable
     }
 
     /// <summary>
+    /// 永久刪除回收桶裡的這幾則，跳過的系統通知收回。已經不在回收桶的略過，例如問的時候還在、之後被移回收件夾或刪掉的。只寫一次檔案。
+    /// 「清空回收桶」用這個，只刪確認視窗問的時候在回收桶的那幾則。
+    /// </summary>
+    /// <param name="items">要刪的，就是問的時候讀到的 <see cref="Trash"/>。只看 <see cref="StoredItem.ConnectionId"/> 和 <see cref="NotificationItem.Id"/>。</param>
+    /// <returns>刪了幾則。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="items"/> 是 null。</exception>
+    public int EmptyTrash(IReadOnlyCollection<StoredItem> items)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+
+        var count = 0;
+        ChangeList(() => count = _store.EmptyTrash(items));
+        return count;
+    }
+
+    /// <summary>
     /// 打開一則，並標成已讀，留在原本的地方，收件夾或回收桶都可以。網址可以開就觸發 <see cref="OpenRequested"/>。
     /// 不能開就只標成已讀，並觸發 <see cref="ListRequested"/>。清單裡已經沒有這一則，只觸發 <see cref="ListRequested"/>。
     /// <see cref="Dispose"/> 之後不做任何事，因為沒有打開就不能算已讀。

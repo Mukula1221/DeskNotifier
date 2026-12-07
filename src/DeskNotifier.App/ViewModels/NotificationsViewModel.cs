@@ -242,7 +242,7 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
-    /// 「清空回收桶」：用 <paramref name="confirm"/> 問過，按了「刪除」才永久刪除回收桶裡全部的通知。
+    /// 「清空回收桶」：用 <paramref name="confirm"/> 問過，按了「刪除」才永久刪除問的時候在回收桶裡的全部通知，問完之後才移進來的留著。
     /// 有搜尋的時候也是全部，問的時候說的也是全部的數量。回收桶是空的，或確認視窗已經開著的話，什麼都不做。
     /// </summary>
     /// <param name="confirm">顯示確認視窗，使用者按「刪除」時回傳 true。</param>
@@ -251,10 +251,11 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
     {
         ArgumentNullException.ThrowIfNull(confirm);
 
-        var count = _center.Trash.Count;
-        if (count == 0) return;
-        if (await AskAsync(confirm, new ConfirmViewModel($"要永久刪除回收桶裡的 {count} 則通知嗎？", "刪除後找不回來。", "刪除")))
-            _center.EmptyTrash();
+        // 問的時候說的數量就是這幾則。確認視窗開著時每小時的整理可能又移進新的，使用者沒看過，不能跟著刪
+        var asked = _center.Trash;
+        if (asked.Count == 0) return;
+        if (await AskAsync(confirm, new ConfirmViewModel($"要永久刪除回收桶裡的 {asked.Count} 則通知嗎？", "刪除後找不回來。", "刪除")))
+            _center.EmptyTrash(asked);
     }
 
     /// <summary>視窗現在的顏色。插件的代表色和背景對比不夠時，圖示改用主題色。</summary>

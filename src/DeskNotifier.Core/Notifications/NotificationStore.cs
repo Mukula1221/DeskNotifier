@@ -348,6 +348,20 @@ public sealed class NotificationStore
         return count;
     }
 
+    /// <summary>永久刪除回收桶裡的這幾則，只寫一次檔案。已經不在回收桶的略過。之後再收到也不會加入。</summary>
+    /// <param name="items">要刪的。只看 <see cref="StoredItem.ConnectionId"/> 和 <see cref="NotificationItem.Id"/>。</param>
+    /// <returns>刪了幾則。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="items"/> 是 null。</exception>
+    public int EmptyTrash(IReadOnlyCollection<StoredItem> items)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+
+        var keys = KeysOf(items);
+        var count = 0;
+        Change(() => (count = _entries.RemoveAll(e => e.TrashedAt is not null && keys.Contains((e.ConnectionId, e.Item.Id)))) > 0);
+        return count;
+    }
+
     /// <summary>
     /// 整理一次：到期的收件夾通知移進回收桶，到期的回收桶通知永久刪除，超過上限的也一樣處理。要定時呼叫，程式開著沒有新通知的時候才會整理。
     /// </summary>

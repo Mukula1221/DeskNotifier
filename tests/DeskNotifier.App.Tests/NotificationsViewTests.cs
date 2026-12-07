@@ -1535,6 +1535,32 @@ public sealed class NotificationsViewTests : IDisposable
         await HeadlessApp.Until(() => Focused(window) is Control c && Texts(c).Contains("回收桶"), "清空之後焦點不在標題");
     });
 
+    // 確認視窗開著的時候，每小時的整理可能把到期的收件夾通知移進回收桶。確認視窗沒有算到那一則，不能跟著永久刪除
+    [Fact]
+    public Task EmptyTrash_DeletesOnlyWhatTheDialogCounted() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open();
+        var window = desk.Window;
+        var center = desk.Services.Notifications;
+        Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(1));
+        Publish(desk, Demo, "2", "同事 B", "明天會議改到下午三點", TimeSpan.FromMinutes(2));
+        Publish(desk, Demo, "3", "同事 C", "這版的驗收清單麻煩看一下", TimeSpan.FromMinutes(3));
+        center.MoveToTrash("demo", "1");
+        center.MoveToTrash("demo", "2");
+        ListOf(desk).Show(ListPlace.Trash);
+        await HeadlessApp.Until(() => Titles(window).Count == 2, "回收桶沒有兩則");
+
+        Click(window, ButtonWith(window, "清空回收桶"));
+        var dialog = await ConfirmDialogAsync(window);
+        Assert.Contains("要永久刪除回收桶裡的 2 則通知嗎？", Texts(dialog));
+        center.MoveToTrash("demo", "3");
+        Click(dialog, ButtonWith(dialog, "刪除"));
+
+        await HeadlessApp.Until(() => window.OwnedWindows.Count == 0 && Titles(window).SequenceEqual(["同事 C"]), "確認視窗開著時移進回收桶的那一則不見了");
+        Assert.Equal("3", Assert.Single(center.Trash).Item.Id);
+        Assert.Empty(center.Inbox);
+    });
+
     [Fact]
     public Task EmptyTrash_Cancel_KeepsEverything() => HeadlessApp.RunAsync(async () =>
     {

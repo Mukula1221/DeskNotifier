@@ -1539,6 +1539,36 @@ public sealed class NotificationStoreTests : IDisposable
     }
 
     [Fact]
+    public void EmptyTrash_OfItems_RemovesOnlyThoseStillInTheTrash()
+    {
+        var store = Open();
+        for (var i = 1; i <= 5; i++) store.Add("mail", Mail(i));
+        store.MoveToTrash("mail", "1");
+        store.MoveToTrash("mail", "2");
+        store.MoveToTrash("mail", "3");
+        var asked = store.Items.Where(i => i.IsInTrash).ToList();
+
+        // 問完之後才移進回收桶的不算，已經移回收件夾的也不算
+        store.MoveToTrash("mail", "4");
+        store.Restore("mail", "3");
+        var saved = 0;
+        store.Saved += () => saved++;
+
+        Assert.Equal(2, store.EmptyTrash(asked));
+        _background.Run();
+
+        Assert.Equal([("5", false), ("4", true), ("3", false)], store.Items.Select(i => (i.Item.Id, i.IsInTrash)));
+        Assert.Equal(store.Items, Open().Items);
+        Assert.Equal(1, saved);
+        Assert.False(Open().Add("mail", Mail(1)));
+        Assert.False(Open().Add("mail", Mail(2)));
+
+        Assert.Equal(0, store.EmptyTrash(asked));
+        _background.Run();
+        Assert.Equal(1, saved);
+    }
+
+    [Fact]
     public void ForgetConnection_RemovesItsInboxAndTrash()
     {
         var store = Open();
