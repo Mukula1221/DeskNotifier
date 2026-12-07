@@ -12,6 +12,8 @@
 
 ## 打包和啟動
 
+主程式和插件都要用這一版（`feature/inbox-and-trash`）重新打包。主程式是 0.2.0，插件檔名是 `-0.2.0.dnplugin`。先關掉正在跑的 Desk Notifier 再打包。
+
 需要 .NET 10 SDK，`desk-notifier`、`deskkit`、`desk-notifier-plugins` 放在同一層。打開 PowerShell，先在 `desk-notifier` 的根目錄打包主程式：
 
 ```powershell
@@ -29,7 +31,7 @@ dotnet publish src/DeskNotifier.App -c Release -r win-x64 --self-contained -o ar
 dotnet run --project ../desk-notifier/src/DeskNotifier.PluginPack -- src/Mail2000/Mail2000.csproj --output artifacts
 ```
 
-打包插件的那一行指令，會做出 `artifacts/Mail2000-0.1.0.dnplugin`。回到 `desk-notifier` 的根目錄啟動，每次重開也用這一行：
+打包插件的那一行指令，會做出 `artifacts/Mail2000-0.2.0.dnplugin`。回到 `desk-notifier` 的根目錄啟動，每次重開也用這一行：
 
 ```powershell
 .\artifacts\app-win\DeskNotifier.exe
@@ -37,7 +39,7 @@ dotnet run --project ../desk-notifier/src/DeskNotifier.PluginPack -- src/Mail200
 
 - 用預設的資料夾 `%LOCALAPPDATA%\DeskNotifier`，開機啟動和點舊通知重新啟動才會是同一份。
 - 之前驗收留下的東西沒清的話，先照最後的「驗收完要清掉的東西」清一次。
-- 插件從「插件」畫面的「從檔案安裝…」裝，選 `desk-notifier-plugins/artifacts/Mail2000-0.1.0.dnplugin`，按「安裝」，再按畫面上方的「重新啟動」。
+- 插件從「插件」畫面的「從檔案安裝…」裝，選 `desk-notifier-plugins/artifacts/Mail2000-0.2.0.dnplugin`，按「安裝」，再按畫面上方的「重新啟動」。
 
 ## 事前準備
 
@@ -138,13 +140,13 @@ dotnet run --project ../desk-notifier/src/DeskNotifier.PluginPack -- src/Mail200
      - 這封信在網頁顯示的寄件地址，有沒有帶 `@` 和網域。
      - 插件沒有為這一項寫專用的 log。
 
-10. **在網頁處理過的信，從清單收掉**
+10. **在網頁處理過的信：看過的標成已讀，刪掉和搬走的永久刪除**
     - 做：關掉信箱網頁。從別的信箱連寄三封信（主旨「驗收-收掉-1」「驗收-收掉-2」「驗收-收掉-3」），等三則通知都跳出來，先不要點。到網頁：
       1. 打開「驗收-收掉-1」，看過。
       2. 刪掉「驗收-收掉-2」。
       3. 把「驗收-收掉-3」搬到「報價單」。
       然後等 2 分鐘。
-    - 預期：三則通知都從「通知」清單不見。搬到「報價單」的那封不會再跳一次。
+    - 預期：「驗收-收掉-1」在「通知」清單標成已讀，留在收件夾。「驗收-收掉-2」和「驗收-收掉-3」在收件夾和回收桶都找不到。搬到「報價單」的那封不會再跳一次。
     - 結果：
 
 11. **睡眠期間補漏**

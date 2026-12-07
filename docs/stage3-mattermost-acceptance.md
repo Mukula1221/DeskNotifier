@@ -10,6 +10,8 @@
 
 ## 打包和啟動
 
+主程式和插件都要用這一版（`feature/inbox-and-trash`）重新打包。主程式是 0.2.0，插件檔名是 `-0.2.0.dnplugin`。舊版主程式不認得「標成已讀」和「來源刪掉了」，第 8 項會不通過。先關掉正在跑的 Desk Notifier 再打包。
+
 需要 .NET 10 SDK，`desk-notifier`、`deskkit`、`desk-notifier-plugins` 放在同一層。打開 PowerShell，先在 `desk-notifier` 的根目錄打包主程式：
 
 ```powershell
@@ -22,7 +24,7 @@ dotnet publish src/DeskNotifier.App -c Release -r win-x64 --self-contained -o ar
 dotnet run --project ../desk-notifier/src/DeskNotifier.PluginPack -- src/Mattermost/Mattermost.csproj --output artifacts
 ```
 
-第二段做出 `artifacts/Mattermost-0.1.0.dnplugin`。回到 `desk-notifier` 的根目錄啟動，每次重開也用這一行：
+第二段做出 `artifacts/Mattermost-0.2.0.dnplugin`。回到 `desk-notifier` 的根目錄啟動，每次重開也用這一行：
 
 ```powershell
 .\artifacts\app-win\DeskNotifier.exe
@@ -30,7 +32,7 @@ dotnet run --project ../desk-notifier/src/DeskNotifier.PluginPack -- src/Matterm
 
 - 用預設的資料夾 `%LOCALAPPDATA%\DeskNotifier`，開機啟動和點舊通知重新啟動才會是同一份。
 - 之前驗收第二階段留下的東西沒清的話，先照最後的「驗收完要清掉的東西」清一次。
-- 插件從「插件」畫面的「從檔案安裝…」裝，選 `desk-notifier-plugins/artifacts/Mattermost-0.1.0.dnplugin`，按「安裝」，再按畫面上方的「重新啟動」。
+- 插件從「插件」畫面的「從檔案安裝…」裝，選 `desk-notifier-plugins/artifacts/Mattermost-0.2.0.dnplugin`，按「安裝」，再按畫面上方的「重新啟動」。
 
 ## 事前準備
 
@@ -90,9 +92,9 @@ dotnet run --project ../desk-notifier/src/DeskNotifier.PluginPack -- src/Matterm
    - 預期：沒有系統通知，「通知」清單也沒有這一則。
    - 結果：
 
-8. **在網頁看過就收回**
+8. **在網頁看過就標成已讀**
    - 做：關掉網頁。請同事在測試頻道 @你，等通知跳出來、「通知」清單出現這一則（先不要點）。到網頁打開測試頻道。
-   - 預期：「通知」清單裡那一則在幾秒內不見。
+   - 預期：「通知」清單裡那一則在幾秒內標成已讀（標題變成一般字重），沒有消失。
    - 結果：
 
 9. **睡眠期間補漏**
