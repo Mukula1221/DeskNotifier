@@ -1,7 +1,11 @@
 using System.Collections.Concurrent;
+using System.Text;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using IconPath = Avalonia.Controls.Shapes.Path;
+using Ellipse = Avalonia.Controls.Shapes.Ellipse;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Media;
@@ -9,6 +13,7 @@ using Avalonia.Styling;
 using Avalonia.VisualTree;
 using DeskKit.Core.Look;
 using DeskKit.Core.Secrets;
+using DeskKit.Core.Storage;
 using DeskKit.UI.Look;
 using DeskNotifier.App.ViewModels;
 using DeskNotifier.App.Views;
@@ -104,7 +109,7 @@ public sealed class NotificationsViewTests : IDisposable
         Assert.Equal(["今天", "昨天"], Groups(window));
         Assert.Equal(["同事 A", "同事 B", "同事 C 在「專案公告」提到你", "人事公告"], Titles(window));
         Assert.Equal(["2 分鐘前", "15 分鐘前", "1 小時前", "昨天 17:20"], Times(window));
-        Assert.Contains("4 則還沒看", Texts(window));
+        Assert.Contains("4 則未讀", Texts(window));
 
         // 在設定畫面改了要馬上變。來源依最新的一則排
         desk.Services.Settings.Update(s => s with { GroupBySource = true });
@@ -145,7 +150,7 @@ public sealed class NotificationsViewTests : IDisposable
         await Task.Run(() => Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.Zero), TestContext.Current.CancellationToken);
 
         await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 A"]), "新的通知沒有出現在打開的視窗裡");
-        Assert.Contains("1 則還沒看", Texts(window));
+        Assert.Contains("1 則未讀", Texts(window));
         Assert.Equal(["剛剛"], Times(window));
 
         // 時間每分鐘更新一次
@@ -154,7 +159,78 @@ public sealed class NotificationsViewTests : IDisposable
     });
 
     [Fact]
-    public Task PressingAnItem_OpensIt() => HeadlessApp.RunAsync(async () =>
+    public Task Heading_ShowsThePlaceAndUnreadCount() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open();
+        var window = desk.Window;
+        Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(2));
+        Publish(desk, Demo, "2", "同事 B", "明天會議改到下午三點", TimeSpan.FromMinutes(1));
+        await HeadlessApp.Until(() => Titles(window).Count == 2, "清單沒有兩則");
+
+        Assert.Contains("所有通知", Texts(window));
+        Assert.Contains("2 則未讀", Texts(window));
+
+        desk.Services.Notifications.MarkAllRead(desk.Services.Notifications.Inbox);
+
+        await HeadlessApp.Until(() => Texts(window).Contains("都看完了"), "全部讀完了，沒有說「都看完了」");
+        Assert.Contains("所有通知", Texts(window));
+        Assert.DoesNotContain("2 則未讀", Texts(window));
+        Assert.Equal(2, Titles(window).Count);
+    });
+
+    [Fact]
+    public Task ReadItem_StaysInTheList_WithNormalWeight() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open();
+        var window = desk.Window;
+        Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(2));
+        Publish(desk, Demo, "2", "同事 B", "明天會議改到下午三點", TimeSpan.FromMinutes(1));
+        await HeadlessApp.Until(() => Titles(window).Count == 2, "清單沒有兩則");
+
+        // 插件說在別的地方讀過了
+        desk.Services.Notifications.MarkRead("demo", "2");
+
+        await HeadlessApp.Until(() => IsRead(window, "同事 B"), "讀過的那一則沒有變成已讀");
+        Assert.Equal(["同事 B", "同事 A"], Titles(window));
+        Assert.Equal(FontWeight.Bold, TitleOf(window, "同事 A").FontWeight);
+        Assert.Equal(FontWeight.Normal, TitleOf(window, "同事 B").FontWeight);
+        Assert.Equal(Resource(window, "DeskKitSubtleBrush"), ((ISolidColorBrush)TitleOf(window, "同事 B").Foreground!).Color);
+
+        // 已讀的圓點看不到，但是位置留著，標題才會對齊
+        Assert.Equal(1, DotOf(window, "同事 A").Opacity);
+        Assert.Equal(0, DotOf(window, "同事 B").Opacity);
+        Assert.Equal(DotOf(window, "同事 A").Bounds.Size, DotOf(window, "同事 B").Bounds.Size);
+    });
+
+    [Fact]
+    public Task ToggleRead_ButtonNameFollowsTheState() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open();
+        var window = desk.Window;
+        Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(2));
+        Publish(desk, Demo, "2", "同事 B", "明天會議改到下午三點", TimeSpan.FromMinutes(1));
+        await HeadlessApp.Until(() => Titles(window).Count == 2, "清單沒有兩則");
+        var toggle = ActionButton(window, "同事 A", "標成已讀");
+        Assert.Equal("標成已讀", ToolTip.GetTip(toggle));
+
+        Click(window, toggle);
+
+        await HeadlessApp.Until(() => IsRead(window, "同事 A"), "按了「標成已讀」沒有變成已讀");
+        Assert.Equal("標成未讀", AutomationProperties.GetName(toggle));
+        Assert.Equal("標成未讀", ToolTip.GetTip(toggle));
+        Assert.Equal(["同事 B", "同事 A"], Titles(window));
+        Assert.Equal("2", Assert.Single(desk.Services.Notifications.Inbox, i => !i.IsRead).Item.Id);
+        Assert.Empty(_opened);
+
+        Click(window, toggle);
+
+        await HeadlessApp.Until(() => !IsRead(window, "同事 A"), "按了「標成未讀」沒有變回未讀");
+        Assert.Equal("標成已讀", AutomationProperties.GetName(toggle));
+        Assert.Equal(2, desk.Services.Notifications.UnreadCount);
+    });
+
+    [Fact]
+    public Task ClickItem_OpensAndMarksRead_AndStays() => HeadlessApp.RunAsync(async () =>
     {
         await using var desk = Open();
         var window = desk.Window;
@@ -164,29 +240,110 @@ public sealed class NotificationsViewTests : IDisposable
 
         Click(window, Item(window, "同事 A"));
 
-        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 B"]), "打開的那一則還在清單裡");
+        await HeadlessApp.Until(() => IsRead(window, "同事 A"), "打開的那一則沒有變成已讀");
+        Assert.Equal(["同事 B", "同事 A"], Titles(window));
         Assert.Equal([new Uri("https://demo.example.com/messages/1")], _opened);
+        Assert.Equal(2, desk.Services.Notifications.Inbox.Count);
         Assert.Equal("2", Assert.Single(desk.Services.Notifications.Inbox, i => !i.IsRead).Item.Id);
     });
 
+    // 點開之後那一則留在原地，連點兩下的第二下也會點在同一則上
     [Fact]
-    public Task SeenButton_OnAnItem_RemovesItWithoutOpening() => HeadlessApp.RunAsync(async () =>
+    public Task DoubleClickItem_OpensOnlyOnce() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open();
+        var window = desk.Window;
+        Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(2));
+        await HeadlessApp.Until(() => Titles(window).Count == 1, "清單沒有那一則");
+
+        DoubleClick(window, Item(window, "同事 A"));
+
+        await HeadlessApp.Until(() => IsRead(window, "同事 A"), "打開的那一則沒有變成已讀");
+        Assert.Equal([new Uri("https://demo.example.com/messages/1")], _opened);
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task Delete_MovesToTrash_AndUndoRestoresTheReadState(bool wasRead) => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open();
+        var window = desk.Window;
+        var center = desk.Services.Notifications;
+        Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(2));
+        Publish(desk, Demo, "2", "同事 B", "明天會議改到下午三點", TimeSpan.FromMinutes(1));
+        if (wasRead) center.MarkRead("demo", "1");
+        await HeadlessApp.Until(() => Titles(window).Count == 2 && IsRead(window, "同事 A") == wasRead, "清單沒有準備好");
+
+        Click(window, ActionButton(window, "同事 A", "刪除"));
+
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 B"]), "刪除的那一則還在清單裡");
+        var trashed = Assert.Single(center.Trash);
+        Assert.Equal("1", trashed.Item.Id);
+        Assert.Equal(wasRead, trashed.IsRead);
+        Assert.Contains("已移到回收桶", Texts(window));
+
+        Click(window, ButtonWith(window, "復原"));
+
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 B", "同事 A"]), "按了「復原」沒有回到清單");
+        Assert.Empty(center.Trash);
+        Assert.Equal(wasRead, center.Inbox.Single(i => i.Item.Id == "1").IsRead);
+        Assert.Equal(wasRead, IsRead(window, "同事 A"));
+        Assert.DoesNotContain("已移到回收桶", Texts(window));
+        await HeadlessApp.Until(() => Focused(window) == Item(window, "同事 A"), "按了「復原」，焦點沒有移到移回來的那一則");
+        Assert.DoesNotContain(":focus-visible", Item(window, "同事 A").Classes);
+        Assert.Empty(_opened);
+    });
+
+    [Fact]
+    public Task Keyboard_UndoFocusesTheRestoredItem() => HeadlessApp.RunAsync(async () =>
     {
         await using var desk = Open();
         var window = desk.Window;
         Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(2));
         Publish(desk, Demo, "2", "同事 B", "明天會議改到下午三點", TimeSpan.FromMinutes(1));
         await HeadlessApp.Until(() => Titles(window).Count == 2, "清單沒有兩則");
+        TabTo(window, ActionButton(window, "同事 B", "刪除"));
+        Press(window, PhysicalKey.Enter);
+        await HeadlessApp.Until(() => Focused(window) == Item(window, "同事 A"), "焦點沒有移到補上來的那一則");
 
-        Click(window, SeenButton(window, "同事 A"));
+        // 訊息列在清單下面，從清單往下按 Tab 就到
+        Press(window, PhysicalKey.Tab);
+        Press(window, PhysicalKey.Tab);
+        Press(window, PhysicalKey.Tab);
+        Assert.Same(ButtonWith(window, "復原"), Focused(window));
+        Press(window, PhysicalKey.Enter);
 
-        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 B"]), "按了「看過了」還在清單裡");
-        Assert.Empty(_opened);
-        Assert.Equal("2", Assert.Single(desk.Services.Notifications.Inbox, i => !i.IsRead).Item.Id);
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 B", "同事 A"]), "按了「復原」沒有回到清單");
+        await HeadlessApp.Until(() => Focused(window) == Item(window, "同事 B"), "按了「復原」，焦點沒有移到移回來的那一則");
+        Assert.Contains(":focus-visible", Item(window, "同事 B").Classes);
+    });
+
+    // 刪除之後、按「復原」之前，那一則在來源被刪掉了
+    [Fact]
+    public Task Undo_AfterTheItemIsGone_DoesNothing() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open();
+        var window = desk.Window;
+        var center = desk.Services.Notifications;
+        Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(2));
+        Publish(desk, Demo, "2", "同事 B", "明天會議改到下午三點", TimeSpan.FromMinutes(1));
+        await HeadlessApp.Until(() => Titles(window).Count == 2, "清單沒有兩則");
+        Click(window, ActionButton(window, "同事 A", "刪除"));
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 B"]), "刪除的那一則還在清單裡");
+
+        center.Delete("demo", "1");
+        Click(window, ButtonWith(window, "復原"));
+        await HeadlessApp.Until(() => !UndoBar(window).IsOpen, "按了「復原」，訊息列沒有關掉");
+
+        Assert.DoesNotContain("已移到回收桶", Texts(window));
+        Assert.Equal(["同事 B"], Titles(window));
+        Assert.Empty(center.Trash);
+        Assert.Equal("2", Assert.Single(center.Inbox).Item.Id);
     });
 
     [Fact]
-    public Task MarkAllRead_ShowsTheEmptyMessage() => HeadlessApp.RunAsync(async () =>
+    public Task MarkAllRead_MarksTheListRead_AndKeepsIt() => HeadlessApp.RunAsync(async () =>
     {
         await using var desk = Open();
         var window = desk.Window;
@@ -196,13 +353,354 @@ public sealed class NotificationsViewTests : IDisposable
         await HeadlessApp.Until(() => Titles(window).Count == 3, "清單沒有三則");
         Assert.DoesNotContain("都看完了", Texts(window));
 
-        Click(window, ButtonWith(window, "全部看過了"));
+        Click(window, ButtonWith(window, "全部標成已讀"));
 
-        await HeadlessApp.Until(() => Texts(window).Contains("都看完了"), "全部看過了，沒有說「都看完了」");
-        Assert.Empty(Titles(window));
+        await HeadlessApp.Until(() => Texts(window).Contains("都看完了"), "全部標成已讀，沒有說「都看完了」");
+        Assert.Equal(["同事 C", "同事 B", "同事 A"], Titles(window));
+        Assert.All(["同事 A", "同事 B", "同事 C"], title => Assert.True(IsRead(window, title)));
         Assert.Equal(0, desk.Services.Notifications.UnreadCount);
         Assert.Empty(_opened);
-        Assert.DoesNotContain("全部看過了", Texts(window));
+        Assert.DoesNotContain("全部標成已讀", Texts(window));
+    });
+
+    [Fact]
+    public Task MarkAllRead_OnlyTheShownItems() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open(TwoPlugins());
+        var window = desk.Window;
+        var center = desk.Services.Notifications;
+        Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(3));
+        Publish(desk, Demo, "2", "同事 B", "明天會議改到下午三點", TimeSpan.FromMinutes(2));
+        Publish(desk, Mail, "3", "人事公告", "測試信箱的設定", TimeSpan.FromMinutes(1));
+        await HeadlessApp.Until(() => Titles(window).Count == 3, "清單沒有三則");
+        ListOf(desk).Show(ListPlace.Plugin("demo", "示範插件"));
+        Search(window, "測試");
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 A"]), "沒有只剩符合的那一則");
+
+        Click(window, ButtonWith(window, "全部標成已讀"));
+
+        await HeadlessApp.Until(() => IsRead(window, "同事 A"), "看得到的那一則沒有變成已讀");
+        Assert.Equal(["2", "3"], center.Inbox.Where(i => !i.IsRead).Select(i => i.Item.Id).Order());
+
+        // 按下之後才到的
+        Publish(desk, Demo, "4", "同事 D", "測試報告", TimeSpan.Zero);
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 D", "同事 A"]), "新的通知沒有出現");
+        Assert.False(IsRead(window, "同事 D"));
+
+        // 按下去的瞬間剛到，畫面還來不及顯示的
+        Publish(desk, Demo, "5", "同事 E", "測試結果", TimeSpan.Zero);
+        ListOf(desk).MarkAllReadCommand.Execute(null);
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 E", "同事 D", "同事 A"]), "剛到的通知沒有出現");
+        Assert.True(IsRead(window, "同事 D"));
+        Assert.False(IsRead(window, "同事 E"));
+        Assert.Equal(["2", "3", "5"], center.Inbox.Where(i => !i.IsRead).Select(i => i.Item.Id).Order());
+    });
+
+    [Fact]
+    public Task OnlyUnread_HidesRead_ButKeepsWhatYouJustRead() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open(TwoPlugins());
+        var window = desk.Window;
+        var center = desk.Services.Notifications;
+        Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(4));
+        Publish(desk, Demo, "2", "同事 B", "明天會議改到下午三點", TimeSpan.FromMinutes(3));
+        Publish(desk, Demo, "3", "同事 C", "這版的驗收清單麻煩看一下", TimeSpan.FromMinutes(2));
+        Publish(desk, Demo, "4", "同事 D", "週報", TimeSpan.FromMinutes(1));
+        center.MarkRead("demo", "4");
+        await HeadlessApp.Until(() => Titles(window).Count == 4 && IsRead(window, "同事 D"), "清單沒有準備好");
+
+        Click(window, ButtonWith(window, "只看未讀"));
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 C", "同事 B", "同事 A"]), "打開「只看未讀」，已讀的還在");
+
+        // 自己標成已讀和點開的先留著，不然按下去那一則馬上不見
+        Click(window, ActionButton(window, "同事 C", "標成已讀"));
+        Click(window, Item(window, "同事 B"));
+        await HeadlessApp.Until(() => IsRead(window, "同事 C") && IsRead(window, "同事 B"), "沒有變成已讀");
+        Assert.Equal(["同事 C", "同事 B", "同事 A"], Titles(window));
+
+        // 插件說讀過的不算
+        center.MarkRead("demo", "1");
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 C", "同事 B"]), "插件說讀過的那一則還在");
+
+        ListOf(desk).Show(ListPlace.Plugin("demo", "示範插件"));
+        ListOf(desk).Show(ListPlace.All);
+        await HeadlessApp.Until(() => Titles(window).Count == 0, "換到別的地方再回來，剛讀過的還在");
+
+        // 關掉再打開
+        center.MarkUnread("demo", "4");
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 D"]), "變回未讀的那一則沒有出現");
+        Click(window, ActionButton(window, "同事 D", "標成已讀"));
+        await HeadlessApp.Until(() => IsRead(window, "同事 D"), "沒有變成已讀");
+        Assert.Equal(["同事 D"], Titles(window));
+        Click(window, ButtonWith(window, "只看未讀"));
+        await HeadlessApp.Until(() => Titles(window).Count == 4, "關掉「只看未讀」，已讀的沒有出現");
+        Click(window, ButtonWith(window, "只看未讀"));
+        await HeadlessApp.Until(() => Titles(window).Count == 0, "關掉再打開，剛讀過的還在");
+    });
+
+    [Fact]
+    public Task OnlyUnread_StaysOnWhenChangingPlace() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open(TwoPlugins());
+        var window = desk.Window;
+        var center = desk.Services.Notifications;
+        Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(4));
+        Publish(desk, Demo, "2", "同事 B", "明天會議改到下午三點", TimeSpan.FromMinutes(3));
+        Publish(desk, Mail, "3", "人事公告", "年底特休結算說明", TimeSpan.FromMinutes(2));
+        Publish(desk, Mail, "4", "週報", "這週的進度", TimeSpan.FromMinutes(1));
+        center.MarkRead("demo", "2");
+        center.MarkRead("mail", "4");
+        await HeadlessApp.Until(() => Titles(window).Count == 4, "清單沒有四則");
+        Click(window, ButtonWith(window, "只看未讀"));
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["人事公告", "同事 A"]), "打開「只看未讀」，已讀的還在");
+
+        ListOf(desk).Show(ListPlace.Plugin("mail", "信箱"));
+
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["人事公告"]), "換到信箱之後，已讀的出現了");
+        Assert.True(ListOf(desk).OnlyUnread);
+        Assert.True(((ToggleButton)ButtonWith(window, "只看未讀")).IsChecked);
+
+        ListOf(desk).Show(ListPlace.All);
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["人事公告", "同事 A"]), "換回所有通知之後，已讀的出現了");
+    });
+
+    [Fact]
+    public Task Search_MatchesTitleOrBody_IgnoringCase_AfterAPause() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open();
+        var window = desk.Window;
+        Publish(desk, Demo, "1", "同事 A", "Build passed", TimeSpan.FromMinutes(3));
+        Publish(desk, Demo, "2", "Release notes", "明天發布", TimeSpan.FromMinutes(2));
+        Publish(desk, Demo, "3", "同事 C", "這版的驗收清單麻煩看一下", TimeSpan.FromMinutes(1));
+        await HeadlessApp.Until(() => Titles(window).Count == 3, "清單沒有三則");
+
+        Click(window, SearchBox(window));
+        window.KeyTextInput("build");
+
+        // 還在打字
+        _time.Advance(TimeSpan.FromSeconds(0.1));
+        await Task.Delay(50, TestContext.Current.CancellationToken);
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Assert.Equal(3, Titles(window).Count);
+
+        _time.Advance(TimeSpan.FromSeconds(0.1));
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 A"]), "停止打字 0.2 秒後沒有找內文");
+
+        SearchBox(window).Text = "  RELEASE ";
+        _time.Advance(TimeSpan.FromSeconds(0.2));
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["Release notes"]), "沒有找標題");
+    });
+
+    // 搜尋框裡的 ✕ 是 Avalonia 內建的，打了字而且焦點在框裡才出現
+    [Fact]
+    public Task Search_ClearButtonClearsIt() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open();
+        var window = desk.Window;
+        Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(2));
+        Publish(desk, Demo, "2", "同事 B", "明天會議改到下午三點", TimeSpan.FromMinutes(1));
+        await HeadlessApp.Until(() => Titles(window).Count == 2, "清單沒有兩則");
+        Search(window, "會議");
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 B"]), "沒有只剩符合的那一則");
+        var clear = SearchBox(window).GetVisualDescendants().OfType<Button>().Single(b => b.IsEffectivelyVisible);
+        Assert.Equal("清除搜尋", AutomationProperties.GetName(clear));
+
+        Click(window, clear);
+
+        Assert.Equal("", ListOf(desk).SearchText);
+        _time.Advance(TimeSpan.FromSeconds(0.2));
+        await HeadlessApp.Until(() => Titles(window).Count == 2, "按了清除鈕，清單沒有恢復");
+    });
+
+    [Fact]
+    public Task Search_EscClearsIt() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open();
+        var window = desk.Window;
+        Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(2));
+        Publish(desk, Demo, "2", "同事 B", "明天會議改到下午三點", TimeSpan.FromMinutes(1));
+        await HeadlessApp.Until(() => Titles(window).Count == 2, "清單沒有兩則");
+        Search(window, "會議");
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 B"]), "沒有只剩符合的那一則");
+
+        Press(window, PhysicalKey.Escape);
+
+        Assert.True(string.IsNullOrEmpty(SearchBox(window).Text));
+        Assert.Equal("", ListOf(desk).SearchText);
+
+        // 不用等 0.2 秒
+        await HeadlessApp.Until(() => Titles(window).Count == 2, "按了 Esc，清單沒有馬上恢復");
+    });
+
+    [Fact]
+    public Task Search_IsClearedWhenChangingPlace() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open();
+        var window = desk.Window;
+        Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(2));
+        Publish(desk, Demo, "2", "同事 B", "明天會議改到下午三點", TimeSpan.FromMinutes(1));
+        await HeadlessApp.Until(() => Titles(window).Count == 2, "清單沒有兩則");
+        Search(window, "會議");
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 B"]), "沒有只剩符合的那一則");
+
+        ListOf(desk).Show(ListPlace.Plugin("demo", "示範插件"));
+
+        Assert.Equal("", ListOf(desk).SearchText);
+        Assert.True(string.IsNullOrEmpty(SearchBox(window).Text));
+        await HeadlessApp.Until(() => Titles(window).Count == 2, "換了地方，搜尋還在");
+        Assert.Contains("示範插件", Texts(window));
+    });
+
+    [Fact]
+    public Task Search_NothingMatches_SaysSo() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open();
+        var window = desk.Window;
+        Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(2));
+        await HeadlessApp.Until(() => Titles(window).Count == 1, "清單沒有那一則");
+        Assert.DoesNotContain("找不到符合的通知", Texts(window));
+
+        Search(window, "沒有這幾個字");
+
+        await HeadlessApp.Until(() => Texts(window).Contains("找不到符合的通知"), "找不到的時候沒有說");
+        Assert.Empty(Titles(window));
+        Assert.DoesNotContain("還沒有通知", Texts(window));
+    });
+
+    [Fact]
+    public Task Plugin_ShowsOnlyItsItems_ByTime_EvenWhenGroupedBySource() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open(TwoPlugins());
+        var window = desk.Window;
+        desk.Services.Settings.Update(s => s with { GroupBySource = true });
+        Publish(desk, Mail, "1", "同事 B", "明天會議改到下午三點", TimeSpan.FromMinutes(15));
+        Publish(desk, Demo, "2", "同事 C 在「專案公告」提到你", "這版的驗收清單麻煩看一下", TimeSpan.FromHours(1));
+        Publish(desk, Demo, "3", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(2));
+        Publish(desk, Demo, "4", "週報", "這週的進度", TimeSpan.FromHours(16) + TimeSpan.FromMinutes(40));
+        desk.Services.Notifications.MarkRead("demo", "4");
+        await HeadlessApp.Until(() => Groups(window).SequenceEqual(["示範插件", "信箱"]), "沒有依來源分段");
+
+        ListOf(desk).Show(ListPlace.Plugin("demo", "示範插件"));
+
+        await HeadlessApp.Until(() => Groups(window).SequenceEqual(["今天", "昨天"]), "單一插件沒有依時間分段");
+        Assert.Equal(["同事 A", "同事 C 在「專案公告」提到你", "週報"], Titles(window));
+        Assert.Contains("示範插件", Texts(window));
+        Assert.Contains("2 則未讀", Texts(window));
+        Assert.DoesNotContain("所有通知", Texts(window));
+    });
+
+    [Fact]
+    public Task Empty_SaysNoNotificationsYet() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open(TwoPlugins());
+        var window = desk.Window;
+        Assert.Contains("還沒有通知", Texts(window));
+        Assert.Empty(Titles(window));
+
+        Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(2));
+        await HeadlessApp.Until(() => Titles(window).Count == 1, "清單沒有那一則");
+        Assert.DoesNotContain("還沒有通知", Texts(window));
+
+        ListOf(desk).Show(ListPlace.Plugin("mail", "信箱"));
+        await HeadlessApp.Until(() => Titles(window).Count == 0, "信箱裡出現了別的插件的通知");
+        Assert.Contains("還沒有通知", Texts(window));
+
+        // 還沒裝好、不知道連線 Id 的插件
+        ListOf(desk).Show(ListPlace.Plugin(null, "還沒裝好的插件"));
+        Assert.Contains("還沒有通知", Texts(window));
+        Assert.Contains("還沒裝好的插件", Texts(window));
+        Assert.Empty(Titles(window));
+    });
+
+    [Fact]
+    public Task NewItemsWhileFiltering_FollowTheFilter() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open();
+        var window = desk.Window;
+        var center = desk.Services.Notifications;
+        Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(5));
+        await HeadlessApp.Until(() => Titles(window).Count == 1, "清單沒有那一則");
+        Click(window, ButtonWith(window, "只看未讀"));
+        Search(window, "測試");
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 A"]), "符合的那一則不見了");
+
+        // 插件在自己的執行緒上送通知
+        await Task.Run(() =>
+        {
+            Publish(desk, Demo, "2", "同事 B", "測試報告", TimeSpan.FromMinutes(1));
+            Publish(desk, Demo, "3", "同事 C", "明天會議改到下午三點", TimeSpan.FromMinutes(2));
+            Publish(desk, Demo, "4", "同事 D", "測試資料", TimeSpan.FromMinutes(3));
+            center.MarkRead("demo", "4");
+        }, TestContext.Current.CancellationToken);
+
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 B", "同事 A"]), "新的通知沒有照篩選顯示");
+        Assert.Equal(4, center.Inbox.Count);
+    });
+
+    // 例如插件的資料夾被手動刪掉了
+    [Fact]
+    public Task UnknownConnection_StillShownInAll() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open();
+        var window = desk.Window;
+        var gone = Demo with { Id = "gone", Name = "刪掉的插件" };
+        Publish(desk, gone, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(2));
+        Publish(desk, Demo, "2", "同事 B", "明天會議改到下午三點", TimeSpan.FromMinutes(1));
+
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 B", "同事 A"]), "沒有插件的通知沒有出現");
+        Assert.Equal(Geometry.Parse(Tray.Bell).Bounds, IconOf(window, "同事 A").Data!.Bounds);
+        Assert.Equal(Geometry.Parse(Demo.Icon).Bounds, IconOf(window, "同事 B").Data!.Bounds);
+        Assert.Contains("2 則未讀", Texts(window));
+    });
+
+    [Fact]
+    public Task ReadChange_ReusesTheSameItem() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open();
+        var window = desk.Window;
+        Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(2));
+        await HeadlessApp.Until(() => Titles(window).Count == 1, "清單沒有那一則");
+        var before = Assert.Single(ListOf(desk).Groups.SelectMany(g => g.Items));
+        var row = Item(window, "同事 A");
+
+        desk.Services.Notifications.MarkRead("demo", "1");
+
+        await HeadlessApp.Until(() => before.IsRead, "沒有變成已讀");
+        Assert.Same(before, Assert.Single(ListOf(desk).Groups.SelectMany(g => g.Items)));
+        Assert.Same(row, Item(window, "同事 A"));
+    });
+
+    // 設計 §16 第 22 項。存檔是在畫面執行緒上做的，太慢的話要改成在背景存
+    [Fact(Explicit = true)]
+    public Task MarkRead_With4000LongItems_UpdatesWithin100ms() => HeadlessApp.RunAsync(async () =>
+    {
+        WriteInboxAndTrash(2000, 2000, body: new string('字', 1000));
+        await using var desk = Open(seenWelcome: true);
+        var list = ListOf(desk);
+        await HeadlessApp.Until(() => list.Groups.Sum(g => g.Items.Count) == 2000, "收件夾沒有 2000 則");
+        Assert.Equal(2000, desk.Services.Notifications.Trash.Count);
+
+        const int Rounds = 10;
+        var watch = new System.Diagnostics.Stopwatch();
+        var total = TimeSpan.Zero;
+        foreach (var item in list.Groups.SelectMany(g => g.Items).Take(Rounds).ToList())
+        {
+            Assert.False(item.IsRead);
+            watch.Restart();
+            item.ToggleReadCommand.Execute(null);
+            while (!item.IsRead)
+            {
+                Assert.True(watch.Elapsed < TimeSpan.FromSeconds(10), "10 秒內沒有變成已讀");
+                Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            }
+
+            total += watch.Elapsed;
+        }
+
+        // 用 --output Detailed 才看得到
+        var average = total.TotalMilliseconds / Rounds;
+        TestContext.Current.TestOutputHelper?.WriteLine($"標成已讀到畫面變化平均 {average:F1} ms");
+        Assert.True(average < 100, $"標成已讀到畫面變化平均 {average:F1} ms。");
     });
 
     [Fact]
@@ -224,24 +722,25 @@ public sealed class NotificationsViewTests : IDisposable
     });
 
     [Fact]
-    public Task Keyboard_CanMarkAnItemAsSeen() => HeadlessApp.RunAsync(async () =>
+    public Task Keyboard_CanMarkAnItemAsRead() => HeadlessApp.RunAsync(async () =>
     {
         await using var desk = Open();
         var window = desk.Window;
         Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(2));
         Publish(desk, Demo, "2", "同事 B", "明天會議改到下午三點", TimeSpan.FromMinutes(1));
         await HeadlessApp.Until(() => Titles(window).Count == 2, "清單沒有兩則");
-        TabTo(window, SeenButton(window, "同事 A"));
+        TabTo(window, ActionButton(window, "同事 A", "標成已讀"));
 
         Press(window, PhysicalKey.Enter);
 
-        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 B"]), "用鍵盤按「看過了」沒有作用");
+        await HeadlessApp.Until(() => IsRead(window, "同事 A"), "用鍵盤按「標成已讀」沒有作用");
+        Assert.Equal(["同事 B", "同事 A"], Titles(window));
         Assert.Empty(_opened);
     });
 
-    // 用鍵盤一則一則標成看過，不用每次從左側重新按 Tab。新通知進來也不能打斷
+    // 用鍵盤一則一則刪除，不用每次從左側重新按 Tab。新通知進來也不能打斷
     [Fact]
-    public Task Keyboard_StaysInTheList_AfterMarkingItemsAsSeen() => HeadlessApp.RunAsync(async () =>
+    public Task Keyboard_StaysInTheList_AfterDeletingItems() => HeadlessApp.RunAsync(async () =>
     {
         await using var desk = Open();
         var window = desk.Window;
@@ -250,10 +749,10 @@ public sealed class NotificationsViewTests : IDisposable
         Publish(desk, Demo, "3", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(1));
         await HeadlessApp.Until(() => Titles(window).Count == 3, "清單沒有三則");
 
-        TabTo(window, SeenButton(window, "同事 B"));
+        TabTo(window, ActionButton(window, "同事 B", "刪除"));
         Press(window, PhysicalKey.Enter);
 
-        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 A", "同事 C"]), "用鍵盤按「看過了」沒有作用");
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 A", "同事 C"]), "用鍵盤按「刪除」沒有作用");
         await HeadlessApp.Until(() => Focused(window) == Item(window, "同事 C"), "焦點沒有移到補上來的那一則");
 
         var focused = Focused(window);
@@ -261,18 +760,19 @@ public sealed class NotificationsViewTests : IDisposable
         await HeadlessApp.Until(() => Titles(window).Count == 3, "新的通知沒有出現");
         Assert.Same(focused, Focused(window));
 
-        // 最後一則看過了，焦點移到上一則
-        TabTo(window, SeenButton(window, "同事 C"));
+        // 最後一則刪掉了，焦點移到上一則
+        TabTo(window, ActionButton(window, "同事 C", "刪除"));
         Press(window, PhysicalKey.Enter);
-        await HeadlessApp.Until(() => Focused(window) == Item(window, "同事 A"), "最後一則看過了，焦點沒有移到上一則");
+        await HeadlessApp.Until(() => Focused(window) == Item(window, "同事 A"), "最後一則刪掉了，焦點沒有移到上一則");
 
-        // 全部看完了，焦點停在「都看完了」
-        TabTo(window, SeenButton(window, "同事 A"));
+        // 全部刪掉了，焦點停在標題
+        TabTo(window, ActionButton(window, "同事 A", "刪除"));
         Press(window, PhysicalKey.Enter);
-        TabTo(window, SeenButton(window, "同事 D"));
+        TabTo(window, ActionButton(window, "同事 D", "刪除"));
         Press(window, PhysicalKey.Enter);
-        await HeadlessApp.Until(() => Focused(window) is Control c && Texts(c).Contains("都看完了"), "都看完了，焦點不在「都看完了」");
+        await HeadlessApp.Until(() => Focused(window) is Control c && Texts(c).Contains("所有通知"), "全部刪掉了，焦點不在標題");
         Assert.Empty(_opened);
+        Assert.Equal(4, desk.Services.Notifications.Trash.Count);
     });
 
     [Fact]
@@ -500,8 +1000,28 @@ public sealed class NotificationsViewTests : IDisposable
 
     private static Button Item(MainWindow window, string title) => Items(window).Single(i => TextsWithClass(i, "title").Contains(title));
 
-    // 「看過了」和整則是同一列裡的兩個按鈕
-    private static Button SeenButton(MainWindow window, string title) => ButtonWith(Item(window, title).GetVisualParent()!, "看過了");
+    private static bool IsRead(MainWindow window, string title) => ((NotificationItemViewModel)Item(window, title).DataContext!).IsRead;
+
+    private static TextBlock TitleOf(MainWindow window, string title) =>
+        Item(window, title).GetVisualDescendants().OfType<TextBlock>().Single(t => t.Classes.Contains("title"));
+
+    private static Ellipse DotOf(MainWindow window, string title) => Item(window, title).GetVisualDescendants().OfType<Ellipse>().Single();
+
+    // 圖示按鈕和整則是同一列裡的按鈕，用螢幕報讀程式念的名稱找
+    private static Button ActionButton(MainWindow window, string title, string name) =>
+        Item(window, title).GetVisualParent()!.GetVisualDescendants().OfType<Button>().Single(b => b.IsEffectivelyVisible && AutomationProperties.GetName(b) == name);
+
+    private static TextBox SearchBox(MainWindow window) => window.GetVisualDescendants().OfType<TextBox>().Single(t => t.PlaceholderText == "搜尋");
+
+    private static DeskKit.UI.MessageBar UndoBar(MainWindow window) => window.GetVisualDescendants().OfType<DeskKit.UI.MessageBar>().Single();
+
+    private static NotificationsViewModel ListOf(Desk desk) => desk.Window.ViewModel.Notifications;
+
+    private static Color Resource(Window window, string key)
+    {
+        Assert.True(window.TryFindResource(key, window.ActualThemeVariant, out var brush));
+        return ((ISolidColorBrush)brush!).Color;
+    }
 
     private static IInputElement? Focused(Window window) => window.FocusManager!.GetFocusedElement();
 
@@ -525,6 +1045,28 @@ public sealed class NotificationsViewTests : IDisposable
         window.MouseDown(center, MouseButton.Left);
         window.MouseUp(center, MouseButton.Left);
         Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+    }
+
+    private static void DoubleClick(Window window, Control control)
+    {
+        window.UpdateLayout();
+        var center = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
+        window.MouseMove(center);
+        for (var i = 0; i < 2; i++)
+        {
+            window.MouseDown(center, MouseButton.Left);
+            window.MouseUp(center, MouseButton.Left);
+        }
+
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+    }
+
+    // 打字之後過 0.2 秒才會找，找完的清單要等畫面執行緒處理
+    private void Search(MainWindow window, string text)
+    {
+        Click(window, SearchBox(window));
+        window.KeyTextInput(text);
+        _time.Advance(TimeSpan.FromSeconds(0.2));
     }
 
     private static void Press(Window window, PhysicalKey key)
@@ -555,6 +1097,34 @@ public sealed class NotificationsViewTests : IDisposable
     private void Publish(Desk desk, PluginInfo plugin, string id, string title, string body, TimeSpan ago) =>
         desk.Services.Notifications.Publish(plugin.Id, plugin.Name, new NotificationItem(
             id, title, body, _time.GetUtcNow() - ago, new Uri($"https://{plugin.Id}.example.com/messages/{id}"), new NotificationKind("則", "私訊"), IsCatchUp: false));
+
+    // 一則一則 Publish 的話，每一則都要寫一次越來越大的檔案，所以直接寫好第 2 版的通知檔。號碼小的比較新
+    private void WriteInboxAndTrash(int inbox, int trash, string body)
+    {
+        var now = _time.GetUtcNow();
+        string Entry(string id, int ago, bool isTrashed)
+        {
+            var at = now.AddSeconds(-ago);
+            return $$"""
+                {
+                  "ConnectionId": "demo",
+                  "Item": {
+                    "Id": "{{id}}", "Title": "同事 {{id}}", "Body": "{{body}}", "Time": "{{at:O}}",
+                    "OpenUri": "https://demo.example.com/messages/{{id}}", "Kind": { "Unit": "則", "Name": "私訊" }, "IsCatchUp": false, "HoldFor": "00:00:00"
+                  },
+                  "ReceivedAt": "{{at:O}}", "IsRead": false, "InboxSince": "{{at:O}}", "TrashedAt": {{(isTrashed ? $"\"{at:O}\"" : "null")}}
+                }
+                """;
+        }
+
+        var entries = Enumerable.Range(1, inbox).Select(i => Entry($"i{i}", i, isTrashed: false))
+            .Concat(Enumerable.Range(1, trash).Select(i => Entry($"t{i}", i, isTrashed: true)));
+        var ids = Enumerable.Range(1, inbox).Select(i => $"\"i{i}\"").Concat(Enumerable.Range(1, trash).Select(i => $"\"t{i}\""));
+        var content = $$"""{ "Version": 2, "Items": [{{string.Join(',', entries)}}], "Received": { "demo": [{{string.Join(',', ids)}}] } }""";
+
+        Directory.CreateDirectory(Data);
+        new EncryptedFile(Path.Combine(Data, "notifications.dat"), "notifications", SecretKey.GetOrCreate(_secrets, "store-key")).Write(Encoding.UTF8.GetBytes(content));
+    }
 
     /// <summary>啟動主程式的零件，打開主視窗。和重新啟動一樣，每次都從資料夾讀設定和通知清單。</summary>
     private Desk Open(PluginFolder? plugins = null, bool seenWelcome = false, FakeStartup? startup = null)

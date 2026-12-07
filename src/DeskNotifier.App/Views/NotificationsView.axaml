@@ -1,37 +1,83 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="using:DeskKit.UI"
              xmlns:vm="using:DeskNotifier.App.ViewModels"
              x:Class="DeskNotifier.App.Views.NotificationsView"
              x:ClassModifier="internal"
              x:DataType="vm:NotificationsViewModel">
 
+  <UserControl.Resources>
+    <!-- 24x24 的線條。未讀的按下去會打開信封，已讀的按下去會封起來 -->
+    <StreamGeometry x:Key="MarkReadIcon">M3.5 10v9.5h17V10 M3.5 10L12 4l8.5 6 M3.5 10l8.5 6l8.5-6</StreamGeometry>
+    <StreamGeometry x:Key="MarkUnreadIcon">M3.5 6h17v12.5h-17z M3.5 6l8.5 7l8.5-7</StreamGeometry>
+    <StreamGeometry x:Key="DeleteIcon">M4.5 6.5h15 M9.5 6.5V4h5v2.5 M6.5 6.5l1 13.5h9l1-13.5 M10.25 10.5v6 M13.75 10.5v6</StreamGeometry>
+  </UserControl.Resources>
+
   <UserControl.Styles>
     <Style Selector="TextBlock.group">
       <Setter Property="Margin" Value="0,4,0,8" />
     </Style>
-    <Style Selector="Button.seen">
-      <Setter Property="Padding" Value="8,4" />
-      <Setter Property="FontSize" Value="13" />
+    <!-- Avalonia 內建的清除鈕沒有名稱，螢幕報讀程式念不出它是做什麼的 -->
+    <Style Selector="TextBox#Search Button">
+      <Setter Property="AutomationProperties.Name" Value="清除搜尋" />
+    </Style>
+    <Style Selector="Button.item TextBlock.title">
+      <Setter Property="FontWeight" Value="Bold" />
+    </Style>
+    <Style Selector="Button.item TextBlock.title.read">
+      <Setter Property="FontWeight" Value="Normal" />
+      <Setter Property="Foreground" Value="{DynamicResource DeskKitSubtleBrush}" />
+    </Style>
+    <Style Selector="Ellipse.dot">
+      <Setter Property="Width" Value="8" />
+      <Setter Property="Height" Value="8" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Fill" Value="{DynamicResource DeskKitAccentBrush}" />
+    </Style>
+    <!-- 已讀的不畫圓點，但位置留著，標題才會和未讀的對齊 -->
+    <Style Selector="Ellipse.dot.read">
+      <Setter Property="Opacity" Value="0" />
+    </Style>
+    <Style Selector="StackPanel.actions">
+      <Setter Property="Orientation" Value="Horizontal" />
       <Setter Property="HorizontalAlignment" Value="Right" />
       <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
-    <!-- 「看過了」疊在整則的右邊，要對齊整則的框線和內距：卡片是 1 + 14，下面還有 8 的間隔 -->
-    <Style Selector=":is(Window).cards Button.seen">
+    <Style Selector="Button.icon">
+      <Setter Property="Padding" Value="6" />
+    </Style>
+    <Style Selector="Button.icon Viewbox">
+      <Setter Property="Width" Value="18" />
+      <Setter Property="Height" Value="18" />
+    </Style>
+    <Style Selector="Button.icon Path">
+      <Setter Property="Stroke" Value="{Binding $parent[Button].Foreground}" />
+      <Setter Property="StrokeThickness" Value="1.7" />
+      <Setter Property="StrokeLineCap" Value="Round" />
+      <Setter Property="StrokeJoin" Value="Round" />
+    </Style>
+    <!-- 圖示按鈕疊在整則的右邊，要對齊整則的框線和內距：卡片是 1 + 14，下面還有 8 的間隔 -->
+    <Style Selector=":is(Window).cards StackPanel.actions">
       <Setter Property="Margin" Value="0,0,15,8" />
     </Style>
-    <Style Selector=":is(Window).lines Button.seen">
+    <Style Selector=":is(Window).lines StackPanel.actions">
       <Setter Property="Margin" Value="0,0,4,0" />
     </Style>
     <!-- 一行一則，按鈕不能比文字高 -->
-    <Style Selector=":is(Window).compact Button.seen">
+    <Style Selector=":is(Window).compact StackPanel.actions">
       <Setter Property="Margin" Value="0,0,5,0" />
-      <Setter Property="Padding" Value="6,0" />
-      <Setter Property="FontSize" Value="12" />
+    </Style>
+    <Style Selector=":is(Window).compact Button.icon">
+      <Setter Property="Padding" Value="4,0" />
+    </Style>
+    <Style Selector=":is(Window).compact Button.icon Viewbox">
+      <Setter Property="Width" Value="14" />
+      <Setter Property="Height" Value="14" />
     </Style>
     <Style Selector=":is(Window).compact TextBlock.group">
       <Setter Property="Margin" Value="0,4,0,4" />
     </Style>
-    <!-- 都看完了的時候，鍵盤的焦點停在這裡，要看得出來 -->
+    <!-- 清單是空的時候，鍵盤的焦點停在這裡，要看得出來 -->
     <Style Selector="Border#HeadingFrame">
       <Setter Property="BorderThickness" Value="2" />
       <Setter Property="BorderBrush" Value="Transparent" />
@@ -44,15 +90,28 @@
     </Style>
   </UserControl.Styles>
 
-  <DockPanel>
-    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
-      <Button DockPanel.Dock="Right" Classes="flat" Content="全部看過了" Command="{Binding MarkAllSeenCommand}" IsVisible="{Binding HasItems}" />
+  <!-- 由上到下照順序放，用 Tab 走的順序才會和看到的一樣，訊息列在清單後面 -->
+  <Grid RowDefinitions="Auto,Auto,*,Auto">
+    <DockPanel Margin="0,0,0,6">
+      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+        <ToggleButton Classes="chip" Content="只看未讀" IsChecked="{Binding OnlyUnread}" />
+        <TextBox x:Name="Search" Classes="clearButton" Width="180" PlaceholderText="搜尋" AutomationProperties.Name="搜尋"
+                 Text="{Binding SearchText}" KeyDown="OnSearchKeyDown" />
+        <Button Classes="flat" Content="全部標成已讀" Command="{Binding MarkAllReadCommand}" IsVisible="{Binding CanMarkAllRead}" />
+      </StackPanel>
       <Border x:Name="HeadingFrame" Focusable="{Binding !HasItems}" HorizontalAlignment="Left" VerticalAlignment="Center">
-        <TextBlock Classes="heading" Text="{Binding Heading}" />
+        <StackPanel Orientation="Horizontal" Spacing="10">
+          <TextBlock Classes="heading" Text="{Binding Heading}" />
+          <TextBlock Classes="caption" Text="{Binding Summary}" VerticalAlignment="Center"
+                     IsVisible="{Binding Summary, Converter={x:Static ObjectConverters.IsNotNull}}" />
+        </StackPanel>
       </Border>
     </DockPanel>
 
-    <ScrollViewer>
+    <TextBlock Grid.Row="1" Classes="preview" Margin="0,4,0,0" Text="{Binding EmptyText}"
+               IsVisible="{Binding EmptyText, Converter={x:Static ObjectConverters.IsNotNull}}" />
+
+    <ScrollViewer Grid.Row="2">
       <ItemsControl ItemsSource="{Binding Groups}" Margin="0,0,0,20">
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="vm:NotificationGroup">
@@ -62,30 +121,50 @@
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:NotificationItemViewModel">
                     <!--
-                      按整則打開網頁，按右邊的「看過了」只從清單拿掉。
-                      「看過了」疊在整則上面，不放在整則按鈕裡面，螢幕報讀程式才念得到兩個按鈕
+                      按整則打開網頁並標成已讀。右邊的兩個圖示按鈕疊在整則上面，不放在整則按鈕裡面，螢幕報讀程式才念得到
                     -->
                     <Grid>
                       <Button Classes="item" Command="{Binding OpenCommand}">
                         <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="13">
-                          <Border Classes="tile">
-                            <Viewbox MaxWidth="20" MaxHeight="20">
-                              <!-- 圖示是插件給的，超出 24x24 的部分不能畫到別的地方 -->
-                              <Canvas Width="24" Height="24" ClipToBounds="True">
-                                <Path Data="{Binding Icon}" Stroke="{Binding IconBrush}" />
-                              </Canvas>
-                            </Viewbox>
-                          </Border>
+                          <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Ellipse Classes="dot" Classes.read="{Binding IsRead}" />
+                            <Border Classes="tile">
+                              <Viewbox MaxWidth="20" MaxHeight="20">
+                                <!-- 圖示是插件給的，超出 24x24 的部分不能畫到別的地方 -->
+                                <Canvas Width="24" Height="24" ClipToBounds="True">
+                                  <Path Data="{Binding Icon}" Stroke="{Binding IconBrush}" />
+                                </Canvas>
+                              </Viewbox>
+                            </Border>
+                          </StackPanel>
                           <DockPanel Grid.Column="1" VerticalAlignment="Center">
-                            <TextBlock Classes="title" Text="{Binding Title}" />
+                            <TextBlock Classes="title" Classes.read="{Binding IsRead}" Text="{Binding Title}" />
                             <TextBlock Classes="preview" Text="{Binding Body}" />
                           </DockPanel>
                           <TextBlock Grid.Column="2" Classes="caption" Text="{Binding TimeText}" VerticalAlignment="Center" />
-                          <!-- 留位置給疊在上面的「看過了」 -->
-                          <Panel Grid.Column="3" Width="{Binding #Seen.Bounds.Width}" />
+                          <!-- 留位置給疊在上面的圖示按鈕 -->
+                          <Panel Grid.Column="3" Width="{Binding #Actions.Bounds.Width}" />
                         </Grid>
                       </Button>
-                      <Button x:Name="Seen" Classes="flat seen" Content="看過了" Command="{Binding MarkSeenCommand}" Click="OnSeenClick" />
+                      <StackPanel x:Name="Actions" Classes="actions">
+                        <Button Classes="flat icon" Command="{Binding ToggleReadCommand}"
+                                ToolTip.Tip="{Binding ReadToggleText}" AutomationProperties.Name="{Binding ReadToggleText}">
+                          <Viewbox>
+                            <Canvas Width="24" Height="24">
+                              <Path Data="{StaticResource MarkReadIcon}" IsVisible="{Binding !IsRead}" />
+                              <Path Data="{StaticResource MarkUnreadIcon}" IsVisible="{Binding IsRead}" />
+                            </Canvas>
+                          </Viewbox>
+                        </Button>
+                        <Button Classes="flat icon" Command="{Binding DeleteCommand}" Click="OnDeleteClick"
+                                ToolTip.Tip="刪除" AutomationProperties.Name="刪除">
+                          <Viewbox>
+                            <Canvas Width="24" Height="24">
+                              <Path Data="{StaticResource DeleteIcon}" />
+                            </Canvas>
+                          </Viewbox>
+                        </Button>
+                      </StackPanel>
                     </Grid>
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
@@ -95,5 +174,7 @@
         </ItemsControl.ItemTemplate>
       </ItemsControl>
     </ScrollViewer>
-  </DockPanel>
+
+    <ui:MessageBar x:Name="UndoBar" Grid.Row="3" Margin="0,4,0,16" />
+  </Grid>
 </UserControl>

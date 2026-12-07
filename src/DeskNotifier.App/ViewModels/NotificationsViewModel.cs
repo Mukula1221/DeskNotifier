@@ -36,12 +36,13 @@ public sealed class NotificationGroup : ObservableObject
 }
 
 /// <summary>
-/// 「通知」畫面：還沒看的通知，依時間或依來源分段，新的在上面。通知中心變了就跟著變，「5 分鐘前」這類文字在畫面看得到時每分鐘更新。
-/// 只能在畫面執行緒上使用。
+/// 「通知」畫面：一個地方（所有通知、一個插件或回收桶）的通知，依時間或依來源分段，新的在上面。可以只看未讀和搜尋。
+/// 通知中心變了就跟著變，「5 分鐘前」這類文字在畫面看得到時每分鐘更新。只能在畫面執行緒上使用。
 /// </summary>
 public sealed class NotificationsViewModel : ObservableObject, IDisposable
 {
     private static readonly TimeSpan TickInterval = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan SearchDelay = TimeSpan.FromSeconds(0.2);
 
     private readonly NotificationCenter _center;
     private readonly PluginManager _plugins;
@@ -49,7 +50,21 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
     private readonly TimeProvider _time;
     private readonly Dictionary<PluginEntry, PluginLook> _looks = new(ReferenceEqualityComparer.Instance);
 
+    // 「只看未讀」打開後，使用者在這個畫面自己標成已讀的。先留在清單上，不然按下去那一則馬上不見，鍵盤的焦點也跟著跳走
+    private readonly HashSet<(string ConnectionId, string ItemId)> _kept = [];
+
+    private ListPlace _place = ListPlace.All;
     private IReadOnlyList<StoredItem> _shown = [];
+    private int _countHere;
+    private int _unreadHere;
+    private bool _onlyUnread;
+    private string _searchText = "";
+
+    // 停止打字 0.2 秒後才拿來找，打字的時候清單不會一直跳
+    private string _searching = "";
+    private ITimer? _searchTimer;
+    private int _searchRound;
+
     private IReadOnlyList<(PluginEntry Entry, string Name)> _knownPlugins = [];
     private PaletteColors _palette = DeskKit.UI.Look.Palette.Get(dark: false, DeskKit.Core.Look.AccentColor.Teal);
     private PluginLook? _unknownPlugin;
@@ -58,10 +73,10 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
     private bool _isShown;
     private bool _isDisposed;
 
-    /// <param name="center">還沒看的通知。</param>
+    /// <param name="center">收件夾和回收桶的通知。</param>
     /// <param name="plugins">插件的名稱、圖示和代表色從這裡讀。</param>
     /// <param name="settings">依時間或依來源排列。</param>
-    /// <param name="time">「5 分鐘前」這類文字用這個時間。</param>
+    /// <param name="time">「5 分鐘前」這類文字和搜尋的延遲用這個時間。</param>
     public NotificationsViewModel(NotificationCenter center, PluginManager plugins, JsonStore<AppSettings> settings, TimeProvider time)
     {
         ArgumentNullException.ThrowIfNull(center);
@@ -73,7 +88,7 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
         _plugins = plugins;
         _settings = settings;
         _time = time;
-        MarkAllSeenCommand = new RelayCommand(() => _center.MarkAllRead(_shown));
+        MarkAllReadCommand = new RelayCommand(MarkAllRead);
 
         center.Changed += OnCenterChanged;
         plugins.Changed += OnPluginsChanged;
@@ -83,19 +98,105 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
         Refresh();
     }
 
+    /// <summary>按了「刪除」，那一則已經移到回收桶。畫面要顯示「復原」。</summary>
+    public event Action<NotificationItemViewModel>? MovedToTrash;
+
     /// <summary>
     /// 清單，每一段至少有一則。還在清單裡的段落和通知一直是同一個物件，只加上和拿掉有變的，畫面上的按鈕和鍵盤的焦點才會留著。
     /// </summary>
     public ObservableCollection<NotificationGroup> Groups { get; } = [];
 
-    /// <summary>畫面的標題，例如「4 則還沒看」，沒有的話是「都看完了」。</summary>
-    public string Heading => _shown.Count == 0 ? "都看完了" : $"{_shown.Count} 則還沒看";
+    /// <summary>現在看的地方，用 <see cref="Show"/> 換。</summary>
+    public ListPlace Place => _place;
 
-    /// <summary>有還沒看的通知。</summary>
+    /// <summary>清單的標題，就是 <see cref="Place"/> 的標題。</summary>
+    public string Heading => _place.Title;
+
+    /// <summary>標題旁邊的「3 則未讀」，沒有未讀是「都看完了」，回收桶是 null。算的是這個地方全部的未讀，不管篩選。</summary>
+    public string? Summary => _place.Kind == ListKind.Trash ? null : _unreadHere > 0 ? $"{_unreadHere} 則未讀" : "都看完了";
+
+    /// <summary>篩選之後清單上還有通知。</summary>
     public bool HasItems => _shown.Count > 0;
 
-    /// <summary>「全部看過了」。只拿掉畫面上看得到的，按下去的瞬間剛到的要留著。</summary>
-    public IRelayCommand MarkAllSeenCommand { get; }
+    /// <summary>清單是空的時候要說的話，不是空的就是 null。</summary>
+    public string? EmptyText =>
+        _shown.Count > 0 ? null
+        : _countHere > 0 ? "找不到符合的通知"
+        : _place.Kind == ListKind.Trash ? "回收桶是空的"
+        : "還沒有通知";
+
+    /// <summary>清單上有未讀的，而且不在回收桶。</summary>
+    public bool CanMarkAllRead => _place.Kind != ListKind.Trash && _shown.Any(i => !i.IsRead);
+
+    /// <summary>「全部標成已讀」。只動清單上看得到的，按下去的瞬間剛到、還沒顯示的不算。</summary>
+    public IRelayCommand MarkAllReadCommand { get; }
+
+    /// <summary>
+    /// 「只看未讀」。換地方時不變，重開程式後是關的。打開之後在這個畫面自己標成已讀的先留著，關掉或換地方之後才拿掉。
+    /// 插件說在別的地方讀過的不留。
+    /// </summary>
+    public bool OnlyUnread
+    {
+        get => _onlyUnread;
+        set
+        {
+            if (!SetProperty(ref _onlyUnread, value)) return;
+            _kept.Clear();
+            Refresh();
+        }
+    }
+
+    /// <summary>搜尋框的字。停止打字 0.2 秒後，找標題或內文有這段字的，不分大小寫，前後的空白不算。</summary>
+    public string SearchText
+    {
+        get => _searchText;
+        set
+        {
+            // 綁定的 TextBox.Text 可以是 null
+            if (!SetProperty(ref _searchText, value ?? "")) return;
+
+            StopSearchTimer();
+            var round = _searchRound;
+            _searchTimer = _time.CreateTimer(_ => Dispatcher.UIThread.Post(() =>
+            {
+                // 排隊的時候又打了字、清掉了或換了地方，就不算數
+                if (round == _searchRound) ApplySearch();
+            }), null, SearchDelay, Timeout.InfiniteTimeSpan);
+        }
+    }
+
+    /// <summary>換到另一個地方。<see cref="ListPlace.Kind"/> 或 <see cref="ListPlace.ConnectionId"/> 不同才算換地方，會清掉搜尋；只改了標題的話只換標題。</summary>
+    /// <param name="place">要看的地方。</param>
+    /// <exception cref="ArgumentNullException"><paramref name="place"/> 是 null。</exception>
+    public void Show(ListPlace place)
+    {
+        ArgumentNullException.ThrowIfNull(place);
+
+        var isMoving = place.Kind != _place.Kind || place.ConnectionId != _place.ConnectionId;
+        if (!SetProperty(ref _place, place, nameof(Place))) return;
+        OnPropertyChanged(nameof(Heading));
+        if (!isMoving) return;
+
+        _kept.Clear();
+        ClearSearch();
+    }
+
+    /// <summary>清掉搜尋，馬上顯示全部，不等 0.2 秒。</summary>
+    public void ClearSearch()
+    {
+        StopSearchTimer();
+        SetProperty(ref _searchText, "", nameof(SearchText));
+        ApplySearch();
+    }
+
+    /// <summary>「復原」：那一則移回收件夾，已讀或未讀照刪除前的樣子。已經不在回收桶的話（例如在來源被刪掉了）什麼都不做。</summary>
+    /// <param name="item"><see cref="MovedToTrash"/> 給的那一則。</param>
+    /// <exception cref="ArgumentNullException"><paramref name="item"/> 是 null。</exception>
+    public void Undo(NotificationItemViewModel item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        _center.Restore(item.ConnectionId, item.ItemId);
+    }
 
     /// <summary>視窗現在的顏色。插件的代表色和背景對比不夠時，圖示改用主題色。</summary>
     public PaletteColors Palette
@@ -137,6 +238,31 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
         _settings.Changed -= OnSettingsChanged;
         _ticker?.Dispose();
         _ticker = null;
+        StopSearchTimer();
+    }
+
+    internal void Open(NotificationItemViewModel item)
+    {
+        Keep(item.ConnectionId, item.ItemId);
+        _center.Open(item.ConnectionId, item.ItemId);
+    }
+
+    internal void ToggleRead(NotificationItemViewModel item)
+    {
+        if (item.IsRead)
+        {
+            _center.MarkUnread(item.ConnectionId, item.ItemId);
+            return;
+        }
+
+        Keep(item.ConnectionId, item.ItemId);
+        _center.MarkRead(item.ConnectionId, item.ItemId);
+    }
+
+    internal void Delete(NotificationItemViewModel item)
+    {
+        _center.MoveToTrash(item.ConnectionId, item.ItemId);
+        MovedToTrash?.Invoke(item);
     }
 
     // 圖示和文字一樣要看得清楚，所以也要 4.5。項目滑過、選到時底色會換成主題色的底色，三種都要夠
@@ -184,21 +310,24 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
         var existing = new Dictionary<(string, string), NotificationItemViewModel>();
         foreach (var item in Groups.SelectMany(g => g.Items)) existing.TryAdd((item.ConnectionId, item.ItemId), item);
 
-        _shown = [.. _center.Inbox.Where(i => !i.IsRead)];
-        var items = _shown.OrderByDescending(i => i.Item.Time).Select(unseen =>
+        var here = ItemsHere();
+        _countHere = here.Count;
+        _unreadHere = here.Count(i => !i.IsRead);
+        _shown = [.. here.Where(IsWanted)];
+        var items = _shown.OrderByDescending(i => i.Item.Time).Select(stored =>
         {
-            var look = LookOf(byConnection.GetValueOrDefault(unseen.ConnectionId));
-            if (existing.TryGetValue((unseen.ConnectionId, unseen.Item.Id), out var old) && ReferenceEquals(old.Look, look))
+            var look = LookOf(byConnection.GetValueOrDefault(stored.ConnectionId));
+            if (existing.TryGetValue((stored.ConnectionId, stored.Item.Id), out var old) && ReferenceEquals(old.Look, look))
             {
-                old.ShowTime(now);
+                old.Update(stored, now);
                 return old;
             }
 
-            return new NotificationItemViewModel(unseen, look, _center, now) { IconBrush = IconBrush(look.Color, _palette) };
+            return new NotificationItemViewModel(stored, look, this, now) { IconBrush = IconBrush(look.Color, _palette) };
         }).ToList();
 
-        // GroupBy 照第一次出現的順序分段，段落裡也維持原本的順序，所以新的在上面
-        var wanted = _groupBySource
+        // GroupBy 照第一次出現的順序分段，段落裡也維持原本的順序，所以新的在上面。單一插件只有一個來源，一律依時間
+        var wanted = _groupBySource && _place.Kind != ListKind.Plugin
             ? items.GroupBy(i => i.ConnectionId).Select(g => (Key: $"source {g.Key}", Title: NameOf(g.Key, byConnection), Items: g.ToList()))
             : items.GroupBy(i => RelativeTime.Day(i.Time, now)).Select(g => (Key: $"day {g.Key}", Title: g.Key, Items: g.ToList()));
         var oldGroups = Groups.ToDictionary(g => g.Key);
@@ -211,8 +340,49 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
         }).ToList();
         Sync(Groups, groups);
 
-        OnPropertyChanged(nameof(Heading));
+        OnPropertyChanged(nameof(Summary));
         OnPropertyChanged(nameof(HasItems));
+        OnPropertyChanged(nameof(EmptyText));
+        OnPropertyChanged(nameof(CanMarkAllRead));
+    }
+
+    private IReadOnlyList<StoredItem> ItemsHere() => _place switch
+    {
+        { Kind: ListKind.Trash } => _center.Trash,
+        { Kind: ListKind.Plugin, ConnectionId: { } connectionId } => [.. _center.Inbox.Where(i => i.ConnectionId == connectionId)],
+        { Kind: ListKind.Plugin } => [],
+        _ => _center.Inbox,
+    };
+
+    private bool IsWanted(StoredItem item) =>
+        (!_onlyUnread || !item.IsRead || _kept.Contains((item.ConnectionId, item.Item.Id)))
+        && (_searching.Length == 0
+            || item.Item.Title.Contains(_searching, StringComparison.OrdinalIgnoreCase)
+            || item.Item.Body.Contains(_searching, StringComparison.OrdinalIgnoreCase));
+
+    private void MarkAllRead()
+    {
+        List<StoredItem> unread = [.. _shown.Where(i => !i.IsRead)];
+        foreach (var item in unread) Keep(item.ConnectionId, item.Item.Id);
+        _center.MarkAllRead(unread);
+    }
+
+    private void Keep(string connectionId, string itemId)
+    {
+        if (_onlyUnread) _kept.Add((connectionId, itemId));
+    }
+
+    private void ApplySearch()
+    {
+        _searching = _searchText.Trim();
+        Refresh();
+    }
+
+    private void StopSearchTimer()
+    {
+        _searchRound++;
+        _searchTimer?.Dispose();
+        _searchTimer = null;
     }
 
     private PluginLook LookOf(PluginEntry? plugin)

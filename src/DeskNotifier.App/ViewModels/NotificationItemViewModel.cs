@@ -5,25 +5,28 @@ using DeskNotifier.Core.Notifications;
 
 namespace DeskNotifier.App.ViewModels;
 
-/// <summary>清單裡的一則通知。</summary>
+/// <summary>清單裡的一則通知。按鈕交給 <see cref="NotificationsViewModel"/> 處理。</summary>
 public sealed class NotificationItemViewModel : ObservableObject
 {
-    private readonly NotificationCenter _center;
     private string _timeText;
     private IBrush? _iconBrush;
+    private bool _isRead;
+    private bool _isInTrash;
 
-    internal NotificationItemViewModel(StoredItem unseen, PluginLook look, NotificationCenter center, DateTimeOffset now)
+    internal NotificationItemViewModel(StoredItem stored, PluginLook look, NotificationsViewModel list, DateTimeOffset now)
     {
-        _center = center;
-        ConnectionId = unseen.ConnectionId;
-        ItemId = unseen.Item.Id;
-        Title = unseen.Item.Title;
-        Body = unseen.Item.Body;
-        Time = unseen.Item.Time;
+        ConnectionId = stored.ConnectionId;
+        ItemId = stored.Item.Id;
+        Title = stored.Item.Title;
+        Body = stored.Item.Body;
+        Time = stored.Item.Time;
         Look = look;
+        _isRead = stored.IsRead;
+        _isInTrash = stored.IsInTrash;
         _timeText = RelativeTime.Describe(Time, now);
-        OpenCommand = new RelayCommand(() => _center.Open(ConnectionId, ItemId));
-        MarkSeenCommand = new RelayCommand(() => _center.MarkRead(ConnectionId, ItemId));
+        OpenCommand = new RelayCommand(() => list.Open(this));
+        ToggleReadCommand = new RelayCommand(() => list.ToggleRead(this));
+        DeleteCommand = new RelayCommand(() => list.Delete(this));
     }
 
     /// <summary>哪一組連線的。</summary>
@@ -58,13 +61,41 @@ public sealed class NotificationItemViewModel : ObservableObject
         internal set => SetProperty(ref _iconBrush, value);
     }
 
-    /// <summary>打開網頁，並從清單拿掉。</summary>
+    /// <summary>讀過了。通知中心變了才會跟著變，按下按鈕的當下還不會變。</summary>
+    public bool IsRead
+    {
+        get => _isRead;
+        private set
+        {
+            if (SetProperty(ref _isRead, value)) OnPropertyChanged(nameof(ReadToggleText));
+        }
+    }
+
+    /// <summary>在回收桶裡。</summary>
+    public bool IsInTrash
+    {
+        get => _isInTrash;
+        private set => SetProperty(ref _isInTrash, value);
+    }
+
+    /// <summary>已讀未讀按鈕的名稱，滑鼠移上去和螢幕報讀程式都用這個。</summary>
+    public string ReadToggleText => IsRead ? "標成未讀" : "標成已讀";
+
+    /// <summary>打開網頁，並標成已讀，留在原本的地方。</summary>
     public IRelayCommand OpenCommand { get; }
 
-    /// <summary>「看過了」，只從清單拿掉。</summary>
-    public IRelayCommand MarkSeenCommand { get; }
+    /// <summary>標成已讀或標成未讀。</summary>
+    public IRelayCommand ToggleReadCommand { get; }
+
+    /// <summary>收件夾：移到回收桶。</summary>
+    public IRelayCommand DeleteCommand { get; }
 
     internal PluginLook Look { get; }
 
-    internal void ShowTime(DateTimeOffset now) => TimeText = RelativeTime.Describe(Time, now);
+    internal void Update(StoredItem stored, DateTimeOffset now)
+    {
+        IsRead = stored.IsRead;
+        IsInTrash = stored.IsInTrash;
+        TimeText = RelativeTime.Describe(Time, now);
+    }
 }
