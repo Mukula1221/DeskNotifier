@@ -39,7 +39,7 @@ public sealed class DemoPlugin(TimeProvider time) : INotifierPlugin
     /// <inheritdoc />
     public PluginInfo Info { get; } = new(
         "demo", "示範插件", "送假的通知，用來試用 Desk Notifier。不會連到任何主機。",
-        new Version(0, 1, 0), new Version(0, 1, 0), "M4 4h16v12H7l-3 4z", "#7E57C2");
+        new Version(0, 1, 0), new Version(0, 3, 0), "M4 4h16v12H7l-3 4z", "#7E57C2");
 
     /// <inheritdoc />
     public IReadOnlyList<SettingField> Fields { get; } =
@@ -126,13 +126,23 @@ public sealed class DemoPlugin(TimeProvider time) : INotifierPlugin
 
                 // 補的是以前的內容，每則隔 10 分鐘，畫面上才看得出先後
                 var written = time.GetUtcNow() - (isCatchUp ? TimeSpan.FromMinutes(10) * left : TimeSpan.Zero);
-                context.Publish(new NotificationItem($"demo-{sent}", title, body, written, new Uri(server, $"/messages/{sent}"), kind, isCatchUp));
+                context.Publish(new NotificationItem($"demo-{sent}", title, body, written, new Uri(server, $"/messages/{sent}"), kind, isCatchUp)
+                {
+                    Content = ContentOf(body, kind == Mail && sent % 2 == 0),
+                });
             }
 
             SavePosition();
         }
 
         void SavePosition() => context.SaveCheckpoint(sent.ToString(CultureInfo.InvariantCulture));
+
+        // 連結也用使用者填的 Server 組出來，和真的插件一樣不放陌生的網址
+        MessageContent ContentOf(string body, bool withAttachments) =>
+            new($"{body}\n\n這是示範插件送的假內容。\n說明在 {new Uri(server, "/help")}", ContentFormat.PlainText)
+            {
+                Attachments = withAttachments ? [new ContentAttachment("報表.xlsx", 24_576), new ContentAttachment("會議紀錄.pdf", 1_258_291)] : [],
+            };
     }
 
     private static Exception? FindFailure(FieldValues values) => values.Text("scenario") switch

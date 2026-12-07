@@ -19,6 +19,24 @@ public class DemoPluginTests
         var info = new DemoPlugin().Info;
 
         Assert.Equal(("demo", "示範插件"), (info.Id, info.Name));
+        Assert.Equal(new Version(0, 3, 0), info.MinimumHostVersion);
+    }
+
+    // 送內文要主程式 0.3.0 以上
+    [Fact]
+    public async Task Items_HaveTheWholeContent_AndSomeAttachments()
+    {
+        var context = await RunAsync("burst");
+
+        Assert.All(context.Items, item =>
+        {
+            var content = Assert.IsType<MessageContent>(item.Content);
+            Assert.Equal(ContentFormat.PlainText, content.Format);
+            Assert.StartsWith(item.Body, content.Text);
+            Assert.Contains("https://demo.example.com/help", content.Text);
+        });
+        Assert.Contains(context.Items, item => item.Content!.Attachments.Count == 2);
+        Assert.Contains(context.Items, item => item.Content!.Attachments.Count == 0);
     }
 
     [Fact]

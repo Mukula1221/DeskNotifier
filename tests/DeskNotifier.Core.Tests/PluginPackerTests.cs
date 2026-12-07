@@ -9,7 +9,8 @@ namespace DeskNotifier.Core.Tests;
 
 public sealed class PluginPackerTests : IDisposable
 {
-    private static readonly Version Host = new(0, 1, 0);
+    // 示範插件要 0.3.0 以上的主程式
+    private static readonly Version Host = new(0, 3, 0);
 
     private readonly DirectoryInfo _output = Directory.CreateTempSubdirectory("desk-notifier-pack-");
 

@@ -403,6 +403,43 @@ public sealed class MailPlugin(Func<IMailbox> createMailbox, TimeProvider time) 
 
 `MarkDeleted` 和 `DeletedElsewhere` 從主程式 0.2.0 才有，用到的插件要把 `MinimumHostVersion` 設成 0.2.0。
 
+## 完整內文
+
+使用者點一則通知，主程式會打開閱讀畫面。`Title` 和 `Body` 只是系統通知和清單上的一兩行，整篇的內容放在 `Content`：
+
+```csharp
+using DeskNotifier.PluginSdk;
+
+namespace Chat;
+
+public sealed record ChatFile(string Name, long? Size);
+
+public sealed record ChatPost(string Id, string Sender, string Message, IReadOnlyList<ChatFile> Files);
+
+public static class PostItems
+{
+    public static NotificationItem ToItem(ChatPost post, DateTimeOffset time, Uri openUri, bool isCatchUp) =>
+        new(post.Id, post.Sender, post.Message.Split('\n', 2)[0], time, openUri, new NotificationKind("則", "訊息"), isCatchUp)
+        {
+            // 清單上只看得到 Body 這一行，整篇放在 Content
+            Content = new MessageContent(post.Message, ContentFormat.Markdown)
+            {
+                Attachments = [.. post.Files.Select(f => new ContentAttachment(f.Name, f.Size))],
+            },
+        };
+}
+```
+
+- **格式只有純文字和 Markdown。** 純文字裡 `https://` 和 `http://` 開頭的網址會變成連結。Markdown 畫得出標題、粗體斜體、清單、引言、程式碼、表格、分隔線和連結。圖片變成一個連結，不會載入。HTML 標籤原樣當文字。
+- **HTML 要自己先轉成文字。** 例如信件只有 HTML 的話，插件先拿掉標籤再放進 `Content`。主程式不會畫 HTML。
+- **附件只放名稱和大小。** 主程式只列出來，不會下載。大小不知道就給 `null`。
+- **主程式會整理內文。** 內文超過 20000 字只留前面，附件只留前 50 個，檔名最長 200 字。超過的部分閱讀畫面會說只顯示開頭，使用者可以按「在瀏覽器打開」看全部。
+- **內文只在收到的時候存一次。** 原本的訊息之後被編輯，閱讀畫面還是收到時的版本。打開閱讀畫面不會再呼叫插件，也不會連網。
+- **內文和附件檔名不要寫進 log。** 和主旨一樣，`PluginContractChecks` 會檢查。
+- **沒有 `Content` 也可以。** 閱讀畫面會顯示 `Body` 和「在瀏覽器打開」。
+
+`Content` 從主程式 0.3.0 才有，用到的插件要把 `MinimumHostVersion` 設成 0.3.0。只在 `RunAsync`、`PollAsync` 這類方法裡設 `Content`，不要在建構式、`Info` 或 `Fields` 裡用到 `MessageContent`，原因在[約定以後怎麼變](#約定以後怎麼變)。
+
 ## 欄位怎麼定義
 
 `Fields` 的每一個 `SettingField` 會變成設定畫面的一列：
@@ -466,7 +503,8 @@ public sealed class MailPlugin(Func<IMailbox> createMailbox, TimeProvider time) 
 - **`OpenUri` 用使用者填的伺服器和編號組出來。** 不要直接用訊息裡的網址。主程式只打開 `https`，而且不能有帳號密碼。
 - **只要讀，不要改。** 例如收信不能把信標成已讀。
 - **套件越少越好。** 每個套件都能做插件能做的事，也就是讀得到使用者的密碼。
-- 標題和內文不用自己處理，主程式會拿掉看不見的字元，並且限制長度（標題 200 字、內文 1000 字）。
+- 標題和內文不用自己處理，主程式會拿掉看不見的字元，並且限制長度（標題 200 字、內文 1000 字）。完整內文的限制在[完整內文](#完整內文)。
+- **完整內文裡的連結只是顯示。** 不要照著內文的網址去抓東西。使用者點連結時，主程式會用瀏覽器打開，`http` 和文字寫的網址不一樣的連結會先問使用者。
 
 主程式怎麼保護使用者，寫在 [SECURITY.md](../SECURITY.md)。
 
@@ -497,7 +535,7 @@ dotnet run --project src/DeskNotifier.PluginPack -- samples/DemoPlugin/DemoPlugi
 - `PluginInfo`、`NotificationItem`、`NotificationKind` 和 `PollResult` 只會加上有預設值的屬性。
 - `PollRequest` 只會加上成員。
 
-主程式 0.2.0 加了 `MarkDeleted` 和 `DeletedElsewhere`。
+主程式 0.2.0 加了 `MarkDeleted` 和 `DeletedElsewhere`。0.3.0 加了 `NotificationItem.Content`。
 
 用到新版才有的功能，就調高 `MinimumHostVersion`。使用者的主程式太舊時：
 
