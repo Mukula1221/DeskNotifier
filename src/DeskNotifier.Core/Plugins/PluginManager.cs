@@ -812,7 +812,8 @@ public sealed class PluginManager : IAsyncDisposable
         }
     }
 
-    // 只存現在選的。名稱從最近一次載入的清單找，沒有的話用畫面上已經有的。兩邊都整理過，設定檔被改過也不會原樣存回去
+    // 只存現在選的，加上它們的上層，下次還沒載入清單就看得到層次。被選的選項底下的子項不存
+    // 名稱從最近一次載入的清單找，沒有的話用畫面上已經有的。兩邊都整理過，設定檔被改過也不會原樣存回去
     private Dictionary<string, IReadOnlyList<FieldChoice>> KnownChoices(PluginEntry entry, IReadOnlyDictionary<string, string> values)
     {
         var known = new Dictionary<string, IReadOnlyList<FieldChoice>>();
