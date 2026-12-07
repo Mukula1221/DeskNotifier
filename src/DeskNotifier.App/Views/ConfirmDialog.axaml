@@ -1,16 +1,16 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:DeskNotifier.App.ViewModels"
-        x:Class="DeskNotifier.App.Views.RemoveDialog"
+        x:Class="DeskNotifier.App.Views.ConfirmDialog"
         x:ClassModifier="internal"
-        x:DataType="vm:RemoveViewModel"
-        Title="移除" Width="480" SizeToContent="Height"
+        x:DataType="vm:ConfirmViewModel"
+        Title="{Binding ConfirmText}" Width="480" SizeToContent="Height"
         CanResize="False" ShowInTaskbar="False" WindowStartupLocation="CenterOwner">
 
   <DockPanel Margin="24,20">
     <WrapPanel DockPanel.Dock="Bottom" ItemSpacing="8" Margin="0,8,0,0">
-      <!-- 不設 IsDefault：刪掉的設定和密碼救不回來，按 Enter 不能就這樣移除 -->
-      <Button Classes="primary" Content="移除" Click="OnRemoveClick" />
+      <!-- 不設 IsDefault：刪掉的東西救不回來，按 Enter 不能就這樣刪 -->
+      <Button Classes="primary" Content="{Binding ConfirmText}" Click="OnConfirmClick" />
       <Button Classes="flat" Content="取消" IsCancel="True" Click="OnCancelClick" />
     </WrapPanel>
 

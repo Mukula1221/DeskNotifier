@@ -27,6 +27,7 @@ public sealed class NotificationItemViewModel : ObservableObject
         OpenCommand = new RelayCommand(() => list.Open(this));
         ToggleReadCommand = new RelayCommand(() => list.ToggleRead(this));
         DeleteCommand = new RelayCommand(() => list.Delete(this));
+        RestoreCommand = new RelayCommand(() => list.Restore(this));
     }
 
     /// <summary>哪一組連線的。</summary>
@@ -89,6 +90,9 @@ public sealed class NotificationItemViewModel : ObservableObject
 
     /// <summary>收件夾：移到回收桶。</summary>
     public IRelayCommand DeleteCommand { get; }
+
+    /// <summary>回收桶：移回收件夾，已讀或未讀不變。</summary>
+    public IRelayCommand RestoreCommand { get; }
 
     internal PluginLook Look { get; }
 

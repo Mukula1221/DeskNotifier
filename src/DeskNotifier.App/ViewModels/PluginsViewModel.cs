@@ -445,7 +445,7 @@ public sealed class PluginsViewModel : ObservableObject, IDisposable
     /// 這段時間也算在 <see cref="IsBusy"/> 裡。結果的訊息顯示在右欄標題下面。
     /// </summary>
     /// <param name="confirm">顯示確認視窗，使用者按「移除」時回傳 true。</param>
-    public async Task RemoveAsync(Func<RemoveViewModel, Task<bool>> confirm)
+    public async Task RemoveAsync(Func<ConfirmViewModel, Task<bool>> confirm)
     {
         ArgumentNullException.ThrowIfNull(confirm);
         if (_isRemoving || _isBlocked || _selected is not { RemoveTarget: { } target } item) return;
@@ -454,7 +454,7 @@ public sealed class PluginsViewModel : ObservableObject, IDisposable
         _isRemoving = true;
         try
         {
-            if (!await confirm(new RemoveViewModel(item.Name, item.Install is not null))) return;
+            if (!await confirm(ConfirmViewModel.ForRemovingPlugin(item.Name, item.Install is not null))) return;
 
             await WaitUntilIdleAsync();
 

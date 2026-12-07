@@ -6,12 +6,12 @@ using DeskNotifier.App.ViewModels;
 
 namespace DeskNotifier.App.Views;
 
-/// <summary>移除插件前的確認。用 <c>ShowDialog&lt;bool&gt;</c> 打開，按「移除」是 true，取消或關掉視窗是 false。</summary>
-internal sealed partial class RemoveDialog : Window
+/// <summary>做了就救不回來的動作之前的確認。用 <c>ShowDialog&lt;bool&gt;</c> 打開，按確定的按鈕是 true，取消或關掉視窗是 false。</summary>
+internal sealed partial class ConfirmDialog : Window
 {
-    /// <param name="question">要移除的插件，以及會一起刪掉什麼。</param>
+    /// <param name="question">要問什麼、會發生什麼事、確定的按鈕上的字。</param>
     /// <param name="look">和主視窗一樣的外觀。</param>
-    public RemoveDialog(RemoveViewModel question, Appearance look)
+    public ConfirmDialog(ConfirmViewModel question, Appearance look)
     {
         InitializeComponent();
         DataContext = question;
@@ -20,7 +20,7 @@ internal sealed partial class RemoveDialog : Window
         new LookManager(this).Apply(look);
     }
 
-    private void OnRemoveClick(object? sender, RoutedEventArgs e) => Close(true);
+    private void OnConfirmClick(object? sender, RoutedEventArgs e) => Close(true);
 
     private void OnCancelClick(object? sender, RoutedEventArgs e) => Close(false);
 }

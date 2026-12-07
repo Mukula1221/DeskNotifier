@@ -1929,10 +1929,10 @@ public sealed class PluginsViewTests : IDisposable
         return dialog;
     }
 
-    private static async Task<RemoveDialog> RemoveDialogAsync(MainWindow window)
+    private static async Task<ConfirmDialog> RemoveDialogAsync(MainWindow window)
     {
         await HeadlessApp.Until(() => window.OwnedWindows.Count == 1, "沒有打開移除的確認視窗");
-        var dialog = Assert.IsType<RemoveDialog>(window.OwnedWindows[0]);
+        var dialog = Assert.IsType<ConfirmDialog>(window.OwnedWindows[0]);
         dialog.UpdateLayout();
         return dialog;
     }

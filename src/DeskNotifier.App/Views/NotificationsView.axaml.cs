@@ -100,27 +100,78 @@ internal sealed partial class NotificationsView : UserControl
         _usedKeyboard = false;
 
         // 點開的那一則留在原地，連點兩下的第二下也點在它上面，網頁會開兩次
-        // 圖示按鈕的第二下來的時候清單可能已經重排：「刪除」會按到補上來那一則，「標成已讀」會變成「標成未讀」
+        // 疊在整則上的按鈕，第二下來的時候清單可能已經重排：「刪除」「移回收件夾」「永久刪除」會按到補上來那一則，「標成已讀」會變成「標成未讀」
         if (e.ClickCount > 1 && (e.Source as Visual)?.FindAncestorOfType<Button>(includeSelf: true) is { } button
-            && (button.Classes.Contains("item") || button.Classes.Contains("icon")))
+            && (button.Classes.Contains("item") || button.Parent is Panel { Name: "Actions" }))
             e.Handled = true;
     }
 
-    // 按了「刪除」，那一則和它的按鈕會從畫面上拿掉，焦點就不見了。移到補上來的那一則，用鍵盤的人才能接著按
-    private void OnDeleteClick(object? sender, RoutedEventArgs e)
+    // 按了「刪除」或「移回收件夾」，那一則和它的按鈕會從畫面上拿掉，焦點就不見了。移到補上來的那一則，用鍵盤的人才能接著按
+    private void OnLeaveClick(object? sender, RoutedEventArgs e)
     {
-        if (sender is not Button { DataContext: NotificationItemViewModel deleted } button || DataContext is not NotificationsViewModel list) return;
+        if (sender is not Button { DataContext: NotificationItemViewModel leaving } button) return;
 
-        var items = list.Groups.SelectMany(g => g.Items).ToList();
-        var at = items.IndexOf(deleted);
-        var next = at + 1 < items.Count ? items[at + 1] : at > 0 ? items[at - 1] : null;
-
-        // 用滑鼠按的人不需要看到焦點的外框
-        var method = button.Classes.Contains(":focus-visible") ? NavigationMethod.Tab : NavigationMethod.Pointer;
+        var next = NextAfter(leaving);
+        var method = MethodOf(button);
 
         // Click 比 Command 先執行，清單要等通知中心通知之後才變，所以排在比較後面
         Dispatcher.UIThread.Post(() => FocusOn(next, method), DispatcherPriority.Background);
     }
+
+    private async void OnDeleteForeverClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { DataContext: NotificationItemViewModel item } button || _list is not { } list
+            || TopLevel.GetTopLevel(this) is not Window owner) return;
+
+        var method = MethodOf(button);
+        NotificationItemViewModel? next = null;
+        var deleted = false;
+        await list.DeleteForeverAsync(item, async question =>
+        {
+            deleted = await new ConfirmDialog(question, list.Appearance).ShowDialog<bool>(owner);
+
+            // 問的時候清單可能變了，例如插件說那一則在來源被刪掉了，所以關掉視窗之後才找下一則
+            if (deleted) next = NextAfter(item);
+            return deleted;
+        });
+
+        if (deleted)
+        {
+            // 清單要等通知中心通知之後才變，所以排在比較後面
+            Dispatcher.UIThread.Post(() => FocusOn(next, method), DispatcherPriority.Background);
+        }
+        else if (ReferenceEquals(button.DataContext, item))
+        {
+            // 確認視窗關掉後焦點不一定回到主視窗原本的地方，用鍵盤的人要回到原本的「永久刪除」
+            button.Focus(method);
+        }
+    }
+
+    private async void OnEmptyTrashClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button button || _list is not { } list || TopLevel.GetTopLevel(this) is not Window owner) return;
+
+        var method = MethodOf(button);
+        var emptied = false;
+        await list.EmptyTrashAsync(async question => emptied = await new ConfirmDialog(question, list.Appearance).ShowDialog<bool>(owner));
+
+        // 清空之後「清空回收桶」跟著提示一起不見，焦點改到標題
+        if (emptied) Dispatcher.UIThread.Post(() => FocusOn(null, method), DispatcherPriority.Background);
+        else button.Focus(method);
+    }
+
+    // 那一則離開清單後要給焦點的：下一則，最後一則的話是上一則，都沒有是 null
+    private NotificationItemViewModel? NextAfter(NotificationItemViewModel leaving)
+    {
+        if (_list is null) return null;
+
+        var items = _list.Groups.SelectMany(g => g.Items).ToList();
+        var at = items.IndexOf(leaving);
+        return at + 1 < items.Count ? items[at + 1] : at > 0 ? items[at - 1] : null;
+    }
+
+    // 用滑鼠按的人不需要看到焦點的外框
+    private static NavigationMethod MethodOf(Button button) => button.Classes.Contains(":focus-visible") ? NavigationMethod.Tab : NavigationMethod.Pointer;
 
     private void OnMovedToTrash(NotificationItemViewModel item)
     {

@@ -4,6 +4,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using DeskKit.Core.Look;
 using DeskKit.Core.Storage;
 using DeskKit.UI.Look;
 using DeskNotifier.Core;
@@ -74,6 +75,9 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
     private bool _isShown;
     private bool _isDisposed;
 
+    // 確認視窗開著的時候又按了一次，不再開第二個
+    private bool _isAsking;
+
     /// <param name="center">收件夾和回收桶的通知。</param>
     /// <param name="plugins">插件的名稱、圖示和代表色從這裡讀。</param>
     /// <param name="settings">依時間或依來源排列。</param>
@@ -140,6 +144,15 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
         : _place.Kind == ListKind.Trash ? "回收桶是空的"
         : "還沒有通知";
 
+    /// <summary>在回收桶。回收桶沒有「只看未讀」和「全部標成已讀」。</summary>
+    public bool IsTrash => _place.Kind == ListKind.Trash;
+
+    /// <summary>在回收桶，而且回收桶不是空的，搜尋找不到的時候也算。清單上方要說超過 30 天會自動刪除，旁邊是「清空回收桶」。</summary>
+    public bool ShowsTrashNotice => IsTrash && _countHere > 0;
+
+    /// <summary>現在的外觀，打開確認視窗時用。</summary>
+    public Appearance Appearance => _settings.Current.Appearance;
+
     /// <summary>清單上有未讀的，而且不在回收桶。</summary>
     public bool CanMarkAllRead => _place.Kind != ListKind.Trash && _shown.Any(i => !i.IsRead);
 
@@ -148,7 +161,7 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
 
     /// <summary>
     /// 「只看未讀」。換地方時不變，重開程式後是關的。打開之後在這個畫面自己標成已讀的先留著，關掉或換地方之後才拿掉。
-    /// 插件說在別的地方讀過的不留。
+    /// 插件說在別的地方讀過的不留。回收桶不管這個，一律全部列出來。
     /// </summary>
     public bool OnlyUnread
     {
@@ -190,6 +203,7 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
         var isMoving = place.Kind != _place.Kind || place.ConnectionId != _place.ConnectionId;
         if (!SetProperty(ref _place, place, nameof(Place))) return;
         OnPropertyChanged(nameof(Heading));
+        OnPropertyChanged(nameof(IsTrash));
         if (!isMoving) return;
 
         _kept.Clear();
@@ -210,7 +224,36 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
     public void Undo(NotificationItemViewModel item)
     {
         ArgumentNullException.ThrowIfNull(item);
-        _center.Restore(item.ConnectionId, item.ItemId);
+        Restore(item);
+    }
+
+    /// <summary>「永久刪除」：用 <paramref name="confirm"/> 問過，按了「刪除」才永久刪除那一則。確認視窗已經開著的話什麼都不做。</summary>
+    /// <param name="item">回收桶裡的一則。</param>
+    /// <param name="confirm">顯示確認視窗，使用者按「刪除」時回傳 true。</param>
+    /// <exception cref="ArgumentNullException">任何參數是 null。</exception>
+    public async Task DeleteForeverAsync(NotificationItemViewModel item, Func<ConfirmViewModel, Task<bool>> confirm)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        ArgumentNullException.ThrowIfNull(confirm);
+
+        if (await AskAsync(confirm, new ConfirmViewModel("要永久刪除這則通知嗎？", "刪除後找不回來。", "刪除")))
+            _center.Delete(item.ConnectionId, item.ItemId);
+    }
+
+    /// <summary>
+    /// 「清空回收桶」：用 <paramref name="confirm"/> 問過，按了「刪除」才永久刪除回收桶裡全部的通知。
+    /// 有搜尋的時候也是全部，問的時候說的也是全部的數量。回收桶是空的，或確認視窗已經開著的話，什麼都不做。
+    /// </summary>
+    /// <param name="confirm">顯示確認視窗，使用者按「刪除」時回傳 true。</param>
+    /// <exception cref="ArgumentNullException"><paramref name="confirm"/> 是 null。</exception>
+    public async Task EmptyTrashAsync(Func<ConfirmViewModel, Task<bool>> confirm)
+    {
+        ArgumentNullException.ThrowIfNull(confirm);
+
+        var count = _center.Trash.Count;
+        if (count == 0) return;
+        if (await AskAsync(confirm, new ConfirmViewModel($"要永久刪除回收桶裡的 {count} 則通知嗎？", "刪除後找不回來。", "刪除")))
+            _center.EmptyTrash();
     }
 
     /// <summary>視窗現在的顏色。插件的代表色和背景對比不夠時，圖示改用主題色。</summary>
@@ -279,6 +322,8 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
         _center.MoveToTrash(item.ConnectionId, item.ItemId);
         MovedToTrash?.Invoke(item);
     }
+
+    internal void Restore(NotificationItemViewModel item) => _center.Restore(item.ConnectionId, item.ItemId);
 
     // 圖示和文字一樣要看得清楚，所以也要 4.5。項目滑過、選到時底色會換成主題色的底色，三種都要夠
     private static IBrush IconBrush(Color? color, PaletteColors palette) =>
@@ -377,6 +422,7 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(HasItems));
         OnPropertyChanged(nameof(EmptyText));
         OnPropertyChanged(nameof(CanMarkAllRead));
+        OnPropertyChanged(nameof(ShowsTrashNotice));
     }
 
     private IReadOnlyList<StoredItem> ItemsHere() => _place switch
@@ -388,7 +434,7 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
     };
 
     private bool IsWanted(StoredItem item) =>
-        (!_onlyUnread || !item.IsRead || _kept.Contains((item.ConnectionId, item.Item.Id)))
+        (!_onlyUnread || IsTrash || !item.IsRead || _kept.Contains((item.ConnectionId, item.Item.Id)))
         && (_searching.Length == 0
             || item.Item.Title.Contains(_searching, StringComparison.OrdinalIgnoreCase)
             || item.Item.Body.Contains(_searching, StringComparison.OrdinalIgnoreCase));
@@ -398,6 +444,21 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
         List<StoredItem> unread = [.. _shown.Where(i => !i.IsRead)];
         foreach (var item in unread) Keep(item.ConnectionId, item.Item.Id);
         _center.MarkAllRead(unread);
+    }
+
+    private async Task<bool> AskAsync(Func<ConfirmViewModel, Task<bool>> confirm, ConfirmViewModel question)
+    {
+        if (_isAsking) return false;
+
+        _isAsking = true;
+        try
+        {
+            return await confirm(question);
+        }
+        finally
+        {
+            _isAsking = false;
+        }
     }
 
     private void Keep(string connectionId, string itemId)

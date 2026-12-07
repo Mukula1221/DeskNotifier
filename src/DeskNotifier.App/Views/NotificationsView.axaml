@@ -94,7 +94,7 @@
   <Grid RowDefinitions="Auto,Auto,*,Auto">
     <DockPanel Margin="0,0,0,6">
       <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-        <ToggleButton Classes="chip" Content="只看未讀" IsChecked="{Binding OnlyUnread}" />
+        <ToggleButton Classes="chip" Content="只看未讀" IsChecked="{Binding OnlyUnread}" IsVisible="{Binding !IsTrash}" />
         <TextBox x:Name="Search" Classes="clearButton" Width="180" PlaceholderText="搜尋" AutomationProperties.Name="搜尋"
                  Text="{Binding SearchText}" KeyDown="OnSearchKeyDown" />
         <Button Classes="flat" Content="全部標成已讀" Command="{Binding MarkAllReadCommand}" IsVisible="{Binding CanMarkAllRead}" />
@@ -108,8 +108,16 @@
       </Border>
     </DockPanel>
 
-    <TextBlock Grid.Row="1" Classes="preview" Margin="0,4,0,0" Text="{Binding EmptyText}"
-               IsVisible="{Binding EmptyText, Converter={x:Static ObjectConverters.IsNotNull}}" />
+    <StackPanel Grid.Row="1">
+      <Border Classes="notice" IsVisible="{Binding ShowsTrashNotice}">
+        <DockPanel>
+          <Button DockPanel.Dock="Right" Classes="flat accent" Content="清空回收桶" Click="OnEmptyTrashClick" />
+          <TextBlock Text="超過 30 天的通知會自動刪除" />
+        </DockPanel>
+      </Border>
+      <TextBlock Classes="preview" Margin="0,4,0,0" Text="{Binding EmptyText}"
+                 IsVisible="{Binding EmptyText, Converter={x:Static ObjectConverters.IsNotNull}}" />
+    </StackPanel>
 
     <ScrollViewer Grid.Row="2">
       <ItemsControl x:Name="List" ItemsSource="{Binding Rows}" Margin="0,0,0,20">
@@ -126,7 +134,8 @@
           </DataTemplate>
           <DataTemplate x:DataType="vm:NotificationItemViewModel">
             <!--
-              按整則打開網頁並標成已讀。右邊的兩個圖示按鈕疊在整則上面，不放在整則按鈕裡面，螢幕報讀程式才念得到
+              按整則打開網頁並標成已讀。右邊的兩個按鈕疊在整則上面，不放在整則按鈕裡面，螢幕報讀程式才念得到
+              收件夾是兩個圖示按鈕，回收桶是兩個文字按鈕。同一列會拿去給收件夾和回收桶的通知用，所以四個都放著，看在哪裡顯示
             -->
             <Grid>
               <Button Classes="item" Command="{Binding OpenCommand}">
@@ -152,7 +161,7 @@
                 </Grid>
               </Button>
               <StackPanel x:Name="Actions" Classes="actions">
-                <Button Classes="flat icon" Command="{Binding ToggleReadCommand}"
+                <Button Classes="flat icon" Command="{Binding ToggleReadCommand}" IsVisible="{Binding !IsInTrash}"
                         ToolTip.Tip="{Binding ReadToggleText}" AutomationProperties.Name="{Binding ReadToggleText}">
                   <Viewbox>
                     <Canvas Width="24" Height="24">
@@ -161,7 +170,7 @@
                     </Canvas>
                   </Viewbox>
                 </Button>
-                <Button Classes="flat icon" Command="{Binding DeleteCommand}" Click="OnDeleteClick"
+                <Button Classes="flat icon" Command="{Binding DeleteCommand}" Click="OnLeaveClick" IsVisible="{Binding !IsInTrash}"
                         ToolTip.Tip="刪除" AutomationProperties.Name="刪除">
                   <Viewbox>
                     <Canvas Width="24" Height="24">
@@ -169,6 +178,8 @@
                     </Canvas>
                   </Viewbox>
                 </Button>
+                <Button Classes="flat" Content="移回收件夾" Command="{Binding RestoreCommand}" Click="OnLeaveClick" IsVisible="{Binding IsInTrash}" />
+                <Button Classes="flat" Content="永久刪除" Click="OnDeleteForeverClick" IsVisible="{Binding IsInTrash}" />
               </StackPanel>
             </Grid>
           </DataTemplate>

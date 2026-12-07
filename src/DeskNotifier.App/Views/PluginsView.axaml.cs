@@ -43,7 +43,7 @@ internal sealed partial class PluginsView : UserControl
         if (DataContext is not PluginsViewModel page || TopLevel.GetTopLevel(this) is not Window owner) return;
 
         var method = MethodOf(sender);
-        await page.RemoveAsync(question => new RemoveDialog(question, page.Appearance).ShowDialog<bool>(owner));
+        await page.RemoveAsync(question => new ConfirmDialog(question, page.Appearance).ShowDialog<bool>(owner));
 
         // 選單關起來、移除時整頁擋住，焦點跟著不見。取消安裝的話那一列也不見了，沒有插件時改回「從檔案安裝…」
         if (owner.FocusManager is { } focus && focus.GetFocusedElement() is null) FocusButton(method, "MoreButton", "InstallButton");

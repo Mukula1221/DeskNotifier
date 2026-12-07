@@ -28,6 +28,7 @@ public sealed class NotificationsViewTests : IDisposable
 {
     private const string Welcome = "圖示可能收在「^」裡面";
     private const string StartsWithWindows = "開機時會自動啟動";
+    private const string TrashNotice = "超過 30 天的通知會自動刪除";
 
     private static readonly PluginInfo Demo = new(
         "demo", "示範插件", "測試用", new Version(0, 1, 0), new Version(0, 1, 0), "M4 4h16v12H7l-3 4z", "#7E57C2");
@@ -1202,6 +1203,370 @@ public sealed class NotificationsViewTests : IDisposable
     });
 
     [Fact]
+    public Task Trash_ShowsTrashedItemsFromEveryPlugin() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open(TwoPlugins());
+        var window = desk.Window;
+        var center = desk.Services.Notifications;
+        Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(3));
+        Publish(desk, Mail, "2", "人事公告", "年底特休結算說明", TimeSpan.FromMinutes(2));
+        Publish(desk, Demo, "3", "同事 C", "這版的驗收清單麻煩看一下", TimeSpan.FromMinutes(1));
+        center.MarkRead("demo", "1");
+        center.MoveToTrash("demo", "1");
+        center.MoveToTrash("mail", "2");
+
+        ListOf(desk).Show(ListPlace.Trash);
+
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["人事公告", "同事 A"]), "回收桶沒有兩個插件刪掉的通知");
+        Assert.Contains("回收桶", Texts(window));
+        Assert.DoesNotContain(Texts(window), t => t.EndsWith(" 則未讀", StringComparison.Ordinal) || t == "都看完了");
+
+        // 圓點和粗體和收件夾一樣
+        Assert.Equal(FontWeight.Bold, TitleOf(window, "人事公告").FontWeight);
+        Assert.Equal(FontWeight.Normal, TitleOf(window, "同事 A").FontWeight);
+        Assert.Equal(1, DotOf(window, "人事公告").Opacity);
+        Assert.Equal(0, DotOf(window, "同事 A").Opacity);
+
+        Assert.Equal(["移回收件夾", "永久刪除"], RowButtons(window, "同事 A"));
+        Assert.All(RowButtonControls(window, "同事 A"), b => Assert.Contains("flat", b.Classes));
+
+        ListOf(desk).Show(ListPlace.All);
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 C"]), "收件夾出現了回收桶的通知");
+        Assert.Equal(["標成已讀", "刪除"], RowButtons(window, "同事 C"));
+    });
+
+    [Fact]
+    public Task Trash_NoticeOnlyWhenNotEmpty() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open();
+        var window = desk.Window;
+        Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(1));
+        await HeadlessApp.Until(() => Titles(window).Count == 1, "清單沒有那一則");
+        Assert.DoesNotContain(TrashNotice, Texts(window));
+
+        ListOf(desk).Show(ListPlace.Trash);
+
+        await HeadlessApp.Until(() => Texts(window).Contains("回收桶是空的"), "回收桶是空的，沒有說");
+        Assert.DoesNotContain(TrashNotice, Texts(window));
+        Assert.False(HasButton(window, "清空回收桶"));
+
+        desk.Services.Notifications.MoveToTrash("demo", "1");
+        await HeadlessApp.Until(() => Texts(window).Contains(TrashNotice), "回收桶有通知了，沒有顯示提示");
+        Assert.True(HasButton(window, "清空回收桶"));
+        Assert.Contains("flat", ButtonWith(window, "清空回收桶").Classes);
+
+        // 搜尋找不到，回收桶還是有通知
+        Search(window, "沒有這幾個字");
+        await HeadlessApp.Until(() => Texts(window).Contains("找不到符合的通知"), "找不到的時候沒有說");
+        Assert.Contains(TrashNotice, Texts(window));
+
+        ListOf(desk).Show(ListPlace.All);
+        await HeadlessApp.Until(() => Texts(window).Contains("還沒有通知"), "換回所有通知，清單不對");
+        Assert.DoesNotContain(TrashNotice, Texts(window));
+        Assert.False(HasButton(window, "清空回收桶"));
+    });
+
+    [Fact]
+    public Task Trash_HasNoUnreadFilterOrMarkAllRead() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open();
+        var window = desk.Window;
+        var center = desk.Services.Notifications;
+        Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(3));
+        Publish(desk, Demo, "2", "同事 B", "明天會議改到下午三點", TimeSpan.FromMinutes(2));
+        Publish(desk, Demo, "3", "同事 C", "這版的驗收清單麻煩看一下", TimeSpan.FromMinutes(1));
+        center.MarkRead("demo", "2");
+        center.MoveToTrash("demo", "1");
+        center.MoveToTrash("demo", "2");
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 C"]), "清單沒有準備好");
+        Click(window, ButtonWith(window, "只看未讀"));
+
+        ListOf(desk).Show(ListPlace.Trash);
+
+        // 「只看未讀」在收件夾打開了，回收桶還是全部列出來
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 B", "同事 A"]), "回收桶裡已讀的沒有出現");
+        Assert.False(HasButton(window, "只看未讀"));
+        Assert.False(HasButton(window, "全部標成已讀"));
+        Assert.True(SearchBox(window).IsEffectivelyVisible);
+
+        ListOf(desk).Show(ListPlace.All);
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 C"]), "換回所有通知，清單不對");
+        Assert.True(ListOf(desk).OnlyUnread);
+        Assert.True(HasButton(window, "只看未讀"));
+        Assert.True(HasButton(window, "全部標成已讀"));
+    });
+
+    [Fact]
+    public Task RestoreFromTrash_GoesBackToTheInbox() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open();
+        var window = desk.Window;
+        var center = desk.Services.Notifications;
+        Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(1));
+        Publish(desk, Demo, "2", "同事 B", "明天會議改到下午三點", TimeSpan.FromMinutes(2));
+        center.MarkRead("demo", "1");
+        center.MoveToTrash("demo", "1");
+        center.MoveToTrash("demo", "2");
+        ListOf(desk).Show(ListPlace.Trash);
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 A", "同事 B"]), "回收桶沒有準備好");
+
+        Click(window, TrashButton(window, "同事 A", "移回收件夾"));
+
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 B"]), "移回收件夾的那一則還在回收桶");
+        var restored = Assert.Single(center.Inbox);
+        Assert.Equal("1", restored.Item.Id);
+        Assert.True(restored.IsRead);
+        Assert.Equal("2", Assert.Single(center.Trash).Item.Id);
+        Assert.False(UndoBar(window).IsOpen);
+        Assert.Empty(_opened);
+
+        ListOf(desk).Show(ListPlace.All);
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 A"]), "移回來的那一則不在收件夾");
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task DeleteForever_AsksFirst(bool confirm) => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open();
+        var window = desk.Window;
+        var center = desk.Services.Notifications;
+        Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(1));
+        Publish(desk, Demo, "2", "同事 B", "明天會議改到下午三點", TimeSpan.FromMinutes(2));
+        center.MoveToTrash("demo", "1");
+        ListOf(desk).Show(ListPlace.Trash);
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 A"]), "回收桶沒有準備好");
+
+        Click(window, TrashButton(window, "同事 A", "永久刪除"));
+
+        var dialog = await ConfirmDialogAsync(window);
+        Assert.Contains("要永久刪除這則通知嗎？", Texts(dialog));
+        Assert.Contains("刪除後找不回來。", Texts(dialog));
+        Assert.Equal(["刪除", "取消"], DialogButtons(dialog).Select(b => b.Content as string));
+        Assert.Single(center.Trash);
+
+        Click(dialog, ButtonWith(dialog, confirm ? "刪除" : "取消"));
+
+        await HeadlessApp.Until(() => window.OwnedWindows.Count == 0, "確認視窗沒有關掉");
+        if (confirm)
+        {
+            await HeadlessApp.Until(() => Titles(window).Count == 0, "永久刪除的那一則還在回收桶");
+            Assert.Empty(center.Trash);
+            Assert.Equal("2", Assert.Single(center.Inbox).Item.Id);
+        }
+        else
+        {
+            Assert.Equal(["同事 A"], Titles(window));
+            Assert.Equal("1", Assert.Single(center.Trash).Item.Id);
+            Assert.Equal("2", Assert.Single(center.Inbox).Item.Id);
+        }
+    });
+
+    [Fact]
+    public Task EmptyTrash_AsksWithTheCount_EvenWhenSearching() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open();
+        var window = desk.Window;
+        var center = desk.Services.Notifications;
+        Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(1));
+        Publish(desk, Demo, "2", "同事 B", "明天會議改到下午三點", TimeSpan.FromMinutes(2));
+        Publish(desk, Demo, "3", "同事 C", "這版的驗收清單麻煩看一下", TimeSpan.FromMinutes(3));
+        Publish(desk, Demo, "4", "同事 D", "新的訊息", TimeSpan.FromMinutes(4));
+        center.MoveToTrash("demo", "1");
+        center.MoveToTrash("demo", "2");
+        center.MoveToTrash("demo", "3");
+        ListOf(desk).Show(ListPlace.Trash);
+        await HeadlessApp.Until(() => Titles(window).Count == 3, "回收桶沒有三則");
+        Search(window, "會議");
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 B"]), "沒有只剩符合的那一則");
+
+        Click(window, ButtonWith(window, "清空回收桶"));
+
+        var dialog = await ConfirmDialogAsync(window);
+        Assert.Contains("要永久刪除回收桶裡的 3 則通知嗎？", Texts(dialog));
+        Assert.Contains("刪除後找不回來。", Texts(dialog));
+        Assert.Equal(["刪除", "取消"], DialogButtons(dialog).Select(b => b.Content as string));
+
+        Click(dialog, ButtonWith(dialog, "刪除"));
+
+        await HeadlessApp.Until(() => window.OwnedWindows.Count == 0 && Titles(window).Count == 0, "清空之後回收桶還有通知");
+        Assert.Empty(center.Trash);
+        Assert.Equal("4", Assert.Single(center.Inbox).Item.Id);
+        Assert.DoesNotContain(TrashNotice, Texts(window));
+
+        // 「清空回收桶」跟著提示不見了，焦點停在標題
+        await HeadlessApp.Until(() => Focused(window) is Control c && Texts(c).Contains("回收桶"), "清空之後焦點不在標題");
+    });
+
+    [Fact]
+    public Task EmptyTrash_Cancel_KeepsEverything() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open();
+        var window = desk.Window;
+        var center = desk.Services.Notifications;
+        Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(1));
+        center.MoveToTrash("demo", "1");
+        ListOf(desk).Show(ListPlace.Trash);
+        await HeadlessApp.Until(() => Titles(window).Count == 1, "回收桶沒有那一則");
+        var empty = ButtonWith(window, "清空回收桶");
+        TabTo(window, empty);
+        Press(window, PhysicalKey.Enter);
+
+        var dialog = await ConfirmDialogAsync(window);
+        Assert.Contains("要永久刪除回收桶裡的 1 則通知嗎？", Texts(dialog));
+
+        // 只送按下去：視窗按下去就關了，放開的按鍵送不進去
+        dialog.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+
+        await HeadlessApp.Until(() => window.OwnedWindows.Count == 0, "按了 Esc，確認視窗沒有關掉");
+        await HeadlessApp.Until(() => Focused(window) == empty, "取消之後焦點沒有回到「清空回收桶」");
+        Assert.Contains(":focus-visible", empty.Classes);
+        Assert.Single(center.Trash);
+        Assert.Equal(["同事 A"], Titles(window));
+    });
+
+    [Fact]
+    public Task ClickTrashItem_OpensAndStaysInTrash() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open();
+        var window = desk.Window;
+        var center = desk.Services.Notifications;
+        Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(1));
+        center.MoveToTrash("demo", "1");
+        ListOf(desk).Show(ListPlace.Trash);
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 A"]), "回收桶沒有那一則");
+
+        Click(window, Item(window, "同事 A"));
+
+        await HeadlessApp.Until(() => IsRead(window, "同事 A"), "打開的那一則沒有變成已讀");
+        Assert.Equal([new Uri("https://demo.example.com/messages/1")], _opened);
+        Assert.Equal(["同事 A"], Titles(window));
+        Assert.Equal(ListKind.Trash, ListOf(desk).Place.Kind);
+        Assert.True(Assert.Single(center.Trash).IsRead);
+        Assert.Empty(center.Inbox);
+    });
+
+    [Fact]
+    public Task ConfirmDialog_DeleteIsNotTheDefault() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open();
+        var window = desk.Window;
+        var center = desk.Services.Notifications;
+        Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(1));
+        center.MoveToTrash("demo", "1");
+        ListOf(desk).Show(ListPlace.Trash);
+        await HeadlessApp.Until(() => Titles(window).Count == 1, "回收桶沒有那一則");
+        var deleteForever = TrashButton(window, "同事 A", "永久刪除");
+        TabTo(window, deleteForever);
+        Press(window, PhysicalKey.Enter);
+
+        var dialog = await ConfirmDialogAsync(window);
+        var buttons = DialogButtons(dialog);
+        Assert.Equal(["刪除", "取消"], buttons.Select(b => b.Content as string));
+        Assert.False(buttons[0].IsDefault);
+        Assert.True(buttons[1].IsCancel);
+
+        // 只送按下去：刪除了的話視窗會關掉，放開的按鍵送不進去
+        dialog.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+
+        Assert.Same(dialog, Assert.Single(window.OwnedWindows));
+        Click(dialog, ButtonWith(dialog, "取消"));
+        await HeadlessApp.Until(() => window.OwnedWindows.Count == 0, "按了取消，確認視窗沒有關掉");
+        Assert.Single(center.Trash);
+
+        // 取消之後回到原本的「永久刪除」，用鍵盤的人不用重新找
+        await HeadlessApp.Until(() => Focused(window) == deleteForever, "取消之後焦點沒有回到「永久刪除」");
+        Assert.Contains(":focus-visible", deleteForever.Classes);
+    });
+
+    // 每則是整則、移回收件夾、永久刪除。動作之後那一則離開回收桶，焦點和收件夾的「刪除」一樣移到下一則
+    [Fact]
+    public Task Keyboard_Trash_TabsThroughBothButtons_AndFocusMovesOn() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open(seenWelcome: true);
+        var window = desk.Window;
+        var center = desk.Services.Notifications;
+        Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(1));
+        Publish(desk, Demo, "2", "同事 B", "明天會議改到下午三點", TimeSpan.FromMinutes(2));
+        Publish(desk, Demo, "3", "同事 C", "這版的驗收清單麻煩看一下", TimeSpan.FromMinutes(3));
+        foreach (var id in new[] { "1", "2", "3" }) center.MoveToTrash("demo", id);
+        ListOf(desk).Show(ListPlace.Trash);
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 A", "同事 B", "同事 C"]), "回收桶沒有準備好");
+
+        // 「清空回收桶」在清單上面，和清單前後相接
+        TabTo(window, ButtonWith(window, "清空回收桶"));
+        Press(window, PhysicalKey.Tab);
+        Assert.Same(Item(window, "同事 A"), Focused(window));
+        Press(window, PhysicalKey.Tab, RawInputModifiers.Shift);
+        Assert.Same(ButtonWith(window, "清空回收桶"), Focused(window));
+        Press(window, PhysicalKey.Tab);
+
+        Press(window, PhysicalKey.Tab);
+        Assert.Same(TrashButton(window, "同事 A", "移回收件夾"), Focused(window));
+        Press(window, PhysicalKey.Tab);
+        Assert.Same(TrashButton(window, "同事 A", "永久刪除"), Focused(window));
+        Press(window, PhysicalKey.Tab);
+        Assert.Same(Item(window, "同事 B"), Focused(window));
+        Press(window, PhysicalKey.Tab, RawInputModifiers.Shift);
+        Assert.Same(TrashButton(window, "同事 A", "永久刪除"), Focused(window));
+
+        // 永久刪除中間那一則，焦點移到下一則
+        TabTo(window, TrashButton(window, "同事 B", "永久刪除"));
+        Press(window, PhysicalKey.Enter);
+        var dialog = await ConfirmDialogAsync(window);
+        Click(dialog, ButtonWith(dialog, "刪除"));
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 A", "同事 C"]), "永久刪除的那一則還在");
+        await HeadlessApp.Until(() => Focused(window) == Item(window, "同事 C"), "永久刪除之後，焦點沒有移到下一則");
+        Assert.Contains(":focus-visible", Item(window, "同事 C").Classes);
+
+        // 移回最後一則，焦點移到上一則
+        TabTo(window, TrashButton(window, "同事 C", "移回收件夾"));
+        Press(window, PhysicalKey.Enter);
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 A"]), "移回收件夾的那一則還在");
+        await HeadlessApp.Until(() => Focused(window) == Item(window, "同事 A"), "移回收件夾之後，焦點沒有移到上一則");
+
+        // 最後一則也永久刪除了，焦點停在標題
+        TabTo(window, TrashButton(window, "同事 A", "永久刪除"));
+        Press(window, PhysicalKey.Enter);
+        dialog = await ConfirmDialogAsync(window);
+        Click(dialog, ButtonWith(dialog, "刪除"));
+        await HeadlessApp.Until(() => Focused(window) is Control c && Texts(c).Contains("回收桶"), "回收桶空了，焦點不在標題");
+        Assert.Empty(center.Trash);
+        Assert.Equal("3", Assert.Single(center.Inbox).Item.Id);
+    });
+
+    // 第一下之後清單先重排，第二下會按在補上來那一則的同一個按鈕上
+    [Fact]
+    public Task DoubleClickTrashButtons_ActOnlyOnce() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open();
+        var window = desk.Window;
+        var center = desk.Services.Notifications;
+        Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(1));
+        Publish(desk, Demo, "2", "同事 B", "明天會議改到下午三點", TimeSpan.FromMinutes(2));
+        Publish(desk, Demo, "3", "同事 C", "這版的驗收清單麻煩看一下", TimeSpan.FromMinutes(3));
+        foreach (var id in new[] { "1", "2", "3" }) center.MoveToTrash("demo", id);
+        ListOf(desk).Show(ListPlace.Trash);
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 A", "同事 B", "同事 C"]), "回收桶沒有準備好");
+
+        DoubleClick(window, TrashButton(window, "同事 A", "移回收件夾"));
+
+        Assert.Equal(["同事 B", "同事 C"], Titles(window));
+        Assert.Equal("1", Assert.Single(center.Inbox).Item.Id);
+
+        await WaitOutDoubleClick();
+        DoubleClick(window, TrashButton(window, "同事 B", "永久刪除"));
+
+        var dialog = await ConfirmDialogAsync(window);
+        Click(dialog, ButtonWith(dialog, "刪除"));
+        await HeadlessApp.Until(() => window.OwnedWindows.Count == 0 && Titles(window).SequenceEqual(["同事 C"]), "永久刪除的不是第一下按的那一則");
+        Assert.Equal("3", Assert.Single(center.Trash).Item.Id);
+    });
+
+    [Fact]
     public Task HiddenWindow_DoesNotUpdateTimes_UntilShownAgain() => HeadlessApp.RunAsync(async () =>
     {
         await using var desk = Open();
@@ -1481,6 +1846,29 @@ public sealed class NotificationsViewTests : IDisposable
 
     private static Button ButtonWith(Visual root, string text) =>
         root.GetVisualDescendants().OfType<Button>().Single(b => b.IsEffectivelyVisible && b.Content as string == text);
+
+    private static bool HasButton(Visual root, string text) =>
+        root.GetVisualDescendants().OfType<Button>().Any(b => b.IsEffectivelyVisible && b.Content as string == text);
+
+    // 回收桶的按鈕是文字按鈕，用按鈕上的字找
+    private static Button TrashButton(MainWindow window, string title, string text) => ButtonWith(Item(window, title).GetVisualParent()!, text);
+
+    // 疊在整則上面的按鈕，照畫面物件的順序
+    private static List<Button> RowButtonControls(MainWindow window, string title) =>
+        [.. Item(window, title).GetVisualParent()!.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible && !b.Classes.Contains("item"))];
+
+    private static List<string?> RowButtons(MainWindow window, string title) =>
+        [.. RowButtonControls(window, title).Select(b => b.Content as string ?? AutomationProperties.GetName(b))];
+
+    private static List<Button> DialogButtons(Window dialog) => [.. dialog.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible)];
+
+    private static async Task<ConfirmDialog> ConfirmDialogAsync(MainWindow window)
+    {
+        await HeadlessApp.Until(() => window.OwnedWindows.Count == 1, "沒有打開確認視窗");
+        var dialog = Assert.IsType<ConfirmDialog>(window.OwnedWindows[0]);
+        dialog.UpdateLayout();
+        return dialog;
+    }
 
     private static void Click(Window window, Control control)
     {
