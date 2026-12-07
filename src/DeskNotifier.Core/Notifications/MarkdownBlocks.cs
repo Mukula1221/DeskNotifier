@@ -1,0 +1,302 @@
+using System.Globalization;
+using System.Text;
+using DeskKit.Core.Text;
+using Markdig;
+using Markdig.Extensions.EmphasisExtras;
+using Markdig.Extensions.Tables;
+using Markdig.Syntax;
+using Markdig.Syntax.Inlines;
+
+namespace DeskNotifier.Core.Notifications;
+
+/// <summary>把 Markdown 轉成閱讀畫面畫的區塊。只轉白名單上的寫法，其他的留成文字。可以從多個執行緒呼叫。</summary>
+/// <remarks>
+/// <list type="bullet">
+/// <item>段落、標題、清單、引言、程式碼、表格、分隔線轉成對應的區塊。粗體、斜體、刪除線、行內程式碼轉成文字的樣式。</item>
+/// <item>連結和裸網址照 <see cref="RichLinks.TryCreate"/> 的規則變成連結，不合規則的只留文字。圖片變成「圖片：替代文字」的連結，不載入。</item>
+/// <item>HTML 標籤原樣當文字。單一換行當成換行，和 Mattermost 網頁版一樣。</item>
+/// <item>最多 <see cref="MaxBlocks"/> 個區塊，剩下的原文併成最後一段。超過 <see cref="MaxTableColumns"/> 欄或 <see cref="MaxTableRows"/> 列的表格用程式碼區塊顯示原文。</item>
+/// </list>
+/// </remarks>
+public static class MarkdownBlocks
+{
+    /// <summary>一則最多幾個區塊，清單和引言裡面的也算。</summary>
+    public const int MaxBlocks = PlainTextBlocks.MaxBlocks;
+
+    /// <summary>表格最多幾欄。</summary>
+    public const int MaxTableColumns = 20;
+
+    /// <summary>表格最多幾列，包含標題列。</summary>
+    public const int MaxTableRows = 200;
+
+    private const string ImagePrefix = "圖片：";
+
+    // HTML 不解析，原樣留著。只開表格、刪除線和裸網址三個擴充
+    private static readonly MarkdownPipeline Pipeline = new MarkdownPipelineBuilder()
+        .DisableHtml()
+        .UsePipeTables()
+        .UseEmphasisExtras(EmphasisExtraOptions.Strikethrough)
+        .UseAutoLinks()
+        .Build();
+
+    /// <summary>Markdown 轉成區塊。</summary>
+    /// <param name="markdown">Markdown 原文，應該先用 <see cref="MultilineText.Clean"/> 整理過。</param>
+    /// <returns>區塊。空的原文回傳空的清單。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="markdown"/> 是 null。</exception>
+    public static IReadOnlyList<RichBlock> Parse(string markdown)
+    {
+        ArgumentNullException.ThrowIfNull(markdown);
+
+        var converter = new Converter(markdown);
+        var blocks = converter.Blocks(Markdown.Parse(markdown, Pipeline));
+        if (converter.RestFrom is { } rest && markdown[rest..].Trim() is { Length: > 0 } leftover)
+            blocks.Add(new RichParagraph(Lines(leftover)));
+        return blocks;
+    }
+
+    private static List<RichSpan> Lines(string text)
+    {
+        var spans = new List<RichSpan>();
+        foreach (var line in text.Split('\n'))
+        {
+            if (spans.Count > 0) spans.Add(new RichLineBreak());
+            if (line.Length > 0) spans.Add(new RichTextSpan(line));
+        }
+
+        return spans;
+    }
+
+    private sealed class Converter(string markdown)
+    {
+        private int _blocks;
+        private int _links;
+
+        /// <summary>區塊數到了上限時，還沒轉的原文從哪裡開始。</summary>
+        public int? RestFrom { get; private set; }
+
+        public List<RichBlock> Blocks(ContainerBlock container)
+        {
+            var result = new List<RichBlock>();
+            foreach (var block in container)
+            {
+                if (RestFrom is not null) break;
+                if (_blocks >= MaxBlocks)
+                {
+                    RestFrom = block.Span.Start;
+                    break;
+                }
+
+                if (Convert(block) is { } converted) result.Add(converted);
+            }
+
+            return result;
+        }
+
+        private RichBlock? Convert(Block block)
+        {
+            switch (block)
+            {
+                // 連結的定義只是給別的地方參照，本身不顯示
+                case LinkReferenceDefinitionGroup or LinkReferenceDefinition or BlankLineBlock:
+                    return null;
+                case Table table:
+                    return Count(TableOf(table));
+                case ListBlock list:
+                    _blocks++;
+                    var items = new List<IReadOnlyList<RichBlock>>();
+                    foreach (var item in list)
+                    {
+                        if (RestFrom is not null) break;
+                        if (_blocks >= MaxBlocks)
+                        {
+                            // 從「- 」開始併進最後一段，看得出是清單的下一項
+                            RestFrom = item.Span.Start;
+                            break;
+                        }
+
+                        items.Add(item is ContainerBlock inner ? Blocks(inner) : []);
+                    }
+
+                    return new RichList(list.IsOrdered, StartOf(list), items);
+                case QuoteBlock quote:
+                    _blocks++;
+                    return new RichQuote(Blocks(quote));
+                case HeadingBlock heading:
+                    return Count(new RichHeading(Spans(heading.Inline)));
+                case CodeBlock code:
+                    return Count(new RichCode(code.Lines.ToString()));
+                case ThematicBreakBlock:
+                    return Count(new RichRule());
+                case ParagraphBlock paragraph:
+                    return Count(new RichParagraph(Spans(paragraph.Inline)));
+                case ContainerBlock other:
+                    // 白名單外的容器，把裡面的區塊攤平成一段一段
+                    var inside = Blocks(other);
+                    return inside.Count switch
+                    {
+                        0 => null,
+                        1 => inside[0],
+                        _ => new RichParagraph(Flatten(inside)),
+                    };
+                case LeafBlock leaf:
+                    return Count(new RichParagraph(leaf.Inline is { } inline ? Spans(inline) : Lines(leaf.Lines.ToString())));
+                default:
+                    return null;
+            }
+        }
+
+        private RichBlock Count(RichBlock block)
+        {
+            _blocks++;
+            return block;
+        }
+
+        private static int StartOf(ListBlock list) =>
+            list.IsOrdered && int.TryParse(list.OrderedStart, NumberStyles.None, CultureInfo.InvariantCulture, out var start) ? start : 1;
+
+        private RichBlock TableOf(Table table)
+        {
+            var rows = table.OfType<TableRow>().ToList();
+            if (rows.Count > MaxTableRows || rows.Any(r => r.Count > MaxTableColumns))
+                return new RichCode(markdown.Substring(table.Span.Start, table.Span.Length).TrimEnd());
+
+            var cells = rows.Select(row => (IReadOnlyList<IReadOnlyList<RichSpan>>)[.. row.OfType<TableCell>().Select(CellOf)]).ToList();
+            return new RichTable(cells, rows.Count > 0 && rows[0].IsHeader);
+        }
+
+        private List<RichSpan> CellOf(TableCell cell)
+        {
+            var spans = new List<RichSpan>();
+            foreach (var leaf in cell.OfType<LeafBlock>())
+            {
+                if (spans.Count > 0) spans.Add(new RichLineBreak());
+                if (leaf.Inline is { } inline) spans.AddRange(Spans(inline));
+            }
+
+            return spans;
+        }
+
+        private static List<RichSpan> Flatten(List<RichBlock> blocks)
+        {
+            var spans = new List<RichSpan>();
+            foreach (var block in blocks)
+            {
+                if (spans.Count > 0) spans.Add(new RichLineBreak());
+                spans.AddRange(block switch
+                {
+                    RichParagraph p => p.Spans,
+                    RichHeading h => h.Spans,
+                    RichCode c => [new RichTextSpan(c.Text, RichStyle.Code)],
+                    _ => [],
+                });
+            }
+
+            return spans;
+        }
+
+        private List<RichSpan> Spans(ContainerInline? container)
+        {
+            var spans = new List<RichSpan>();
+            if (container is not null) Add(spans, container, RichStyle.None);
+            return spans;
+        }
+
+        private void Add(List<RichSpan> spans, ContainerInline container, RichStyle style)
+        {
+            foreach (var inline in container)
+            {
+                switch (inline)
+                {
+                    case LiteralInline literal:
+                        AddText(spans, literal.Content.ToString(), style);
+                        break;
+                    case CodeInline code:
+                        AddText(spans, code.Content, style | RichStyle.Code);
+                        break;
+                    case LineBreakInline:
+                        spans.Add(new RichLineBreak());
+                        break;
+                    case HtmlEntityInline entity:
+                        AddText(spans, entity.Transcoded.ToString(), style);
+                        break;
+                    case HtmlInline html:
+                        AddText(spans, html.Tag, style);
+                        break;
+                    case AutolinkInline auto:
+                        AddLink(spans, auto.Url, auto.IsEmail ? null : auto.Url, style);
+                        break;
+                    case LinkInline { IsImage: true } image:
+                        AddLink(spans, ImagePrefix + TextOf(image), image.Url, style);
+                        break;
+                    case LinkInline link:
+                        AddLink(spans, TextOf(link), link.Url, style);
+                        break;
+                    case EmphasisInline emphasis:
+                        Add(spans, emphasis, style | StyleOf(emphasis));
+                        break;
+                    case ContainerInline other:
+                        Add(spans, other, style);
+                        break;
+                }
+            }
+        }
+
+        private static RichStyle StyleOf(EmphasisInline emphasis) => (emphasis.DelimiterChar, emphasis.DelimiterCount) switch
+        {
+            ('~', 2) => RichStyle.Strikethrough,
+            ('*' or '_', 1) => RichStyle.Italic,
+            ('*' or '_', _) => RichStyle.Bold,
+            _ => RichStyle.None,
+        };
+
+        private void AddLink(List<RichSpan> spans, string text, string? target, RichStyle style)
+        {
+            if (text.Length == 0) text = target ?? "";
+            if (_links < RichLinks.MaxLinks && RichLinks.TryCreate(target, out var link))
+            {
+                spans.Add(new RichLink(text, link));
+                _links++;
+                return;
+            }
+
+            AddText(spans, text, style);
+        }
+
+        private static void AddText(List<RichSpan> spans, string text, RichStyle style)
+        {
+            if (text.Length == 0) return;
+
+            // 相鄰同樣式的文字併成一段，畫面上少建一些物件
+            if (spans.Count > 0 && spans[^1] is RichTextSpan last && last.Style == style)
+                spans[^1] = last with { Text = last.Text + text };
+            else
+                spans.Add(new RichTextSpan(text, style));
+        }
+
+        // 連結裡的字只取文字，樣式不留
+        private static string TextOf(ContainerInline container)
+        {
+            var text = new StringBuilder();
+            foreach (var inline in container.Descendants<Inline>())
+            {
+                switch (inline)
+                {
+                    case LiteralInline literal:
+                        text.Append(literal.Content.ToString());
+                        break;
+                    case CodeInline code:
+                        text.Append(code.Content);
+                        break;
+                    case HtmlEntityInline entity:
+                        text.Append(entity.Transcoded.ToString());
+                        break;
+                    case LineBreakInline:
+                        text.Append(' ');
+                        break;
+                }
+            }
+
+            return text.ToString();
+        }
+    }
+}
