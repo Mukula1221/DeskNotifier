@@ -101,7 +101,7 @@ public sealed class NotificationCenterTests : IDisposable
 
     private IEnumerable<string> VisibleIds => _toasts.Visible.Select(t => t.Id);
 
-    private IEnumerable<string> UnseenIds => _center.Unseen.Select(i => $"{i.ConnectionId} {i.Item.Id}");
+    private IEnumerable<string> UnseenIds => _center.Inbox.Where(i => !i.IsRead).Select(i => $"{i.ConnectionId} {i.Item.Id}");
 
     [Fact]
     public void LiveItem_ShowsAtOnce()
@@ -109,7 +109,7 @@ public sealed class NotificationCenterTests : IDisposable
         PublishMail(1);
 
         Assert.Equal(new Toast("item|mail|1", "信箱：寄件人 1", "主旨 1"), Assert.Single(_toasts.Visible));
-        Assert.Equal(new StoredItem("mail", Mail(1), Start, false, Start, null), Assert.Single(_center.Unseen));
+        Assert.Equal(new StoredItem("mail", Mail(1), Start, false, Start, null), Assert.Single(_center.Inbox));
         Assert.Equal(1, _changes);
     }
 
@@ -118,12 +118,12 @@ public sealed class NotificationCenterTests : IDisposable
     {
         PublishMail(1);
         _center.Publish("mail", MailPlugin.Name, Mail(1) with { Title = "改過的標題" });
-        _center.MarkSeen("mail", "1");
+        _center.MarkRead("mail", "1");
         PublishMail(1);
 
         Assert.Equal(1, _toasts.ShownCount);
         Assert.Empty(_toasts.Visible);
-        Assert.Empty(_center.Unseen);
+        Assert.Equal(0, _center.UnreadCount);
         Assert.Equal(2, _changes);
     }
 
@@ -136,7 +136,7 @@ public sealed class NotificationCenterTests : IDisposable
             Title = "photo\u202Egpj.exe\u0000\r\n第二行", Body = "a\u2066b\u0001", Kind = new NotificationKind("\u202E封", "新\u0000信"),
         });
 
-        var item = Assert.Single(_center.Unseen).Item;
+        var item = Assert.Single(_center.Inbox).Item;
         Assert.Equal(("photogpj.exe 第二行", "ab", new NotificationKind("封", "新信")), (item.Title, item.Body, item.Kind));
         Assert.Equal(new Toast("item|mail|1", "信箱：photogpj.exe 第二行", "ab"), Assert.Single(_toasts.Visible));
     }
@@ -147,7 +147,7 @@ public sealed class NotificationCenterTests : IDisposable
         var text = new string('字', 100_000);
         _center.Publish("mail", text, Mail(1) with { Title = text, Body = text, Kind = new NotificationKind(text, text) });
 
-        var item = Assert.Single(_center.Unseen).Item;
+        var item = Assert.Single(_center.Inbox).Item;
         Assert.Equal((200, 1000, 10, 30), (item.Title.Length, item.Body.Length, item.Kind.Unit.Length, item.Kind.Name.Length));
         Assert.Equal($"{new string('字', 49)}…：{item.Title}", Assert.Single(_toasts.Visible).Title);
     }
@@ -160,8 +160,8 @@ public sealed class NotificationCenterTests : IDisposable
         _center.Publish("mail", MailPlugin.Name, Mail(2) with { Title = "", Kind = new NotificationKind("\u200B", "\u202E") });
 
         Assert.Equal(["信箱：新信", "信箱：通知"], _toasts.Visible.Select(t => t.Title));
-        Assert.Equal(["通知", "新信"], _center.Unseen.Select(i => i.Item.Title));
-        Assert.Equal(new NotificationKind("則", "通知"), _center.Unseen[0].Item.Kind);
+        Assert.Equal(["通知", "新信"], _center.Inbox.Select(i => i.Item.Title));
+        Assert.Equal(new NotificationKind("則", "通知"), _center.Inbox[0].Item.Kind);
     }
 
     [Fact]
@@ -190,7 +190,7 @@ public sealed class NotificationCenterTests : IDisposable
         Assert.Throws<ArgumentNullException>(() => _center.Publish("mail", null!, Mail(1)));
 
         Assert.DoesNotContain("secret", error.ToString());
-        Assert.Empty(_center.Unseen);
+        Assert.Equal(0, _center.UnreadCount);
         Assert.Empty(_toasts.Calls);
         Assert.Equal(0, _changes);
 
@@ -203,7 +203,7 @@ public sealed class NotificationCenterTests : IDisposable
     {
         _center.Publish("mail", MailPlugin.Name, Mail(1) with { Title = "secret", Body = "secret" });
 
-        Assert.All([$"{_center}", $"{_center.Unseen}", $"{_center.Unseen[0]}"], text => Assert.DoesNotContain("secret", text));
+        Assert.All([$"{_center}", $"{_center.Inbox}", $"{_center.Inbox[0]}"], text => Assert.DoesNotContain("secret", text));
     }
 
     [Fact]
@@ -211,37 +211,32 @@ public sealed class NotificationCenterTests : IDisposable
     {
         _center.Publish("chat", ChatPlugin.Name, Chat(1) with { HoldFor = TimeSpan.FromSeconds(3) });
         Assert.Empty(_toasts.Visible);
-        Assert.Empty(_center.Unseen);
+        Assert.Equal(0, _center.UnreadCount);
         Assert.Equal(0, _changes);
 
         Advance(2.999);
         Assert.Empty(_toasts.Visible);
-        Assert.Empty(_center.Unseen);
+        Assert.Equal(0, _center.UnreadCount);
 
         Advance(0.001);
         Assert.Single(_toasts.Visible);
-        Assert.Single(_center.Unseen);
+        Assert.Single(_center.Inbox);
         Assert.Equal(1, _changes);
 
         _time.Advance(TimeSpan.FromHours(1));
         Assert.Equal(1, _toasts.ShownCount);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void HeldItem_ReadMeanwhile_NeverShows(bool isSeenHere)
+    [Fact]
+    public void HeldItem_ReadMeanwhile_NeverShows()
     {
         _center.Publish("chat", ChatPlugin.Name, Chat(1) with { HoldFor = TimeSpan.FromSeconds(3) });
         Advance(2);
-        if (isSeenHere)
-            _center.MarkSeen("chat", "1");
-        else
-            _center.MarkRead("chat", "1");
+        _center.MarkRead("chat", "1");
         Advance(5);
 
         Assert.Equal(0, _toasts.ShownCount);
-        Assert.Empty(_center.Unseen);
+        Assert.Empty(_center.Inbox);
         Assert.Equal(0, _changes);
     }
 
@@ -250,10 +245,10 @@ public sealed class NotificationCenterTests : IDisposable
     {
         _center.Publish("chat", ChatPlugin.Name, Chat(1) with { HoldFor = TimeSpan.MaxValue });
         Advance(59);
-        Assert.Empty(_center.Unseen);
+        Assert.Equal(0, _center.UnreadCount);
 
         Advance(1);
-        Assert.Single(_center.Unseen);
+        Assert.Single(_center.Inbox);
         Assert.Single(_toasts.Visible);
     }
 
@@ -271,7 +266,7 @@ public sealed class NotificationCenterTests : IDisposable
         center.MarkRead("chat", "1");
         time.Advance(TimeSpan.FromSeconds(3));
         Assert.Empty(_toasts.Calls);
-        Assert.Empty(center.Unseen);
+        Assert.Equal(0, center.UnreadCount);
 
         // 第一次補漏 20 秒就跳了。第二次從第 25 秒開始等，不能在第 30 秒被第一次的 timer 結束
         CatchUp(2, 3);
@@ -392,9 +387,9 @@ public sealed class NotificationCenterTests : IDisposable
         _center = new NotificationCenter(_store, _toasts, _time);
 
         Advance(59);
-        Assert.Empty(_center.Unseen);
+        Assert.Equal(0, _center.UnreadCount);
         Advance(1);
-        Assert.Single(_center.Unseen);
+        Assert.Single(_center.Inbox);
         Assert.Single(_toasts.Visible);
     }
 
@@ -410,7 +405,7 @@ public sealed class NotificationCenterTests : IDisposable
         PublishMail(5);
         var toast = Assert.Single(_toasts.Visible);
         Assert.Equal(("burst|mail", "有 5 則新通知"), (toast.Id, toast.Body));
-        Assert.Equal(5, _center.Unseen.Count);
+        Assert.Equal(5, _center.UnreadCount);
         Assert.Equal(5, _changes);
     }
 
@@ -465,10 +460,10 @@ public sealed class NotificationCenterTests : IDisposable
         // 新的一陣只算自己的
         PublishMail(10);
         Assert.Equal(new Toast("burst|mail", "信箱", "有 4 則新通知"), Assert.Single(_toasts.Visible));
-        Assert.Equal(10, _center.Unseen.Count);
+        Assert.Equal(10, _center.UnreadCount);
     }
 
-    // 讀過的也算在 3 則裡面，不然邊讀邊來的話會一直跳。數字只算還沒看的
+    // 讀過的也算在 3 則裡面，不然邊讀邊來的話會一直跳。數字只算還沒讀的
     [Fact]
     public void ItemReadBeforeTheFourth_CountsForTheBurst_ButNotInTheNumber()
     {
@@ -520,7 +515,7 @@ public sealed class NotificationCenterTests : IDisposable
 
         _center.MarkRead("mail", "1");
         _center.MarkRead("mail", "5");
-        _center.MarkSeen("mail", "2");
+        _center.MarkRead("mail", "2");
         Assert.Equal("有 5 則新通知", Assert.Single(_toasts.Visible).Body);
         Assert.Equal(shown, _toasts.ShownCount);
 
@@ -530,7 +525,7 @@ public sealed class NotificationCenterTests : IDisposable
 
         foreach (var id in (string[])["3", "4", "6"]) _center.MarkRead("mail", id);
         Assert.Empty(_toasts.Visible);
-        Assert.Empty(_center.Unseen);
+        Assert.Equal(0, _center.UnreadCount);
         Assert.Equal(shown + 1, _toasts.ShownCount);
 
         // 還在同一陣裡，所以還是合併
@@ -547,7 +542,7 @@ public sealed class NotificationCenterTests : IDisposable
         Assert.Empty(_toasts.Visible);
 
         // 清單不用等
-        Assert.Equal(5, _center.Unseen.Count);
+        Assert.Equal(5, _center.UnreadCount);
         Assert.Equal(5, _changes);
 
         Publish(ChatPlugin, count: 2, isCatchUp: true);
@@ -753,7 +748,7 @@ public sealed class NotificationCenterTests : IDisposable
         Publish(MailPlugin, count: 4, isCatchUp: true);
         _center.CatchUpFinished("mail");
         _center.MarkRead("mail", "1");
-        _center.MarkSeen("mail", "2");
+        _center.MarkRead("mail", "2");
         _center.CatchUpFinished("chat");
 
         Assert.Equal("你不在時有 2 封新信", Assert.Single(_toasts.Visible).Body);
@@ -826,7 +821,7 @@ public sealed class NotificationCenterTests : IDisposable
 
         Assert.Equal("你不在時有 2 則私訊", Assert.Single(_toasts.Visible).Body);
         Assert.Equal(2, _toasts.ShownCount);
-        Assert.Equal(7, _center.Unseen.Count);
+        Assert.Equal(7, _center.UnreadCount);
     }
 
     [Fact]
@@ -875,14 +870,14 @@ public sealed class NotificationCenterTests : IDisposable
     }
 
     [Fact]
-    public void CatchUpToast_IsWithdrawn_WhenNothingInItIsUnseen()
+    public void CatchUpToast_IsWithdrawn_WhenNothingInItIsUnread()
     {
         StartCatchUp(MailPlugin);
         Publish(MailPlugin, count: 3, isCatchUp: true);
         _center.CatchUpFinished("mail");
 
         _center.MarkRead("mail", "1");
-        _center.MarkSeen("mail", "2");
+        _center.MarkRead("mail", "2");
         Assert.Equal("你不在時有 3 封新信", Assert.Single(_toasts.Visible).Body);
         _center.MarkRead("mail", "3");
 
@@ -918,7 +913,7 @@ public sealed class NotificationCenterTests : IDisposable
         Assert.Equal(2, _listRequests);
 
         Assert.Empty(_opened);
-        Assert.Equal(6, _center.Unseen.Count);
+        Assert.Equal(6, _center.UnreadCount);
     }
 
     [Theory]
@@ -936,7 +931,7 @@ public sealed class NotificationCenterTests : IDisposable
         Assert.Equal(1, _listRequests);
         Assert.Empty(_statusRequests);
         Assert.Empty(_opened);
-        Assert.Single(_center.Unseen);
+        Assert.Single(_center.Inbox);
     }
 
     [Fact]
@@ -999,7 +994,9 @@ public sealed class NotificationCenterTests : IDisposable
         Assert.Equal(2, _listRequests);
 
         Assert.Empty(_opened);
-        Assert.Equal(["mail 1"], UnseenIds);
+        Assert.Empty(UnseenIds);
+        Assert.True(Assert.Single(_center.Inbox).IsRead);
+        Assert.Empty(_toasts.Visible);
     }
 
     [Fact]
@@ -1009,12 +1006,18 @@ public sealed class NotificationCenterTests : IDisposable
 
         _center.Open("mail", "1");
         Assert.Equal(["https://mail.example.com/1"], _opened);
-        Assert.Empty(_center.Unseen);
+        Assert.Equal(0, _center.UnreadCount);
         Assert.Empty(_toasts.Visible);
 
-        // 已經不在清單裡了
+        // 讀過的還在收件夾，使用者可以再打開
         _center.Open("mail", "1");
-        Assert.Single(_opened);
+        Assert.Equal(2, _opened.Count);
+        Assert.Equal(0, _listRequests);
+
+        // 已經永久刪除了
+        _center.Delete("mail", "1");
+        _center.Open("mail", "1");
+        Assert.Equal(2, _opened.Count);
         Assert.Equal(1, _listRequests);
     }
 
@@ -1025,7 +1028,7 @@ public sealed class NotificationCenterTests : IDisposable
         PublishMail(1);
 
         Assert.Equal(new Toast("item|mail|1", "信箱", "1 封新信"), Assert.Single(_toasts.Visible));
-        Assert.Equal(("寄件人 1", "主旨 1"), (_center.Unseen[0].Item.Title, _center.Unseen[0].Item.Body));
+        Assert.Equal(("寄件人 1", "主旨 1"), (_center.Inbox[0].Item.Title, _center.Inbox[0].Item.Body));
 
         _toasts.Click("item|mail|1");
         Assert.Equal(["https://mail.example.com/1"], _opened);
@@ -1049,14 +1052,14 @@ public sealed class NotificationCenterTests : IDisposable
         Publish(MailPlugin, count: 4, isCatchUp: false);
         Publish(ChatPlugin, count: 2, isCatchUp: false);
         _center.ShowStatus("mail", "信箱 需要重新登入", "帳號或密碼錯誤");
-        var (shown, changes, unseen) = (_toasts.ShownCount, _changes, _center.Unseen);
+        var (shown, changes, unseen) = (_toasts.ShownCount, _changes, _center.Inbox);
 
         _center.HideContent = true;
 
         // 沒有內容的留著
         Assert.Equal(["burst|mail", "status|mail"], VisibleIds);
         Assert.Equal((shown, changes), (_toasts.ShownCount, _changes));
-        Assert.Equal(unseen, _center.Unseen);
+        Assert.Equal(unseen, _center.Inbox);
 
         // 已經收回的不用再收一次，也不會因為關掉選項又跳出來
         var calls = _toasts.Calls;
@@ -1067,12 +1070,12 @@ public sealed class NotificationCenterTests : IDisposable
     }
 
     [Fact]
-    public void MarkSeen_WithdrawsItsToast()
+    public void MarkRead_WithdrawsItsToast_AndKeepsItInTheInbox()
     {
         PublishMail(1, 2);
 
-        _center.MarkSeen("mail", "1");
-        _center.MarkSeen("mail", "unknown");
+        _center.MarkRead("mail", "1");
+        _center.MarkRead("mail", "unknown");
         _center.MarkRead("chat", "2");
 
         Assert.Equal(["item|mail|2"], VisibleIds);
@@ -1081,7 +1084,7 @@ public sealed class NotificationCenterTests : IDisposable
     }
 
     [Fact]
-    public void MarkAllSeen_WithdrawsWhatWasShown()
+    public void MarkAllRead_WithdrawsWhatWasShown()
     {
         _center.CatchUpStarted("mail2", MailPlugin.Name);
         Publish(MailPlugin, count: 4, isCatchUp: false);
@@ -1092,23 +1095,23 @@ public sealed class NotificationCenterTests : IDisposable
         Assert.Equal(["burst|mail", "item|chat|5", "item|chat|6", "catch-up"], VisibleIds);
         var changes = _changes;
 
-        _center.MarkAllSeen(_center.Unseen);
+        _center.MarkAllRead(_center.Inbox);
 
         Assert.Empty(_toasts.Visible);
-        Assert.Empty(_center.Unseen);
+        Assert.Equal(0, _center.UnreadCount);
         Assert.Equal(changes + 1, _changes);
     }
 
     [Fact]
-    public void MarkAllSeen_KeepsHeldAndNewItems()
+    public void MarkAllRead_KeepsHeldAndNewItems()
     {
         PublishMail(1, 2, 3, 4);
         _center.Publish("chat", ChatPlugin.Name, Chat(5) with { HoldFor = TimeSpan.FromSeconds(3) });
-        var shown = _center.Unseen;
+        var shown = _center.Inbox;
         PublishMail(6);
         Assert.Equal("有 5 則新通知", Assert.Single(_toasts.Visible).Body);
 
-        _center.MarkAllSeen(shown);
+        _center.MarkAllRead(shown);
 
         // 合併的通知裡還有一則沒看過
         Assert.Equal(["mail 6"], UnseenIds);
@@ -1119,7 +1122,7 @@ public sealed class NotificationCenterTests : IDisposable
     }
 
     [Fact]
-    public void MarkAllSeen_WritesOnce()
+    public void MarkAllRead_WritesOnce()
     {
         PublishMail(1, 2, 3);
         var writes = 0;
@@ -1131,7 +1134,7 @@ public sealed class NotificationCenterTests : IDisposable
             File.Delete(FilePath);
             return Directory.CreateDirectory(FilePath);
         });
-        _center.MarkAllSeen(_center.Unseen);
+        _center.MarkAllRead(_center.Inbox);
 
         Assert.Equal(1, writes);
     }
@@ -1152,7 +1155,7 @@ public sealed class NotificationCenterTests : IDisposable
 
         _center.ForgetConnection("chat");
         Assert.Empty(_toasts.Visible);
-        Assert.Empty(_center.Unseen);
+        Assert.Equal(0, _center.UnreadCount);
         Assert.Equal(changes + 2, _changes);
 
         // 新帳號可能有一樣的 Id，而且和舊帳號的不是同一陣，所以單獨跳
@@ -1207,7 +1210,7 @@ public sealed class NotificationCenterTests : IDisposable
 
     // 補漏的通知裡還有別的連線沒看過的，要留著
     [Fact]
-    public void ForgetConnection_KeepsTheCatchUpToast_WhileOthersAreUnseen()
+    public void ForgetConnection_KeepsTheCatchUpToast_WhileOthersAreUnread()
     {
         StartCatchUp(MailPlugin, ChatPlugin);
         Publish(MailPlugin, count: 2, isCatchUp: true);
@@ -1243,7 +1246,7 @@ public sealed class NotificationCenterTests : IDisposable
         _center.Publish("mail", MailPlugin.Name, Mail(3) with { IsCatchUp = true });
 
         _store.ForgetConnection("mail");
-        Assert.Empty(_center.Unseen);
+        Assert.Equal(0, _center.UnreadCount);
         _center.CatchUpStarted("mail", MailPlugin.Name);
         Assert.Empty(_toasts.Visible);
         _center.CatchUpFinished("mail");
@@ -1265,7 +1268,7 @@ public sealed class NotificationCenterTests : IDisposable
         _center.ShowStatus("mail", "信箱 需要重新登入", "帳號或密碼錯誤");
 
         Assert.Equal(new Toast("status|mail", "信箱 需要重新登入", "帳號或密碼錯誤"), Assert.Single(_toasts.Visible));
-        Assert.Empty(_center.Unseen);
+        Assert.Equal(0, _center.UnreadCount);
         Assert.Equal(0, _changes);
 
         _toasts.Click("status|mail");
@@ -1304,8 +1307,8 @@ public sealed class NotificationCenterTests : IDisposable
         Assert.Throws<ArgumentNullException>(() => _center.ForgetConnection(null!));
         Assert.Throws<ArgumentNullException>(() => _center.CatchUpFinished(null!));
         Assert.Throws<ArgumentNullException>(() => _center.MarkRead("mail", null!));
-        Assert.Throws<ArgumentNullException>(() => _center.MarkSeen(null!, "1"));
-        Assert.Throws<ArgumentNullException>(() => _center.MarkAllSeen(null!));
+        Assert.Throws<ArgumentNullException>(() => _center.MarkRead(null!, "1"));
+        Assert.Throws<ArgumentNullException>(() => _center.MarkAllRead(null!));
         Assert.Throws<ArgumentNullException>(() => _center.Open(null!, "1"));
         Assert.Throws<ArgumentException>(() => _center.ShowStatus("", "標題", "內文"));
         Assert.Throws<ArgumentNullException>(() => _center.ShowStatus("mail", null!, "內文"));
@@ -1351,7 +1354,7 @@ public sealed class NotificationCenterTests : IDisposable
             },
             token, TaskCreationOptions.LongRunning, TaskScheduler.Default)));
 
-        var unseen = _center.Unseen;
+        var unseen = _center.Inbox.Where(i => !i.IsRead).ToList();
         Assert.Equal(pairs * rounds / 5, unseen.Count);
         Assert.Contains(unseen, i => i.ConnectionId == "busy");
         var expected = unseen.Where(i => i.ConnectionId != "busy").Select(i => $"item|{i.ConnectionId}|{i.Item.Id}").Append("burst|busy");
@@ -1374,8 +1377,9 @@ public sealed class NotificationCenterTests : IDisposable
         PublishMail(1);
 
         Assert.Empty(_toasts.Calls);
-        Assert.Empty(_center.Unseen);
-        Assert.Equal(0, _changes);
+        Assert.Equal(0, _center.UnreadCount);
+        Assert.True(Assert.Single(_center.Inbox).IsRead);
+        Assert.Equal(1, _changes);
     }
 
     // 在 Show 裡面又呼叫回來。馬上執行的話，「收回」會在「跳出」完成之前
@@ -1391,7 +1395,7 @@ public sealed class NotificationCenterTests : IDisposable
 
         Assert.Equal(["show item|mail|1", "withdraw item|mail|1"], _toasts.Calls);
         Assert.Empty(_toasts.Visible);
-        Assert.Empty(_center.Unseen);
+        Assert.Equal(0, _center.UnreadCount);
     }
 
     [Fact]
@@ -1438,7 +1442,7 @@ public sealed class NotificationCenterTests : IDisposable
             token, TaskCreationOptions.LongRunning, TaskScheduler.Default)));
 
         Assert.Empty(_toasts.Visible);
-        Assert.Empty(_center.Unseen);
+        Assert.Equal(0, _center.UnreadCount);
         _time.Advance(TimeSpan.FromHours(1));
         Assert.Empty(_toasts.Visible);
     }
@@ -1503,7 +1507,7 @@ public sealed class NotificationCenterTests : IDisposable
 
     private void UseEverything()
     {
-        Assert.NotNull(_center.Unseen);
+        Assert.NotNull(_center.Inbox);
         _center.HideContent = !_center.HideContent;
         _center.ShowStatus("mail", "標題", "內文");
         StartCatchUp(MailPlugin, ChatPlugin);
@@ -1511,7 +1515,7 @@ public sealed class NotificationCenterTests : IDisposable
         _center.ForgetConnection("chat");
         _center.MarkRead("mail", "1");
         PublishMail(2);
-        _center.MarkAllSeen(_center.Unseen);
+        _center.MarkAllRead(_center.Inbox);
     }
 
     [Fact]
@@ -1537,7 +1541,7 @@ public sealed class NotificationCenterTests : IDisposable
         _toasts.Click("item|mail|1");
         Assert.Equal(2, errors.Count);
         Assert.Single(_opened);
-        Assert.Empty(_center.Unseen);
+        Assert.Equal(0, _center.UnreadCount);
 
         isBroken = false;
         PublishMail(2);
@@ -1573,7 +1577,7 @@ public sealed class NotificationCenterTests : IDisposable
         // 收回三則，再跳出合併的一則，四個都失敗
         PublishMail(4);
         Assert.Equal(["withdraw item|mail|1", "withdraw item|mail|2", "withdraw item|mail|3", "show burst|mail"], errors.Select(e => e.Message));
-        Assert.Equal(4, _center.Unseen.Count);
+        Assert.Equal(4, _center.UnreadCount);
         Assert.Equal(4, _changes);
 
         _toasts.BeforeCall = null;
@@ -1600,7 +1604,7 @@ public sealed class NotificationCenterTests : IDisposable
         Advance(3);
         Assert.Equal(["broken handler"], errors.Select(e => e.Message));
         Assert.Equal(["item|chat|1"], VisibleIds);
-        Assert.Equal(3, _center.Unseen.Count);
+        Assert.Equal(3, _center.UnreadCount);
 
         Advance(27);
         Assert.Equal(["broken handler", "broken toast"], errors.Select(e => e.Message));
@@ -1658,16 +1662,16 @@ public sealed class NotificationCenterTests : IDisposable
 
         Assert.Throws<InvalidOperationException>(() => PublishMail(1));
         Assert.Single(_toasts.Visible);
-        Assert.Single(_center.Unseen);
+        Assert.Single(_center.Inbox);
 
         Assert.Throws<InvalidOperationException>(() => _center.MarkRead("mail", "1"));
         Assert.Empty(_toasts.Visible);
-        Assert.Empty(_center.Unseen);
+        Assert.Equal(0, _center.UnreadCount);
 
         Assert.Throws<InvalidOperationException>(() => PublishMail(2));
         Assert.Throws<InvalidOperationException>(() => _center.ForgetConnection("mail"));
         Assert.Empty(_toasts.Visible);
-        Assert.Empty(_center.Unseen);
+        Assert.Equal(0, _center.UnreadCount);
     }
 
     [Fact]
@@ -1746,6 +1750,221 @@ public sealed class NotificationCenterTests : IDisposable
 
         mayEnd.Set();
         await publishing;
+    }
+
+    [Fact]
+    public void MarkRead_KeepsItInTheInbox_AndWithdrawsTheToast()
+    {
+        PublishMail(1);
+
+        _center.MarkRead("mail", "1");
+
+        Assert.Empty(_toasts.Visible);
+        Assert.Equal(["show item|mail|1", "withdraw item|mail|1"], _toasts.Calls);
+        Assert.True(Assert.Single(_center.Inbox).IsRead);
+        Assert.Equal(0, _center.UnreadCount);
+        Assert.Empty(_center.Trash);
+    }
+
+    [Fact]
+    public void Delete_WhileHeld_NeverShows()
+    {
+        _center.Publish("chat", ChatPlugin.Name, Chat(1) with { HoldFor = TimeSpan.FromSeconds(3) });
+        Advance(2);
+
+        _center.Delete("chat", "1");
+        Advance(5);
+
+        Assert.Equal(0, _toasts.ShownCount);
+        Assert.Empty(_center.Inbox);
+        Assert.Empty(_center.Trash);
+        Assert.Equal(0, _changes);
+
+        // 永久刪除的，插件再送來也不會回來
+        _center.Publish("chat", ChatPlugin.Name, Chat(1));
+        Assert.Empty(_center.Inbox);
+        Assert.Equal(0, _toasts.ShownCount);
+    }
+
+    [Fact]
+    public void Delete_WithdrawsTheToast_AndRemovesItEverywhere()
+    {
+        PublishMail(1, 2, 3);
+        _center.MoveToTrash("mail", "3");
+
+        _center.Delete("mail", "1");
+        _center.Delete("mail", "3");
+
+        Assert.Equal(["item|mail|2"], VisibleIds);
+        Assert.Equal(["mail 2"], _center.Inbox.Select(i => $"{i.ConnectionId} {i.Item.Id}"));
+        Assert.Empty(_center.Trash);
+
+        PublishMail(1, 3);
+        Assert.Equal(["mail 2"], _center.Inbox.Select(i => $"{i.ConnectionId} {i.Item.Id}"));
+        Assert.Equal(3, _toasts.ShownCount);
+    }
+
+    [Fact]
+    public void MoveToTrash_WithdrawsTheToast()
+    {
+        PublishMail(1);
+
+        _center.MoveToTrash("mail", "1");
+
+        Assert.Empty(_toasts.Visible);
+        Assert.Equal(["show item|mail|1", "withdraw item|mail|1"], _toasts.Calls);
+        Assert.Empty(_center.Inbox);
+        Assert.Equal("1", Assert.Single(_center.Trash).Item.Id);
+        Assert.Equal(0, _center.UnreadCount);
+    }
+
+    [Fact]
+    public void MarkUnreadOrRestore_DoesNotShowTheToastAgain()
+    {
+        PublishMail(1, 2);
+        _center.MarkRead("mail", "1");
+        _center.MoveToTrash("mail", "2");
+        var calls = _toasts.Calls;
+        var changes = _changes;
+
+        _center.MarkUnread("mail", "1");
+        _center.Restore("mail", "2");
+
+        Assert.Equal(calls, _toasts.Calls);
+        Assert.Equal(2, _toasts.ShownCount);
+        Assert.Equal(2, _center.UnreadCount);
+        Assert.Equal(changes + 2, _changes);
+
+        // 回到未讀之後再讀，一樣沒有東西可收
+        _center.MarkRead("mail", "1");
+        Assert.Equal(calls, _toasts.Calls);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Open_MarksRead_AndKeepsItWhereItIs(bool isInTrash)
+    {
+        PublishMail(1);
+        if (isInTrash) _center.MoveToTrash("mail", "1");
+
+        _center.Open("mail", "1");
+
+        Assert.Equal(["https://mail.example.com/1"], _opened);
+        Assert.Equal(0, _listRequests);
+        var item = Assert.Single(_store.Items);
+        Assert.True(item.IsRead);
+        Assert.Equal(isInTrash, item.IsInTrash);
+        Assert.Equal(isInTrash ? 0 : 1, _center.Inbox.Count);
+        Assert.Empty(_toasts.Visible);
+    }
+
+    [Fact]
+    public void Open_UnsafeAddress_MarksRead_AndRequestsTheList()
+    {
+        _center.Publish("mail", MailPlugin.Name, Mail(1) with { OpenUri = new Uri("http://mail.example.com/1") });
+
+        _center.Open("mail", "1");
+
+        Assert.Empty(_opened);
+        Assert.Equal(1, _listRequests);
+        Assert.True(Assert.Single(_center.Inbox).IsRead);
+        Assert.Empty(_toasts.Visible);
+    }
+
+    [Fact]
+    public void CatchUp_ReadOrTrashedMeanwhile_IsNotCounted()
+    {
+        StartCatchUp(MailPlugin);
+        Publish(MailPlugin, count: 4, isCatchUp: true);
+        _center.MarkRead("mail", "1");
+        _center.MoveToTrash("mail", "2");
+
+        _center.CatchUpFinished("mail");
+
+        Assert.Equal(new Toast("catch-up", "Desk Notifier", "你不在時有 2 封新信"), Assert.Single(_toasts.Visible));
+    }
+
+    [Fact]
+    public void MergedToast_StaysUntilEveryItemInItIsReadOrGone()
+    {
+        Publish(MailPlugin, count: 4, isCatchUp: false);
+        Assert.Equal(["burst|mail"], VisibleIds);
+        var shown = _toasts.ShownCount;
+
+        _center.MarkRead("mail", "1");
+        _center.MoveToTrash("mail", "2");
+        _center.Delete("mail", "3");
+
+        Assert.Equal(["burst|mail"], VisibleIds);
+        Assert.Equal(shown, _toasts.ShownCount);
+
+        _center.MarkRead("mail", "4");
+
+        Assert.Empty(_toasts.Visible);
+        Assert.Equal(shown, _toasts.ShownCount);
+    }
+
+    [Fact]
+    public void EveryHour_OldItemsMoveToTrash()
+    {
+        PublishMail(1);
+        var changes = _changes;
+
+        _time.Advance(TimeSpan.FromDays(30) + TimeSpan.FromHours(1));
+
+        Assert.Empty(_center.Inbox);
+        Assert.Equal("1", Assert.Single(_center.Trash).Item.Id);
+        Assert.True(_changes > changes);
+        Assert.Empty(_toasts.Visible);
+    }
+
+    [Fact]
+    public void UnreadCount_LeavesOutHeldReadAndTrash()
+    {
+        _center.Publish("chat", ChatPlugin.Name, Chat(1) with { HoldFor = TimeSpan.FromSeconds(3) });
+        PublishMail(1, 2, 3);
+        _center.MarkRead("mail", "1");
+        _center.MoveToTrash("mail", "2");
+
+        Assert.Equal(1, _center.UnreadCount);
+
+        Advance(3);
+        Assert.Equal(2, _center.UnreadCount);
+    }
+
+    [Fact]
+    public void MarkAllRead_OnlyTheGivenItems()
+    {
+        PublishMail(1, 2);
+        var shown = _center.Inbox;
+        PublishMail(3);
+
+        _center.MarkAllRead(shown);
+
+        Assert.Equal(["mail 3"], UnseenIds);
+        Assert.Equal(3, _center.Inbox.Count);
+        Assert.Equal(["item|mail|3"], VisibleIds);
+    }
+
+    [Fact]
+    public void Start_SavesWhatTheStoreTidied()
+    {
+        var time = new FakeTimeProvider(Start);
+        var path = Path.Combine(_folder.FullName, "tidied.dat");
+        NotificationStoreTests.WhenNobodyHoldsTheFile(() => new NotificationStore(path, _secrets, time)).Add("mail", Mail(1));
+        time.Advance(TimeSpan.FromDays(31));
+
+        var store = NotificationStoreTests.WhenNobodyHoldsTheFile(() => new NotificationStore(path, _secrets, time));
+        var saved = 0;
+        store.Saved += () => saved++;
+        using var center = new NotificationCenter(store, new FakeToastService(), time);
+
+        Assert.Equal(1, saved);
+
+        // 用比較早的時間讀回來：檔案裡沒有記回收桶的話，會是在收件夾
+        var reopened = NotificationStoreTests.WhenNobodyHoldsTheFile(() => new NotificationStore(path, _secrets, new FakeTimeProvider(Start)));
+        Assert.True(Assert.Single(reopened.Items).IsInTrash);
     }
 
     private sealed class UnstoppableTimeProvider() : FakeTimeProvider(NotificationCenterTests.Start)

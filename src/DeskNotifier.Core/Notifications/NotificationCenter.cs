@@ -9,17 +9,20 @@ using DeskNotifier.PluginSdk;
 namespace DeskNotifier.Core.Notifications;
 
 /// <summary>
-/// 決定系統通知什麼時候跳、怎麼合併、什麼時候收回，以及點了之後要做什麼。插件送來的內容都從這裡進清單。
+/// 決定系統通知什麼時候跳、怎麼合併、什麼時候收回，以及點了之後要做什麼。插件送來的內容都從這裡進清單，
+/// 清單分成收件夾（已讀和未讀）和回收桶。
 /// </summary>
 /// <remarks>
 /// <list type="bullet">
 /// <item>剛發生的馬上跳。有 <see cref="NotificationItem.HoldFor"/> 的先等，等的時候讀過就不跳，也不進清單。</item>
-/// <item>同一組連線 10 秒內超過 3 則，收回前面的，換成一則「有 5 則新通知」。之後每來一則就更新，直到 10 秒沒有新的。數字只算還沒看的。</item>
+/// <item>同一組連線 10 秒內超過 3 則，收回前面的，換成一則「有 5 則新通知」。之後每來一則就更新，直到 10 秒沒有新的。數字只算還沒讀的。</item>
 /// <item>漏掉的（<see cref="NotificationItem.IsCatchUp"/>）馬上進清單，等正在補的連線都補完，或從第一則送來等滿 30 秒，再合併成一則。只漏掉一則就直接跳那一則。</item>
-/// <item>看過或讀過的，通知一起收回。合併的通知要裡面每一則都看過才收回，在那之前不改數字，因為改一次就會再跳一次。</item>
+/// <item>一則從「收件夾未讀」變成已讀、移到回收桶或永久刪除，它的系統通知就收回。標成未讀或移回收件夾，不會再跳。
+/// 合併的通知要裡面每一則都不是未讀了才收回，在那之前不改數字，因為改一次就會再跳一次。</item>
+/// <item>每小時整理一次，到期的收件夾通知移進回收桶，到期的回收桶通知永久刪除。</item>
 /// </list>
 /// <para>
-/// 重開程式之後，已經看得到的不會再跳。還在等 <see cref="NotificationItem.HoldFor"/> 的接著等，最多 1 分鐘。
+/// 重開程式之後，已經在清單裡的不會再跳。還在等 <see cref="NotificationItem.HoldFor"/> 的接著等，最多 1 分鐘。
 /// 插件的名稱要等 <see cref="CatchUpStarted"/> 才知道，在那之前跳出來的，標題前面沒有來源。
 /// </para>
 /// <para>
@@ -45,6 +48,7 @@ public sealed class NotificationCenter : IDisposable
     private static readonly TimeSpan BurstWindow = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan CatchUpWait = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan LongestHold = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan TidyEvery = TimeSpan.FromHours(1);
 
     private readonly NotificationStore _store;
     private readonly IToastService _toasts;
@@ -76,9 +80,10 @@ public sealed class NotificationCenter : IDisposable
     private bool _hasChanged;
     private bool _hideContent;
     private volatile bool _isDisposed;
+    private readonly ITimer _tidyTimer;
 
-    /// <summary>接上清單和系統通知。清單裡還在等的，從現在開始接著等。</summary>
-    /// <param name="store">還沒看的通知。之後加入和拿掉都要透過這裡，不然要到下一次呼叫才會收回通知。</param>
+    /// <summary>接上清單和系統通知。清單裡還在等的，從現在開始接著等。建立時整理過的結果也會存進檔案。</summary>
+    /// <param name="store">收件夾和回收桶的通知。之後加入和改變都要透過這裡，不然要到下一次呼叫才會收回通知。</param>
     /// <param name="toasts">跳系統通知的地方。</param>
     /// <param name="time">所有的等待都用這個時間。</param>
     /// <exception cref="ArgumentNullException">任何參數是 null。</exception>
@@ -94,16 +99,27 @@ public sealed class NotificationCenter : IDisposable
         _outputs = new ActionQueue(Report);
 
         _followed = store.Items;
-        foreach (var item in Unread(_followed)) TryHold(Remember(item), item.VisibleAt);
+        foreach (var item in _followed)
+        {
+            var entry = Remember(item);
+            if (entry.IsUnread) TryHold(entry, item.VisibleAt);
+        }
+
         Decide();
+
+        // 建立 store 時整理掉的東西還沒寫進檔案，不然要等到下一次有改變
+        store.SavePending();
+
+        // 程式開著沒有新通知的時候，30 天到期的通知也要移走
+        _tidyTimer = time.CreateTimer(_ => Tidy(), null, TidyEvery, TidyEvery);
         toasts.Clicked += OnClicked;
     }
 
-    /// <summary><see cref="Unseen"/> 變了。</summary>
+    /// <summary><see cref="Inbox"/> 或 <see cref="Trash"/> 有看得到的改變，包含已讀和未讀。還在等 <see cref="NotificationItem.HoldFor"/> 的不算。</summary>
     public event Action? Changed;
 
     /// <summary>
-    /// 使用者要打開一則通知，參數是要用瀏覽器開的網址，一定是 <c>https</c>，而且沒有帳號或密碼。那一則已經標成看過了。
+    /// 使用者要打開一則通知，參數是要用瀏覽器開的網址，一定是 <c>https</c>，而且沒有帳號或密碼。那一則已經標成已讀了。
     /// </summary>
     public event Action<Uri>? OpenRequested;
 
@@ -142,17 +158,29 @@ public sealed class NotificationCenter : IDisposable
     }
 
     /// <summary>
-    /// 使用者看得到的清單，新的在前，不含還在等 <see cref="NotificationItem.HoldFor"/> 的。每次讀都是當下的一份，之後不會變。
+    /// 收件夾，已讀和未讀都有，新的在前，不含還在等 <see cref="NotificationItem.HoldFor"/> 的。每次讀都是當下的一份，之後不會變。
     /// </summary>
-    public IReadOnlyList<StoredItem> Unseen
+    public IReadOnlyList<StoredItem> Inbox
     {
         get
         {
-            lock (_gate) return [.. Unread(_store.Items).Where(i => _entries.TryGetValue(i.Item, out var entry) && !entry.IsHeld)];
+            lock (_gate) return [.. _store.Items.Where(i => !i.IsInTrash && _entries.TryGetValue(i.Item, out var entry) && !entry.IsHeld)];
         }
     }
 
-    /// <summary>收到一則新內容。先整理文字再存進清單，以前收過同一個 <see cref="NotificationItem.Id"/> 就不理會。</summary>
+    /// <summary>回收桶，新的在前。每次讀都是當下的一份，之後不會變。</summary>
+    public IReadOnlyList<StoredItem> Trash
+    {
+        get
+        {
+            lock (_gate) return [.. _store.Items.Where(i => i.IsInTrash)];
+        }
+    }
+
+    /// <summary><see cref="Inbox"/> 裡還沒讀的有幾則。</summary>
+    public int UnreadCount => Inbox.Count(i => !i.IsRead);
+
+    /// <summary>收到一則新內容。先整理文字再存進收件夾，以前收過同一個 <see cref="NotificationItem.Id"/> 就不理會，不管讀過了沒有，也不管在不在回收桶。</summary>
     /// <remarks>
     /// 標題最多 200 字，內文 1000 字，種類的量詞 10 字、名稱 30 字，插件名稱 50 字。
     /// 標題沒有看得見的字，就用種類的名稱代替。清單和通知用同一份。
@@ -177,26 +205,60 @@ public sealed class NotificationCenter : IDisposable
         ChangeList(() => _store.Add(connectionId, cleaned));
     }
 
-    /// <summary>使用者在別的地方讀過了。還沒跳的不跳，跳過的收回，並從清單拿掉。沒有這一則就不做任何事。</summary>
+    /// <summary>
+    /// 標成已讀，使用者在這裡按的，或插件說使用者在別的地方讀過了，結果一樣。沒跳的不跳，跳過的收回，通知留在原本的地方。
+    /// 還在等 <see cref="NotificationItem.HoldFor"/> 的使用者沒看過，直接永久刪除。沒有這一則就不做任何事。
+    /// </summary>
     /// <param name="connectionId">哪一組連線的。</param>
     /// <param name="itemId"><see cref="NotificationItem.Id"/>。</param>
     /// <exception cref="ArgumentNullException">任何參數是 null。</exception>
-    public void MarkRead(string connectionId, string itemId) => ChangeList(() => _store.Remove(connectionId, itemId));
+    public void MarkRead(string connectionId, string itemId) => ChangeList(() => _store.MarkRead(connectionId, itemId));
 
-    /// <summary>使用者在這裡按了「看過了」。結果和 <see cref="MarkRead"/> 一樣。</summary>
+    /// <summary>使用者按了「全部標成已讀」。只動傳進來的，按下去的瞬間剛到的要留著。只寫一次檔案。</summary>
+    /// <param name="items">畫面上看得到的，就是畫面上次讀到的 <see cref="Inbox"/>。</param>
+    /// <exception cref="ArgumentNullException"><paramref name="items"/> 是 null。</exception>
+    public void MarkAllRead(IReadOnlyCollection<StoredItem> items) => ChangeList(() => _store.MarkRead(items));
+
+    /// <summary>標成未讀。不會再跳系統通知。只對收件夾有效，沒有這一則就不做任何事。</summary>
     /// <param name="connectionId">哪一組連線的。</param>
     /// <param name="itemId"><see cref="NotificationItem.Id"/>。</param>
     /// <exception cref="ArgumentNullException">任何參數是 null。</exception>
-    public void MarkSeen(string connectionId, string itemId) => ChangeList(() => _store.Remove(connectionId, itemId));
+    public void MarkUnread(string connectionId, string itemId) => ChangeList(() => _store.MarkUnread(connectionId, itemId));
 
-    /// <summary>使用者按了「全部看過了」。只拿掉傳進來的，按下去的瞬間剛到的要留著。只寫一次檔案。</summary>
-    /// <param name="shown">畫面上看得到的，就是畫面上次讀到的 <see cref="Unseen"/>。</param>
-    /// <exception cref="ArgumentNullException"><paramref name="shown"/> 是 null。</exception>
-    public void MarkAllSeen(IReadOnlyCollection<StoredItem> shown) => ChangeList(() => _store.Remove(shown));
+    /// <summary>從收件夾移進回收桶，跳過的系統通知收回。沒有這一則就不做任何事。</summary>
+    /// <param name="connectionId">哪一組連線的。</param>
+    /// <param name="itemId"><see cref="NotificationItem.Id"/>。</param>
+    /// <exception cref="ArgumentNullException">任何參數是 null。</exception>
+    public void MoveToTrash(string connectionId, string itemId) => ChangeList(() => _store.MoveToTrash(connectionId, itemId));
+
+    /// <summary>從回收桶移回收件夾，不會再跳系統通知。沒有這一則就不做任何事。</summary>
+    /// <param name="connectionId">哪一組連線的。</param>
+    /// <param name="itemId"><see cref="NotificationItem.Id"/>。</param>
+    /// <exception cref="ArgumentNullException">任何參數是 null。</exception>
+    public void Restore(string connectionId, string itemId) => ChangeList(() => _store.Restore(connectionId, itemId));
 
     /// <summary>
-    /// 打開一則，並標成看過。網址可以開就觸發 <see cref="OpenRequested"/>。不能開，或清單裡已經沒有這一則，就觸發 <see cref="ListRequested"/>，
-    /// 清單不變。<see cref="Dispose"/> 之後不做任何事，因為沒有打開就不能算看過。
+    /// 永久刪除，收件夾或回收桶裡的都可以，跳過的系統通知收回。之後插件再送來同一則也不會回來。
+    /// 使用者按「永久刪除」，和插件說這一則已經不存在了，都走這裡。
+    /// </summary>
+    /// <param name="connectionId">哪一組連線的。</param>
+    /// <param name="itemId"><see cref="NotificationItem.Id"/>。</param>
+    /// <exception cref="ArgumentNullException">任何參數是 null。</exception>
+    public void Delete(string connectionId, string itemId) => ChangeList(() => _store.Remove(connectionId, itemId));
+
+    /// <summary>永久刪除回收桶裡全部的通知，收件夾的不動。</summary>
+    /// <returns>刪了幾則。</returns>
+    public int EmptyTrash()
+    {
+        var count = 0;
+        ChangeList(() => count = _store.EmptyTrash());
+        return count;
+    }
+
+    /// <summary>
+    /// 打開一則，並標成已讀，留在原本的地方，收件夾或回收桶都可以。網址可以開就觸發 <see cref="OpenRequested"/>。
+    /// 不能開就只標成已讀，並觸發 <see cref="ListRequested"/>。清單裡已經沒有這一則，只觸發 <see cref="ListRequested"/>。
+    /// <see cref="Dispose"/> 之後不做任何事，因為沒有打開就不能算已讀。
     /// </summary>
     /// <param name="connectionId">哪一組連線的。</param>
     /// <param name="itemId"><see cref="NotificationItem.Id"/>。</param>
@@ -206,7 +268,7 @@ public sealed class NotificationCenter : IDisposable
         ArgumentNullException.ThrowIfNull(connectionId);
         ArgumentNullException.ThrowIfNull(itemId);
 
-        Open(Unread(_store.Items).FirstOrDefault(i => i.ConnectionId == connectionId && i.Item.Id == itemId));
+        Open(_store.Items.FirstOrDefault(i => i.ConnectionId == connectionId && i.Item.Id == itemId));
     }
 
     /// <summary>一組連線開始連線，接著會補上漏掉的。每次連線都要呼叫，重試也要。已經在補的話，只會更新插件的名稱。</summary>
@@ -257,7 +319,7 @@ public sealed class NotificationCenter : IDisposable
     /// <remarks>
     /// <b>要先停掉那組連線的插件，等到它真的停下來。</b>還在執行的話，接著送來的是舊帳號的內容，會留在清單裡，
     /// 收過的 Id 也會擋掉新帳號一樣的 Id。
-    /// 補漏的通知裡還有別的連線沒看過的，就留著，數字不變。
+    /// 補漏的通知裡還有別的連線還沒讀的，就留著，數字不變。
     /// </remarks>
     /// <param name="connectionId">哪一組連線。</param>
     /// <exception cref="ArgumentNullException"><paramref name="connectionId"/> 是 null。</exception>
@@ -304,12 +366,13 @@ public sealed class NotificationCenter : IDisposable
     }
 
     /// <summary>
-    /// 不再跳通知，也不再觸發事件。還在等的，下次啟動時在清單裡。已經跳出來的不會收回。
+    /// 不再跳通知，也不再觸發事件，也不再定時整理。還在等的，下次啟動時在清單裡。已經跳出來的不會收回。
     /// 不等正在執行的 handler，所以可以在 handler 裡呼叫。可以重複呼叫。
     /// </summary>
     public void Dispose()
     {
         _toasts.Clicked -= OnClicked;
+        _tidyTimer.Dispose();
         lock (_gate)
         {
             _isDisposed = true;
@@ -330,18 +393,43 @@ public sealed class NotificationCenter : IDisposable
             return;
         }
 
-        Open(Unread(_store.Items).FirstOrDefault(i => ItemToastId(i.ConnectionId, i.Item.Id) == toastId));
+        Open(_store.Items.FirstOrDefault(i => ItemToastId(i.ConnectionId, i.Item.Id) == toastId));
     }
 
     private void Open(StoredItem? item)
     {
         if (_isDisposed) return;
 
-        // 兩個執行緒同時打開同一則，只有拿掉的那一個要開網頁
-        if (item is not null && SafeAddress(item.Item.OpenUri) is { } address && _store.Remove(item.ConnectionId, item.Item.Id))
-            Decide(() => Raise(OpenRequested, handler => handler(address)));
-        else
+        if (item is null)
+        {
             Decide(() => Raise(ListRequested, handler => handler()));
+            return;
+        }
+
+        var address = SafeAddress(item.Item.OpenUri);
+        ChangeList(() => _store.MarkRead(item.ConnectionId, item.Item.Id), () =>
+        {
+            if (address is null)
+                Raise(ListRequested, handler => handler());
+            else
+                Raise(OpenRequested, handler => handler(address));
+        });
+    }
+
+    private void Tidy()
+    {
+        // 停不掉的 timer 在 Dispose 之後還會來
+        if (_isDisposed) return;
+
+        try
+        {
+            ChangeList(() => _store.Tidy());
+        }
+        catch (Exception ex)
+        {
+            // timer 的執行緒上沒有人可以接，丟出去程式會當掉
+            Report(ex);
+        }
     }
 
     // 和設定裡的網址用同一個檢查，所以 https://chat.example.com@evil.example/ 這種也擋得下來
@@ -441,32 +529,55 @@ public sealed class NotificationCenter : IDisposable
         foreach (var handler in Delegate.EnumerateInvocationList(handlers)) _outputs.Add(() => call(handler));
     }
 
-    // 比對清單，看多了哪些、少了哪些。不能用「我剛剛加了哪一則」來決定：清單是在鎖外面改的，
-    // 加入之後、決定之前，那一則可能已經被別的執行緒標成讀過
+    // 比對清單，看多了哪些、少了哪些、留下來的狀態有沒有變。不能用「我剛剛加了哪一則」來決定：清單是在鎖外面改的，
+    // 加入之後、決定之前，那一則可能已經被別的執行緒標成已讀
     private void FollowTheList()
     {
         var all = _store.Items;
         if (ReferenceEquals(all, _followed)) return;
         _followed = all;
 
-        var items = Unread(all);
+        var current = new Dictionary<NotificationItem, StoredItem>(ReferenceEqualityComparer.Instance);
+        foreach (var item in all) current[item.Item] = item;
 
-        var inList = new HashSet<NotificationItem>(items.Select(i => i.Item), ReferenceEqualityComparer.Instance);
-        foreach (var entry in _entries.Values.Where(e => !inList.Contains(e.Item)).ToList()) Forget(entry);
+        foreach (var entry in _entries.Values.ToList())
+        {
+            if (!current.TryGetValue(entry.Item, out var stored))
+            {
+                Forget(entry);
+                continue;
+            }
+
+            if (stored == entry.Stored) continue;
+
+            var wasUnread = entry.IsUnread;
+            entry.Stored = stored;
+
+            // 還在等的，使用者看不到，只有離開收件夾的未讀才有東西要告訴畫面
+            if (!entry.IsHeld || !entry.IsUnread) _hasChanged = true;
+
+            // 變回未讀的不跳，使用者剛剛才處理過
+            if (wasUnread && !entry.IsUnread) Withdraw(entry);
+        }
 
         // 清單是新的在前，先收到的要先跳
-        foreach (var item in items.Reverse())
+        foreach (var item in all.Reverse())
         {
             if (!_entries.ContainsKey(item.Item)) Arrive(item);
         }
     }
 
-    // 已讀和在回收桶的，對這裡來說就是從清單消失，畫面行為才會和改版前一樣
-    private static IEnumerable<StoredItem> Unread(IEnumerable<StoredItem> items) => items.Where(i => !i.IsRead && !i.IsInTrash);
-
     private void Arrive(StoredItem item)
     {
         var entry = Remember(item);
+
+        // 還沒決定就被讀掉或移走了，收件夾或回收桶裡有新的一則，但沒有東西可跳
+        if (!entry.IsUnread)
+        {
+            _hasChanged = true;
+            return;
+        }
+
         if (item.Item.IsCatchUp)
         {
             _hasChanged = true;
@@ -491,7 +602,7 @@ public sealed class NotificationCenter : IDisposable
 
     private Entry Remember(StoredItem item)
     {
-        var entry = new Entry(item.ConnectionId, item.Item);
+        var entry = new Entry(item.ConnectionId, item.Item) { Stored = item };
         _entries.Add(item.Item, entry);
         return entry;
     }
@@ -529,7 +640,7 @@ public sealed class NotificationCenter : IDisposable
         var toastId = $"burst|{entry.ConnectionId}";
         HashSet<Entry> merged = connection.IsMerging
             ? [.. _shown.GetValueOrDefault(toastId)?.Entries ?? []]
-            : [.. connection.Recent.Select(r => r.Entry).Where(e => _entries.ContainsKey(e.Item))];
+            : [.. connection.Recent.Select(r => r.Entry).Where(e => e.IsUnread && _entries.ContainsKey(e.Item))];
         merged.Add(entry);
         connection.IsMerging = true;
         Show(new Toast(toastId, connection.Title, $"有 {merged.Count} 則新通知"), hasContent: false, merged);
@@ -585,7 +696,7 @@ public sealed class NotificationCenter : IDisposable
         _outputs.Add(() => _toasts.Show(toast));
     }
 
-    // 通知裡還有別則沒看過的話留著
+    // 通知裡還有別則沒讀的話留著
     private void TakeOffScreen(Entry entry)
     {
         if (entry.Toast is not { } toast) return;
@@ -601,9 +712,15 @@ public sealed class NotificationCenter : IDisposable
     private void Forget(Entry entry)
     {
         if (!entry.IsHeld) _hasChanged = true;
+        _entries.Remove(entry.Item);
+        Withdraw(entry);
+    }
+
+    // 不再等、不再補漏，已經跳出去的收回
+    private void Withdraw(Entry entry)
+    {
         entry.IsHeld = false;
         entry.Hold?.Stop();
-        _entries.Remove(entry.Item);
         _missed.Remove(entry);
         TakeOffScreen(entry);
     }
@@ -624,12 +741,17 @@ public sealed class NotificationCenter : IDisposable
     // 往回跳的當成很久以前，不然會一直合併下去
     private bool IsWithin(long timestamp, TimeSpan length) => _time.GetElapsedTime(timestamp) is var ago && ago >= TimeSpan.Zero && ago < length;
 
-    // 清單裡的一則
+    // 清單裡的一則，已讀和在回收桶的也有，變回未讀時才認得出來不是新的
     private sealed class Entry(string connectionId, NotificationItem item)
     {
         public string ConnectionId => connectionId;
 
         public NotificationItem Item => item;
+
+        // 上次比對時清單裡的樣子
+        public required StoredItem Stored { get; set; }
+
+        public bool IsUnread => Stored is { IsRead: false, IsInTrash: false };
 
         public bool IsHeld { get; set; }
 
@@ -646,13 +768,13 @@ public sealed class NotificationCenter : IDisposable
 
         public string Title => Name.Length > 0 ? Name : AppName;
 
-        // 10 秒內出現的，看過的也算，不然邊看邊來的話會一直跳
+        // 10 秒內出現的，讀過的也算，不然邊讀邊來的話會一直跳
         public List<(Entry Entry, long ShownAt)> Recent { get; } = [];
 
         public bool IsMerging { get; set; }
     }
 
-    // Entries 是裡面還沒看過的
+    // Entries 是裡面還沒讀的
     private sealed class ShownToast(string id, bool hasContent, HashSet<Entry> entries)
     {
         public string Id => id;

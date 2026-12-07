@@ -58,6 +58,11 @@ public sealed class NotificationStoreTests : IDisposable
 
     private static NotificationItem Mail(int number) => Mail($"{number}");
 
+    private static void RemoveAll(NotificationStore store)
+    {
+        foreach (var item in store.Items) store.Remove(item.ConnectionId, item.Item.Id);
+    }
+
     private static IEnumerable<string> Ids(NotificationStore store) => store.Items.Select(i => i.Item.Id);
 
     // 剛收到、還沒讀的那一則，在收件夾裡
@@ -128,7 +133,7 @@ public sealed class NotificationStoreTests : IDisposable
         var store = Open();
         store.Add("mail", Mail("1"));
         store.Add("chat", Mail("2"));
-        store.Remove(store.Items);
+        RemoveAll(store);
         Assert.Empty(store.Items);
 
         var again = Open();
@@ -136,72 +141,6 @@ public sealed class NotificationStoreTests : IDisposable
         Assert.Empty(again.Items);
         Assert.False(again.Add("mail", Mail("1")));
         Assert.False(again.Add("chat", Mail("2")));
-    }
-
-    // 使用者按「全部看過了」的瞬間剛到的，畫面上還沒有，不能跟著不見
-    [Fact]
-    public void Remove_OfManyItems_KeepsTheOthers()
-    {
-        var store = Open();
-        store.Add("mail", Mail("1"));
-        store.Add("mail", Mail("2"));
-        store.Add("chat", Mail("3"));
-        var shown = store.Items;
-        store.Add("mail", Mail("3"));
-        store.Add("chat", Mail("1"));
-
-        store.Remove(shown);
-
-        Assert.Equal([("chat", "1"), ("mail", "3")], store.Items.Select(i => (i.ConnectionId, i.Item.Id)));
-        Assert.Equal(store.Items, Open().Items);
-    }
-
-    // 畫面上的那一份可能是早一點拿到的。時鐘調過之後，清單裡同一則的 VisibleAt 已經不一樣
-    [Fact]
-    public void Remove_OfManyItems_FindsThemByTheirIds()
-    {
-        var store = Open();
-        store.Add("mail", Mail("1"));
-        var shown = store.Items[0] with { VisibleAt = Start.AddDays(1), Item = Mail("1") with { Title = "別的標題" } };
-
-        store.Remove([shown]);
-
-        Assert.Empty(store.Items);
-    }
-
-    [Fact]
-    public void Remove_OfManyItems_WritesOnce()
-    {
-        var store = Open();
-        for (var i = 1; i <= 5; i++) store.Add("mail", Mail(i));
-        var written = File.ReadAllBytes(FilePath);
-
-        // 每次寫檔的內容都不一樣，因為加密的 nonce 會換
-        store.Remove([]);
-        store.Remove([Inbox("chat", Mail(1), Start), Inbox("mail", Mail(6), Start)]);
-        Assert.Equal(written, File.ReadAllBytes(FilePath));
-        Assert.Equal(5, store.Items.Count);
-
-        // 寫不進去的次數就是寫的次數
-        var writes = 0;
-        store.SaveFailed += _ => writes++;
-        BlockTheFile();
-        store.Remove(store.Items);
-        Assert.Equal(1, writes);
-    }
-
-    // 傳進來的清單可能要等畫面執行緒才數得完，畫面執行緒可能正在等這裡
-    [Fact]
-    public void Remove_OfManyItems_ReadsThemOutsideTheLock()
-    {
-        var store = Open();
-        store.Add("mail", Mail("1"));
-        var isFree = false;
-
-        store.Remove(new SlowCollection(store.Items, () => isFree = Task.Run(() => store.Remove("mail", "unknown")).Wait(Patience)));
-
-        Assert.True(isFree);
-        Assert.Empty(store.Items);
     }
 
     [Fact]
@@ -735,7 +674,7 @@ public sealed class NotificationStoreTests : IDisposable
         // 1 剛剛又送了一次，所以現在最久沒有收到的是 2。別的連線收到的不影響
         Assert.True(store.Add("chat", Mail("new")));
         Assert.True(store.Add("mail", Mail("new")));
-        store.Remove(store.Items);
+        RemoveAll(store);
 
         var again = Open();
         Assert.False(again.Add("mail", Mail(1)));
@@ -782,7 +721,7 @@ public sealed class NotificationStoreTests : IDisposable
         var longId = new string('x', 201);
         var store = Open();
         store.Add("mail", Mail("1") with { Id = longId });
-        store.Remove(store.Items);
+        RemoveAll(store);
 
         var remembered = Assert.Single(ReadReceived("mail"));
 
@@ -858,7 +797,7 @@ public sealed class NotificationStoreTests : IDisposable
 
         Assert.True(store.Remove("mail", "1"));
         Assert.Equal(1, failed);
-        store.Remove([store.Items[0]]);
+        store.Remove(store.Items[0].ConnectionId, store.Items[0].Item.Id);
         Assert.Equal(2, failed);
         store.ForgetConnection("mail");
         Assert.Equal(3, failed);
@@ -936,7 +875,6 @@ public sealed class NotificationStoreTests : IDisposable
     {
         { "送過的", store => Assert.False(store.Add("mail", Mail("seen"))) },
         { "沒有的 Id", store => Assert.False(store.Remove("mail", "unknown")) },
-        { "沒有的幾則", store => store.Remove([Inbox("mail", Mail("unknown"), Start)]) },
         { "沒有的連線", store => store.ForgetConnection("unknown") },
         { "沒有的已讀", store => Assert.False(store.MarkRead("mail", "unknown")) },
         { "沒有的幾則已讀", store => Assert.False(store.MarkRead([Inbox("mail", Mail("unknown"), Start)])) },
@@ -1127,6 +1065,20 @@ public sealed class NotificationStoreTests : IDisposable
         Assert.Equal(1, saved);
     }
 
+    // 傳進來的清單可能要等畫面執行緒才數得完，畫面執行緒可能正在等這裡
+    [Fact]
+    public void MarkRead_OfManyItems_ReadsThemOutsideTheLock()
+    {
+        var store = Open();
+        store.Add("mail", Mail("1"));
+        var isFree = false;
+
+        store.MarkRead(new SlowCollection(store.Items, () => isFree = Task.Run(() => store.Remove("mail", "unknown")).Wait(Patience)));
+
+        Assert.True(isFree);
+        Assert.True(Assert.Single(store.Items).IsRead);
+    }
+
     [Fact]
     public void MarkUnread_OnlyWorksOnTheInbox()
     {
@@ -1216,7 +1168,7 @@ public sealed class NotificationStoreTests : IDisposable
 
         Assert.True(store.Remove("mail", "1"));
         Assert.True(store.Remove("mail", "2"));
-        store.Remove([Find(store, "4")]);
+        store.Remove("mail", "4");
 
         Assert.Equal(["3"], Ids(store));
         Assert.Equal(["3"], Ids(Open()));

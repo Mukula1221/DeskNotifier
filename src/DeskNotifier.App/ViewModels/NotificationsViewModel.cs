@@ -73,7 +73,7 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
         _plugins = plugins;
         _settings = settings;
         _time = time;
-        MarkAllSeenCommand = new RelayCommand(() => _center.MarkAllSeen(_shown));
+        MarkAllSeenCommand = new RelayCommand(() => _center.MarkAllRead(_shown));
 
         center.Changed += OnCenterChanged;
         plugins.Changed += OnPluginsChanged;
@@ -184,7 +184,7 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
         var existing = new Dictionary<(string, string), NotificationItemViewModel>();
         foreach (var item in Groups.SelectMany(g => g.Items)) existing.TryAdd((item.ConnectionId, item.ItemId), item);
 
-        _shown = _center.Unseen;
+        _shown = [.. _center.Inbox.Where(i => !i.IsRead)];
         var items = _shown.OrderByDescending(i => i.Item.Time).Select(unseen =>
         {
             var look = LookOf(byConnection.GetValueOrDefault(unseen.ConnectionId));

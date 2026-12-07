@@ -542,15 +542,15 @@ public sealed class PluginManagerTests : IAsyncDisposable
     {
         var manager = LoadDemo();
         await StartDemoAsync(manager, "catch-up");
-        await WaitUntilAsync(() => _center.Unseen.Count == 7);
-        _center.MarkAllSeen(_center.Unseen);
+        await WaitUntilAsync(() => _center.UnreadCount == 7);
+        _center.MarkAllRead(_center.Inbox);
         await WaitUntilAsync(() => DemoCheckpointText() == "7");
 
         Assert.Empty(await manager.SaveAsync("demo", DemoValues(account: "hua", scenario: "catch-up"), Password("another-pw")));
 
         // checkpoint 不在了，所以從 1 開始編號；通知中心忘了舊的 Id，所以一樣的 Id 又出現在清單
-        await WaitUntilAsync(() => _center.Unseen.Count == 7);
-        Assert.Equal(Enumerable.Range(1, 7).Select(n => $"demo-{n}").Order(), _center.Unseen.Select(i => i.Item.Id).Order());
+        await WaitUntilAsync(() => _center.UnreadCount == 7);
+        Assert.Equal(Enumerable.Range(1, 7).Select(n => $"demo-{n}").Order(), _center.Inbox.Where(i => !i.IsRead).Select(i => i.Item.Id).Order());
     }
 
     [Fact]
@@ -558,16 +558,16 @@ public sealed class PluginManagerTests : IAsyncDisposable
     {
         var manager = LoadDemo();
         await StartDemoAsync(manager, "catch-up");
-        await WaitUntilAsync(() => _center.Unseen.Count == 7);
-        _center.MarkAllSeen(_center.Unseen);
+        await WaitUntilAsync(() => _center.UnreadCount == 7);
+        _center.MarkAllRead(_center.Inbox);
 
         var changed = DemoValues(scenario: "catch-up");
         changed["direct"] = "false";
         Assert.Empty(await manager.SaveAsync("demo", changed, new Dictionary<string, string>()));
 
         // 接著上次的位置，所以是 8 到 14，而且沒有忘記收過的 Id
-        await WaitUntilAsync(() => _center.Unseen.Count == 7);
-        Assert.Equal(Enumerable.Range(8, 7).Select(n => $"demo-{n}").Order(), _center.Unseen.Select(i => i.Item.Id).Order());
+        await WaitUntilAsync(() => _center.UnreadCount == 7);
+        Assert.Equal(Enumerable.Range(8, 7).Select(n => $"demo-{n}").Order(), _center.Inbox.Where(i => !i.IsRead).Select(i => i.Item.Id).Order());
         await WaitUntilAsync(() => DemoCheckpointText() == "14");
     }
 
@@ -1125,8 +1125,8 @@ public sealed class PluginManagerTests : IAsyncDisposable
     {
         var manager = LoadDemo();
         await StartDemoAsync(manager, "catch-up");
-        await WaitUntilAsync(() => _center.Unseen.Count == 7);
-        _center.MarkAllSeen(_center.Unseen);
+        await WaitUntilAsync(() => _center.UnreadCount == 7);
+        _center.MarkAllRead(_center.Inbox);
 
         // 像匯入設定檔一樣：設定直接被換掉，新帳號的密碼也準備好了
         var imported = DemoValues(account: "hua", scenario: "catch-up");
@@ -1135,8 +1135,8 @@ public sealed class PluginManagerTests : IAsyncDisposable
         await manager.ReloadAsync();
 
         Assert.Equal("hua", Demo(manager).Values["account"]);
-        await WaitUntilAsync(() => _center.Unseen.Count == 7);
-        Assert.Equal(Enumerable.Range(1, 7).Select(n => $"demo-{n}").Order(), _center.Unseen.Select(i => i.Item.Id).Order());
+        await WaitUntilAsync(() => _center.UnreadCount == 7);
+        Assert.Equal(Enumerable.Range(1, 7).Select(n => $"demo-{n}").Order(), _center.Inbox.Where(i => !i.IsRead).Select(i => i.Item.Id).Order());
     }
 
     [Fact]
@@ -1315,7 +1315,7 @@ public sealed class PluginManagerTests : IAsyncDisposable
         var run = await StartWithPasswordAsync(manager, "note", plugin);
         run.Context.Publish(NewItem("1"));
         run.Context.Publish(NewItem("2"));
-        await WaitUntilAsync(() => _center.Unseen.Count == 2);
+        await WaitUntilAsync(() => _center.UnreadCount == 2);
         Assert.Single(_secrets.Names);
 
         Assert.True(await manager.ForgetPluginAsync("note"));
@@ -1323,7 +1323,7 @@ public sealed class PluginManagerTests : IAsyncDisposable
         Assert.True(run.Token.IsCancellationRequested);
         Assert.Empty(_settings.Current.Connections);
         Assert.Empty(_secrets.Names);
-        Assert.Empty(_center.Unseen);
+        Assert.Equal(0, _center.UnreadCount);
         Assert.DoesNotContain(_toasts.Visible, t => t.Id.StartsWith("item|note|", StringComparison.Ordinal));
         Assert.Equal(new PluginState(PluginCondition.Removing), manager.Plugins.Single().State);
         await plugin.ExpectNoNewRunAsync();
@@ -1343,7 +1343,7 @@ public sealed class PluginManagerTests : IAsyncDisposable
         (await StartWithPasswordAsync(manager, "demo", demo)).Context.Publish(NewItem("1"));
         var run2 = await StartWithPasswordAsync(manager, "demo2", demo2);
         run2.Context.Publish(NewItem("1"));
-        await WaitUntilAsync(() => _center.Unseen.Count == 2);
+        await WaitUntilAsync(() => _center.UnreadCount == 2);
 
         Assert.True(await manager.ForgetPluginAsync("demo"));
 
@@ -1351,7 +1351,7 @@ public sealed class PluginManagerTests : IAsyncDisposable
         var secret = Assert.Single(_secrets.Names);
         Assert.StartsWith("connection/demo2/", secret);
         Assert.Equal("demo2-pw", _secrets.Read(secret));
-        Assert.Equal("demo2", Assert.Single(_center.Unseen).ConnectionId);
+        Assert.Equal("demo2", Assert.Single(_center.Inbox, i => !i.IsRead).ConnectionId);
         Assert.False(run2.Token.IsCancellationRequested);
         Assert.Equal(PluginCondition.Removing, manager.Plugins.Single(p => p.ConnectionId == "demo").State.Condition);
         Assert.NotEqual(PluginCondition.Removing, manager.Plugins.Single(p => p.ConnectionId == "demo2").State.Condition);
@@ -1364,14 +1364,14 @@ public sealed class PluginManagerTests : IAsyncDisposable
         var manager = LoadOne("Note", plugin);
         var run = await StartWithPasswordAsync(manager, "note", plugin);
         run.Context.Publish(NewItem("1"));
-        await WaitUntilAsync(() => _center.Unseen.Count == 1);
+        await WaitUntilAsync(() => _center.UnreadCount == 1);
         _secrets.FailsToDelete = name => name.StartsWith("connection/note/", StringComparison.Ordinal);
 
         Assert.False(await manager.ForgetPluginAsync("note"));
 
         Assert.True(run.Token.IsCancellationRequested);
         Assert.Empty(_settings.Current.Connections);
-        Assert.Empty(_center.Unseen);
+        Assert.Equal(0, _center.UnreadCount);
         Assert.Equal(PluginCondition.Removing, manager.Plugins.Single().State.Condition);
         Assert.Contains("密碼庫刪不掉這個密碼", LogText);
         Assert.DoesNotContain("note-pw", LogText);
@@ -1385,7 +1385,7 @@ public sealed class PluginManagerTests : IAsyncDisposable
         var manager = LoadOne("Note", plugin);
         var run = await StartWithPasswordAsync(manager, "note", plugin);
         run.Context.Publish(NewItem("1"));
-        await WaitUntilAsync(() => _center.Unseen.Count == 1);
+        await WaitUntilAsync(() => _center.UnreadCount == 1);
         var file = File.ReadAllText(SettingsPath);
 
         // 換掉被鎖住的檔案時，Windows 回報的是沒有權限，不是 IOException
@@ -1396,7 +1396,7 @@ public sealed class PluginManagerTests : IAsyncDisposable
         Assert.True(error is IOException or UnauthorizedAccessException, $"例外不對：{error}");
         Assert.True(run.Token.IsCancellationRequested);
         Assert.Empty(_secrets.Names);
-        Assert.Empty(_center.Unseen);
+        Assert.Equal(0, _center.UnreadCount);
         Assert.Equal(new PluginState(PluginCondition.Removing), manager.Plugins.Single().State);
         Assert.Equal(file, File.ReadAllText(SettingsPath));
         await Assert.ThrowsAsync<InvalidOperationException>(() => manager.SetEnabledAsync("note", true));

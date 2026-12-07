@@ -68,7 +68,7 @@ public sealed class PluginRemoverTests : IAsyncDisposable
         var run = await StartNoteAsync(manager, plugin);
         run.Context.Publish(NewItem("1"));
         run.Context.Publish(NewItem("2"));
-        await WaitUntilAsync(() => _center.Unseen.Count == 2);
+        await WaitUntilAsync(() => _center.UnreadCount == 2);
         var remover = new PluginRemover(installer, manager, _log);
 
         using (new FileStream(PluginListPath, FileMode.Open, FileAccess.Read, FileShare.None))
@@ -76,7 +76,7 @@ public sealed class PluginRemoverTests : IAsyncDisposable
 
         Assert.Equal("note", Assert.Single(_settings.Current.Connections).ConnectionId);
         Assert.Equal("note-pw", _secrets.Read(Assert.Single(_secrets.Names)));
-        Assert.Equal(2, _center.Unseen.Count);
+        Assert.Equal(2, _center.UnreadCount);
         Assert.False(run.Token.IsCancellationRequested);
         Assert.NotEqual(PluginCondition.Removing, manager.Plugins.Single().State.Condition);
         Assert.Empty(installer.Removals);
@@ -114,7 +114,7 @@ public sealed class PluginRemoverTests : IAsyncDisposable
         var (_, first) = Start(folder.Path);
         var run = await StartNoteAsync(first, plugin);
         run.Context.Publish(NewItem("1"));
-        await WaitUntilAsync(() => _center.Unseen.Count == 1);
+        await WaitUntilAsync(() => _center.UnreadCount == 1);
         await first.DisposeAsync();
 
         var (installer, manager) = Start(folder.Path);
@@ -127,7 +127,7 @@ public sealed class PluginRemoverTests : IAsyncDisposable
 
         Assert.Empty(_settings.Current.Connections);
         Assert.Empty(_secrets.Names);
-        Assert.Empty(_center.Unseen);
+        Assert.Equal(0, _center.UnreadCount);
         Assert.Equal("note", Assert.Single(installer.Removals).Id);
     }
 
@@ -142,7 +142,7 @@ public sealed class PluginRemoverTests : IAsyncDisposable
         var (_, first) = Start(folder.Path);
         var run = await StartNoteAsync(first, plugin);
         run.Context.Publish(NewItem("1"));
-        await WaitUntilAsync(() => _center.Unseen.Count == 1);
+        await WaitUntilAsync(() => _center.UnreadCount == 1);
         await first.DisposeAsync();
 
         var (installer, manager) = Start(folder.Path);
@@ -155,7 +155,7 @@ public sealed class PluginRemoverTests : IAsyncDisposable
 
         Assert.Empty(_settings.Current.Connections);
         Assert.Empty(_secrets.Names);
-        Assert.Empty(_center.Unseen);
+        Assert.Equal(0, _center.UnreadCount);
         Assert.Empty(installer.Removals);
         Assert.Equal(before, File.ReadAllText(PluginListPath));
     }

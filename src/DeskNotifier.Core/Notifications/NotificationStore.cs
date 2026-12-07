@@ -185,21 +185,6 @@ public sealed class NotificationStore
     }
 
     /// <summary>
-    /// 一次永久刪除很多則，只寫一次檔案。只刪傳進來的，所以使用者在畫面上選的那些以外，剛到的和還沒到 <see cref="StoredItem.VisibleAt"/> 的才不會跟著不見。
-    /// 之後再收到也不會加入。
-    /// </summary>
-    /// <param name="items">要刪的。只看 <see cref="StoredItem.ConnectionId"/> 和 <see cref="NotificationItem.Id"/>，已經不在清單裡的會略過。</param>
-    /// <exception cref="ArgumentNullException"><paramref name="items"/> 是 null。</exception>
-    public void Remove(IReadOnlyCollection<StoredItem> items)
-    {
-        ArgumentNullException.ThrowIfNull(items);
-
-        // 在鎖外面先讀完，傳進來的清單才不會讓別人等
-        var keys = KeysOf(items);
-        Change(() => _entries.RemoveAll(e => keys.Contains((e.ConnectionId, e.Item.Id))) > 0);
-    }
-
-    /// <summary>
     /// 標成已讀。還沒到 <see cref="StoredItem.VisibleAt"/> 的，使用者根本沒看過，直接永久刪除，之後再收到也不會加入。
     /// 在回收桶裡的只標已讀，仍然在回收桶。
     /// </summary>

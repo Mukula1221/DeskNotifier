@@ -166,7 +166,7 @@ public sealed class NotificationsViewTests : IDisposable
 
         await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 B"]), "打開的那一則還在清單裡");
         Assert.Equal([new Uri("https://demo.example.com/messages/1")], _opened);
-        Assert.Equal("2", Assert.Single(desk.Services.Notifications.Unseen).Item.Id);
+        Assert.Equal("2", Assert.Single(desk.Services.Notifications.Inbox, i => !i.IsRead).Item.Id);
     });
 
     [Fact]
@@ -182,11 +182,11 @@ public sealed class NotificationsViewTests : IDisposable
 
         await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 B"]), "按了「看過了」還在清單裡");
         Assert.Empty(_opened);
-        Assert.Equal("2", Assert.Single(desk.Services.Notifications.Unseen).Item.Id);
+        Assert.Equal("2", Assert.Single(desk.Services.Notifications.Inbox, i => !i.IsRead).Item.Id);
     });
 
     [Fact]
-    public Task MarkAllSeen_ShowsTheEmptyMessage() => HeadlessApp.RunAsync(async () =>
+    public Task MarkAllRead_ShowsTheEmptyMessage() => HeadlessApp.RunAsync(async () =>
     {
         await using var desk = Open();
         var window = desk.Window;
@@ -200,7 +200,7 @@ public sealed class NotificationsViewTests : IDisposable
 
         await HeadlessApp.Until(() => Texts(window).Contains("都看完了"), "全部看過了，沒有說「都看完了」");
         Assert.Empty(Titles(window));
-        Assert.Empty(desk.Services.Notifications.Unseen);
+        Assert.Equal(0, desk.Services.Notifications.UnreadCount);
         Assert.Empty(_opened);
         Assert.DoesNotContain("全部看過了", Texts(window));
     });

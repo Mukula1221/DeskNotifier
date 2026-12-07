@@ -167,7 +167,7 @@ public sealed class PluginRunnerTests : IAsyncDisposable
         run.Context.SaveCheckpoint("2");
         run.Context.Log("stopped-marker");
 
-        Assert.Equal(["1"], _center.Unseen.Select(i => i.Item.Id));
+        Assert.Equal(["1"], _center.Inbox.Where(i => !i.IsRead).Select(i => i.Item.Id));
         Assert.False(File.Exists(CheckpointFile));
         Assert.DoesNotContain("stopped-marker", LogText);
         Assert.Equal(new PluginState(PluginCondition.Disabled), runner.State);
@@ -194,7 +194,7 @@ public sealed class PluginRunnerTests : IAsyncDisposable
         run.Context.SaveCheckpoint("1");
         run.Context.Log("abandoned-marker");
 
-        Assert.Empty(_center.Unseen);
+        Assert.Equal(0, _center.UnreadCount);
         Assert.False(File.Exists(CheckpointFile));
         Assert.Contains("still-running-marker", LogText);
         Assert.DoesNotContain("abandoned-marker", LogText);
@@ -260,7 +260,7 @@ public sealed class PluginRunnerTests : IAsyncDisposable
         await plugin.NextRunAsync();
         first.Context.Publish(Mail(1));
 
-        Assert.Empty(_center.Unseen);
+        Assert.Equal(0, _center.UnreadCount);
     }
 
     [Fact]
@@ -441,7 +441,7 @@ public sealed class PluginRunnerTests : IAsyncDisposable
         context.Publish(null!);
         context.Publish(Mail(4));
 
-        Assert.Equal(["4"], _center.Unseen.Select(i => i.Item.Id));
+        Assert.Equal(["4"], _center.Inbox.Where(i => !i.IsRead).Select(i => i.Item.Id));
         var log = LogText;
         Assert.Equal(4, log.Split('\n').Count(line => line.Contains("略過")));
         Assert.DoesNotContain("secret", log);

@@ -59,14 +59,14 @@ public sealed class AppServicesTests : IAsyncDisposable
         services.Start();
 
         await EnableDemoAsync(services, "burst");
-        await Until(() => services.Notifications.Unseen.Count == 5, "示範插件的 5 則沒有進清單");
+        await Until(() => services.Notifications.UnreadCount == 5, "示範插件的 5 則沒有進清單");
         Assert.Contains("show item|demo|demo-1", _toasts.Calls);
 
         _toasts.Click("item|demo|demo-1");
 
         await Until(() => !_opened.IsEmpty, "點了通知沒有打開瀏覽器");
         Assert.Equal([new Uri("https://demo.example.com/messages/1")], _opened);
-        Assert.Equal(4, services.Notifications.Unseen.Count);
+        Assert.Equal(4, services.Notifications.UnreadCount);
     }
 
     [Fact]
@@ -75,13 +75,13 @@ public sealed class AppServicesTests : IAsyncDisposable
         var services = Create();
         services.Start();
         await EnableDemoAsync(services, "catch-up");
-        await Until(() => services.Notifications.Unseen.Count == 7 && CatchUpToasts() == 1, "第一次連上沒有補上漏掉的");
+        await Until(() => services.Notifications.UnreadCount == 7 && CatchUpToasts() == 1, "第一次連上沒有補上漏掉的");
         Assert.Equal(PluginCondition.Ok, PluginStateOfDemo(services));
 
         _wake.ComeBack();
 
         // 示範插件每次連上都會補 7 則，所以多了 7 則就是重新連線過，而且補漏的通知又跳了一次
-        await Until(() => services.Notifications.Unseen.Count == 14 && CatchUpToasts() == 2, "醒來之後沒有重新連線並補上漏掉的");
+        await Until(() => services.Notifications.UnreadCount == 14 && CatchUpToasts() == 2, "醒來之後沒有重新連線並補上漏掉的");
     }
 
     [Fact]

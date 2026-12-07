@@ -23,7 +23,7 @@ public sealed class NotificationItemViewModel : ObservableObject
         Look = look;
         _timeText = RelativeTime.Describe(Time, now);
         OpenCommand = new RelayCommand(() => _center.Open(ConnectionId, ItemId));
-        MarkSeenCommand = new RelayCommand(() => _center.MarkSeen(ConnectionId, ItemId));
+        MarkSeenCommand = new RelayCommand(() => _center.MarkRead(ConnectionId, ItemId));
     }
 
     /// <summary>哪一組連線的。</summary>
