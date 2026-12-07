@@ -197,6 +197,17 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public void ShowList() => SelectedNav = AllNotificationsNav;
 
     /// <summary>
+    /// 通知中心要使用者看通知清單，例如點了合併的通知，或要打開的那一則網址不能用。
+    /// 視窗看得到，而且已經在看通知（所有通知、一個插件或回收桶）的話，留在原地，搜尋也不清掉。其他時候和 <see cref="ShowList"/> 一樣。
+    /// </summary>
+    public void ShowListOnRequest()
+    {
+        // 使用者在清單裡點開的那一則網址不能開，也會走到這裡，不能把人帶離開原本在看的地方
+        if (ShowsNotifications && Notifications.IsShown) return;
+        ShowList();
+    }
+
+    /// <summary>
     /// 換到「插件」頁並選到這組連線的插件，例如點了「需要重新登入」的通知。
     /// 正在改的插件還沒存的話，先問要不要放棄修改。不認得的連線只換頁。
     /// </summary>

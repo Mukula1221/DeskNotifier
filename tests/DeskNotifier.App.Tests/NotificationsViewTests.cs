@@ -1773,6 +1773,45 @@ public sealed class NotificationsViewTests : IDisposable
         Assert.Equal(ListPlace.All, ListOf(desk).Place);
     });
 
+    // 在回收桶或單一插件裡點開網址不能開的那一則，通知中心也會要求看清單。使用者已經在看了，不能被帶走
+    [Fact]
+    public Task ListRequest_WhileShowingAList_StaysThere() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open(TwoPlugins(), seenWelcome: true);
+        var window = desk.Window;
+        var list = ListOf(desk);
+
+        Click(window, NavRow(window, "回收桶"));
+        Search(window, "同事");
+        window.ViewModel.ShowListOnRequest();
+        Assert.Equal(ListPlace.Trash, list.Place);
+        Assert.True(NavRow(window, "回收桶").IsChecked);
+        Assert.Equal("同事", SearchBox(window).Text);
+
+        Click(window, NavRow(window, "示範插件"));
+        Search(window, "會議");
+        window.ViewModel.ShowListOnRequest();
+        Assert.Equal(ListKind.Plugin, list.Place.Kind);
+        Assert.Equal("demo", list.Place.ConnectionId);
+        Assert.True(NavRow(window, "示範插件").IsChecked);
+        Assert.Equal("會議", SearchBox(window).Text);
+
+        // 在別的頁，或視窗收起來的時候，和以前一樣換到「所有通知」
+        Click(window, NavRow(window, "設定"));
+        window.ViewModel.ShowListOnRequest();
+        Assert.Equal(Page.Notifications, window.ViewModel.CurrentPage);
+        Assert.True(NavRow(window, "所有通知").IsChecked);
+        Assert.Equal(ListPlace.All, list.Place);
+
+        Click(window, NavRow(window, "回收桶"));
+        Search(window, "同事");
+        window.Hide();
+        window.ViewModel.ShowListOnRequest();
+        Assert.True(NavRow(window, "所有通知").IsChecked);
+        Assert.Equal(ListPlace.All, list.Place);
+        Assert.Equal("", list.SearchText);
+    });
+
     [Fact]
     public Task Nav_FollowsDisplayNameChanges() => HeadlessApp.RunAsync(async () =>
     {
