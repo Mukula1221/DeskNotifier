@@ -27,7 +27,7 @@ public sealed class PluginRemoverTests : IAsyncDisposable
     public PluginRemoverTests()
     {
         _log = new FileLog(LogFolder, _time);
-        var store = new NotificationStore(Path.Combine(_data.FullName, "notifications.dat"), new MemorySecretStore(), _time);
+        var store = new NotificationStore(Path.Combine(_data.FullName, "notifications.dat"), new MemorySecretStore(), _time, NotificationStoreTests.RunNow);
         _center = new NotificationCenter(store, new FakeToastService(), _time);
         _settings = new JsonStore<AppSettings>(Path.Combine(_data.FullName, "settings.json"), AppSettings.Default);
     }

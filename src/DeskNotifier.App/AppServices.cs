@@ -147,7 +147,7 @@ public sealed class AppServices : IAsyncDisposable
             reason => $"讀不到通知清單，或加密用的金鑰存不進 Windows 認證管理員，所以沒有啟動。再啟動一次試試看。\n\n{storeFile}\n\n{reason}");
         if (_store.WasBroken) Log.Write(StoreLogSource, "通知清單壞掉了，或金鑰不見了，已經改名留著，從空的清單開始");
 
-        // handler 丟例外的話會傳給插件，FileLog 和 ShowProblem 不會丟例外
+        // handler 丟例外的話會傳給插件，在背景存檔時觸發的話程式會結束。FileLog 和 ShowProblem 不會丟例外，在哪個執行緒呼叫都可以
         _store.SaveFailed += error =>
         {
             Log.Write(StoreLogSource, error);

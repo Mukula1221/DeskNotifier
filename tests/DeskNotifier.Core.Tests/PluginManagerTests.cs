@@ -37,7 +37,7 @@ public sealed class PluginManagerTests : IAsyncDisposable
     public PluginManagerTests()
     {
         _log = new FileLog(LogFolder, _time);
-        var store = new NotificationStore(Path.Combine(_data.FullName, "notifications.dat"), new MemorySecretStore(), _time);
+        var store = new NotificationStore(Path.Combine(_data.FullName, "notifications.dat"), new MemorySecretStore(), _time, NotificationStoreTests.RunNow);
         _center = new NotificationCenter(store, _toasts, _time);
         _settings = OpenSettings();
     }

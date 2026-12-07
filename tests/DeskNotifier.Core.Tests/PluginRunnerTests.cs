@@ -32,7 +32,7 @@ public sealed class PluginRunnerTests : IAsyncDisposable
     public PluginRunnerTests()
     {
         _log = new FileLog(LogFolder, _time);
-        var store = new NotificationStore(Path.Combine(_folder.FullName, "notifications.dat"), new MemorySecretStore(), _time);
+        var store = new NotificationStore(Path.Combine(_folder.FullName, "notifications.dat"), new MemorySecretStore(), _time, NotificationStoreTests.RunNow);
         _center = new NotificationCenter(store, _toasts, _time);
     }
 

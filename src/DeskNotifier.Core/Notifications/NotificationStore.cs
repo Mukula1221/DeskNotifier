@@ -28,7 +28,11 @@ public sealed record StoredItem(
 /// </summary>
 /// <remarks>
 /// <para>
-/// 每次改變都馬上寫進檔案，寫完才返回。寫不進去也不會丟例外，而是觸發 <see cref="SaveFailed"/>，因為呼叫的是插件，丟出去會被當成插件壞掉。
+/// <see cref="Add"/> 寫完檔案才返回。其他改變只改清單就返回，馬上在背景寫進檔案，因為清單大的時候寫一次要 0.1 秒左右，畫面不能等。
+/// 背景正在寫的時候又有改變，等那一次寫完再一起寫一次。程式結束前要呼叫 <see cref="SavePending"/>，不然最後的改變可能還沒寫進去。
+/// </para>
+/// <para>
+/// 寫不進去也不會丟例外，而是觸發 <see cref="SaveFailed"/>，因為 <see cref="Add"/> 是插件呼叫的，丟出去會被當成插件壞掉。
 /// 下一次清單真的有變，或呼叫 <see cref="SavePending"/> 時，會再寫一次。什麼都沒有變的呼叫不會寫。
 /// </para>
 /// <para>
@@ -68,7 +72,12 @@ public sealed class NotificationStore
 
     private readonly TimeProvider _time;
     private readonly EncryptedJsonFile<Content> _file;
+    private readonly Action<Action> _runInBackground;
     private readonly object _gate = new();
+
+    // 要寫的內容拿到這個鎖之後才取，所以後寫的一定比先寫的新，舊的內容不會蓋掉新的
+    // 畫面會呼叫的方法不能拿這個鎖，不然要等別人寫完檔案
+    private readonly object _writeGate = new();
 
     // 收件夾和回收桶放在一起，新的在前
     private readonly List<Entry> _entries;
@@ -79,8 +88,15 @@ public sealed class NotificationStore
     // 另外放一份，畫面讀清單時才不用等別人寫完檔案
     private volatile IReadOnlyList<StoredItem> _items;
 
-    // 清單有改變還沒寫進檔案，因為上次寫檔失敗，或建立時整理過
-    private bool _isUnsaved;
+    // 清單改變過幾次。和 _savedVersion 不一樣，就是還有改變沒寫進檔案
+    private long _version;
+
+    // 檔案裡是第幾次改變之後的清單
+    // 只在 _writeGate 裡面讀寫，_gate 管不到
+    private long _savedVersion;
+
+    // 背景存檔排了，還沒取要寫的內容。在那之前的改變都由那一次一起寫，不用再排
+    private bool _isSaveQueued;
 
     /// <summary>讀取清單。檔案不存在就是空的。</summary>
     /// <param name="path">檔案的路徑。</param>
@@ -95,12 +111,24 @@ public sealed class NotificationStore
     /// <exception cref="CryptographicException">金鑰存不進 <paramref name="secrets"/>，或存著的格式不對。看 <see cref="SecretKey.GetOrCreate"/>。</exception>
     /// <exception cref="Exception"><paramref name="secrets"/> 丟的其他例外也會原樣丟出來。</exception>
     public NotificationStore(string path, ISecretStore secrets, TimeProvider time)
+        : this(path, secrets, time, work => ThreadPool.QueueUserWorkItem(_ => work()))
+    {
+    }
+
+    /// <summary>和另一個建構式一樣，但是背景存檔交給 <paramref name="runInBackground"/>。測試用來決定背景存檔什麼時候做。</summary>
+    /// <param name="path">檔案的路徑。</param>
+    /// <param name="secrets">保管金鑰的地方。</param>
+    /// <param name="time">收到的時間和過期都看這裡。</param>
+    /// <param name="runInBackground">收到要在背景做的事，可以之後在任何執行緒上做，也可以馬上做。</param>
+    internal NotificationStore(string path, ISecretStore secrets, TimeProvider time, Action<Action> runInBackground)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
         ArgumentNullException.ThrowIfNull(secrets);
         ArgumentNullException.ThrowIfNull(time);
+        ArgumentNullException.ThrowIfNull(runInBackground);
 
         _time = time;
+        _runInBackground = runInBackground;
         _file = new EncryptedJsonFile<Content>(path, "notifications", SecretKey.GetOrCreate(secrets, "store-key"), FormatVersion, Options);
 
         var content = Read(path, out var wasBroken);
@@ -108,7 +136,9 @@ public sealed class NotificationStore
 
         _entries = content?.Items ?? [];
         _received = content?.Received ?? [];
-        _isUnsaved = TidyAt(_time.GetUtcNow());
+
+        // 整理過的話，算一次還沒寫進檔案的改變
+        if (TidyAt(_time.GetUtcNow())) _version = 1;
         _items = Snapshot();
     }
 
@@ -126,13 +156,17 @@ public sealed class NotificationStore
     /// <summary>
     /// 寫不進檔案。<see cref="Items"/> 已經更新了，之後寫成功時會一起存進去，在那之前關掉程式的話就不見了。
     /// 每次寫失敗都會觸發，包含 <see cref="SavePending"/>。
-    /// 在呼叫的那個執行緒上觸發，不會占住清單。handler 丟的例外會傳給呼叫的人，也就是插件，所以不要丟。
     /// </summary>
+    /// <remarks>
+    /// <see cref="Add"/> 和 <see cref="SavePending"/> 寫的，在呼叫的那個執行緒上觸發，handler 丟的例外會傳給呼叫的人，也就是插件。
+    /// 其他改變是在背景寫的，在 thread pool 的執行緒上觸發，handler 丟的例外沒有人接，程式會結束。所以 handler 不要丟例外。
+    /// 觸發時沒有占住清單，handler 可以呼叫這個物件的成員。
+    /// </remarks>
     public event Action<Exception>? SaveFailed;
 
     /// <summary>
     /// 寫進檔案了，之前寫失敗的也一起存好了。什麼都沒有變、沒有寫的呼叫不會觸發。
-    /// 和 <see cref="SaveFailed"/> 一樣在呼叫的那個執行緒上觸發，handler 不要丟例外。
+    /// 在哪個執行緒上觸發和 <see cref="SaveFailed"/> 一樣，handler 不要丟例外。
     /// </summary>
     public event Action? Saved;
 
@@ -140,7 +174,10 @@ public sealed class NotificationStore
     /// <param name="connectionId">哪一組連線收到的。</param>
     /// <param name="item">通知的內容，會原樣存起來，所以文字要先整理過。</param>
     /// <returns>加入了就是 true。這組連線以前收過同一個 <see cref="NotificationItem.Id"/> 就是 false，不管讀過了沒有，也不管在不在回收桶。</returns>
-    /// <remarks>寫完檔案才返回。插件等 <c>Publish</c> 返回才存「上次看到哪裡」，所以不能改成背景存。</remarks>
+    /// <remarks>
+    /// 寫完檔案才返回，之前還沒寫進去的改變也一起寫。背景正在寫的話，先等那一次寫完。
+    /// 插件等 <c>Publish</c> 返回才存「上次看到哪裡」，所以不能改成背景存。
+    /// </remarks>
     /// <exception cref="ArgumentNullException">任何參數是 null。</exception>
     /// <exception cref="ArgumentException">
     /// <paramref name="connectionId"/> 或 <see cref="NotificationItem.Id"/> 是空的，<paramref name="item"/> 裡有 null，
@@ -161,7 +198,7 @@ public sealed class NotificationStore
             _entries.Insert(0, new Entry(connectionId, item, now, IsRead: false, InboxSince: now, TrashedAt: null));
             TidyAt(now);
             return true;
-        });
+        }, isSavedNow: true);
     }
 
     /// <summary>永久刪除一則，收件夾或回收桶裡的都可以。之後再收到也不會加入。</summary>
@@ -328,49 +365,73 @@ public sealed class NotificationStore
         });
     }
 
-    /// <summary>上次寫檔失敗，或建立時整理過還沒存的話再寫一次，不然什麼都不做。定時呼叫，關掉程式之前也呼叫，沒有新通知的時候才不會一直沒有存到。</summary>
-    public void SavePending()
-    {
-        Exception? error;
-        lock (_gate)
-        {
-            if (!_isUnsaved) return;
-            error = TrySave();
-        }
-
-        Report(error);
-    }
+    /// <summary>
+    /// 把還沒寫進檔案的改變寫進去，寫完才返回。背景正在寫的話，先等那一次寫完，再寫之後的改變。
+    /// 還在等背景寫的、上次寫失敗的、建立時整理過的都算。都存好了就什麼都不做。
+    /// 定時呼叫，沒有新的改變時，寫失敗的才不會一直沒有存到。程式結束前一定要呼叫。
+    /// </summary>
+    public void SavePending() => Save(isQueued: false);
 
     // change 回傳清單有沒有變。沒有變就不寫，上次寫失敗也一樣：檔案被別的程式開著的話，每寫一次要等 0.2 秒
-    private bool Change(Func<bool> change)
+    private bool Change(Func<bool> change, bool isSavedNow = false)
     {
-        Exception? error;
+        var isQueued = false;
         lock (_gate)
         {
             if (!change()) return false;
 
             _items = Snapshot();
-            error = TrySave();
+            _version++;
+            if (!isSavedNow && !_isSaveQueued) _isSaveQueued = isQueued = true;
         }
 
-        Report(error);
+        // 要在鎖外面：Save 先拿 _writeGate 再拿 _gate，拿著 _gate 去等 _writeGate 會和正在寫的執行緒互等
+        // runInBackground 也一樣，它可能當場就呼叫 Save
+        if (isSavedNow)
+            Save(isQueued: false);
+        else if (isQueued)
+            _runInBackground(() => Save(isQueued: true));
         return true;
     }
 
-    // 寫過檔才呼叫。在鎖外面呼叫：handler 可能會等另一個執行緒，而那個執行緒正在等這個鎖
+    // isQueued 是背景存檔。Add 和 SavePending 也走這裡，所以會先等正在寫的那一次寫完
+    private void Save(bool isQueued)
+    {
+        Exception? error;
+        lock (_writeGate)
+        {
+            Content content;
+            long version;
+            lock (_gate)
+            {
+                // 從這裡開始的改變，這一次寫不到，要再排一次
+                if (isQueued) _isSaveQueued = false;
+                if (_version == _savedVersion) return;
+
+                // 寫檔在鎖外面，清單會繼續變，所以寫的是一份複本
+                content = new Content([.. _entries], _received.ToDictionary(p => p.Key, p => new List<string>(p.Value)));
+                version = _version;
+            }
+
+            error = TryWrite(content);
+            if (error is null) _savedVersion = version;
+        }
+
+        Report(error);
+    }
+
+    // 寫過檔才呼叫。在兩個鎖外面呼叫：handler 可能會等另一個執行緒，而那個執行緒正在等其中一個鎖
     private void Report(Exception? error)
     {
         if (error is not null) SaveFailed?.Invoke(error);
         else Saved?.Invoke();
     }
 
-    private Exception? TrySave()
+    private Exception? TryWrite(Content content)
     {
-        _isUnsaved = true;
         try
         {
-            _file.Write(new Content(_entries, _received));
-            _isUnsaved = false;
+            _file.Write(content);
             return null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

@@ -48,7 +48,7 @@ public sealed class NotificationCenterTests : IDisposable
     private void Open()
     {
         _toasts = new FakeToastService();
-        _store = NotificationStoreTests.WhenNobodyHoldsTheFile(() => new NotificationStore(FilePath, _secrets, _time));
+        _store = NotificationStoreTests.WhenNobodyHoldsTheFile(() => new NotificationStore(FilePath, _secrets, _time, NotificationStoreTests.RunNow));
         _center = new NotificationCenter(_store, _toasts, _time);
         _center.OpenRequested += address => _opened.Add(address.OriginalString);
         _center.ListRequested += () => _listRequests++;
@@ -257,7 +257,7 @@ public sealed class NotificationCenterTests : IDisposable
     public void TimersStoppedTooLate_DoNothing()
     {
         var time = new UnstoppableTimeProvider();
-        var store = new NotificationStore(Path.Combine(_folder.FullName, "other.dat"), _secrets, time);
+        var store = new NotificationStore(Path.Combine(_folder.FullName, "other.dat"), _secrets, time, NotificationStoreTests.RunNow);
         using var center = new NotificationCenter(store, _toasts, time);
         center.CatchUpStarted("mail", MailPlugin.Name);
         center.CatchUpStarted("chat", ChatPlugin.Name);

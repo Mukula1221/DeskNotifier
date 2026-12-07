@@ -722,7 +722,7 @@ public sealed class SettingsTransferTests : IAsyncDisposable
 
         public Computer(string pluginsFolder)
         {
-            var store = new NotificationStore(Path.Combine(_data.FullName, "notifications.dat"), new DeskKit.Core.Secrets.MemorySecretStore(), _time);
+            var store = new NotificationStore(Path.Combine(_data.FullName, "notifications.dat"), new DeskKit.Core.Secrets.MemorySecretStore(), _time, NotificationStoreTests.RunNow);
             _center = new NotificationCenter(store, new FakeToastService(), _time);
             Settings = new JsonStore<AppSettings>(SettingsPath, AppSettings.Default);
             Manager = new PluginManager(Settings, Secrets, _center, new FileLog(Path.Combine(_data.FullName, "logs"), _time), _data.FullName, _time);

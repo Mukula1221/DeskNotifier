@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -19,6 +20,7 @@ public sealed class NotificationStoreTests : IDisposable
     private readonly DirectoryInfo _folder = Directory.CreateTempSubdirectory("desk-notifier-");
     private readonly MemorySecretStore _secrets = new();
     private readonly FakeTimeProvider _time = new(Start);
+    private readonly Background _background = new();
 
     public void Dispose() => WhenNobodyHoldsTheFile(() =>
     {
@@ -30,8 +32,8 @@ public sealed class NotificationStoreTests : IDisposable
 
     private string BrokenPath => Path.Combine(_folder.FullName, "notifications.broken.dat");
 
-    // 每呼叫一次就是重開一次程式
-    private NotificationStore Open() => new(FilePath, _secrets, _time);
+    // 每呼叫一次就是重開一次程式。背景存檔要等 _background.Run() 才做
+    private NotificationStore Open() => new(FilePath, _secrets, _time, _background.Add);
 
     // 防毒軟體還在掃剛寫好的檔案時，不能改名也不能刪，會丟例外。等掃完再做一次
     internal static T WhenNobodyHoldsTheFile<T>(Func<T> act)
@@ -49,6 +51,10 @@ public sealed class NotificationStoreTests : IDisposable
             }
         }
     }
+
+    // 給不是在測存檔的測試：背景存檔當場在呼叫的執行緒上做完，寫檔失敗和 SaveFailed 的例外照樣從改變的呼叫出來
+    // 測試結束刪掉資料夾之後，也不會有晚到的背景寫檔把資料夾建回來
+    internal static void RunNow(Action work) => work();
 
     private static NotificationItem Mail(string id, TimeSpan holdFor = default, bool isCatchUp = false) => new(
         id, $"寄件人 {id}", $"主旨 {id}", Start, new Uri($"https://mail.example.com/?id={Uri.EscapeDataString(id)}"), new NotificationKind("封", "新信"), isCatchUp)
@@ -119,6 +125,7 @@ public sealed class NotificationStoreTests : IDisposable
         var store = Open();
         store.Add("mail", Mail("1"));
         Assert.True(store.Remove("mail", "1"));
+        _background.Run();
 
         var again = Open();
 
@@ -135,6 +142,7 @@ public sealed class NotificationStoreTests : IDisposable
         store.Add("chat", Mail("2"));
         RemoveAll(store);
         Assert.Empty(store.Items);
+        _background.Run();
 
         var again = Open();
 
@@ -182,6 +190,7 @@ public sealed class NotificationStoreTests : IDisposable
 
         store.ForgetConnection("mail");
         Assert.Equal("chat", Assert.Single(store.Items).ConnectionId);
+        _background.Run();
 
         var again = Open();
         Assert.True(again.Add("mail", Mail("1")));
@@ -675,6 +684,7 @@ public sealed class NotificationStoreTests : IDisposable
         Assert.True(store.Add("chat", Mail("new")));
         Assert.True(store.Add("mail", Mail("new")));
         RemoveAll(store);
+        _background.Run();
 
         var again = Open();
         Assert.False(again.Add("mail", Mail(1)));
@@ -708,6 +718,7 @@ public sealed class NotificationStoreTests : IDisposable
         Assert.Equal(longId, Assert.Single(Open().Items).Item.Id);
 
         Assert.True(store.Remove("mail", longId));
+        _background.Run();
 
         Assert.True(new FileInfo(FilePath).Length < 1000);
         Assert.False(Open().Add("mail", Mail("1") with { Id = longId }));
@@ -722,6 +733,7 @@ public sealed class NotificationStoreTests : IDisposable
         var store = Open();
         store.Add("mail", Mail("1") with { Id = longId });
         RemoveAll(store);
+        _background.Run();
 
         var remembered = Assert.Single(ReadReceived("mail"));
 
@@ -796,10 +808,13 @@ public sealed class NotificationStoreTests : IDisposable
         BlockTheFile();
 
         Assert.True(store.Remove("mail", "1"));
+        _background.Run();
         Assert.Equal(1, failed);
         store.Remove(store.Items[0].ConnectionId, store.Items[0].Item.Id);
+        _background.Run();
         Assert.Equal(2, failed);
         store.ForgetConnection("mail");
+        _background.Run();
         Assert.Equal(3, failed);
         Assert.Empty(store.Items);
         Assert.True(store.Add("mail", Mail("1")));
@@ -867,6 +882,7 @@ public sealed class NotificationStoreTests : IDisposable
         UnblockTheFile();
 
         Assert.True(store.Remove("mail", "seen"));
+        _background.Run();
 
         Assert.Equal(["1"], Ids(Open()));
     }
@@ -893,15 +909,18 @@ public sealed class NotificationStoreTests : IDisposable
         var store = Open();
         store.Add("mail", Mail("seen"));
         store.Remove("mail", "seen");
+        _background.Run();
         var failed = 0;
         store.SaveFailed += _ => failed++;
         BlockTheFile();
         Assert.True(store.Add("mail", Mail("1")));
 
         call(store);
+        _background.Run();
         Assert.True(failed == 1, $"{name} 又寫了一次。");
         UnblockTheFile();
         call(store);
+        _background.Run();
         Assert.False(File.Exists(FilePath), $"{name} 又寫了一次。");
 
         // 還是記得有東西沒存到
@@ -917,6 +936,7 @@ public sealed class NotificationStoreTests : IDisposable
         store.Add("mail", Mail("1"));
         BlockTheFile();
         store.ForgetConnection("mail");
+        _background.Run();
         UnblockTheFile();
 
         store.SavePending();
@@ -943,6 +963,178 @@ public sealed class NotificationStoreTests : IDisposable
         store.Add("mail", Mail("1"));
 
         Assert.True(finished);
+    }
+
+    public static TheoryData<string, Action<NotificationStore, FakeTimeProvider>> ChangesSavedInTheBackground => new()
+    {
+        { "已讀", (store, _) => Assert.True(store.MarkRead("mail", "1")) },
+        { "幾則已讀", (store, _) => Assert.True(store.MarkRead(store.Items)) },
+        { "未讀", (store, _) => Assert.True(store.MarkUnread("mail", "2")) },
+        { "刪除", (store, _) => Assert.True(store.MoveToTrash("mail", "1")) },
+        { "移回收件夾", (store, _) => Assert.True(store.Restore("mail", "3")) },
+        { "永久刪除", (store, _) => Assert.True(store.Remove("mail", "1")) },
+        { "清空回收桶", (store, _) => Assert.Equal(1, store.EmptyTrash()) },
+        {
+            "整理", (store, time) =>
+            {
+                time.Advance(TimeSpan.FromDays(31));
+                Assert.True(store.Tidy());
+            }
+        },
+        { "忘記連線", (store, _) => store.ForgetConnection("mail") },
+    };
+
+    // 4000 則、每則 1000 字的檔案寫一次要 55 到 135 ms，畫面按下去不能等。要等寫完的只有 Add，插件等它返回才存「上次看到哪裡」
+    [Theory]
+    [MemberData(nameof(ChangesSavedInTheBackground))]
+    public void Change_ReturnsBeforeTheFileIsWritten_AndTheBackgroundWriteSavesIt(string name, Action<NotificationStore, FakeTimeProvider> change)
+    {
+        var store = Open();
+        for (var i = 1; i <= 3; i++) store.Add("mail", Mail(i));
+        store.MarkRead("mail", "2");
+        store.MoveToTrash("mail", "3");
+        _background.Run();
+        var before = store.Items;
+        var written = File.ReadAllBytes(FilePath);
+
+        change(store, _time);
+
+        Assert.NotEqual(before, store.Items);
+        Assert.True(written.SequenceEqual(File.ReadAllBytes(FilePath)), $"{name} 等寫完檔案才返回。");
+        Assert.Equal(1, _background.Waiting);
+
+        _background.Run();
+
+        Assert.Equal(store.Items, Open().Items);
+    }
+
+    // 寫完觸發 Saved 時，背景那一次還沒結束，要寫的內容早就取好了，和寫到一半時改變一樣
+    [Fact]
+    public void ManyChanges_WhileAWriteIsRunning_AreMergedIntoOneMoreWrite()
+    {
+        var store = Open();
+        for (var i = 1; i <= 4; i++) store.Add("mail", Mail(i));
+        var saved = 0;
+        store.Saved += () =>
+        {
+            if (++saved > 1) return;
+            store.MarkRead("mail", "2");
+            store.MarkRead("mail", "3");
+            store.MoveToTrash("mail", "4");
+        };
+
+        store.MarkRead("mail", "1");
+        _background.RunNext();
+
+        Assert.Equal(1, saved);
+        Assert.Equal(1, _background.Waiting);
+        Assert.Equal(["1"], Open().Items.Where(i => i.IsRead).Select(i => i.Item.Id));
+
+        _background.Run();
+
+        Assert.Equal(2, saved);
+        Assert.Equal(store.Items, Open().Items);
+    }
+
+    // 插件等 Add 返回才存「上次看到哪裡」，檔案裡要是整份最新的清單
+    [Fact]
+    public void Add_WritesPendingChangesToo_BeforeItReturns()
+    {
+        var store = Open();
+        store.Add("mail", Mail("1"));
+        store.MarkRead("mail", "1");
+
+        Assert.True(store.Add("mail", Mail("2")));
+
+        Assert.Equal([("2", false), ("1", true)], Open().Items.Select(i => (i.Item.Id, i.IsRead)));
+    }
+
+    // 背景要寫的內容，輪到它寫的時候才取。比 Add 早排、比 Add 晚跑的那一次，不能寫出沒有新通知的舊清單
+    [Fact]
+    public void OlderBackgroundWrite_DoesNotOverwriteANewerFile()
+    {
+        var store = Open();
+        store.Add("mail", Mail("1"));
+        store.MarkRead("mail", "1");
+        store.Add("mail", Mail("2"));
+        var written = File.ReadAllBytes(FilePath);
+
+        _background.Run();
+
+        Assert.Equal(written, File.ReadAllBytes(FilePath));
+        Assert.Equal(store.Items, Open().Items);
+    }
+
+    [Fact]
+    public void SavePending_AlsoWritesWhatIsWaitingForTheBackground()
+    {
+        var store = Open();
+        store.Add("mail", Mail("1"));
+        var saved = 0;
+        store.Saved += () => saved++;
+        store.MarkRead("mail", "1");
+
+        store.SavePending();
+
+        Assert.Equal(1, saved);
+        Assert.Equal(store.Items, Open().Items);
+
+        // 排在背景的那一次已經沒有東西要寫
+        _background.Run();
+        Assert.Equal(1, saved);
+    }
+
+    // 關掉程式時背景可能正在寫，要等那一次寫完再寫之後的改變。用真的背景執行緒，讓 Add、背景寫檔和 SavePending 交錯
+    [Fact]
+    public async Task SavePending_WaitsForTheRunningWrite_AndWritesTheRest()
+    {
+        const int threads = 4;
+        const int each = 25;
+        var store = new NotificationStore(FilePath, _secrets, _time);
+
+        await Task.WhenAll(Enumerable.Range(0, threads).Select(thread => Task.Factory.StartNew(
+            () =>
+            {
+                for (var i = 0; i < each; i++)
+                {
+                    var id = $"{thread}-{i}";
+                    Assert.True(store.Add("mail", Mail(id)));
+                    Assert.True(store.MarkRead("mail", id));
+                    Assert.True(store.MoveToTrash("mail", id));
+                }
+            },
+            TestContext.Current.CancellationToken, TaskCreationOptions.LongRunning, TaskScheduler.Default))).WaitAsync(Patience, TestContext.Current.CancellationToken);
+
+        store.SavePending();
+
+        Assert.Equal(threads * each, store.Items.Count(i => i is { IsRead: true, IsInTrash: true }));
+        Assert.Equal(store.Items, Open().Items);
+    }
+
+    [Fact]
+    public void BackgroundWriteFails_ReportsIt_AndSavePendingRetries()
+    {
+        var store = Open();
+        store.Add("mail", Mail("1"));
+        var errors = new List<Exception>();
+        store.SaveFailed += errors.Add;
+        var saved = 0;
+        store.Saved += () => saved++;
+        BlockTheFile();
+
+        Assert.True(store.MarkRead("mail", "1"));
+        Assert.Empty(errors);
+        _background.Run();
+
+        Assert.True(Assert.Single(errors) is IOException or UnauthorizedAccessException);
+        Assert.True(Assert.Single(store.Items).IsRead);
+
+        UnblockTheFile();
+        store.SavePending();
+
+        Assert.Single(errors);
+        Assert.Equal(1, saved);
+        Assert.True(Assert.Single(Open().Items).IsRead);
     }
 
     [Fact]
@@ -993,6 +1185,7 @@ public sealed class NotificationStoreTests : IDisposable
 
         Assert.Equal(new StoredItem("mail", Mail("1"), Start, IsRead: true, InboxSince: Start, TrashedAt: null), Find(store, "1"));
         Assert.False(Find(store, "2").IsRead);
+        _background.Run();
         Assert.Equal(store.Items, Open().Items);
 
         // 已經是已讀，什麼都不會變
@@ -1008,6 +1201,7 @@ public sealed class NotificationStoreTests : IDisposable
         _time.Advance(TimeSpan.FromSeconds(2));
 
         Assert.True(store.MarkRead("mail", "1"));
+        _background.Run();
 
         Assert.Empty(store.Items);
         Assert.Empty(Open().Items);
@@ -1027,6 +1221,7 @@ public sealed class NotificationStoreTests : IDisposable
         var item = Assert.Single(store.Items);
         Assert.True(item.IsRead);
         Assert.Equal(Start.AddSeconds(3), item.VisibleAt);
+        _background.Run();
         Assert.Equal(store.Items, Open().Items);
     }
 
@@ -1042,6 +1237,7 @@ public sealed class NotificationStoreTests : IDisposable
         var item = Assert.Single(store.Items);
         Assert.True(item.IsRead);
         Assert.True(item.IsInTrash);
+        _background.Run();
         Assert.Equal(store.Items, Open().Items);
     }
 
@@ -1055,6 +1251,7 @@ public sealed class NotificationStoreTests : IDisposable
 
         // 沒有的那一則略過
         Assert.True(store.MarkRead([.. store.Items, Inbox("chat", Mail("unknown"), Start)]));
+        _background.Run();
 
         Assert.Equal(1, saved);
         Assert.All(store.Items, i => Assert.True(i.IsRead));
@@ -1062,6 +1259,7 @@ public sealed class NotificationStoreTests : IDisposable
 
         Assert.False(store.MarkRead(store.Items));
         Assert.False(store.MarkRead([]));
+        _background.Run();
         Assert.Equal(1, saved);
     }
 
@@ -1090,6 +1288,7 @@ public sealed class NotificationStoreTests : IDisposable
         Assert.True(store.MarkUnread("mail", "1"));
         Assert.False(store.MarkUnread("mail", "1"));
         Assert.False(Find(store, "1").IsRead);
+        _background.Run();
         Assert.Equal(store.Items, Open().Items);
 
         store.MoveToTrash("mail", "2");
@@ -1105,9 +1304,11 @@ public sealed class NotificationStoreTests : IDisposable
         store.Add("mail", Mail("1"));
         store.MarkRead("mail", "1");
         store.MoveToTrash("mail", "1");
+        _background.Run();
         var written = File.ReadAllBytes(FilePath);
 
         Assert.False(store.MarkUnread("mail", "1"));
+        _background.Run();
 
         Assert.Equal(written, File.ReadAllBytes(FilePath));
         Assert.True(Find(store, "1").IsRead);
@@ -1127,6 +1328,7 @@ public sealed class NotificationStoreTests : IDisposable
 
         Assert.Equal(new StoredItem("mail", Mail("1"), Start, IsRead: true, InboxSince: Start, TrashedAt: Start.AddHours(1)), Find(store, "1"));
         Assert.Equal(new StoredItem("mail", Mail("2"), Start, IsRead: false, InboxSince: Start, TrashedAt: Start.AddHours(1)), Find(store, "2"));
+        _background.Run();
         Assert.Equal(store.Items, Open().Items);
 
         Assert.False(store.MoveToTrash("mail", "1"));
@@ -1147,6 +1349,7 @@ public sealed class NotificationStoreTests : IDisposable
 
         var restoredAt = Start.AddDays(25);
         Assert.Equal(new StoredItem("mail", Mail("1"), Start, IsRead: true, InboxSince: restoredAt, TrashedAt: null), Find(store, "1"));
+        _background.Run();
         Assert.Equal(store.Items, Open().Items);
         Assert.False(store.Restore("mail", "1"));
         Assert.False(store.Restore("mail", "unknown"));
@@ -1169,6 +1372,7 @@ public sealed class NotificationStoreTests : IDisposable
         Assert.True(store.Remove("mail", "1"));
         Assert.True(store.Remove("mail", "2"));
         store.Remove("mail", "4");
+        _background.Run();
 
         Assert.Equal(["3"], Ids(store));
         Assert.Equal(["3"], Ids(Open()));
@@ -1187,6 +1391,7 @@ public sealed class NotificationStoreTests : IDisposable
         store.MarkRead("mail", "3");
 
         Assert.Equal(2, store.EmptyTrash());
+        _background.Run();
 
         Assert.Equal(["4", "3"], Ids(store));
         Assert.Equal(store.Items, Open().Items);
@@ -1195,6 +1400,7 @@ public sealed class NotificationStoreTests : IDisposable
         var saved = 0;
         store.Saved += () => saved++;
         Assert.Equal(0, store.EmptyTrash());
+        _background.Run();
         Assert.Equal(0, saved);
     }
 
@@ -1212,6 +1418,7 @@ public sealed class NotificationStoreTests : IDisposable
         store.ForgetConnection("mail");
 
         Assert.Equal([("chat", "4", true), ("chat", "3", false)], store.Items.Select(i => (i.ConnectionId, i.Item.Id, i.IsInTrash)));
+        _background.Run();
         Assert.Equal(store.Items, Open().Items);
 
         // 收過的 Id 也忘了，別的連線的不動
@@ -1232,6 +1439,7 @@ public sealed class NotificationStoreTests : IDisposable
         store.Remove("mail", "removed-a");
         store.MoveToTrash("mail", "removed-b");
         Assert.Equal(1, store.EmptyTrash());
+        _background.Run();
 
         var key = Convert.FromBase64String(_secrets.Read("store-key")!);
         var text = Encoding.UTF8.GetString(new EncryptedFile(FilePath, "notifications", key).Read()!);
@@ -1275,6 +1483,7 @@ public sealed class NotificationStoreTests : IDisposable
 
         var item = Assert.Single(store.Items);
         Assert.Equal(new StoredItem("mail", Mail("1"), Start, IsRead: true, InboxSince: Start, TrashedAt: _time.GetUtcNow()), item);
+        _background.Run();
         Assert.Equal(store.Items, Open().Items);
         Assert.False(store.Tidy());
     }
@@ -1291,6 +1500,7 @@ public sealed class NotificationStoreTests : IDisposable
         Assert.Single(store.Items);
         _time.Advance(TimeSpan.FromSeconds(1));
         Assert.True(store.Tidy());
+        _background.Run();
 
         Assert.Empty(store.Items);
         Assert.Empty(Open().Items);
@@ -1325,6 +1535,7 @@ public sealed class NotificationStoreTests : IDisposable
         store.Add("mail", Mail("new"));
 
         Assert.True(store.MoveToTrash("mail", "new"));
+        _background.Run();
 
         Assert.Equal(NotificationStore.MaxTrash, store.Items.Count);
         Assert.DoesNotContain("2000", Ids(store));
@@ -1358,6 +1569,7 @@ public sealed class NotificationStoreTests : IDisposable
         var store = Open();
 
         Assert.True(store.Restore("mail", "restored"));
+        _background.Run();
 
         Assert.False(Find(store, "restored").IsInTrash);
         Assert.Equal(["i2000"], store.Items.Where(i => i.IsInTrash).Select(i => i.Item.Id));
@@ -1386,6 +1598,7 @@ public sealed class NotificationStoreTests : IDisposable
         var store = Open();
         store.Add("mail", Mail("1"));
         store.MoveToTrash("mail", "1");
+        _background.Run();
         _time.AdjustTime(Start.AddDays(-10));
         store = Open();
 
@@ -1409,6 +1622,7 @@ public sealed class NotificationStoreTests : IDisposable
         store.Restore("mail", "1");
 
         Assert.False(store.Tidy());
+        _background.Run();
         Assert.False(Assert.Single(store.Items).IsInTrash);
         Assert.False(Assert.Single(Open().Items).IsInTrash);
     }
@@ -1494,7 +1708,9 @@ public sealed class NotificationStoreTests : IDisposable
         var inbox = Enumerable.Range(1, 2000).Select(i => V2Entry($"i{i}", Start.AddSeconds(-i), body: body));
         var trash = Enumerable.Range(1, 2000).Select(i => V2Entry($"t{i}", Start.AddSeconds(-i), trashedAt: Start.AddSeconds(-i), body: body));
         WriteVersion2(inbox.Concat(trash), []);
-        var store = Open();
+
+        // 和程式裡一樣真的在背景寫，量到的才包含背景寫檔搶 CPU 和鎖的時間
+        var store = new NotificationStore(FilePath, _secrets, _time);
         Assert.Equal(4000, store.Items.Count);
         var watch = new System.Diagnostics.Stopwatch();
 
@@ -1505,6 +1721,9 @@ public sealed class NotificationStoreTests : IDisposable
             Assert.True(store.MarkRead("mail", $"i{i}"));
             total += watch.Elapsed;
         }
+
+        // 不然背景寫檔可能在測試刪掉資料夾之後才寫，又把資料夾建回來
+        store.SavePending();
 
         var average = total.TotalMilliseconds / 10;
         TestContext.Current.SendDiagnosticMessage($"MarkRead 平均 {average:F1} ms");
@@ -1592,6 +1811,28 @@ public sealed class NotificationStoreTests : IDisposable
 
     private List<string> ReadReceived(string connectionId) =>
         [.. JsonNode.Parse(EncryptedFile().Read())!["Received"]![connectionId]!.AsArray().Select(id => (string)id!)];
+
+    // 排進背景的工作先放著，由測試決定什麼時候在測試的執行緒上做
+    private sealed class Background
+    {
+        private readonly ConcurrentQueue<Action> _work = new();
+
+        public int Waiting => _work.Count;
+
+        public void Add(Action work) => _work.Enqueue(work);
+
+        // 做的時候又排進來的也一起做
+        public void Run()
+        {
+            while (_work.TryDequeue(out var work)) work();
+        }
+
+        public void RunNext()
+        {
+            Assert.True(_work.TryDequeue(out var work), "沒有排進背景的工作。");
+            work();
+        }
+    }
 
     private sealed class SlowCollection(IReadOnlyCollection<StoredItem> items, Action onRead) : IReadOnlyCollection<StoredItem>
     {
