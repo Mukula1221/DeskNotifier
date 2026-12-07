@@ -421,6 +421,29 @@ public sealed class NotificationsViewTests : IDisposable
         Assert.Equal(["同事 B"], Titles(window));
     });
 
+    // 按「刪除」的時候，那一則剛好在來源被刪掉了，清單還沒跟上。沒有東西移到回收桶，不能說「已移到回收桶」
+    [Fact]
+    public Task Delete_WhenNothingMoved_DoesNotSayItMoved() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open(seenWelcome: true);
+        var window = desk.Window;
+        var center = desk.Services.Notifications;
+        Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(2));
+        Publish(desk, Demo, "2", "同事 B", "明天會議改到下午三點", TimeSpan.FromMinutes(1));
+        await HeadlessApp.Until(() => Titles(window).Count == 2, "清單沒有兩則");
+        var item = ListOf(desk).Rows.OfType<NotificationItemViewModel>().Single(i => i.ItemId == "1");
+
+        center.Delete("demo", "1");
+        item.DeleteCommand.Execute(null);
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+
+        Assert.False(UndoBar(window).IsOpen);
+        Assert.DoesNotContain("已移到回收桶", Texts(window));
+        Assert.Empty(center.Trash);
+        Assert.Equal(["同事 B"], Titles(window));
+    });
+
     // 刪除之後、按「復原」之前，那一則在來源被刪掉了
     [Fact]
     public Task Undo_AfterTheItemIsGone_DoesNothing() => HeadlessApp.RunAsync(async () =>

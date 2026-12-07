@@ -1819,6 +1819,18 @@ public sealed class NotificationCenterTests : IDisposable
         Assert.Equal(0, _center.UnreadCount);
     }
 
+    // 畫面靠這個決定要不要說「已移到回收桶」
+    [Fact]
+    public void MoveToTrash_SaysWhetherItMoved()
+    {
+        PublishMail(1);
+
+        Assert.True(_center.MoveToTrash("mail", "1"));
+        Assert.False(_center.MoveToTrash("mail", "1"));
+        Assert.False(_center.MoveToTrash("mail", "沒有這一則"));
+        Assert.Equal("1", Assert.Single(_center.Trash).Item.Id);
+    }
+
     [Fact]
     public void MarkUnreadOrRestore_DoesNotShowTheToastAgain()
     {

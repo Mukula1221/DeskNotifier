@@ -321,8 +321,8 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
 
     internal void Delete(NotificationItemViewModel item)
     {
-        _center.MoveToTrash(item.ConnectionId, item.ItemId);
-        MovedToTrash?.Invoke(item);
+        // 清單還沒跟上時，那一則可能已經在來源被刪掉，沒有移動就不能說「已移到回收桶」
+        if (_center.MoveToTrash(item.ConnectionId, item.ItemId)) MovedToTrash?.Invoke(item);
     }
 
     internal void Restore(NotificationItemViewModel item) => _center.Restore(item.ConnectionId, item.ItemId);

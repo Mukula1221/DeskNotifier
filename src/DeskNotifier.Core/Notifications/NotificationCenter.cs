@@ -228,8 +228,14 @@ public sealed class NotificationCenter : IDisposable
     /// <summary>從收件夾移進回收桶，跳過的系統通知收回。沒有這一則就不做任何事。</summary>
     /// <param name="connectionId">哪一組連線的。</param>
     /// <param name="itemId"><see cref="NotificationItem.Id"/>。</param>
+    /// <returns>真的移進回收桶就是 true。找不到，或已經在回收桶，就是 false。</returns>
     /// <exception cref="ArgumentNullException">任何參數是 null。</exception>
-    public void MoveToTrash(string connectionId, string itemId) => ChangeList(() => _store.MoveToTrash(connectionId, itemId));
+    public bool MoveToTrash(string connectionId, string itemId)
+    {
+        var moved = false;
+        ChangeList(() => moved = _store.MoveToTrash(connectionId, itemId));
+        return moved;
+    }
 
     /// <summary>從回收桶移回收件夾，不會再跳系統通知。沒有這一則就不做任何事。</summary>
     /// <param name="connectionId">哪一組連線的。</param>
