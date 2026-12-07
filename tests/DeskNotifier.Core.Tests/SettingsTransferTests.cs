@@ -446,6 +446,81 @@ public sealed class SettingsTransferTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Export_WritesParent_OnlyWhenThereIsOne()
+    {
+        var pc = Open();
+        var values = DemoValues();
+        values["channels"] = """["c1"]""";
+        pc.Settings.Update(s => s with
+        {
+            Connections =
+            [
+                new("demo", "demo", true, values)
+                {
+                    KnownChoices = new Dictionary<string, IReadOnlyList<FieldChoice>>
+                    {
+                        ["channels"] = [new FieldChoice("c1", "子") { Parent = "c0" }, new FieldChoice("c0", "父")],
+                    },
+                },
+            ],
+        });
+        await pc.Manager.ReloadAsync();
+
+        var list = JsonNode.Parse(pc.Transfer.Export(includeIdentity: true))!["connections"]![0]!["choices"]!["channels"]!.AsArray();
+
+        Assert.Equal("c0", (string?)list[0]!["parent"]);
+        Assert.False(list[1]!.AsObject().ContainsKey("parent"));
+    }
+
+    [Fact]
+    public async Task Import_ReadsParent_AndTreatsMissingAsTopLevel()
+    {
+        var pc = await OpenWithDemoAsync();
+        var imported = Demo();
+        imported["values"]!["channels"] = """["c2","c4"]""";
+        imported["choices"] = JsonNode.Parse("""{ "channels": [ { "value": "c2", "label": "子", "parent": "c1" }, { "value": "c1", "label": "父" }, { "value": "c4", "label": "空", "parent": null } ] }""");
+
+        await pc.Transfer.ApplyAsync(FileWith(imported));
+
+        var known = pc.Settings.Current.Connections.Single().KnownChoices["channels"];
+        Assert.Equal([new FieldChoice("c2", "子") { Parent = "c1" }, new FieldChoice("c4", "空"), new FieldChoice("c1", "父")], known);
+    }
+
+    [Theory]
+    [InlineData("1")]
+    [InlineData("true")]
+    [InlineData("""["c0"]""")]
+    public async Task Import_RejectsParentThatIsNotAString(string parent)
+    {
+        var pc = await OpenWithDemoAsync();
+        var imported = Demo();
+        imported["choices"] = JsonNode.Parse($$"""{ "channels": [ { "value": "c1", "label": "公告", "parent": {{parent}} } ] }""");
+
+        await AssertRejectedAsync(pc, FileWith(imported), "這不是 Desk Notifier 的設定檔");
+    }
+
+    [Fact]
+    public async Task Import_KeepsAncestorsOfSelectedChoices()
+    {
+        var pc = await OpenWithDemoAsync();
+        var imported = Demo();
+        imported["values"]!["channels"] = """["c3"]""";
+        imported["choices"] = JsonNode.Parse("""
+            { "channels": [
+                { "value": "c1", "label": "上", "parent": "c9" },
+                { "value": "c2", "label": "中", "parent": "c1" },
+                { "value": "c3", "label": "下", "parent": "c2" },
+                { "value": "c4", "label": "沒選" } ] }
+            """);
+
+        await pc.Transfer.ApplyAsync(FileWith(imported));
+
+        var known = pc.Settings.Current.Connections.Single().KnownChoices["channels"];
+        Assert.Equal(["c3", "c2", "c1"], known.Select(c => c.Value));
+        Assert.Equal(["c2", "c1", "c9"], known.Select(c => c.Parent));
+    }
+
+    [Fact]
     public async Task ConnectionWithABadId_RejectsTheWholeFile()
     {
         var pc = await OpenWithDemoAsync();

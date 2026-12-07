@@ -91,7 +91,12 @@ public sealed class SettingsTransfer
                 if (connection.KnownChoices.GetValueOrDefault(field.Key) is not { } known) continue;
                 choices[field.Key] = new JsonArray([
                     .. known.Where(c => c?.Value is not null && c.Label is not null)
-                        .Select(c => new JsonObject { ["value"] = c.Value, ["label"] = DisplayText.Clean(c.Label, PluginEntry.MaxChoiceLength) }),
+                        .Select(c =>
+                        {
+                            var item = new JsonObject { ["value"] = c.Value, ["label"] = DisplayText.Clean(c.Label, PluginEntry.MaxChoiceLength) };
+                            if (c.Parent is not null) item["parent"] = c.Parent;
+                            return item;
+                        }),
                 ]);
             }
 
@@ -210,7 +215,7 @@ public sealed class SettingsTransfer
         fields.Where(f => f.Kind != FieldKind.Secret).ToDictionary(f => f.Key, f =>
             fromFile.GetValueOrDefault(f.Key) ?? (f.IsIdentity ? mine?.GetValueOrDefault(f.Key) : null) ?? f.Default);
 
-    // 和存檔時一樣，只留選到的選項
+    // 和存檔時一樣，只留選到的選項和它們的上層
     private static Dictionary<string, IReadOnlyList<FieldChoice>> Choices(
         IReadOnlyList<SettingField> fields, IReadOnlyDictionary<string, IReadOnlyList<FieldChoice>> fromFile, IReadOnlyDictionary<string, string> values)
     {
@@ -220,10 +225,10 @@ public sealed class SettingsTransfer
             if (!fromFile.TryGetValue(field.Key, out var listed)) continue;
 
             var selected = PluginManager.Selected(field, values);
-            var names = listed.Where(c => selected.Contains(c.Value))
-                .DistinctBy(c => c.Value)
+            var all = listed.DistinctBy(c => c.Value)
                 .Select(c => c with { Label = DisplayText.Clean(c.Label, PluginEntry.MaxChoiceLength) })
-                .ToList();
+                .ToDictionary(c => c.Value);
+            var names = PluginManager.WithAncestors(all.Values.Where(c => selected.Contains(c.Value)), value => all.GetValueOrDefault(value));
             if (names.Count > 0) known[field.Key] = names;
         }
 
@@ -436,10 +441,14 @@ public sealed class SettingsTransfer
             [
                 .. list.EnumerateArray().Select(choice => choice.ValueKind == JsonValueKind.Object
                     && choice.TryGetProperty("value", out var value) && choice.TryGetProperty("label", out var label)
-                        ? new FieldChoice(Text(value), Text(label))
+                        ? new FieldChoice(Text(value), Text(label)) { Parent = Parent(choice) }
                         : throw Damaged()),
             ];
         }
+
+        // 舊版的檔案沒有 parent，當成最上層
+        private static string? Parent(JsonElement choice) =>
+            !choice.TryGetProperty("parent", out var parent) || parent.ValueKind == JsonValueKind.Null ? null : Text(parent);
 
         private static Appearance ReadAppearance(JsonElement appearance, Appearance current)
         {

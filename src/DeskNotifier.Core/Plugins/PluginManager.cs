@@ -366,7 +366,7 @@ public sealed class PluginManager : IAsyncDisposable
             throw new InvalidOperationException(PluginCall.Crashed);
         }
 
-        IReadOnlyList<FieldChoice> cleaned = [.. loaded.Select(c => new FieldChoice(c.Value, DisplayText.Clean(c.Label, PluginEntry.MaxChoiceLength)))];
+        IReadOnlyList<FieldChoice> cleaned = [.. loaded.Select(c => c with { Label = DisplayText.Clean(c.Label, PluginEntry.MaxChoiceLength) })];
         lock (_choicesGate) _loadedChoices[(entry.ConnectionId, fieldKey)] = cleaned;
         return cleaned;
     }
@@ -822,14 +822,32 @@ public sealed class PluginManager : IAsyncDisposable
             lock (_choicesGate) loaded = _loadedChoices.GetValueOrDefault((entry.ConnectionId, field.Key)) ?? [];
             var shown = entry.Fields.Single(f => f.Key == field.Key).Choices;
 
-            var names = Selected(field, values)
-                .Select(value => loaded.FirstOrDefault(c => c.Value == value) ?? shown.FirstOrDefault(c => c.Value == value))
-                .OfType<FieldChoice>()
-                .ToList();
+            FieldChoice? Find(string value) => loaded.FirstOrDefault(c => c.Value == value) ?? shown.FirstOrDefault(c => c.Value == value);
+            var selected = Selected(field, values).Select(Find).OfType<FieldChoice>();
+            var names = WithAncestors(selected, Find);
             if (names.Count > 0) known[field.Key] = names;
         }
 
         return known;
+    }
+
+    // 下次打開設定畫面不一定重新載入選項，上層不跟著存的話，選到的項目就排不出層次。
+    // 上層只是用來排版，不會變成勾選。設定檔可能被改成循環，所以看過的值不再走第二次。
+    internal static List<FieldChoice> WithAncestors(IEnumerable<FieldChoice> selected, Func<string, FieldChoice?> find)
+    {
+        var result = selected.DistinctBy(c => c.Value).ToList();
+        var seen = result.Select(c => c.Value).ToHashSet();
+        foreach (var choice in result.ToList())
+        {
+            var parent = choice.Parent;
+            while (parent is not null && seen.Add(parent) && find(parent) is { } ancestor)
+            {
+                result.Add(ancestor);
+                parent = ancestor.Parent;
+            }
+        }
+
+        return result;
     }
 
     internal static IReadOnlyList<string> Selected(SettingField field, IReadOnlyDictionary<string, string> values)

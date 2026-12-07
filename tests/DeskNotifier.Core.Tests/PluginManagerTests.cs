@@ -829,6 +829,109 @@ public sealed class PluginManagerTests : IAsyncDisposable
         Assert.Equal([new FieldChoice("r1", "大廳")], _settings.Current.Connections.Single().KnownChoices["room"]);
     }
 
+    private static FakePlugin FoldersPlugin(params FieldChoice[] choices) => new()
+    {
+        Info = Info("tree"),
+        Fields = [new("folders", "資料夾", FieldKind.MultiChoice) { LoadsChoices = true }],
+        Choices = (_, _, _) => Task.FromResult<IReadOnlyList<FieldChoice>>(choices),
+    };
+
+    private PluginManager LoadTree(FakePlugin plugin)
+    {
+        var folder = new PluginFolder();
+        folder.Add("Tree", () => plugin);
+        var manager = Create();
+        manager.LoadAll(PluginFolder.Candidates(folder.Path));
+        return manager;
+    }
+
+    [Fact]
+    public async Task LoadedChoices_KeepTheirParent()
+    {
+        var manager = LoadTree(FoldersPlugin(new FieldChoice("n", "公司"), new FieldChoice("n/b", "廠商B") { Parent = "n" }));
+        var none = new Dictionary<string, string>();
+
+        var loaded = await manager.LoadChoicesAsync("tree", "folders", none, none, TestToken);
+
+        Assert.Equal([null, "n"], loaded.Select(c => c.Parent));
+    }
+
+    [Fact]
+    public async Task Saving_KeepsSelectedChoicesAndTheirAncestors()
+    {
+        var manager = LoadTree(FoldersPlugin(
+            new FieldChoice("p", "上層"),
+            new FieldChoice("p/a", "中層") { Parent = "p" },
+            new FieldChoice("p/a/x", "下層") { Parent = "p/a" },
+            new FieldChoice("n", "別的")));
+        var none = new Dictionary<string, string>();
+        await manager.LoadChoicesAsync("tree", "folders", none, none, TestToken);
+
+        Assert.Empty(await manager.SaveAsync("tree", new Dictionary<string, string> { ["folders"] = """["p/a/x"]""" }, none));
+
+        var choices = Assert.Single(manager.Plugins).Fields.Single().Choices;
+        Assert.Equivalent(
+            new[] { new FieldChoice("p/a/x", "下層") { Parent = "p/a" }, new FieldChoice("p/a", "中層") { Parent = "p" }, new FieldChoice("p", "上層") },
+            choices);
+        Assert.Equivalent(choices, _settings.Current.Connections.Single().KnownChoices["folders"]);
+    }
+
+    [Fact]
+    public async Task Saving_StopsAtACycleOrAMissingParent()
+    {
+        var manager = LoadTree(FoldersPlugin(
+            new FieldChoice("a", "甲") { Parent = "b" },
+            new FieldChoice("b", "乙") { Parent = "a" },
+            new FieldChoice("c", "丙") { Parent = "gone" }));
+        var none = new Dictionary<string, string>();
+        await manager.LoadChoicesAsync("tree", "folders", none, none, TestToken);
+
+        Assert.Empty(await manager.SaveAsync("tree", new Dictionary<string, string> { ["folders"] = """["a","c"]""" }, none));
+
+        Assert.Equal(["a", "c", "b"], _settings.Current.Connections.Single().KnownChoices["folders"].Select(c => c.Value));
+    }
+
+    [Fact]
+    public async Task Saving_WithoutLoading_KeepsTheParentsAlreadyKnown()
+    {
+        var stored = new ConnectionSettings("tree", "tree", false, new Dictionary<string, string> { ["folders"] = """["p/a"]""" })
+        {
+            KnownChoices = new Dictionary<string, IReadOnlyList<FieldChoice>>
+            {
+                ["folders"] = [new("p/a", "中層") { Parent = "p" }, new("p", "上層")],
+            },
+        };
+        _settings.Update(s => s with { Connections = [stored] });
+        var manager = LoadTree(FoldersPlugin());
+
+        Assert.Empty(await manager.SaveAsync("tree", new Dictionary<string, string> { ["folders"] = """["p/a"]""" }, new Dictionary<string, string>()));
+
+        Assert.Equivalent(
+            new[] { new FieldChoice("p/a", "中層") { Parent = "p" }, new FieldChoice("p", "上層") },
+            _settings.Current.Connections.Single().KnownChoices["folders"]);
+    }
+
+    // 手寫的舊檔：選項還沒有 Parent
+    [Fact]
+    public void OldSettings_WithoutParent_StillLoad()
+    {
+        File.WriteAllText(SettingsPath, """
+            {
+              "Connections": [
+                { "ConnectionId": "tree", "PluginId": "tree", "IsEnabled": false, "Values": { "folders": "[\"p\"]" },
+                  "KnownChoices": { "folders": [ { "Value": "p", "Label": "上層" } ] } }
+              ]
+            }
+            """);
+        _settings = OpenSettings();
+        Assert.False(_settings.WasBroken);
+
+        var manager = LoadTree(FoldersPlugin());
+
+        var shown = Assert.Single(Assert.Single(manager.Plugins).Fields.Single().Choices);
+        Assert.Equal(("p", null), (shown.Value, shown.Parent));
+    }
+
     // 設定檔可能被手改或被匯入的檔案換掉
     [Fact]
     public async Task NamesOfChosenOptions_FromTheSettingsFile_AreCleaned()
