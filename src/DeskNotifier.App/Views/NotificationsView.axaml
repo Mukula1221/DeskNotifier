@@ -187,6 +187,6 @@
       </ItemsControl>
     </ScrollViewer>
 
-    <ui:MessageBar x:Name="UndoBar" Grid.Row="3" Margin="0,4,0,16" />
+    <ui:MessageBar x:Name="UndoBar" Grid.Row="3" Margin="0,4,0,16" ActionTip="Ctrl+Z" />
   </Grid>
 </UserControl>

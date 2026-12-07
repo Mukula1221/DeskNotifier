@@ -368,6 +368,59 @@ public sealed class NotificationsViewTests : IDisposable
         Assert.Contains(":focus-visible", Item(window, "同事 B").Classes);
     });
 
+    // 清單一長，用 Tab 走到清單下面的「復原」要按上百下，5 秒內走不到，所以 Ctrl+Z 等於按「復原」
+    [Fact]
+    public Task Keyboard_CtrlZ_UndoesTheDelete_InALongList() => HeadlessApp.RunAsync(async () =>
+    {
+        WriteInboxAndTrash(30, 0, body: "測試環境好了，可以看了");
+        await using var desk = Open(seenWelcome: true);
+        var window = desk.Window;
+        var center = desk.Services.Notifications;
+        await HeadlessApp.Until(() => ListOf(desk).Groups.Sum(g => g.Items.Count) == 30, "收件夾沒有 30 則");
+        center.MarkRead("demo", "i3");
+        await HeadlessApp.Until(() => IsRead(window, "同事 i3"), "第 3 則沒有變成已讀");
+
+        ActionButton(window, "同事 i3", "刪除").Focus(NavigationMethod.Tab);
+        Press(window, PhysicalKey.Enter);
+        await HeadlessApp.Until(() => IsItem(Focused(window), "i4"), "焦點沒有移到補上來的那一則");
+        Assert.Equal("i3", Assert.Single(center.Trash).Item.Id);
+        Assert.True(UndoBar(window).IsOpen);
+
+        Press(window, PhysicalKey.Z, RawInputModifiers.Control);
+
+        await HeadlessApp.Until(() => IsItem(Focused(window), "i3"), "按了 Ctrl+Z，焦點沒有移到移回來的那一則");
+        Assert.False(UndoBar(window).IsOpen);
+        Assert.Empty(center.Trash);
+        Assert.Equal(30, center.Inbox.Count);
+        Assert.True(center.Inbox.Single(i => i.Item.Id == "i3").IsRead);
+        Assert.True(IsRead(window, "同事 i3"));
+        Assert.Contains(":focus-visible", Item(window, "同事 i3").Classes);
+        Assert.True(IsInView(Item(window, "同事 i3")), "移回來的那一則沒有捲進來");
+        Assert.Equal("Ctrl+Z", UndoBar(window).ActionTip);
+    });
+
+    // 搜尋框自己的 Ctrl+Z 是復原打的字
+    [Fact]
+    public Task CtrlZ_InTheSearchBox_DoesNotUndoTheDelete() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open(seenWelcome: true);
+        var window = desk.Window;
+        var center = desk.Services.Notifications;
+        Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(2));
+        Publish(desk, Demo, "2", "同事 B", "明天會議改到下午三點", TimeSpan.FromMinutes(1));
+        await HeadlessApp.Until(() => Titles(window).Count == 2, "清單沒有兩則");
+        Click(window, ActionButton(window, "同事 A", "刪除"));
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 B"]), "刪除的那一則還在清單裡");
+
+        Search(window, "同事");
+        Press(window, PhysicalKey.Z, RawInputModifiers.Control);
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Background);
+
+        Assert.True(UndoBar(window).IsOpen);
+        Assert.Equal("1", Assert.Single(center.Trash).Item.Id);
+        Assert.Equal(["同事 B"], Titles(window));
+    });
+
     // 刪除之後、按「復原」之前，那一則在來源被刪掉了
     [Fact]
     public Task Undo_AfterTheItemIsGone_DoesNothing() => HeadlessApp.RunAsync(async () =>

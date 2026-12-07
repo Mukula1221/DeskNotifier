@@ -18,6 +18,9 @@ internal sealed partial class NotificationsView : UserControl
 
     private TopLevel? _window;
 
+    // 訊息列開著時，Ctrl+Z 要復原的那一則
+    private (NotificationsViewModel? List, NotificationItemViewModel Item)? _undoable;
+
     // 清單整份換掉之前焦點在哪一則的第幾個按鈕
     private (NotificationItemViewModel Item, int Stop, NavigationMethod Method)? _focusBeforeReplace;
 
@@ -38,11 +41,13 @@ internal sealed partial class NotificationsView : UserControl
         base.OnAttachedToVisualTree(e);
         _window = TopLevel.GetTopLevel(this);
         _window?.AddHandler(KeyDownEvent, OnTabKeyDown, RoutingStrategies.Tunnel);
+        _window?.AddHandler(KeyDownEvent, OnUndoKeyDown);
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         _window?.RemoveHandler(KeyDownEvent, OnTabKeyDown);
+        _window?.RemoveHandler(KeyDownEvent, OnUndoKeyDown);
         _window = null;
         base.OnDetachedFromVisualTree(e);
     }
@@ -176,14 +181,32 @@ internal sealed partial class NotificationsView : UserControl
     private void OnMovedToTrash(NotificationItemViewModel item)
     {
         var list = _list;
-        UndoBar.Show("已移到回收桶", "復原", () =>
-        {
-            list?.Undo(item);
+        _undoable = (list, item);
+        UndoBar.Show("已移到回收桶", "復原", () => Undo(list, item, _usedKeyboard ? NavigationMethod.Tab : NavigationMethod.Pointer));
+    }
 
-            // 清單要等通知中心通知之後才有移回來的那一則，所以排在比較後面
-            var method = _usedKeyboard ? NavigationMethod.Tab : NavigationMethod.Pointer;
-            Dispatcher.UIThread.Post(() => FocusOn(FindShown(item), method), DispatcherPriority.Background);
-        });
+    private void Undo(NotificationsViewModel? list, NotificationItemViewModel item, NavigationMethod method)
+    {
+        list?.Undo(item);
+
+        // 清單要等通知中心通知之後才有移回來的那一則，所以排在比較後面
+        Dispatcher.UIThread.Post(() => FocusOn(FindShown(item), method), DispatcherPriority.Background);
+    }
+
+    // 清單一長，用 Tab 走到清單下面的「復原」要按上百下，5 秒內走不到，所以訊息列開著時 Ctrl+Z 等於按「復原」
+    // 焦點在左側選單時也要能用，所以掛在整個視窗上
+    private void OnUndoKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Z || e.KeyModifiers != KeyModifiers.Control || !UndoBar.IsOpen || !IsEffectivelyVisible
+            || _undoable is not (var list, var item)) return;
+
+        // 搜尋框自己的 Ctrl+Z 是復原打的字
+        var focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Visual;
+        if (focused?.FindAncestorOfType<TextBox>(includeSelf: true) is not null) return;
+
+        UndoBar.Close();
+        Undo(list, item, NavigationMethod.Tab);
+        e.Handled = true;
     }
 
     // 清單只建看得到的列，新建和重複使用的列不一定照順序排在畫面物件裡，Avalonia 的 Tab 卻照畫面物件的順序走
