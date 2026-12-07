@@ -397,7 +397,9 @@ public sealed class MailPlugin(Func<IMailbox> createMailbox, TimeProvider time) 
 
 主程式會把這一則從收件夾和回收桶永久拿掉。還沒跳的就不跳，跳過的收回。
 
-分不出是讀過還是刪掉的，就用 `MarkRead`，因為刪掉的找不回來。
+分不出是讀過還是刪掉的，預設用 `MarkRead`，因為刪掉的找不回來。
+
+寧可少留、不要留下可能已經刪掉的內容時，可以回報刪掉。例如 Mail2000 插件遇到資料夾被重建、原本的信件編號全部失效時，回報刪掉。
 
 `MarkDeleted` 和 `DeletedElsewhere` 從主程式 0.2.0 才有，用到的插件要把 `MinimumHostVersion` 設成 0.2.0。
 

@@ -26,7 +26,8 @@ public sealed record PollResult(string Checkpoint, IReadOnlyList<NotificationIte
 
     /// <summary>
     /// 在來源刪掉了的 <see cref="NotificationItem.Id"/>，例如傳的人刪掉訊息、信被刪掉或搬走，預設是空的。
-    /// 用法和 <see cref="ReadElsewhere"/> 一樣。分不出是讀過還是刪掉的，放 <see cref="ReadElsewhere"/>，因為刪掉的找不回來。
+    /// 用法和 <see cref="ReadElsewhere"/> 一樣。分不出是讀過還是刪掉的，預設放 <see cref="ReadElsewhere"/>，因為刪掉的找不回來。
+    /// 寧可少留、不要留下可能已經刪掉的內容時，才放這裡。
     /// </summary>
     public IReadOnlyList<string> DeletedElsewhere { get; init; } = [];
 }
