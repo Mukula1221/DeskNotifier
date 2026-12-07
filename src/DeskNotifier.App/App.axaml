@@ -2,6 +2,10 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="DeskNotifier.App.App"
              x:ClassModifier="internal">
+  <Application.Resources>
+    <!-- 24x24 的線條。清單的「刪除」按鈕和左側選單的「回收桶」用同一個，看得出是同一件事 -->
+    <StreamGeometry x:Key="TrashIcon">M4.5 6.5h15 M9.5 6.5V4h5v2.5 M6.5 6.5l1 13.5h9l1-13.5 M10.25 10.5v6 M13.75 10.5v6</StreamGeometry>
+  </Application.Resources>
   <Application.Styles>
     <FluentTheme />
     <StyleInclude Source="avares://DeskKit.UI/Look/Styles.axaml" />

@@ -14,6 +14,7 @@ using Avalonia.VisualTree;
 using DeskKit.Core.Look;
 using DeskKit.Core.Secrets;
 using DeskKit.Core.Storage;
+using DeskKit.UI;
 using DeskKit.UI.Look;
 using DeskNotifier.App.ViewModels;
 using DeskNotifier.App.Views;
@@ -65,24 +66,35 @@ public sealed class NotificationsViewTests : IDisposable
     }
 
     [Fact]
-    public Task Window_HasThreePages_AndNoStatusList() => HeadlessApp.RunAsync(async () =>
+    public Task Window_Nav_HasAllNotificationsPluginsTrashPluginsAndSettings() => HeadlessApp.RunAsync(async () =>
     {
-        await using var desk = Open();
+        await using var desk = Open(TwoPlugins());
         var window = desk.Window;
 
-        Assert.Equal(["通知", "插件", "設定"], PageButtons(window).Select(b => Texts(b).Single()));
+        Assert.Equal(["所有通知", "示範插件", "信箱", "回收桶", "插件", "設定"], NavTexts(window));
+        Assert.Equal("所有通知", window.ViewModel.SelectedNav?.Text);
         Assert.Equal(Page.Notifications, window.ViewModel.CurrentPage);
         Assert.Contains("都看完了", Texts(window));
 
-        Click(window, PageButtons(window)[1]);
-        Assert.Equal(Page.Plugins, window.ViewModel.CurrentPage);
-        Assert.DoesNotContain("都看完了", Texts(window));
+        // 最上層的列都有圖示，沒有圖示的話文字會和別列對不齊
+        Assert.All(window.ViewModel.Nav, item => Assert.NotNull(item.Icon));
 
-        Click(window, PageButtons(window)[2]);
+        Click(window, NavRow(window, "回收桶"));
+        Assert.Equal(Page.Notifications, window.ViewModel.CurrentPage);
+        Assert.Equal(ListPlace.Trash, ListOf(desk).Place);
+        Assert.Contains("回收桶是空的", Texts(window));
+
+        Click(window, NavRow(window, "插件"));
+        Assert.Equal(Page.Plugins, window.ViewModel.CurrentPage);
+        Assert.False(window.ViewModel.ShowsNotifications);
+        Assert.DoesNotContain("回收桶是空的", Texts(window));
+
+        Click(window, NavRow(window, "設定"));
         Assert.Equal(Page.Settings, window.ViewModel.CurrentPage);
 
-        Click(window, PageButtons(window)[0]);
+        Click(window, NavRow(window, "所有通知"));
         Assert.Equal(Page.Notifications, window.ViewModel.CurrentPage);
+        Assert.Equal(ListPlace.All, ListOf(desk).Place);
         Assert.Contains("都看完了", Texts(window));
 
         // 插件的狀態只看「插件」畫面左欄，主視窗左側不再列
@@ -663,9 +675,8 @@ public sealed class NotificationsViewTests : IDisposable
 
         await HeadlessApp.Until(() => Groups(window).SequenceEqual(["今天", "昨天"]), "單一插件沒有依時間分段");
         Assert.Equal(["同事 A", "同事 C 在「專案公告」提到你", "週報"], Titles(window));
-        Assert.Contains("示範插件", Texts(window));
+        Assert.Equal(["示範插件"], TextsWithClass(window, "heading"));
         Assert.Contains("2 則未讀", Texts(window));
-        Assert.DoesNotContain("所有通知", Texts(window));
     });
 
     [Fact]
@@ -1625,14 +1636,162 @@ public sealed class NotificationsViewTests : IDisposable
     {
         await using var desk = Open(seenWelcome: true);
         var window = desk.Window;
-        Click(window, window.FindControl<RadioButton>("SettingsPage")!);
+        Click(window, NavRow(window, "回收桶"));
+        Click(window, NavRow(window, "設定"));
         Assert.False(window.GetVisualDescendants().OfType<NotificationsView>().Single().IsEffectivelyVisible);
 
         window.ViewModel.ShowList();
 
         Assert.True(window.GetVisualDescendants().OfType<NotificationsView>().Single().IsEffectivelyVisible);
-        Assert.True(window.FindControl<RadioButton>("NotificationsPage")!.IsChecked);
-        Assert.False(window.FindControl<RadioButton>("SettingsPage")!.IsChecked);
+        Assert.True(NavRow(window, "所有通知").IsChecked);
+        Assert.False(NavRow(window, "設定").IsChecked);
+        Assert.Equal(ListPlace.All, ListOf(desk).Place);
+    });
+
+    [Fact]
+    public Task Nav_FollowsDisplayNameChanges() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open(TwoPlugins(), seenWelcome: true);
+        var window = desk.Window;
+        Click(window, NavRow(window, "示範插件"));
+        Assert.Equal("示範插件", ListOf(desk).Heading);
+
+        // 只在後面加字，插件清單還是同一份，只改那一列的名稱
+        var before = desk.Services.Plugins.Plugins;
+        var demo = before.Single(p => p.ConnectionId == "demo");
+        Assert.Empty(await desk.Services.Plugins.SaveAsync("demo", demo.Values, new Dictionary<string, string>(), "示範插件二"));
+        Assert.Same(before, desk.Services.Plugins.Plugins);
+
+        await HeadlessApp.Until(() => NavTexts(window).SequenceEqual(["所有通知", "示範插件二", "信箱", "回收桶", "插件", "設定"]), "改了顯示名稱，選單沒有跟著變");
+        Assert.True(NavRow(window, "示範插件二").IsChecked);
+        Assert.Equal(ListPlace.Plugin("demo", "示範插件二"), ListOf(desk).Place);
+
+        // 換了名稱可能換了順序，「插件」畫面整份重建。選到的還是同一個插件
+        Assert.Empty(await desk.Services.Plugins.SaveAsync("demo", demo.Values, new Dictionary<string, string>(), "測試機"));
+
+        await HeadlessApp.Until(() => NavTexts(window).Contains("測試機"), "改了顯示名稱，選單沒有跟著變");
+        Assert.Equal(["所有通知", .. window.ViewModel.Plugins.Items.Select(i => i.Name), "回收桶", "插件", "設定"], NavTexts(window));
+        Assert.True(NavRow(window, "測試機").IsChecked);
+        Assert.Equal("測試機", window.ViewModel.SelectedNav?.Text);
+        Assert.Equal(ListPlace.Plugin("demo", "測試機"), ListOf(desk).Place);
+        Assert.Contains("測試機", TextsWithClass(window, "heading"));
+    });
+
+    [Fact]
+    public Task Nav_CountsFollowUnread() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open(TwoPlugins(), seenWelcome: true);
+        var window = desk.Window;
+        Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(2));
+        Publish(desk, Demo, "2", "同事 B", "明天會議改到下午三點", TimeSpan.FromMinutes(1));
+
+        // 螢幕報讀程式念的是文字加數字，數字是 0 的不念
+        await HeadlessApp.Until(() => NavNames(window).SequenceEqual(["所有通知 2", "示範插件 2", "信箱", "回收桶", "插件", "設定"]), "選單的數字不是 2");
+        Assert.Equal(["2", "2"], NavCounts(window));
+
+        desk.Services.Notifications.MarkRead("demo", "1");
+        await HeadlessApp.Until(() => NavNames(window).SequenceEqual(["所有通知 1", "示範插件 1", "信箱", "回收桶", "插件", "設定"]), "標成已讀之後數字沒有變成 1");
+
+        desk.Services.Notifications.MoveToTrash("demo", "2");
+        await HeadlessApp.Until(() => NavNames(window).SequenceEqual(["所有通知", "示範插件", "信箱", "回收桶", "插件", "設定"]), "移到回收桶的還算在數字裡");
+        Assert.Single(desk.Services.Notifications.Trash);
+        Assert.Empty(NavCounts(window));
+    });
+
+    [Fact]
+    public Task Nav_SelectPlugin_ShowsOnlyItsNotifications() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open(TwoPlugins(), seenWelcome: true);
+        var window = desk.Window;
+        Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(2));
+        Publish(desk, Mail, "2", "同事 B", "明天會議改到下午三點", TimeSpan.FromMinutes(1));
+        await HeadlessApp.Until(() => Titles(window).Count == 2, "清單沒有兩則");
+
+        Click(window, NavRow(window, "信箱"));
+
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 B"]), "選了信箱，清單還有別的插件的通知");
+        Assert.Equal(ListPlace.Plugin("mail", "信箱"), ListOf(desk).Place);
+        Assert.Contains("信箱", TextsWithClass(window, "heading"));
+        Assert.Contains("1 則未讀", Texts(window));
+
+        Click(window, NavRow(window, "所有通知"));
+        await HeadlessApp.Until(() => Titles(window).Count == 2, "回到所有通知，清單沒有兩則");
+    });
+
+    [Fact]
+    public Task Nav_CollapseIsRemembered() => HeadlessApp.RunAsync(async () =>
+    {
+        var plugins = TwoPlugins();
+        await using (var desk = Open(plugins, seenWelcome: true))
+        {
+            var window = desk.Window;
+            NavRow(window, "所有通知").Focus(NavigationMethod.Tab);
+            Press(window, PhysicalKey.ArrowLeft);
+
+            Assert.Equal(["所有通知", "回收桶", "插件", "設定"], NavTexts(window));
+            Assert.True(desk.Services.Settings.Current.IsAllNotificationsCollapsed);
+        }
+
+        await using (var restarted = Open(plugins, seenWelcome: true))
+        {
+            Assert.Equal(["所有通知", "回收桶", "插件", "設定"], NavTexts(restarted.Window));
+
+            NavRow(restarted.Window, "所有通知").Focus(NavigationMethod.Tab);
+            Press(restarted.Window, PhysicalKey.ArrowRight);
+
+            Assert.Equal(["所有通知", "示範插件", "信箱", "回收桶", "插件", "設定"], NavTexts(restarted.Window));
+            Assert.False(restarted.Services.Settings.Current.IsAllNotificationsCollapsed);
+        }
+    });
+
+    [Fact]
+    public Task Nav_KeyboardMovesBetweenPlaces() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open(TwoPlugins(), seenWelcome: true);
+        var window = desk.Window;
+        NavRow(window, "所有通知").Focus(NavigationMethod.Tab);
+
+        Press(window, PhysicalKey.ArrowDown);
+
+        Assert.Same(NavRow(window, "示範插件"), Focused(window));
+        Assert.Equal("示範插件", window.ViewModel.SelectedNav?.Text);
+        Assert.Equal("示範插件", ListOf(desk).Heading);
+        Assert.Contains("示範插件", TextsWithClass(window, "heading"));
+
+        Press(window, PhysicalKey.End);
+        Assert.Equal(Page.Settings, window.ViewModel.CurrentPage);
+
+        Press(window, PhysicalKey.ArrowUp);
+        Press(window, PhysicalKey.ArrowUp);
+        Assert.Same(NavRow(window, "回收桶"), Focused(window));
+        Assert.Equal(ListPlace.Trash, ListOf(desk).Place);
+        Assert.True(window.ViewModel.ShowsNotifications);
+    });
+
+    // 插件的顯示名稱最長 50 字，當成標題時不能蓋到右邊的搜尋框和「只看未讀」
+    [Fact]
+    public Task LongPluginName_IsTrimmedInTheHeading() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open(seenWelcome: true);
+        var window = desk.Window;
+        var name = string.Concat(Enumerable.Repeat("很長的插件名稱", 7));
+        var demo = desk.Services.Plugins.Plugins.Single(p => p.ConnectionId == "demo");
+        Assert.Empty(await desk.Services.Plugins.SaveAsync("demo", demo.Values, new Dictionary<string, string>(), name));
+        await HeadlessApp.Until(() => NavTexts(window).Contains(name), "選單沒有換成新的名稱");
+
+        Click(window, NavRow(window, name));
+        window.UpdateLayout();
+
+        var heading = window.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Classes.Contains("heading") && t.IsEffectivelyVisible);
+        Assert.Equal(name, heading.Text);
+        Assert.True(heading.TextLayout.TextLines.Any(l => l.HasCollapsed), "標題太長沒有用 … 截掉");
+        var headingRight = heading.TranslatePoint(new Point(heading.Bounds.Width, 0), window)!.Value.X;
+        var summary = window.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "都看完了");
+        var summaryRight = summary.TranslatePoint(new Point(summary.Bounds.Width, 0), window)!.Value.X;
+        var onlyUnread = window.GetVisualDescendants().OfType<ToggleButton>().Single(b => b.Content as string == "只看未讀");
+        var controlsLeft = onlyUnread.TranslatePoint(default, window)!.Value.X;
+        Assert.True(headingRight <= summary.TranslatePoint(default, window)!.Value.X, $"標題的右邊 {headingRight} 蓋到「都看完了」");
+        Assert.True(summaryRight <= controlsLeft, $"「都看完了」的右邊 {summaryRight} 蓋到「只看未讀」的左邊 {controlsLeft}");
     });
 
     [Fact]
@@ -1742,7 +1901,13 @@ public sealed class NotificationsViewTests : IDisposable
         foreach (var text in window.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible && t.Text is { Length: > 0 }))
         {
             Assert.True(text.Bounds.Height >= text.TextLayout.Height - 0.5, $"{look}：「{text.Text}」的上面或下面被切掉了。");
-            Assert.True(text.TextLayout.TextLines.All(l => !l.HasCollapsed), $"{look}：「{text.Text}」放不下，被截斷了。");
+
+            // 左側選單寬度固定 176，插件那一列有數字時連四個字都放不下，照 SideNav 的設計截掉，滑鼠移上去看得到全名
+            if (text.FindAncestorOfType<SideNav>() is not null && text.FindAncestorOfType<RadioButton>() is { } row
+                && text.TextLayout.TextLines.Any(l => l.HasCollapsed))
+                Assert.Equal(text.Text, ToolTip.GetTip(row));
+            else
+                Assert.True(text.TextLayout.TextLines.All(l => !l.HasCollapsed), $"{look}：「{text.Text}」放不下，被截斷了。");
         }
     }
 
@@ -1769,8 +1934,17 @@ public sealed class NotificationsViewTests : IDisposable
         return pixels;
     }
 
-    private static List<RadioButton> PageButtons(MainWindow window) =>
-        [window.FindControl<RadioButton>("NotificationsPage")!, window.FindControl<RadioButton>("PluginsPage")!, window.FindControl<RadioButton>("SettingsPage")!];
+    // 左側選單看得到的列，由上到下
+    private static List<RadioButton> NavRows(MainWindow window) =>
+        [.. window.GetVisualDescendants().OfType<SideNav>().Single().GetVisualDescendants().OfType<RadioButton>()];
+
+    private static RadioButton NavRow(MainWindow window, string text) => NavRows(window).Single(r => ((SideNavItem)r.DataContext!).Text == text);
+
+    private static List<string> NavTexts(MainWindow window) => [.. NavRows(window).Select(r => ((SideNavItem)r.DataContext!).Text)];
+
+    private static List<string?> NavNames(MainWindow window) => [.. NavRows(window).Select(AutomationProperties.GetName)];
+
+    private static List<string> NavCounts(MainWindow window) => TextsWithClass(window.GetVisualDescendants().OfType<SideNav>().Single(), "caption");
 
     private static List<string> Texts(Visual root) =>
         [.. root.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible && t.Text is { Length: > 0 }).Select(t => t.Text!)];

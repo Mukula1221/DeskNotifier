@@ -10,7 +10,6 @@
     <!-- 24x24 的線條。未讀的按下去會打開信封，已讀的按下去會封起來 -->
     <StreamGeometry x:Key="MarkReadIcon">M3.5 10v9.5h17V10 M3.5 10L12 4l8.5 6 M3.5 10l8.5 6l8.5-6</StreamGeometry>
     <StreamGeometry x:Key="MarkUnreadIcon">M3.5 6h17v12.5h-17z M3.5 6l8.5 7l8.5-7</StreamGeometry>
-    <StreamGeometry x:Key="DeleteIcon">M4.5 6.5h15 M9.5 6.5V4h5v2.5 M6.5 6.5l1 13.5h9l1-13.5 M10.25 10.5v6 M13.75 10.5v6</StreamGeometry>
   </UserControl.Resources>
 
   <UserControl.Styles>
@@ -100,11 +99,12 @@
         <Button Classes="flat" Content="全部標成已讀" Command="{Binding MarkAllReadCommand}" IsVisible="{Binding CanMarkAllRead}" />
       </StackPanel>
       <Border x:Name="HeadingFrame" Focusable="{Binding !HasItems}" HorizontalAlignment="Left" VerticalAlignment="Center">
-        <StackPanel Orientation="Horizontal" Spacing="10">
+        <!-- 插件的顯示名稱會當成標題，太長時標題截掉，旁邊的未讀數留著。橫的 StackPanel 不限寬度，標題截不掉 -->
+        <Grid ColumnDefinitions="*,Auto">
           <TextBlock Classes="heading" Text="{Binding Heading}" />
-          <TextBlock Classes="caption" Text="{Binding Summary}" VerticalAlignment="Center"
+          <TextBlock Grid.Column="1" Classes="caption" Margin="10,0,0,0" Text="{Binding Summary}" VerticalAlignment="Center"
                      IsVisible="{Binding Summary, Converter={x:Static ObjectConverters.IsNotNull}}" />
-        </StackPanel>
+        </Grid>
       </Border>
     </DockPanel>
 
@@ -174,7 +174,7 @@
                         ToolTip.Tip="刪除" AutomationProperties.Name="刪除">
                   <Viewbox>
                     <Canvas Width="24" Height="24">
-                      <Path Data="{StaticResource DeleteIcon}" />
+                      <Path Data="{StaticResource TrashIcon}" />
                     </Canvas>
                   </Viewbox>
                 </Button>

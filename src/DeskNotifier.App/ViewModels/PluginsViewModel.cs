@@ -162,6 +162,13 @@ public sealed class PluginItemViewModel : ObservableObject, IPluginMenu
 
     internal PendingRemoval? Removal { get; }
 
+    // 沒有載入的插件沒有連線，借用插件 Id：連線 Id 現在和插件 Id 一樣（看 ConnectionSettings.ConnectionId）
+    /// <summary>這個插件的通知存在哪一組連線，左側選單用來算未讀和篩選清單。不知道的話是 null，例如手動放的資料夾沒載入過。</summary>
+    internal string? ConnectionId => Entry?.ConnectionId ?? Broken?.Id ?? Install?.Id;
+
+    /// <summary>上次啟動資料夾刪不掉的那一列。插件已經移除了，通知也刪了。</summary>
+    internal bool IsLeftover => Removal is not null;
+
     /// <summary>「移除…」要交給 <see cref="PluginRemover.RemoveAsync"/> 的資料夾和識別碼。「讀不了放插件的資料夾」那一列和上次啟動資料夾刪不掉的那一列是 null。</summary>
     internal (string Folder, string? Id)? RemoveTarget =>
         Entry is { } entry ? (entry.FolderName, entry.Info.Id)

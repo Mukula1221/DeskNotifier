@@ -10,10 +10,10 @@ public sealed class TrayPresenterTests
     [Fact]
     public void Tray_ShowsTheCount()
     {
-        Assert.Equal(new TrayAppearance("3", false, "3 則還沒看"), TrayPresenter.Describe(3, [("示範插件", Ok)], null));
+        Assert.Equal(new TrayAppearance("3", false, "3 則未讀"), TrayPresenter.Describe(3, [("示範插件", Ok)], null));
         Assert.Equal(new TrayAppearance(null, false, "沒有新通知"), TrayPresenter.Describe(0, [("示範插件", Ok)], null));
         Assert.Equal("9", TrayPresenter.Describe(9, [], null).Badge);
-        Assert.Equal(new TrayAppearance("9+", false, "12 則還沒看"), TrayPresenter.Describe(12, [], null));
+        Assert.Equal(new TrayAppearance("9+", false, "12 則未讀"), TrayPresenter.Describe(12, [], null));
     }
 
     [Fact]
@@ -22,7 +22,7 @@ public sealed class TrayPresenterTests
         var plugins = new[] { ("示範插件", new PluginState(PluginCondition.Unreachable, "連不到主機")), ("郵件", Ok) };
 
         Assert.Equal(new TrayAppearance(null, true, "示範插件：連不上"), TrayPresenter.Describe(0, plugins, null));
-        Assert.Equal(new TrayAppearance("2", true, "示範插件：連不上\n2 則還沒看"), TrayPresenter.Describe(2, plugins, null));
+        Assert.Equal(new TrayAppearance("2", true, "示範插件：連不上\n2 則未讀"), TrayPresenter.Describe(2, plugins, null));
         Assert.Equal(
             new TrayAppearance(null, true, "郵件：需要重新登入\n聊天：出錯已停止"),
             TrayPresenter.Describe(0, [("郵件", new PluginState(PluginCondition.SignInNeeded)), ("聊天", new PluginState(PluginCondition.Stopped))], null));
@@ -34,7 +34,7 @@ public sealed class TrayPresenterTests
     {
         var plugins = new[] { ("示範插件", new PluginState(PluginCondition.Disabled, "還沒輸入密碼")), ("郵件", new PluginState(PluginCondition.Connecting)) };
 
-        Assert.Equal(new TrayAppearance("2", false, "2 則還沒看"), TrayPresenter.Describe(2, plugins, null));
+        Assert.Equal(new TrayAppearance("2", false, "2 則未讀"), TrayPresenter.Describe(2, plugins, null));
     }
 
     [Fact]
@@ -66,7 +66,7 @@ public sealed class TrayPresenterTests
     [Fact]
     public void Tray_SaysWhenToastsDoNotWork()
     {
-        Assert.Equal(new TrayAppearance("3", true, "系統通知跳不出來\n3 則還沒看"), TrayPresenter.Describe(3, [("示範插件", Ok)], "系統通知跳不出來"));
+        Assert.Equal(new TrayAppearance("3", true, "系統通知跳不出來\n3 則未讀"), TrayPresenter.Describe(3, [("示範插件", Ok)], "系統通知跳不出來"));
         Assert.Equal(new TrayAppearance(null, true, "系統通知跳不出來"), TrayPresenter.Describe(0, [], "系統通知跳不出來"));
     }
 }

@@ -205,7 +205,10 @@ internal sealed partial class NotificationsView : UserControl
         }
         else
         {
-            var usual = focusManager.FindNextElement(back ? NavigationDirection.Previous : NavigationDirection.Next, new FindNextElementOptions()) as Visual;
+            // Avalonia 12.2.1 的 FindNextElement 在 TabNavigation 是 Once 的容器裡往回找，會找到同一個容器的最後一個，真的按 Shift+Tab 卻會離開容器。
+            // 改從容器外面往回找才一樣，例如從左側選單按 Shift+Tab 會繞到清單最後
+            var options = new FindNextElementOptions { FocusedElement = back ? OutsideTabOnce(focused) : focused };
+            var usual = focusManager.FindNextElement(back ? NavigationDirection.Previous : NavigationDirection.Next, options) as Visual;
             if (usual is null || !List.IsVisualAncestorOf(usual)) return;
             target = EndOfList(last: back);
         }
@@ -214,6 +217,10 @@ internal sealed partial class NotificationsView : UserControl
         target.Focus(NavigationMethod.Tab, e.KeyModifiers);
         e.Handled = true;
     }
+
+    private static IInputElement OutsideTabOnce(IInputElement focused) =>
+        (focused as Visual)?.GetVisualAncestors().FirstOrDefault(v => v is InputElement e && KeyboardNavigation.GetTabNavigation(e) == KeyboardNavigationMode.Once)
+            ?.GetVisualParent() as IInputElement ?? focused;
 
     private NotificationItemViewModel? ItemOf(object? focused) =>
         focused is Control { DataContext: NotificationItemViewModel item } control && List.IsVisualAncestorOf(control) ? item : null;

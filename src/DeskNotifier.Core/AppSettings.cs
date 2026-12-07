@@ -46,6 +46,9 @@ public sealed record AppSettings(
         Appearance.Default, GroupBySource: false, StartWithSystem: true, AlertWhenDisconnected: true, HideToastContent: false, HasSeenWelcome: false,
         Connections: []);
 
+    /// <summary>主視窗左側選單的「所有通知」收合起來了，預設是展開。只記在這台電腦，不在設定的匯出匯入裡。</summary>
+    public bool IsAllNotificationsCollapsed { get; init; }
+
     /// <summary>只有連線的數量，原因和 <see cref="ConnectionSettings.ToString"/> 一樣。</summary>
     public override string ToString() => $"AppSettings（{Connections.Count} 組連線）";
 }

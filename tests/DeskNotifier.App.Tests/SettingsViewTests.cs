@@ -154,7 +154,7 @@ public sealed class SettingsViewTests : IDisposable
         Assert.True(Option(page, StartWithSystem).IsChecked);
 
         // 使用者在工作管理員關掉了
-        Click(window, window.FindControl<RadioButton>("NotificationsPage")!);
+        Click(window, NavRow(window, "所有通知"));
         desk.Startup.IsEnabled = false;
         page = ShowPage(window);
 
@@ -211,7 +211,7 @@ public sealed class SettingsViewTests : IDisposable
     {
         await using var desk = await OpenAsync(before: SaveDemoAsync);
         var window = desk.Window;
-        Click(window, window.FindControl<RadioButton>("PluginsPage")!);
+        Click(window, NavRow(window, "插件"));
         var plugins = window.GetVisualDescendants().OfType<PluginsView>().Single();
         var account = plugins.GetVisualDescendants().OfType<TextBox>()
             .Single(t => t.IsEffectivelyVisible && AutomationProperties.GetName(t) == "帳號（必填）");
@@ -264,7 +264,7 @@ public sealed class SettingsViewTests : IDisposable
         Assert.True(desk.Services.Settings.Current.StartWithSystem);
 
         // 換頁回來、視窗收起來再打開，都會重新讀開機啟動
-        Click(window, window.FindControl<RadioButton>("NotificationsPage")!);
+        Click(window, NavRow(window, "所有通知"));
         page = ShowPage(window);
         window.Hide();
         window.Show();
@@ -543,7 +543,7 @@ public sealed class SettingsViewTests : IDisposable
         // 檔案的網址和「插件」畫面正在存的一樣。預覽要等存好再算，才不會標成「網址會改變」
         var file = FileFrom(desk.Services, "https://other.example.com", connection: "mail");
 
-        Click(window, window.FindControl<RadioButton>("PluginsPage")!);
+        Click(window, NavRow(window, "插件"));
         var plugins = window.GetVisualDescendants().OfType<PluginsView>().Single();
         var server = plugins.GetVisualDescendants().OfType<TextBox>()
             .Single(t => t.IsEffectivelyVisible && AutomationProperties.GetName(t) == "信箱網址（必填）");
@@ -689,7 +689,7 @@ public sealed class SettingsViewTests : IDisposable
 
     private static SettingsView ShowPage(MainWindow window)
     {
-        Click(window, window.FindControl<RadioButton>("SettingsPage")!);
+        Click(window, NavRow(window, "設定"));
         return window.GetVisualDescendants().OfType<SettingsView>().Single();
     }
 
@@ -718,6 +718,11 @@ public sealed class SettingsViewTests : IDisposable
     private static IEnumerable<RadioButton> Chips(Visual root) => root.GetVisualDescendants().OfType<RadioButton>().Where(r => r.IsEffectivelyVisible);
 
     private static RadioButton Chip(Visual root, string text) => Assert.Single(Chips(root), r => r.Content as string == text);
+
+    // 主視窗左側選單的一列，用文字找
+    private static RadioButton NavRow(MainWindow window, string text) =>
+        window.GetVisualDescendants().OfType<DeskKit.UI.SideNav>().Single().GetVisualDescendants().OfType<RadioButton>()
+            .Single(r => ((DeskKit.UI.SideNavItem)r.DataContext!).Text == text);
 
     private static CheckBox Option(Visual root, string text) =>
         Assert.Single(root.GetVisualDescendants().OfType<CheckBox>(), c => c.IsEffectivelyVisible && c.Content as string == text);

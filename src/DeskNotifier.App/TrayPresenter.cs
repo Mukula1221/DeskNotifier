@@ -4,7 +4,7 @@ using DeskNotifier.Core.Plugins;
 namespace DeskNotifier.App;
 
 /// <summary>常駐圖示要顯示的樣子。</summary>
-/// <param name="Badge">右下角的數字，最多 <c>9+</c>。沒有還沒看的通知是 null。</param>
+/// <param name="Badge">右下角的數字，最多 <c>9+</c>。沒有未讀的通知是 null。</param>
 /// <param name="HasProblem">有異常，圖示換成橘底驚嘆號。</param>
 /// <param name="ToolTip">滑鼠移到圖示上看到的文字，一行一件事，最多 127 個字。</param>
 public sealed record TrayAppearance(string? Badge, bool HasProblem, string ToolTip);
@@ -17,12 +17,12 @@ public static class TrayPresenter
     private const string More = "…";
 
     /// <summary>算出常駐圖示的樣子。異常排在前面，因為說明太長被截斷時，要先留下使用者要處理的事。</summary>
-    /// <param name="unseenCount">還沒看的通知有幾則。</param>
+    /// <param name="unreadCount">收件夾裡沒讀的通知有幾則。</param>
     /// <param name="plugins">每組連線的插件名稱和狀態。名稱要整理過。</param>
     /// <param name="toastProblem">系統通知跳不出來的說明，沒有問題是 null。</param>
     /// <returns>圖示的樣子。</returns>
     /// <exception cref="ArgumentNullException"><paramref name="plugins"/> 是 null。</exception>
-    public static TrayAppearance Describe(int unseenCount, IReadOnlyList<(string Name, PluginState State)> plugins, string? toastProblem)
+    public static TrayAppearance Describe(int unreadCount, IReadOnlyList<(string Name, PluginState State)> plugins, string? toastProblem)
     {
         ArgumentNullException.ThrowIfNull(plugins);
 
@@ -30,14 +30,14 @@ public static class TrayPresenter
         if (toastProblem is not null) problems.Insert(0, toastProblem);
 
         var lines = new List<string>(problems);
-        if (unseenCount > 0) lines.Add($"{unseenCount} 則還沒看");
+        if (unreadCount > 0) lines.Add($"{unreadCount} 則未讀");
         else if (problems.Count == 0) lines.Add("沒有新通知");
 
-        var badge = unseenCount switch
+        var badge = unreadCount switch
         {
             <= 0 => null,
             > 9 => "9+",
-            _ => unseenCount.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            _ => unreadCount.ToString(System.Globalization.CultureInfo.InvariantCulture),
         };
         return new TrayAppearance(badge, problems.Count > 0, Fit(lines));
     }

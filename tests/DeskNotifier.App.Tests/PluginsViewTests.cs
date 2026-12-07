@@ -218,7 +218,7 @@ public sealed class PluginsViewTests : IDisposable
         var token = await started.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
         Assert.Contains("測試中…", Texts(page));
 
-        Click(window, window.FindControl<RadioButton>("NotificationsPage")!);
+        Click(window, NavRow(window, "所有通知"));
 
         await HeadlessApp.Until(() => token.IsCancellationRequested, "離開插件畫面，測試連線沒有取消");
         ShowPage(window);
@@ -248,7 +248,8 @@ public sealed class PluginsViewTests : IDisposable
 
         var page = window.GetVisualDescendants().OfType<PluginsView>().Single();
         Assert.True(page.IsEffectivelyVisible);
-        Assert.True(window.FindControl<RadioButton>("PluginsPage")!.IsChecked);
+        Assert.Equal("插件", window.ViewModel.SelectedNav?.Text);
+        Assert.True(NavRow(window, "插件").IsChecked);
         Assert.True(PluginButton(page, "信箱").IsChecked);
         Assert.True(HasInput(page, "信箱網址（必填）"));
 
@@ -554,7 +555,7 @@ public sealed class PluginsViewTests : IDisposable
         Assert.Equal([busy, busy, busy], ReadMenu(window, page, menu => MenuItems(menu).Select(i => i.IsEffectivelyEnabled ? null : ToolTip.GetTip(i) as string).ToList()));
 
         // 離開畫面會取消測試，回來之後又能按
-        Click(window, window.FindControl<RadioButton>("NotificationsPage")!);
+        Click(window, NavRow(window, "所有通知"));
         ShowPage(window);
         Assert.True(ButtonWith(page, "測試連線").IsEffectivelyEnabled);
         Assert.Null(ToolTip.GetTip(ButtonWith(page, "測試連線")));
@@ -1245,7 +1246,7 @@ public sealed class PluginsViewTests : IDisposable
 
         // 使用者還在選插件檔，就到「設定」畫面按「匯入設定」
         desk.SettingsFiles.ToRead = desk.Services.Transfer.Export(includeIdentity: true);
-        Click(window, window.FindControl<RadioButton>("SettingsPage")!);
+        Click(window, NavRow(window, "設定"));
         var settings = window.GetVisualDescendants().OfType<SettingsView>().Single();
         Click(window, ButtonWith(settings, "匯入設定"));
         await HeadlessApp.Until(() => Texts(settings).Contains("匯入中…"), "沒有說正在匯入");
@@ -1649,6 +1650,65 @@ public sealed class PluginsViewTests : IDisposable
         menu.Hide();
     });
 
+    // 上次啟動資料夾刪不掉的插件已經移除了，通知也刪了，左側選單不列
+    [Fact]
+    public Task Nav_ListsDisabledBrokenAndPendingPlugins_ButNotLeftovers() => HeadlessApp.RunAsync(async () =>
+    {
+        var folder = new PluginFolder();
+        folder.Add("Mail", () => new FakePlugin { Info = Mail });
+        folder.Add("Chat", () => new FakePlugin { Info = Mail with { Id = "chat", Name = "聊天" } });
+        folder.Add("Broken", () => new FakePlugin { Info = Mail with { Id = "Bad ID" } });
+        await using (await OpenAsync(folder, before: async services => Assert.Equal(RemoveResult.Removed, await services.Remover.RemoveAsync("Mail", "mail"))))
+        {
+        }
+
+        using var held = HeldFolder.Open(Path.Combine(folder.Path, "Mail"));
+        await using var desk = await OpenAsync(folder, seenWelcome: true, before: services =>
+        {
+            services.Installer.Stage(PluginPackage.Read(PluginFile("0.1.0"), PluginManager.HostVersion));
+            return Task.CompletedTask;
+        });
+        var window = desk.Window;
+
+        Assert.Equal(["聊天", "Broken", "示範插件", "信箱"], window.ViewModel.Plugins.Items.Select(i => i.Name));
+        Assert.Equal("已停用", window.ViewModel.Plugins.Items[0].StatusText);
+        Assert.Equal(["所有通知", "聊天", "Broken", "示範插件", "回收桶", "插件", "設定"], NavTexts(window));
+        var rows = window.ViewModel.Nav[0].Children;
+        Assert.Equal("plugin:chat", rows[0].Key);
+        Assert.Equal("plugin:demo", rows[2].Key);
+
+        // 還沒有通知可以看，但點得進去
+        Click(window, NavRow(window, "Broken"));
+        Assert.Equal("Broken", window.ViewModel.Notifications.Heading);
+        Assert.Contains("還沒有通知", Texts(window));
+        Click(window, NavRow(window, "示範插件"));
+        Assert.Equal(ListPlace.Plugin("demo", "示範插件"), window.ViewModel.Notifications.Place);
+        Assert.Contains("還沒有通知", Texts(window));
+    });
+
+    [Fact]
+    public Task RemovedPluginWhileSelected_FallsBackToAll() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync(new PluginFolder(), seenWelcome: true, before: services =>
+        {
+            services.Installer.Stage(PluginPackage.Read(PluginFile("0.1.0"), PluginManager.HostVersion));
+            return Task.CompletedTask;
+        });
+        var window = desk.Window;
+        Click(window, NavRow(window, "示範插件"));
+        Assert.Equal(ListPlace.Plugin("demo", "示範插件"), window.ViewModel.Notifications.Place);
+
+        // 取消還沒裝好的插件，那一列就不見了
+        var queued = Assert.Single(desk.Services.Installer.Pending);
+        Assert.Equal(RemoveResult.InstallCancelled, await Task.Run(() => desk.Services.Remover.RemoveAsync(queued.Folder, queued.Id), TestContext.Current.CancellationToken));
+
+        await HeadlessApp.Until(() => NavTexts(window).SequenceEqual(["所有通知", "回收桶", "插件", "設定"]), "取消安裝之後，選單還列著那個插件");
+        Assert.Equal("所有通知", window.ViewModel.SelectedNav?.Text);
+        Assert.True(NavRow(window, "所有通知").IsChecked);
+        Assert.Equal(ListPlace.All, window.ViewModel.Notifications.Place);
+        Assert.True(window.ViewModel.ShowsNotifications);
+    });
+
     [Fact]
     public Task Remove_SettingsCannotBeSaved_ShowsMessage() => HeadlessApp.RunAsync(async () =>
     {
@@ -1830,13 +1890,13 @@ public sealed class PluginsViewTests : IDisposable
 
     private static PluginsView ShowPage(MainWindow window)
     {
-        Click(window, window.FindControl<RadioButton>("PluginsPage")!);
+        Click(window, NavRow(window, "插件"));
         return window.GetVisualDescendants().OfType<PluginsView>().Single();
     }
 
     private static SettingsView ShowSettings(MainWindow window)
     {
-        Click(window, window.FindControl<RadioButton>("SettingsPage")!);
+        Click(window, NavRow(window, "設定"));
         return window.GetVisualDescendants().OfType<SettingsView>().Single();
     }
 
@@ -1905,6 +1965,14 @@ public sealed class PluginsViewTests : IDisposable
         page.GetVisualDescendants().OfType<RadioButton>().Where(r => r.IsEffectivelyVisible);
 
     private static List<string> PluginNames(PluginsView page) => [.. PluginButtons(page).Select(r => Texts(r)[0])];
+
+    // 主視窗左側選單看得到的列，由上到下
+    private static List<RadioButton> NavRows(MainWindow window) =>
+        [.. window.GetVisualDescendants().OfType<DeskKit.UI.SideNav>().Single().GetVisualDescendants().OfType<RadioButton>()];
+
+    private static RadioButton NavRow(MainWindow window, string text) => NavRows(window).Single(r => ((DeskKit.UI.SideNavItem)r.DataContext!).Text == text);
+
+    private static List<string> NavTexts(MainWindow window) => [.. NavRows(window).Select(r => ((DeskKit.UI.SideNavItem)r.DataContext!).Text)];
 
     private static RadioButton PluginButton(PluginsView page, string name) => Assert.Single(PluginButtons(page), r => Texts(r)[0] == name);
 

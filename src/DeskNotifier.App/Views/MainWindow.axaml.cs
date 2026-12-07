@@ -1,12 +1,13 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Media;
 using DeskKit.UI;
 using DeskKit.UI.Look;
 using DeskNotifier.App.ViewModels;
 
 namespace DeskNotifier.App.Views;
 
-/// <summary>主視窗：左側是通知、插件、設定三頁和插件的狀態。關掉只是收起來，位置和大小留到程式結束。</summary>
+/// <summary>主視窗：左側選單是所有通知、每個插件、回收桶、插件和設定。關掉只是收起來，位置和大小留到程式結束。</summary>
 internal sealed partial class MainWindow : Window
 {
     private const int MaxPluginFileBytes = 100 * 1024 * 1024;
@@ -26,6 +27,10 @@ internal sealed partial class MainWindow : Window
             files ?? new FilePicker(this, "設定檔", "json"),
             pluginFiles ?? new FilePicker(this, "插件檔", "dnplugin", MaxPluginFileBytes));
         DataContext = ViewModel;
+        ViewModel.AllNotificationsNav.Icon = NavIcon("BellIcon");
+        ViewModel.TrashNav.Icon = NavIcon("TrashIcon");
+        ViewModel.PluginsNav.Icon = NavIcon("PlugIcon");
+        ViewModel.SettingsNav.Icon = NavIcon("GearIcon");
 
         // 一定要在 InitializeComponent 之後，不然顏色可能會不見，而且沒有錯誤訊息
         _look = new LookManager(this);
@@ -67,6 +72,9 @@ internal sealed partial class MainWindow : Window
         ViewModel.Dispose();
         base.OnClosed(e);
     }
+
+    private Geometry NavIcon(string key) =>
+        this.TryFindResource(key, out var icon) && icon is Geometry geometry ? geometry : throw new InvalidOperationException($"找不到圖示 {key}。");
 
     private void ShowLook()
     {
