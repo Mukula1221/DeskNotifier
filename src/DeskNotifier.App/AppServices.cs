@@ -32,6 +32,9 @@ public sealed record PlatformServices(ISecretStore Secrets, IToastService Toasts
     /// <summary>下載插件更新送出請求的 handler，測試時換掉網路用。null 的話用系統的 proxy 設定連網路。交給 <see cref="AppServices"/> 後由它 Dispose。</summary>
     public HttpMessageHandler? Network { get; init; }
 
+    /// <summary>準備主程式新版的元件。null 代表這一份不更新主程式，例如從 <c>bin</c> 執行的開發版或帶 <c>--data-folder</c> 的那一份。</summary>
+    public IHostInstaller? HostInstaller { get; init; }
+
     /// <summary>Windows 的系統功能。名稱都用 <see cref="AppFolders.InstanceName"/>，開機啟動帶著換過的資料夾。</summary>
     /// <param name="folders">程式的資料夾。</param>
     /// <param name="toasts">跳系統通知的地方。</param>
@@ -187,6 +190,14 @@ public sealed class AppServices : IAsyncDisposable
             () => new PluginUpdates(folders.Data, folders.PluginReleases, signingKeys, PluginManager.HostVersion, Downloader, Installer, ChangeLock, Log, time),
             reason => $"讀不到插件更新的紀錄，所以沒有啟動。可能有別的程式正開著這個檔案，關掉之後再啟動一次。\n\n{updatesFile}\n\n{reason}");
 
+        if (platform.HostInstaller is { } hostInstaller)
+        {
+            var hostFile = Path.Combine(folders.Data, HostUpdates.StateFileName);
+            HostUpdates = Open(
+                () => new HostUpdates(folders.Data, folders.HostReleases, signingKeys, PluginManager.HostVersion, Downloader, hostInstaller, () => true, Log, time),
+                reason => $"讀不到主程式更新的紀錄，所以沒有啟動。可能有別的程式正開著這個檔案，關掉之後再啟動一次。\n\n{hostFile}\n\n{reason}");
+        }
+
         // 移除時拿掉那個插件的下載工作，不然下載好之後會把剛移除的插件裝回來
         Remover = new PluginRemover(Installer, Plugins, Log, ChangeLock) { Removing = Updates.Forget };
         Transfer = new SettingsTransfer(Settings, Plugins, platform.Secrets, ChangeLock);
@@ -227,7 +238,10 @@ public sealed class AppServices : IAsyncDisposable
     /// <summary>檢查插件有沒有新版，下載和安裝新版。</summary>
     public PluginUpdates Updates { get; }
 
-    /// <summary>下載插件更新，整個程式共用一個。</summary>
+    /// <summary>檢查主程式有沒有新版，下載新版。這一份不更新主程式時是 null，看 <see cref="PlatformServices.HostInstaller"/>。</summary>
+    public HostUpdates? HostUpdates { get; }
+
+    /// <summary>下載插件和主程式的更新，整個程式共用一個。</summary>
     internal Downloader Downloader { get; }
 
     /// <summary>程式的 log，放在資料夾裡的 logs。</summary>
@@ -306,6 +320,10 @@ public sealed class AppServices : IAsyncDisposable
         Installer.Commit(results);
         Updates.RecordLoadResults(results);
         Updates.Start();
+        HostUpdates?.Start();
+
+        // 換了新版的主程式可能要配新版的插件，不等平常的 2 分鐘。在背景抓，不拖慢啟動
+        if (HostUpdates?.IsFirstStartOfNewVersion == true) _ = Updates.CheckAsync(byUser: false);
         Plugins.StartEnabled();
         _platform.Wake.CameBack += OnCameBack;
 
@@ -316,7 +334,7 @@ public sealed class AppServices : IAsyncDisposable
     }
 
     /// <summary>
-    /// 先把還沒存好的通知存進去，等插件更新的背景檢查和下載收尾，再停止插件。兩邊各最久等 10 秒，卡住也一樣。最後收掉通知中心，再存一次。可以重複呼叫。
+    /// 先把還沒存好的通知存進去，等插件和主程式更新的背景檢查和下載收尾，再停止插件。兩邊各最久等 10 秒，卡住也一樣。最後收掉通知中心，再存一次。可以重複呼叫。
     /// 不會等畫面執行緒，所以可以在畫面執行緒上同步等。
     /// </summary>
     /// <returns>關好時完成的 task。</returns>
@@ -331,6 +349,7 @@ public sealed class AppServices : IAsyncDisposable
 
         _platform.Wake.CameBack -= OnCameBack;
         Updates.Dispose();
+        HostUpdates?.Dispose();
 
         // 登出或關機時，Windows 可能等不到插件停下來就結束程式
         _store.SavePending();
@@ -363,11 +382,11 @@ public sealed class AppServices : IAsyncDisposable
     {
         try
         {
-            await Updates.StopAsync().WaitAsync(LongestClose, _time).ConfigureAwait(false);
+            await Task.WhenAll(Updates.StopAsync(), HostUpdates?.StopAsync() ?? Task.CompletedTask).WaitAsync(LongestClose, _time).ConfigureAwait(false);
         }
         catch (TimeoutException)
         {
-            Log.Write(LogSource, "插件更新 10 秒內沒有停下來，不等了");
+            Log.Write(LogSource, "插件或主程式的更新 10 秒內沒有停下來，不等了");
         }
         catch (Exception ex)
         {
@@ -452,6 +471,7 @@ public sealed class AppServices : IAsyncDisposable
         }
 
         Updates.CameBack();
+        HostUpdates?.CameBack();
     }
 
     // 在 timer 的執行緒上執行，丟出去的例外會讓程式結束

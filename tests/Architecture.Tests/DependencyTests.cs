@@ -16,7 +16,7 @@ public class DependencyTests
         ["DeskNotifier.Release"] = new(["DeskNotifier.Core", "DeskNotifier.PluginSdk", "DeskKit.Core", "DeskKit.Forms"], []),
         ["DeskNotifier.App"] = new(
             ["DeskNotifier.Core", "DeskNotifier.PluginSdk", "DeskKit.Core", "DeskKit.Forms", "DeskKit.Platform", "DeskKit.UI"],
-            ["Avalonia.Desktop", "CommunityToolkit.Mvvm"]),
+            ["Avalonia.Desktop", "CommunityToolkit.Mvvm", "Velopack"]),
     };
 
     private static readonly Regex FixedVersion = new(@"^\d+(\.\d+){1,3}$", RegexOptions.Compiled);

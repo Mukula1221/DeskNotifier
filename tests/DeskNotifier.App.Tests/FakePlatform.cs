@@ -82,3 +82,17 @@ internal sealed class FakeWakeMonitor : IWakeMonitor
     {
     }
 }
+
+/// <summary>假的主程式安裝元件。測試不能真的用 Velopack 換掉這台電腦的程式。</summary>
+internal sealed class FakeHostInstaller : DeskNotifier.Core.Updates.IHostInstaller
+{
+    public Version? Pending { get; set; }
+
+    public Version? LatestLocalFull { get; set; }
+
+    public Task PrepareAsync(Version target, CancellationToken cancel)
+    {
+        Pending = target;
+        return Task.CompletedTask;
+    }
+}

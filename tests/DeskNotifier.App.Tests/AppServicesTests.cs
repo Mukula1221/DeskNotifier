@@ -165,7 +165,52 @@ public sealed class AppServicesTests : IAsyncDisposable
         _time.Advance(TimeSpan.FromSeconds(1));
         await Until(() => network.Requests.Count > 0, "啟動 2 分鐘後沒有檢查插件更新");
         Assert.Equal(PluginReleases.IndexAddress(PluginReleases.Default), network.Requests[0]);
-        Assert.Equal("DeskNotifier/0.4.0", network.UserAgents[0]);
+        Assert.Equal("DeskNotifier/0.5.0", network.UserAgents[0]);
+    }
+
+    // 開發版、帶 --data-folder 的那一份不更新主程式，連紀錄檔都不建立
+    [Fact]
+    public void HostUpdates_AreOff_WithoutAnInstaller()
+    {
+        var services = Create();
+        services.Start();
+
+        Assert.Null(services.HostUpdates);
+        Assert.False(File.Exists(Path.Combine(Data, HostUpdates.StateFileName)));
+    }
+
+    [Fact]
+    public void HostUpdates_AreOn_WithAnInstaller()
+    {
+        var services = Create(host: new FakeHostInstaller());
+        services.Start();
+
+        Assert.NotNull(services.HostUpdates);
+        Assert.True(File.Exists(Path.Combine(Data, HostUpdates.StateFileName)));
+    }
+
+    // 換了新版可能要配新版的插件，所以不等 2 分鐘
+    [Fact]
+    public async Task FirstStartOfANewVersion_ChecksPluginsAtOnce()
+    {
+        var network = new FakeReleases();
+        var services = Create(network: network, host: new FakeHostInstaller());
+        services.Start();
+
+        await Until(() => network.Requests.Count > 0, "新版第一次啟動沒有馬上抓插件索引");
+        Assert.Equal(PluginReleases.IndexAddress(PluginReleases.Default), network.Requests[0]);
+    }
+
+    [Fact]
+    public async Task CameBack_ChecksTheHostIndex()
+    {
+        var network = new FakeReleases();
+        var services = Create(network: network, host: new FakeHostInstaller());
+        services.Start();
+
+        _wake.ComeBack();
+
+        await Until(() => network.Requests.Contains(HostReleases.IndexAddress(HostReleases.Default)), "電腦醒來後沒有抓主程式索引");
     }
 
     [Theory]
@@ -989,13 +1034,14 @@ public sealed class AppServicesTests : IAsyncDisposable
         Assert.Contains("https", LogText);
     }
 
-    private AppServices Create(ISecretStore? secrets = null, string? plugins = null, Action<Uri>? browser = null, FakeReleases? network = null)
+    private AppServices Create(ISecretStore? secrets = null, string? plugins = null, Action<Uri>? browser = null, FakeReleases? network = null, IHostInstaller? host = null)
     {
         // 測試不能連到真的 GitHub
         var platform = new PlatformServices(secrets ?? new MemorySecretStore(), _toasts, _startup, _wake)
         {
             OpenBrowser = browser ?? _opened.Enqueue,
             Network = network ?? new FakeReleases(),
+            HostInstaller = host,
         };
         var services = new AppServices(new AppFolders(Data, plugins ?? PluginFolder.WithDemoPlugin), platform, _time);
         _services.Add(services);
