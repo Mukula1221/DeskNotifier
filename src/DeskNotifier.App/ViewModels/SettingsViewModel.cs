@@ -43,7 +43,7 @@ public sealed class SettingOption : ObservableObject
 }
 
 /// <summary>
-/// 「設定」畫面：外觀、開機啟動、斷線提醒、通知不顯示內容，以及匯出和匯入設定。只能在畫面執行緒上使用。
+/// 「設定」畫面：外觀、開機啟動、斷線提醒、通知不顯示內容、匯出和匯入設定，以及主程式的版本和更新。只能在畫面執行緒上使用。
 /// </summary>
 public sealed class SettingsViewModel : ObservableObject, IDisposable
 {
@@ -95,7 +95,9 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         AlertWhenDisconnected = Toggle("斷線超過 10 分鐘時通知我", s => s.AlertWhenDisconnected, (s, on) => s with { AlertWhenDisconnected = on });
         HideToastContent = Toggle("通知不顯示內容", s => s.HideToastContent, (s, on) => s with { HideToastContent = on });
         IncludeMyAccount = new SettingOption("", "包含我的帳號", () => _includesMyAccount, on => _includesMyAccount = on);
-        _all = [.. Styles, .. Modes, .. Accents, .. Arrangements, StartWithSystem, AlertWhenDisconnected, HideToastContent];
+        var autoDownload = Toggle("自動下載新版", s => s.AutoDownloadHostUpdates, (s, on) => s with { AutoDownloadHostUpdates = on });
+        HostUpdate = new HostUpdateViewModel(services, autoDownload);
+        _all = [.. Styles, .. Modes, .. Accents, .. Arrangements, StartWithSystem, AlertWhenDisconnected, HideToastContent, autoDownload];
 
         ReadStartup();
         if (services.StartupFailed && !_startsWithSystem) Message = StartupNotSet;
@@ -127,6 +129,9 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
     /// <summary>匯出時包含帳號，預設勾選。要發給同事時取消。不存檔。</summary>
     public SettingOption IncludeMyAccount { get; }
 
+    /// <summary>最下面的「版本」區塊。</summary>
+    public HostUpdateViewModel HostUpdate { get; }
+
     /// <summary>現在的外觀，打開匯入的預覽時用。</summary>
     public Appearance Appearance => _services.Settings.Current.Appearance;
 
@@ -157,6 +162,7 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         if (_isDisposed) return;
         _isDisposed = true;
         _services.Settings.Changed -= OnSettingsChanged;
+        HostUpdate.Dispose();
     }
 
     /// <summary>請使用者選位置，把設定存成檔案。預設的檔名是 desk-notifier-settings.json。</summary>

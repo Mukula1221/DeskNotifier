@@ -37,6 +37,9 @@ public sealed partial class UpdateBarViewModel : ObservableObject
     /// <summary>按鈕不能按的原因，例如「正在更新」。能按時是 null。</summary>
     public string? ButtonTip => _look.ButtonTip;
 
+    /// <summary>「需要更新主程式才能安裝」旁邊的「更新主程式」，只有安裝版才有。</summary>
+    public bool ShowsHostUpdate => _look.NeedsNewerHost && _page.CanUpdateHost;
+
     /// <summary>新版裝好、重新啟動後載入失敗。右欄原本講同一件事的紅字要藏起來。</summary>
     internal bool IsLoadFailed { get; private set; }
 
@@ -54,6 +57,7 @@ public sealed partial class UpdateBarViewModel : ObservableObject
         bar.OnPropertyChanged(nameof(ButtonText));
         bar.OnPropertyChanged(nameof(CanPress));
         bar.OnPropertyChanged(nameof(ButtonTip));
+        bar.OnPropertyChanged(nameof(ShowsHostUpdate));
         return bar;
     }
 
@@ -63,4 +67,8 @@ public sealed partial class UpdateBarViewModel : ObservableObject
     {
         if (CanPress) _page.Download(_id);
     }
+
+    /// <summary>「更新主程式」：換到「設定」畫面的「版本」區塊。</summary>
+    [RelayCommand]
+    private void UpdateHost() => _page.ShowHostUpdate();
 }

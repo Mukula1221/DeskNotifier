@@ -49,6 +49,8 @@
           <Button DockPanel.Dock="Right" VerticalAlignment="Top" Classes="flat accent" Content="{Binding ButtonText}" Command="{Binding UpdateCommand}"
                   IsEnabled="{Binding CanPress}" IsVisible="{Binding ButtonText, Converter={x:Static ObjectConverters.IsNotNull}}"
                   ToolTip.Tip="{Binding ButtonTip}" ToolTip.ShowOnDisabled="True" />
+          <Button DockPanel.Dock="Right" VerticalAlignment="Top" Classes="flat accent" Content="更新主程式" Command="{Binding UpdateHostCommand}"
+                  IsVisible="{Binding ShowsHostUpdate}" />
           <StackPanel Spacing="2" VerticalAlignment="Center">
             <TextBlock Text="{Binding Text}" TextWrapping="Wrap" />
             <TextBlock Text="{Binding Notes}" TextWrapping="Wrap"
@@ -278,8 +280,11 @@
                     <Button Classes="primary" HorizontalAlignment="Left" Content="{Binding ButtonText}" Command="{Binding InstallCommand}"
                             IsEnabled="{Binding CanInstall}" IsVisible="{Binding ButtonText, Converter={x:Static ObjectConverters.IsNotNull}}"
                             ToolTip.Tip="{Binding ButtonTip}" ToolTip.ShowOnDisabled="True" />
-                    <TextBlock Text="{Binding StatusText}" Classes.problem="{Binding StatusIsProblem}" TextWrapping="Wrap"
-                               IsVisible="{Binding StatusText, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                    <!-- 字太長時「更新主程式」換到下一行 -->
+                    <WrapPanel ItemSpacing="12" LineSpacing="6" IsVisible="{Binding StatusText, Converter={x:Static ObjectConverters.IsNotNull}}">
+                      <TextBlock Text="{Binding StatusText}" Classes.problem="{Binding StatusIsProblem}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                      <Button Classes="flat accent" Content="更新主程式" Command="{Binding UpdateHostCommand}" IsVisible="{Binding ShowsHostUpdate}" />
+                    </WrapPanel>
                   </StackPanel>
                 </StackPanel>
               </DataTemplate>

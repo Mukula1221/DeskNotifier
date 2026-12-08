@@ -78,6 +78,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         services.Settings.Changed += OnSettingsChanged;
         services.ToastProblemChanged += OnToastProblemChanged;
         services.Updates.Changed += OnUpdatesChanged;
+        Plugins.HostUpdateRequested += ShowHostUpdate;
     }
 
     /// <summary>「通知」畫面。</summary>
@@ -258,6 +259,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _services.Settings.Changed -= OnSettingsChanged;
         _services.ToastProblemChanged -= OnToastProblemChanged;
         _services.Updates.Changed -= OnUpdatesChanged;
+        Plugins.HostUpdateRequested -= ShowHostUpdate;
         Notifications.Dispose();
         Plugins.Dispose();
         Settings.Dispose();
@@ -285,6 +287,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (isChosen) CurrentPage = page;
     }
 
+    // 「插件」畫面按了「更新主程式」
+    private void ShowHostUpdate()
+    {
+        CurrentPage = Page.Settings;
+        Settings.HostUpdate.RequestShow();
+    }
+
     private void ShowSelected()
     {
         var page = _selectedNav == PluginsNav ? Page.Plugins
@@ -293,6 +302,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (page == Page.Notifications) Notifications.Show(PlaceOf(_selectedNav));
         if (_currentPage == page) return;
 
+        // 「已經是最新版」換到別的畫面再回來就消失，和插件的「都是最新版」一樣
+        if (_currentPage == Page.Settings) _services.HostUpdates?.ClearFoundNothing();
         _currentPage = page;
         Plugins.IsPageShown = page == Page.Plugins;
         if (page == Page.Settings) Settings.ReadStartup();

@@ -158,7 +158,7 @@ internal sealed partial class App : Application
         // 通知跳不出來的時候，使用者要從圖示看得出來，不然會以為沒有新訊息
         if (!toasts.IsAvailable) services.ReportToastsUnavailable();
 
-        _tray = new Tray(this, ShowWindow, () => desktop.Shutdown());
+        _tray = new Tray(this, ShowWindow, () => desktop.Shutdown(), RequestUpdate);
 
         // 走跟「結束」一樣的流程，插件和通知清單才會好好收掉。事件可能不在畫面執行緒上觸發。
         // 要馬上記下來：等 Post 排到時，使用者可能已經按了「結束」
@@ -169,6 +169,8 @@ internal sealed partial class App : Application
         services.Notifications.Changed += UpdateTrayLater;
         services.Plugins.Changed += UpdateTrayLater;
         services.ToastProblemChanged += UpdateTrayLater;
+        services.HostUpdateRequested += RequestUpdate;
+        if (services.HostUpdates is { } updates) updates.Changed += UpdateTrayLater;
         services.Notifications.ListRequested += () => Dispatcher.UIThread.Post(() => ShowWindow(page => page.ShowListOnRequest()));
         services.Notifications.ReadRequested += (connectionId, itemId) => Dispatcher.UIThread.Post(() => ShowWindow(page => page.ShowItem(connectionId, itemId)));
         services.Notifications.StatusRequested += connectionId => Dispatcher.UIThread.Post(() => ShowWindow(page => page.ShowConnection(connectionId)));
@@ -240,6 +242,7 @@ internal sealed partial class App : Application
 
         var plugins = services.Plugins.Plugins.Select(p => (p.DisplayName, p.State)).ToList();
         tray.Show(TrayPresenter.Describe(services.Notifications.UnreadCount, plugins, services.ToastProblem));
+        tray.ShowUpdate(HostUpdateLook.ForTray(services.HostUpdates?.Status));
     }
 
     private void ShowWindow() => ShowWindow(null);

@@ -162,6 +162,33 @@
                      IsVisible="{Binding TransferMessage, Converter={x:Static ObjectConverters.IsNotNull}}" />
         </StackPanel>
       </Border>
+
+      <!-- 「插件」畫面按了「更新主程式」時，標題和內容一起捲進畫面 -->
+      <StackPanel x:Name="VersionSection" Spacing="8" DataContext="{Binding HostUpdate}" x:DataType="vm:HostUpdateViewModel">
+        <TextBlock Classes="subheading" Text="版本" />
+        <Border Classes="group">
+          <StackPanel Margin="16,12" Spacing="8">
+            <TextBlock Text="{Binding CurrentText}" />
+            <!-- 第二行是狀態，按鈕在右邊 -->
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+              <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" VerticalAlignment="Center"
+                         IsVisible="{Binding StatusText, Converter={x:Static ObjectConverters.IsNotNull}}" />
+              <Button Grid.Column="1" VerticalAlignment="Center" Content="{Binding ButtonText}" Command="{Binding PressCommand}"
+                      IsEnabled="{Binding CanPress}" IsVisible="{Binding ButtonText, Converter={x:Static ObjectConverters.IsNotNull}}"
+                      ToolTip.Tip="{Binding ButtonTip}" ToolTip.ShowOnDisabled="True" />
+            </Grid>
+            <ProgressBar Minimum="0" Maximum="100" Value="{Binding Progress}" IsVisible="{Binding ShowsProgress}" />
+            <ItemsControl ItemsSource="{Binding Notes}" IsVisible="{Binding HasNotes}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="x:String">
+                  <TextBlock Text="{Binding}" TextWrapping="Wrap" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <ContentControl Content="{Binding AutoDownload}" ContentTemplate="{StaticResource Switch}" IsVisible="{Binding ShowsAutoDownload}" />
+          </StackPanel>
+        </Border>
+      </StackPanel>
     </StackPanel>
   </ScrollViewer>
 </UserControl>

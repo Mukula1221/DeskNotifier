@@ -1,6 +1,7 @@
 using System.Net;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -66,6 +67,53 @@ public sealed partial class PluginsViewTests
         Assert.DoesNotContain(UpdateBar(page).GetVisualDescendants().OfType<Button>(), b => b.IsEffectivelyVisible);
         Assert.False(UpdateIcon(page, "示範插件").IsEffectivelyVisible);
     });
+
+    // 安裝版才有「更新主程式」。按了換到「設定」畫面，把「版本」區塊捲進畫面
+    [Fact]
+    public Task NewVersion_NeedingNewerHost_OnInstalledCopy_GoesToVersion() => HeadlessApp.RunAsync(async () =>
+    {
+        _host = new FakeHostInstaller();
+        await using var desk = await OpenWithInstalledDemoAsync();
+        var window = desk.Window;
+        PublishDemo(5, "0.2.0", minimumHostVersion: "9.0.0");
+        var page = ShowPage(window);
+        await CheckedAsync(desk);
+        Assert.Contains("有新版 0.2.0，需要更新主程式才能安裝", Texts(UpdateBar(page)));
+
+        Click(window, ButtonWith(UpdateBar(page), "更新主程式"));
+
+        Assert.True(window.ViewModel.ShowsSettings);
+        var settings = window.GetVisualDescendants().OfType<SettingsView>().Single();
+        var version = Assert.Single(settings.GetVisualDescendants().OfType<Control>(), c => c.Name == "VersionSection");
+        await HeadlessApp.Until(() => IsInView(version), "「版本」區塊沒有捲進畫面");
+        Assert.True(version.FindAncestorOfType<ScrollViewer>()!.Offset.Y > 0, "「版本」區塊本來就看得到，測不出有沒有捲");
+    });
+
+    [Fact]
+    public Task Available_NeedingNewerHost_OnInstalledCopy_HasHostButton() => HeadlessApp.RunAsync(async () =>
+    {
+        _host = new FakeHostInstaller();
+        await using var desk = await OpenAsync();
+        var alpha = Named("alpha", "Alpha");
+        alpha["minimumHostVersion"] = "9.0.0";
+        _releases.Publish(6, alpha);
+        var page = ShowPage(desk.Window);
+        await CheckedAsync(desk);
+
+        Click(desk.Window, PluginButton(page, "Alpha"));
+
+        Assert.Contains(PluginPackage.NeedsNewerHost, DetailTexts(page));
+        Assert.True(ButtonWith(page, "更新主程式").IsEffectivelyEnabled);
+        Assert.False(HasButton(page, "安裝"));
+    });
+
+    // 整塊的上下兩邊都在捲動的範圍裡
+    private static bool IsInView(Control control)
+    {
+        var viewer = control.FindAncestorOfType<ScrollViewer>()!;
+        var top = control.TranslatePoint(default, viewer)!.Value.Y;
+        return control.IsEffectivelyVisible && top >= 0 && top + control.Bounds.Height <= viewer.Viewport.Height + 0.5;
+    }
 
     [Fact]
     public Task Update_WhileDownloading_IsGreyedOut_ThenRetryWorks() => HeadlessApp.RunAsync(async () =>

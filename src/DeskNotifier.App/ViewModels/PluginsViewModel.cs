@@ -625,6 +625,18 @@ public sealed partial class PluginsViewModel : ObservableObject, IDisposable
         if (!_isBlocked) _updates.Download(id);
     }
 
+    /// <summary>主程式會自己更新，「需要更新主程式」旁邊放「更新主程式」。不是安裝版時是 false。</summary>
+    internal bool CanUpdateHost => _services.HostUpdates is not null;
+
+    /// <summary>按了「更新主程式」，要換到「設定」畫面的「版本」區塊。</summary>
+    internal event Action? HostUpdateRequested;
+
+    /// <summary>觸發 <see cref="HostUpdateRequested"/>。這一頁還沒存的修改留著，換回來時還在。</summary>
+    internal void ShowHostUpdate()
+    {
+        if (!_isBlocked) HostUpdateRequested?.Invoke();
+    }
+
     /// <summary>「檢查更新」：馬上抓一次插件索引，不管上次什麼時候抓過。</summary>
     [RelayCommand]
     private Task CheckAsync() => _updates.CheckAsync(byUser: true);

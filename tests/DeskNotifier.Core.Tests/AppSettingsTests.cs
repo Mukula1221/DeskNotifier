@@ -39,6 +39,23 @@ public sealed class AppSettingsTests : IDisposable
         Assert.Empty(settings.Connections);
     }
 
+    // 0.4.0 的設定檔沒有這個欄位，換到 0.5.0 也要是打開的
+    [Fact]
+    public void AutoDownloadHostUpdates_IsOn_ByDefaultAndForOldFiles()
+    {
+        Assert.True(AppSettings.Default.AutoDownloadHostUpdates);
+
+        File.WriteAllText(SettingsPath, """{ "StartWithSystem": false, "HasSeenWelcome": true }""");
+        var old = Open();
+
+        Assert.False(old.WasBroken);
+        Assert.False(old.Current.StartWithSystem);
+        Assert.True(old.Current.AutoDownloadHostUpdates);
+
+        old.Update(s => s with { AutoDownloadHostUpdates = false });
+        Assert.False(Open().Current.AutoDownloadHostUpdates);
+    }
+
     [Fact]
     public void Settings_SurviveARestart()
     {

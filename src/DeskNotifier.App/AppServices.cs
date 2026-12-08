@@ -194,7 +194,7 @@ public sealed class AppServices : IAsyncDisposable
         {
             var hostFile = Path.Combine(folders.Data, HostUpdates.StateFileName);
             HostUpdates = Open(
-                () => new HostUpdates(folders.Data, folders.HostReleases, signingKeys, PluginManager.HostVersion, Downloader, hostInstaller, () => true, Log, time),
+                () => new HostUpdates(folders.Data, folders.HostReleases, signingKeys, PluginManager.HostVersion, Downloader, hostInstaller, () => Settings.Current.AutoDownloadHostUpdates, Log, time),
                 reason => $"讀不到主程式更新的紀錄，所以沒有啟動。可能有別的程式正開著這個檔案，關掉之後再啟動一次。\n\n{hostFile}\n\n{reason}");
         }
 
@@ -278,6 +278,15 @@ public sealed class AppServices : IAsyncDisposable
 
     /// <summary>觸發 <see cref="RestartRequested"/>。只負責通知，關掉程式和啟動新的一份由畫面那一層做。</summary>
     public void RequestRestart() => RestartRequested?.Invoke();
+
+    /// <summary>使用者按了「重新啟動並更新」。在呼叫 <see cref="RequestHostUpdate"/> 的執行緒上觸發。</summary>
+    public event Action? HostUpdateRequested;
+
+    /// <summary>觸發 <see cref="HostUpdateRequested"/>。只負責通知，關掉程式、備份和換版本由畫面那一層和 <c>Program</c> 做。</summary>
+    public void RequestHostUpdate() => HostUpdateRequested?.Invoke();
+
+    /// <summary>「打開下載頁」：用瀏覽器打開主程式最新版的 GitHub Releases 頁面。</summary>
+    public void OpenHostDownloadPage() => OpenInBrowser(HostReleases.DownloadPage(_folders.HostReleases));
 
     /// <summary>
     /// 一次系統通知的呼叫做完了。失敗的話記到 log，但是不記例外的訊息，因為裡面可能有通知的標題。

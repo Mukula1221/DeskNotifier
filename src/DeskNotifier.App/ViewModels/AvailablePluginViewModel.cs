@@ -64,6 +64,9 @@ public sealed partial class AvailablePluginViewModel : ObservableObject
     /// <summary>按鈕下面那行字，例如「下載中… 40%」。沒有的話是 null。</summary>
     public string? StatusText => _look.Text;
 
+    /// <summary>「需要更新主程式才能安裝」旁邊的「更新主程式」，只有安裝版才有。</summary>
+    public bool ShowsHostUpdate => _look.NeedsNewerHost && _page.CanUpdateHost;
+
     /// <summary><see cref="StatusText"/> 是失敗的原因。</summary>
     public bool StatusIsProblem => _look.IsProblem;
 
@@ -84,6 +87,7 @@ public sealed partial class AvailablePluginViewModel : ObservableObject
         OnPropertyChanged(nameof(ButtonTip));
         OnPropertyChanged(nameof(StatusText));
         OnPropertyChanged(nameof(StatusIsProblem));
+        OnPropertyChanged(nameof(ShowsHostUpdate));
     }
 
     /// <summary>「安裝」或「再試一次」：排進下載，不跳確認視窗。</summary>
@@ -92,4 +96,8 @@ public sealed partial class AvailablePluginViewModel : ObservableObject
     {
         if (CanInstall) _page.Download(Id);
     }
+
+    /// <summary>「更新主程式」：換到「設定」畫面的「版本」區塊。</summary>
+    [RelayCommand]
+    private void UpdateHost() => _page.ShowHostUpdate();
 }

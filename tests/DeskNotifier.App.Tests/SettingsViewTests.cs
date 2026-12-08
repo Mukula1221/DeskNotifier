@@ -20,7 +20,7 @@ using Microsoft.Extensions.Time.Testing;
 
 namespace DeskNotifier.App.Tests;
 
-public sealed class SettingsViewTests : IDisposable
+public sealed partial class SettingsViewTests : IDisposable
 {
     private const string StartWithSystem = "開機時自動啟動";
     private const string AlertWhenDisconnected = "斷線超過 10 分鐘時通知我";

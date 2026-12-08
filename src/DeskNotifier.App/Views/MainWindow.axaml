@@ -86,6 +86,16 @@
               <TextBlock Text="{Binding BrokenFiles}" />
             </DockPanel>
           </Border>
+
+          <!-- 主程式有新版：沒有「知道了」，重新啟動之前一直在 -->
+          <Border x:Name="HostUpdate" Classes="notice" DataContext="{Binding Settings.HostUpdate}" x:DataType="vm:HostUpdateViewModel"
+                  IsVisible="{Binding BannerText, Converter={x:Static ObjectConverters.IsNotNull}}">
+            <DockPanel>
+              <Button DockPanel.Dock="Right" Classes="flat accent" Content="{Binding BannerButtonText}" Command="{Binding PressBannerCommand}"
+                      IsVisible="{Binding BannerButtonText, Converter={x:Static ObjectConverters.IsNotNull}}" />
+              <TextBlock Text="{Binding BannerText}" />
+            </DockPanel>
+          </Border>
         </StackPanel>
 
         <Panel>

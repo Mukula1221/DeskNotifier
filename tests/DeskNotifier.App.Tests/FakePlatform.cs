@@ -84,15 +84,27 @@ internal sealed class FakeWakeMonitor : IWakeMonitor
 }
 
 /// <summary>假的主程式安裝元件。測試不能真的用 Velopack 換掉這台電腦的程式。</summary>
+/// <remarks>真的那一份由 Velopack 經過 HostUpdateSource 下載，這一份不連網路，準備好就是下載好。</remarks>
 internal sealed class FakeHostInstaller : DeskNotifier.Core.Updates.IHostInstaller
 {
     public Version? Pending { get; set; }
 
     public Version? LatestLocalFull { get; set; }
 
-    public Task PrepareAsync(Version target, CancellationToken cancel)
+    /// <summary>有的話，準備新版時等它完成，當作還在下載。</summary>
+    public TaskCompletionSource? Hold { get; set; }
+
+    /// <summary>開始準備新版了。</summary>
+    public bool IsPreparing { get; private set; }
+
+    /// <summary>有的話，準備新版時丟出這個例外，當作下載或準備失敗。</summary>
+    public Exception? Failure { get; set; }
+
+    public async Task PrepareAsync(Version target, CancellationToken cancel)
     {
+        IsPreparing = true;
+        if (Hold is { } hold) await hold.Task.WaitAsync(cancel);
+        if (Failure is { } failure) throw failure;
         Pending = target;
-        return Task.CompletedTask;
     }
 }

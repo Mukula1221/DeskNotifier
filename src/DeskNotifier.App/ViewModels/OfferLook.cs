@@ -12,7 +12,8 @@ namespace DeskNotifier.App.ViewModels;
 /// <param name="CanPress">按鈕能按。</param>
 /// <param name="ButtonTip">按鈕不能按的原因，能按時是 null。</param>
 /// <param name="IsProblem"><paramref name="Text"/> 是失敗的原因，用錯誤色。</param>
-internal sealed record OfferLook(string? Text, string? Notes, string? ButtonText, bool CanPress, string? ButtonTip, bool IsProblem)
+/// <param name="NeedsNewerHost">要更新主程式才能裝，安裝版在旁邊放「更新主程式」。</param>
+internal sealed record OfferLook(string? Text, string? Notes, string? ButtonText, bool CanPress, string? ButtonTip, bool IsProblem, bool NeedsNewerHost = false)
 {
     private const string Retry = "再試一次";
 
@@ -28,7 +29,7 @@ internal sealed record OfferLook(string? Text, string? Notes, string? ButtonText
             OfferState.Available when isUpdate => new(
                 offer.Current is { } current ? $"有新版 {version}，現在是 {current}" : $"有新版 {version}", offer.Latest.Notes, press, true, null, false),
             OfferState.Available => new(null, null, press, true, null, false),
-            OfferState.NeedsNewerHost => new(isUpdate ? $"有新版 {version}，需要更新主程式才能安裝" : PluginPackage.NeedsNewerHost, null, null, false, null, false),
+            OfferState.NeedsNewerHost => new(isUpdate ? $"有新版 {version}，需要更新主程式才能安裝" : PluginPackage.NeedsNewerHost, null, null, false, null, false, NeedsNewerHost: true),
             OfferState.Waiting => new("等待中…", null, press, false, busy, false),
             OfferState.Downloading => new($"下載中… {offer.Percent ?? 0}%", null, press, false, busy, false),
             OfferState.Installing => new("安裝中…", null, press, false, busy, false),

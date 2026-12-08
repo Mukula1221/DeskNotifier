@@ -53,6 +53,9 @@ public sealed partial class PluginsViewTests : IDisposable
     private readonly TestSecretStore _secrets = new();
     private readonly FakeReleases _releases = new();
 
+    // 有的話是安裝版，畫面會有主程式更新的按鈕
+    private FakeHostInstaller? _host;
+
     // 打開「插件」畫面就會檢查更新。先放一份空的插件索引，沒在測更新的測試才不會多出「檢查更新失敗」
     public PluginsViewTests() => _releases.Publish(1, Array.Empty<System.Text.Json.Nodes.JsonObject>());
 
@@ -2625,7 +2628,7 @@ public sealed partial class PluginsViewTests : IDisposable
     /// </summary>
     private async Task<Desk> OpenAsync(PluginFolder? plugins = null, Func<AppServices, Task>? before = null, bool seenWelcome = false)
     {
-        var platform = new PlatformServices(_secrets, _toasts, new FakeStartup(), new FakeWakeMonitor()) { OpenBrowser = _ => { }, Network = _releases };
+        var platform = new PlatformServices(_secrets, _toasts, new FakeStartup(), new FakeWakeMonitor()) { OpenBrowser = _ => { }, Network = _releases, HostInstaller = _host };
         var services = new AppServices(
             new AppFolders(Data, plugins?.Path ?? PluginFolder.WithDemoPlugin) { PluginReleases = FakeReleases.Source }, platform, _time, _releases.Keys);
         services.Start();

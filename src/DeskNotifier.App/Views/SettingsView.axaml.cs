@@ -10,7 +10,23 @@ namespace DeskNotifier.App.Views;
 /// <summary>「設定」畫面，<c>DataContext</c> 是 <see cref="SettingsViewModel"/>。</summary>
 internal sealed partial class SettingsView : UserControl
 {
-    public SettingsView() => InitializeComponent();
+    private SettingsViewModel? _page;
+
+    public SettingsView()
+    {
+        InitializeComponent();
+        DataContextChanged += (_, _) => Watch(DataContext as SettingsViewModel);
+    }
+
+    private void Watch(SettingsViewModel? page)
+    {
+        if (_page is not null) _page.HostUpdate.ShowRequested -= ShowVersion;
+        _page = page;
+        if (page is not null) page.HostUpdate.ShowRequested += ShowVersion;
+    }
+
+    // 剛從別的畫面換過來時還沒排版，排好之後才捲得到
+    private void ShowVersion() => Dispatcher.UIThread.Post(() => VersionSection.BringIntoView(), DispatcherPriority.Loaded);
 
     private async void OnExportClick(object? sender, RoutedEventArgs e)
     {

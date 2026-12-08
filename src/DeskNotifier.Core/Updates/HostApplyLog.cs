@@ -13,7 +13,8 @@ public sealed class HostApplyLog
     /// <summary>換版本後還是舊版時的原因，接在「上次更新沒有完成：」後面。</summary>
     public const string NotApplied = "新版換不上去，詳細內容在 log";
 
-    private const int MaxFailures = 3;
+    /// <summary>自動換版本失敗幾次之後不再自動再試，「版本」區塊改說「上次更新沒有完成」。</summary>
+    public const int MaxFailures = 3;
 
     private readonly JsonStore<HostUpdateState> _store;
 

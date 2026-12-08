@@ -45,6 +45,16 @@ public sealed class SettingsTransferTests : IAsyncDisposable
         }
     }
 
+    // 「自動下載新版」只管這台電腦，和「所有通知」收合一樣不帶到別台
+    [Fact]
+    public void Export_LeavesOutAutoDownloadHostUpdates()
+    {
+        var pc = Open();
+        pc.Settings.Update(s => s with { AutoDownloadHostUpdates = false });
+
+        Assert.DoesNotContain("AutoDownloadHostUpdates", pc.Transfer.Export(includeIdentity: true), StringComparison.OrdinalIgnoreCase);
+    }
+
     [Fact]
     public async Task Export_WithoutIdentity_LeavesOutTheAccount()
     {

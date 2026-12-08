@@ -1,0 +1,306 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json.Nodes;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Primitives;
+using Avalonia.Media;
+using Avalonia.VisualTree;
+using DeskKit.Core.Look;
+using DeskKit.UI.Look;
+using DeskNotifier.App.Views;
+using DeskNotifier.Core.Plugins;
+using DeskNotifier.Core.Tests;
+using DeskNotifier.Core.Updates;
+
+namespace DeskNotifier.App.Tests;
+
+// 設計第 12.1、12.2 節：「設定」畫面最下面的「版本」區塊，和主視窗上方的橫條
+public sealed partial class SettingsViewTests
+{
+    private const string AutoDownload = "自動下載新版";
+    private const string NotInstalled = "這一份不是安裝版，不會自動更新";
+    private const string HostNotes = "修正搜尋有時候找不到剛收到的通知";
+
+    private static readonly Uri HostSource = new("https://github.com/owner/desk-notifier/releases");
+
+    private readonly List<Uri> _openedPages = [];
+
+    private static string Current => PluginManager.HostVersion.ToString(3);
+
+    private static string Next => new Version(PluginManager.HostVersion.Major, PluginManager.HostVersion.Minor, PluginManager.HostVersion.Build + 1).ToString();
+
+    [Fact]
+    public Task Version_NotInstalled_HasNoButtonOrSwitch() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync();
+        var page = ShowPage(desk.Window);
+
+        var texts = Texts(page);
+        Assert.Equal(["版本", $"目前版本 {Current}", NotInstalled], texts.SkipWhile(t => t != "版本"));
+        Assert.False(HasButton(page, "檢查更新"));
+        Assert.DoesNotContain(page.GetVisualDescendants().OfType<ToggleSwitch>(), s => s.IsEffectivelyVisible && AutomationProperties.GetName(s) == AutoDownload);
+        Assert.False(Banner(desk.Window).IsEffectivelyVisible);
+
+        foreach (var mode in new[] { ColorMode.Light, ColorMode.Dark })
+        {
+            var look = new Appearance(LookStyle.Cards, mode, AccentColor.Teal);
+            desk.Services.Settings.Update(s => s with { Appearance = look });
+            await HeadlessApp.Until(() => desk.Window.ViewModel.Appearance == look, $"{look} 沒有套用");
+            page.GetVisualDescendants().OfType<Control>().Single(c => c.Name == "VersionSection").BringIntoView();
+            desk.Window.UpdateLayout();
+            HeadlessApp.SaveLook(desk.Window, $"version-not-installed-{mode}.png".ToLowerInvariant());
+        }
+    });
+
+    // 放在最下面，「匯出和匯入設定」後面
+    [Fact]
+    public Task Version_IsTheLastSection() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync();
+        var page = ShowPage(desk.Window);
+
+        var headings = page.GetVisualDescendants().OfType<TextBlock>().Where(t => t.Classes.Contains("subheading")).Select(t => t.Text).ToList();
+        Assert.Equal(["外觀", "一般", "匯出和匯入設定", "版本"], headings);
+    });
+
+    [Fact]
+    public Task Version_CheckFindsNothing_UntilLeavingThePage() => HeadlessApp.RunAsync(async () =>
+    {
+        var releases = new FakeReleases();
+        PublishHost(releases, Current);
+        await using var desk = await OpenInstalledAsync(new FakeHostInstaller(), releases);
+        var window = desk.Window;
+        var page = ShowPage(window);
+        Assert.DoesNotContain(NotInstalled, Texts(page));
+        Assert.True(ButtonWith(page, "檢查更新").IsEffectivelyEnabled);
+
+        Click(window, ButtonWith(page, "檢查更新"));
+        await HeadlessApp.Until(() => Texts(page).Contains("已經是最新版"), "按了檢查更新，沒有說已經是最新版");
+
+        Click(window, NavRow(window, "所有通知"));
+        page = ShowPage(window);
+        Assert.DoesNotContain("已經是最新版", Texts(page));
+        Assert.True(HasButton(page, "檢查更新"));
+    });
+
+    [Fact]
+    public Task Version_AutoDownload_IsOnByDefault_AndSavesAtOnce() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenInstalledAsync(new FakeHostInstaller(), new FakeReleases());
+        var page = ShowPage(desk.Window);
+        var option = Option(page, AutoDownload);
+        Assert.True(option.IsChecked);
+
+        Click(desk.Window, option);
+
+        Assert.False(desk.Services.Settings.Current.AutoDownloadHostUpdates);
+    });
+
+    // 「自動下載新版」關著：橫條和區塊說有新版，按了下載，下載好之後換成「重新啟動並更新」
+    [Fact]
+    public Task Banner_WithoutAutoDownload_DownloadsThenOffersRestart() => HeadlessApp.RunAsync(async () =>
+    {
+        var releases = new FakeReleases();
+        PublishHost(releases, Next, HostNotes);
+        await using var desk = await OpenInstalledAsync(new FakeHostInstaller(), releases, autoDownload: false);
+        var window = desk.Window;
+        var requests = 0;
+        desk.Services.HostUpdateRequested += () => requests++;
+
+        await desk.Services.HostUpdates!.CheckAsync(byUser: false);
+        await HeadlessApp.Until(() => Texts(Banner(window)).Contains($"有新版 {Next}"), "自動下載關著，有新版時主視窗上方沒有橫條");
+        var page = ShowPage(window);
+        Assert.Contains($"有新版 {Next}", Texts(page));
+        Assert.Contains($"· {HostNotes}", Texts(page));
+        Assert.True(HasButton(page, "下載並更新"));
+
+        Click(window, ButtonWith(Banner(window), "下載並更新"));
+        var ready = $"新版 {Next} 已經下載好，重新啟動後更新";
+        await HeadlessApp.Until(() => Texts(Banner(window)).Contains(ready), "下載好之後，橫條沒有說要重新啟動");
+        Assert.Contains(ready, Texts(page));
+        Assert.True(HasButton(page, "重新啟動並更新"));
+
+        Click(window, ButtonWith(Banner(window), "重新啟動並更新"));
+
+        Assert.Equal(1, requests);
+    });
+
+    // 自動下載打開時，下載中和失敗只在「版本」區塊看得到，下載好才有橫條
+    [Fact]
+    public Task Banner_WithAutoDownload_OnlyWhenReady() => HeadlessApp.RunAsync(async () =>
+    {
+        var releases = new FakeReleases();
+        PublishHost(releases, Next);
+        var host = new FakeHostInstaller { Failure = new IOException("測試用的寫入失敗") };
+        await using var desk = await OpenInstalledAsync(host, releases);
+        var window = desk.Window;
+        var page = ShowPage(window);
+
+        await desk.Services.HostUpdates!.CheckAsync(byUser: false);
+        await HeadlessApp.Until(() => Texts(page).Any(t => t.StartsWith("更新沒有完成：", StringComparison.Ordinal)), "下載失敗，「版本」區塊沒有說");
+        Assert.False(Banner(window).IsEffectivelyVisible);
+
+        host.Failure = null;
+        Click(window, ButtonWith(page, "再試一次"));
+        await HeadlessApp.Until(() => Banner(window).IsEffectivelyVisible, "自動下載好之後，主視窗上方沒有橫條");
+
+        Assert.Contains($"新版 {Next} 已經下載好，重新啟動後更新", Texts(Banner(window)));
+        Assert.True(HasButton(Banner(window), "重新啟動並更新"));
+    });
+
+    [Fact]
+    public Task Version_NewerFormat_OpensTheDownloadPage() => HeadlessApp.RunAsync(async () =>
+    {
+        var releases = new FakeReleases();
+        PublishHost(releases, Next, format: 2);
+        await using var desk = await OpenInstalledAsync(new FakeHostInstaller(), releases);
+        var window = desk.Window;
+        var page = ShowPage(window);
+
+        Click(window, ButtonWith(page, "檢查更新"));
+        await HeadlessApp.Until(() => HasButton(page, "打開下載頁"), "主程式索引的格式比較新，沒有「打開下載頁」");
+        Assert.Contains("這一版沒辦法自動更新，請到 GitHub 下載新版", Texts(page));
+
+        Click(window, ButtonWith(page, "打開下載頁"));
+
+        Assert.Equal([HostReleases.DownloadPage(HostSource)], _openedPages);
+    });
+
+    // 設計第 25 節第 27 條：每一種外觀組合裡，新加的文字、進度條對比至少 4.5，不能按的按鈕除外
+    [Fact]
+    public Task Version_TextAndProgress_AreReadableInEveryLook() => HeadlessApp.RunAsync(async () =>
+    {
+        var releases = new FakeReleases();
+        PublishHost(releases, Next, HostNotes);
+        var host = new FakeHostInstaller { Hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously) };
+        await using var desk = await OpenInstalledAsync(host, releases, autoDownload: false);
+        var window = desk.Window;
+        var updates = desk.Services.HostUpdates!;
+        await updates.CheckAsync(byUser: false);
+        updates.Download();
+        await HeadlessApp.Until(() => host.IsPreparing, "按了下載並更新，沒有開始下載");
+        updates.DownloadProgress.Report(new HostFileProgress("DeskNotifierApp-full.nupkg", 18L * 1024 * 1024, 47L * 1024 * 1024));
+        var page = ShowPage(window);
+        await HeadlessApp.Until(() => Texts(page).Contains($"下載 {Next}… 18 / 47 MB"), "沒有顯示下載的進度");
+        var section = Assert.Single(page.GetVisualDescendants().OfType<Control>(), c => c.Name == "VersionSection");
+        Assert.True(Banner(window).IsEffectivelyVisible);
+
+        var problems = new List<string>();
+        foreach (var style in Enum.GetValues<LookStyle>())
+        {
+            foreach (var mode in new[] { ColorMode.Light, ColorMode.Dark })
+            {
+                foreach (var accent in Enum.GetValues<AccentColor>())
+                {
+                    var look = new Appearance(style, mode, accent);
+                    desk.Services.Settings.Update(s => s with { Appearance = look });
+                    await HeadlessApp.Until(() => window.ViewModel.Appearance == look, $"{look} 沒有套用");
+                    section.BringIntoView();
+                    window.UpdateLayout();
+                    if (accent == AccentColor.Teal) HeadlessApp.SaveLook(window, $"version-{style}-{mode}.png".ToLowerInvariant());
+
+                    foreach (var text in new Visual[] { section, Banner(window) }.SelectMany(root => root.GetVisualDescendants().OfType<TextBlock>()))
+                    {
+                        if (!text.IsEffectivelyVisible || text.Text is not { Length: > 0 } || text.FindAncestorOfType<Button>() is { IsEffectivelyEnabled: false }) continue;
+                        var under = BackgroundOf(text);
+                        var contrast = Palette.Contrast(Over(under, text.Foreground), under);
+                        if (contrast < 4.5) problems.Add($"{look}：「{text.Text}」{contrast:F2}");
+                    }
+
+                    var bar = Assert.Single(section.GetVisualDescendants().OfType<ProgressBar>(), b => b.IsEffectivelyVisible);
+                    var filled = bar.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "PART_Indicator");
+                    var around = BackgroundOf(bar);
+                    var barContrast = Palette.Contrast(Over(around, filled.Background), around);
+                    if (barContrast < 4.5) problems.Add($"{look}：進度條 {barContrast:F2}");
+                }
+            }
+        }
+
+        Assert.Empty(problems);
+    });
+
+    private static Border Banner(MainWindow window) =>
+        window.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "HostUpdate");
+
+    // 底下真正看到的顏色：往上找第一個有底色的，半透明的再疊在更下面的底色上
+    private static Color BackgroundOf(Visual visual)
+    {
+        for (var parent = visual.GetVisualParent(); parent is not null; parent = parent.GetVisualParent())
+        {
+            var brush = parent switch
+            {
+                Border border => border.Background,
+                Panel panel => panel.Background,
+                ContentPresenter presenter => presenter.Background,
+                TemplatedControl control => control.Background,
+                _ => null,
+            };
+            if (brush is ISolidColorBrush { Color.A: > 0 } solid)
+                return solid.Color.A == 255 && solid.Opacity >= 1 ? solid.Color : Over(BackgroundOf(parent), solid);
+        }
+
+        return Colors.White;
+    }
+
+    // 筆刷畫在底色上之後看到的顏色
+    private static Color Over(Color under, IBrush? brush)
+    {
+        var solid = Assert.IsAssignableFrom<ISolidColorBrush>(brush);
+        var alpha = solid.Color.A / 255.0 * solid.Opacity;
+        return Color.FromRgb(Mix(under.R, solid.Color.R), Mix(under.G, solid.Color.G), Mix(under.B, solid.Color.B));
+
+        byte Mix(byte bottom, byte top) => (byte)Math.Round(bottom + ((top - bottom) * alpha));
+    }
+
+    /// <summary>發布主程式索引、簽章和完整版的更新檔，簽章用 <paramref name="releases"/> 的測試金鑰。</summary>
+    private static void PublishHost(FakeReleases releases, string version, string? notes = null, int format = 1)
+    {
+        var tag = $"v{version}";
+        var file = $"DeskNotifierApp-{version}-full.nupkg";
+        var content = Encoding.UTF8.GetBytes($"套件 {version} " + new string('x', 2000));
+        var index = new JsonObject
+        {
+            ["format"] = format,
+            ["source"] = HostSource.AbsoluteUri,
+            ["serial"] = 1,
+            ["tag"] = tag,
+            ["version"] = version,
+            ["notes"] = notes is null ? new JsonArray() : new JsonArray(notes),
+            ["packages"] = new JsonArray(new JsonObject
+            {
+                ["kind"] = "full",
+                ["file"] = file,
+                ["size"] = content.Length,
+                ["sha256"] = Convert.ToHexStringLower(SHA256.HashData(content)),
+            }),
+        };
+        var json = Encoding.UTF8.GetBytes(index.ToJsonString());
+        releases.Serve(HostReleases.IndexAddress(HostSource), json);
+        releases.Serve(HostReleases.SignatureAddress(HostSource, tag), releases.Sign(json));
+        releases.Serve(HostReleases.FileAddress(HostSource, tag, file), content);
+    }
+
+    /// <summary>安裝版：有 <paramref name="host"/>，主程式索引從 <see cref="HostSource"/> 抓。</summary>
+    private Task<Desk> OpenInstalledAsync(FakeHostInstaller host, FakeReleases releases, bool autoDownload = true)
+    {
+        var startup = new FakeStartup();
+        var files = new FakeFilePicker();
+        var platform = new PlatformServices(_secrets, _toasts, startup, new FakeWakeMonitor())
+        {
+            OpenBrowser = _openedPages.Add,
+            Network = releases,
+            HostInstaller = host,
+        };
+        var folders = new AppFolders(Data, PluginFolder.WithDemoPlugin) { HostReleases = HostSource };
+        var services = new AppServices(folders, platform, _time, releases.Keys);
+        services.Start();
+        services.Settings.Update(s => s with { HasSeenWelcome = true, AutoDownloadHostUpdates = autoDownload });
+
+        var window = new MainWindow(services, _time, files);
+        window.Show();
+        return Task.FromResult(new Desk(services, window, startup, files));
+    }
+}
