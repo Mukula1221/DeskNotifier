@@ -447,7 +447,7 @@ Review Focus 的五條都有測試：
 - Task 7：測試檔照既有位置放 tests/DeskNotifier.App.Tests/ 根目錄 — 同 Task 6 — 沒有代價。
 - Task 8：測試放 tests/DeskNotifier.App.Tests/ 根目錄：HostUpdateLookTests、HostUpdateViewTests（SettingsViewTests 的 partial，共用它的小工具）、TrayTests，「更新主程式」放 PluginsViewTests.Updates；沒有另開 SettingsViewModelTests、MainViewModelTests — 這兩個畫面既有的測試都是 headless 畫面測試 — 沒有代價。
 - Task 8：ForBanner 回傳 (string Text, string? Button, HostAction Action)?，按鈕可以是 null — 設計第 12.2 節「按了下載並更新之後，和版本區塊第二行同一句和同一個按鈕」，下載中那一列沒有按鈕 — 沒有代價。
-- Task 8：「版本」的標題用 TextBlock.subheading、按鈕用沒有 class 的 Button，不是設計第 12.1 節寫的 TextBlock.caption section 和 Button.flat.accent — 同一段也寫「和現有的「匯出和匯入設定」同一個樣式」「和「匯出設定」一樣」，現有的這兩個實際上是 subheading 和沒有 class 的 Button；設計文件沒有改，留給使用者決定要不要更正 — 錯的話改兩個 class。
+- Task 8：「版本」的標題用 TextBlock.subheading、按鈕用沒有 class 的 Button，不是設計第 12.1 節寫的 TextBlock.caption section 和 Button.flat.accent — 同一段也寫「和現有的「匯出和匯入設定」同一個樣式」「和「匯出設定」一樣」，現有的這兩個實際上是 subheading 和沒有 class 的 Button；使用者決定照實作更正設計第 12.1 節 — 沒有代價。
 - Task 8：「重新啟動並更新」經過 AppServices.RequestHostUpdate() 的事件，App 收到再呼叫 App.RequestUpdate()，和插件的 RequestRestart 同一個做法 — 測試不會碰到 App 的 static 結束狀態 — 沒有代價。
 - Task 8：AppServices 多 OpenHostDownloadPage()，走既有的 OpenInBrowser（只開 https）；HostApplyLog.MaxFailures 改成 public，「版本」區塊用它分「之後會自動再試」和「上次更新沒有完成」— 設計第 12.1、12.5 節 — 沒有代價。
 - Task 8：「版本」區塊第二行的按鈕放右邊（Grid 兩欄）；「可以安裝」的插件，「更新主程式」和那行字放在 WrapPanel，字太長時按鈕換到下一行 — 設計「右邊或下面」「旁邊」— 錯的話只是排版。
