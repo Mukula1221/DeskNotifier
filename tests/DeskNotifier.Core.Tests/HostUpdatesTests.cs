@@ -30,7 +30,13 @@ public sealed class HostUpdatesTests : IDisposable
 
     public void Dispose()
     {
-        foreach (var created in Enumerable.Reverse(_created)) created.Dispose();
+        // 背景的下載收尾之後才刪資料夾，不然它會把資料夾建回來
+        foreach (var created in Enumerable.Reverse(_created))
+        {
+            if (created is HostUpdates updates) updates.StopAsync().GetAwaiter().GetResult();
+            created.Dispose();
+        }
+
         _data.Delete(recursive: true);
     }
 
