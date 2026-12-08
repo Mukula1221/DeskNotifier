@@ -10,6 +10,14 @@
     <DataTemplate x:Key="Chip" x:DataType="vm:SettingOption">
       <RadioButton Classes="chip" GroupName="{Binding Group}" Content="{Binding Text}" IsChecked="{Binding IsSelected}" />
     </DataTemplate>
+    <!-- 改了馬上生效的開關用 ToggleSwitch，要按按鈕才生效的才用勾選框（Windows 的設計準則） -->
+    <DataTemplate x:Key="Switch" x:DataType="vm:SettingOption">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+        <TextBlock Text="{Binding Text}" TextWrapping="Wrap" VerticalAlignment="Center" />
+        <ToggleSwitch Grid.Column="1" IsChecked="{Binding IsSelected}" OnContent="開" OffContent="關"
+                      AutomationProperties.Name="{Binding Text}" />
+      </Grid>
+    </DataTemplate>
     <DataTemplate x:Key="Check" x:DataType="vm:SettingOption">
       <CheckBox Content="{Binding Text}" IsChecked="{Binding IsSelected}" />
     </DataTemplate>
@@ -19,52 +27,141 @@
   </UserControl.Resources>
 
   <UserControl.Styles>
-    <Style Selector="TextBlock.section">
-      <Setter Property="Margin" Value="0,16,0,0" />
+    <!-- 照 Windows 11 的設定 app：一個區塊一張卡片，一個設定一列，列和列之間一條線 -->
+    <Style Selector="Border.group">
+      <Setter Property="Background" Value="{DynamicResource DeskKitCardBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource DeskKitLineBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="{DynamicResource DeskKitCardCornerRadius}" />
     </Style>
-    <Style Selector="Grid#Look > TextBlock">
+    <Style Selector="Border.setting">
+      <Setter Property="MinHeight" Value="48" />
+      <Setter Property="Padding" Value="16,8" />
+      <Setter Property="BorderBrush" Value="{DynamicResource DeskKitLineBrush}" />
+      <Setter Property="BorderThickness" Value="0,1,0,0" />
+    </Style>
+    <Style Selector="Border.setting:nth-child(1)">
+      <Setter Property="BorderThickness" Value="0" />
+    </Style>
+    <Style Selector="Border.setting > Grid > TextBlock">
       <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="TextBlock.subheading">
+      <Setter Property="Margin" Value="0,8,0,0" />
     </Style>
     <Style Selector="TextBlock.problem">
       <Setter Property="Foreground" Value="{DynamicResource DeskKitProblemBrush}" />
     </Style>
+
+    <!-- 主題色的色塊：直徑 24 的圓，選到的外面一圈主題色，鍵盤焦點的那一圈用文字的顏色 -->
+    <Style Selector="RadioButton.swatch">
+      <Setter Property="Theme">
+        <ControlTheme TargetType="RadioButton">
+          <Setter Property="Width" Value="32" />
+          <Setter Property="Height" Value="32" />
+          <Setter Property="Cursor" Value="Hand" />
+          <Setter Property="FocusAdorner" Value="{x:Null}" />
+          <Setter Property="Template">
+            <ControlTemplate>
+              <Panel Background="Transparent">
+                <Ellipse x:Name="Ring" StrokeThickness="2" Stroke="Transparent" />
+                <Ellipse Width="24" Height="24" Fill="{TemplateBinding Background}" />
+              </Panel>
+            </ControlTemplate>
+          </Setter>
+          <Style Selector="^:pointerover /template/ Ellipse#Ring">
+            <Setter Property="Stroke" Value="{DynamicResource DeskKitLineBrush}" />
+          </Style>
+          <Style Selector="^:checked /template/ Ellipse#Ring">
+            <Setter Property="Stroke" Value="{DynamicResource DeskKitAccentBrush}" />
+          </Style>
+          <Style Selector="^:focus-visible /template/ Ellipse#Ring">
+            <Setter Property="Stroke" Value="{DynamicResource DeskKitTextBrush}" />
+          </Style>
+        </ControlTheme>
+      </Setter>
+    </Style>
   </UserControl.Styles>
 
-  <!--
-    焦點外框會超出控制項 4 個單位，四周要留位置。「匯出設定」加了 flush 會往左伸出 12，左邊要留 12。
-    ScrollViewer 往左移 8，內容的位置才和原本一樣。移出去的部分 UserControl 預設會切掉，所以這裡不切
-  -->
-  <ScrollViewer Margin="-8,0,0,0">
-    <StackPanel Margin="12,0,4,20" Spacing="8" ToggleButton.IsCheckedChanged="OnOptionChanged">
-      <TextBlock Classes="caption" Text="外觀" />
-      <Grid x:Name="Look" ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="16" RowSpacing="8">
-        <TextBlock Text="風格" />
-        <ItemsControl Grid.Column="1" ItemsSource="{Binding Styles}" ItemTemplate="{StaticResource Chip}" ItemsPanel="{StaticResource Row}" />
-        <TextBlock Grid.Row="1" Text="明暗" />
-        <ItemsControl Grid.Row="1" Grid.Column="1" ItemsSource="{Binding Modes}" ItemTemplate="{StaticResource Chip}" ItemsPanel="{StaticResource Row}" />
-        <TextBlock Grid.Row="2" Text="主題色" />
-        <ItemsControl Grid.Row="2" Grid.Column="1" ItemsSource="{Binding Accents}" ItemTemplate="{StaticResource Chip}" ItemsPanel="{StaticResource Row}" />
-        <TextBlock Grid.Row="3" Text="通知的排列" />
-        <ItemsControl Grid.Row="3" Grid.Column="1" ItemsSource="{Binding Arrangements}" ItemTemplate="{StaticResource Chip}" ItemsPanel="{StaticResource Row}" />
-      </Grid>
+  <!-- 焦點外框會超出控制項 4 個單位，四周要留位置。ScrollViewer 往左移 4，標題才和其他頁對齊 -->
+  <ScrollViewer Margin="-4,0,0,0">
+    <StackPanel Margin="4,0,4,20" Spacing="8" ToggleButton.IsCheckedChanged="OnOptionChanged">
+      <TextBlock Classes="heading" Text="設定" Margin="0,0,0,4" />
 
-      <StackPanel Margin="0,8,0,0">
-        <ContentControl Content="{Binding StartWithSystem}" ContentTemplate="{StaticResource Check}" />
-        <ContentControl Content="{Binding AlertWhenDisconnected}" ContentTemplate="{StaticResource Check}" />
-        <ContentControl Content="{Binding HideToastContent}" ContentTemplate="{StaticResource Check}" />
-      </StackPanel>
+      <TextBlock Classes="subheading" Text="外觀" />
+      <Border Classes="group">
+        <StackPanel>
+          <Border Classes="setting">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+              <TextBlock Text="風格" />
+              <ItemsControl Grid.Column="1" ItemsSource="{Binding Styles}" ItemTemplate="{StaticResource Chip}" ItemsPanel="{StaticResource Row}" />
+            </Grid>
+          </Border>
+          <Border Classes="setting">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+              <TextBlock Text="明暗" />
+              <ItemsControl Grid.Column="1" ItemsSource="{Binding Modes}" ItemTemplate="{StaticResource Chip}" ItemsPanel="{StaticResource Row}" />
+            </Grid>
+          </Border>
+          <Border Classes="setting">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+              <TextBlock Text="主題色" />
+              <!-- 色塊的顏色是 DeskKit 的資源，一個主題色一個，所以照 Accents 的順序一個一個寫 -->
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                <RadioButton Classes="swatch" GroupName="accent" DataContext="{Binding Accents[0]}" IsChecked="{Binding IsSelected}"
+                             Background="{DynamicResource DeskKitSwatchSystemBrush}"
+                             ToolTip.Tip="{Binding Text}" AutomationProperties.Name="{Binding Text}" />
+                <RadioButton Classes="swatch" GroupName="accent" DataContext="{Binding Accents[1]}" IsChecked="{Binding IsSelected}"
+                             Background="{DynamicResource DeskKitSwatchTealBrush}"
+                             ToolTip.Tip="{Binding Text}" AutomationProperties.Name="{Binding Text}" />
+                <RadioButton Classes="swatch" GroupName="accent" DataContext="{Binding Accents[2]}" IsChecked="{Binding IsSelected}"
+                             Background="{DynamicResource DeskKitSwatchBlueBrush}"
+                             ToolTip.Tip="{Binding Text}" AutomationProperties.Name="{Binding Text}" />
+                <RadioButton Classes="swatch" GroupName="accent" DataContext="{Binding Accents[3]}" IsChecked="{Binding IsSelected}"
+                             Background="{DynamicResource DeskKitSwatchCoralBrush}"
+                             ToolTip.Tip="{Binding Text}" AutomationProperties.Name="{Binding Text}" />
+              </StackPanel>
+            </Grid>
+          </Border>
+          <Border Classes="setting">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+              <TextBlock Text="通知的排列" />
+              <ItemsControl Grid.Column="1" ItemsSource="{Binding Arrangements}" ItemTemplate="{StaticResource Chip}" ItemsPanel="{StaticResource Row}" />
+            </Grid>
+          </Border>
+        </StackPanel>
+      </Border>
+
+      <TextBlock Classes="subheading" Text="一般" />
+      <Border Classes="group">
+        <StackPanel>
+          <Border Classes="setting">
+            <ContentControl Content="{Binding StartWithSystem}" ContentTemplate="{StaticResource Switch}" />
+          </Border>
+          <Border Classes="setting">
+            <ContentControl Content="{Binding AlertWhenDisconnected}" ContentTemplate="{StaticResource Switch}" />
+          </Border>
+          <Border Classes="setting">
+            <ContentControl Content="{Binding HideToastContent}" ContentTemplate="{StaticResource Switch}" />
+          </Border>
+        </StackPanel>
+      </Border>
       <TextBlock Classes="problem" Text="{Binding Message}" TextWrapping="Wrap"
                  IsVisible="{Binding Message, Converter={x:Static ObjectConverters.IsNotNull}}" />
 
-      <TextBlock Classes="caption section" Text="匯出和匯入設定" />
-      <TextBlock Text="檔案裡有公司網址，不要放到公開的地方" TextWrapping="Wrap" />
-      <ContentControl Content="{Binding IncludeMyAccount}" ContentTemplate="{StaticResource Check}" />
-      <WrapPanel ItemSpacing="8">
-        <Button Content="匯出設定" Click="OnExportClick" />
-        <Button Content="匯入設定" Click="OnImportClick" />
-      </WrapPanel>
-      <TextBlock Text="{Binding TransferMessage}" Classes.problem="{Binding TransferMessageIsProblem}" TextWrapping="Wrap"
-                 IsVisible="{Binding TransferMessage, Converter={x:Static ObjectConverters.IsNotNull}}" />
+      <TextBlock Classes="subheading" Text="匯出和匯入設定" />
+      <Border Classes="group">
+        <StackPanel Margin="16,12" Spacing="8">
+          <TextBlock Text="檔案裡有公司網址，不要放到公開的地方" TextWrapping="Wrap" />
+          <ContentControl Content="{Binding IncludeMyAccount}" ContentTemplate="{StaticResource Check}" />
+          <WrapPanel ItemSpacing="8">
+            <Button Content="匯出設定" Click="OnExportClick" />
+            <Button Content="匯入設定" Click="OnImportClick" />
+          </WrapPanel>
+          <TextBlock Text="{Binding TransferMessage}" Classes.problem="{Binding TransferMessageIsProblem}" TextWrapping="Wrap"
+                     IsVisible="{Binding TransferMessage, Converter={x:Static ObjectConverters.IsNotNull}}" />
+        </StackPanel>
+      </Border>
     </StackPanel>
   </ScrollViewer>
 </UserControl>

@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Threading;
@@ -70,8 +71,8 @@ public sealed class SettingsViewTests : IDisposable
             var window = desk.Window;
             var page = ShowPage(window);
 
-            Assert.Equal(["卡片", "簡潔", "緊湊", "跟著系統", "淺色", "深色", "跟著 Windows", "綠", "藍", "橘", "依時間", "依來源"], Chips(page).Select(c => c.Content as string));
-            Assert.Equal(["卡片", "跟著系統", "跟著 Windows", "依時間"], Chips(page).Where(c => c.IsChecked == true).Select(c => c.Content as string));
+            Assert.Equal(["卡片", "簡潔", "緊湊", "跟著系統", "淺色", "深色", "跟著 Windows", "綠", "藍", "橘", "依時間", "依來源"], Chips(page).Select(Label));
+            Assert.Equal(["卡片", "跟著系統", "跟著 Windows", "依時間"], Chips(page).Where(c => c.IsChecked == true).Select(Label));
             Assert.Contains("風格", Texts(page));
             Assert.Contains("明暗", Texts(page));
             Assert.Contains("主題色", Texts(page));
@@ -93,14 +94,14 @@ public sealed class SettingsViewTests : IDisposable
                 "選了深色和橘，畫面沒有馬上變");
             Assert.Equal(new Appearance(LookStyle.Compact, ColorMode.Dark, AccentColor.Coral), desk.Services.Settings.Current.Appearance);
             Assert.True(desk.Services.Settings.Current.GroupBySource);
-            Assert.Equal(["緊湊", "深色", "橘", "依來源"], Chips(page).Where(c => c.IsChecked == true).Select(c => c.Content as string));
+            Assert.Equal(["緊湊", "深色", "橘", "依來源"], Chips(page).Where(c => c.IsChecked == true).Select(Label));
         }
 
         // 重開後保留
         await using (var reopened = await OpenAsync())
         {
             var page = ShowPage(reopened.Window);
-            Assert.Equal(["緊湊", "深色", "橘", "依來源"], Chips(page).Where(c => c.IsChecked == true).Select(c => c.Content as string));
+            Assert.Equal(["緊湊", "深色", "橘", "依來源"], Chips(page).Where(c => c.IsChecked == true).Select(Label));
             Assert.Contains("compact", reopened.Window.Classes);
         }
     });
@@ -633,6 +634,67 @@ public sealed class SettingsViewTests : IDisposable
     });
 
     [Fact]
+    public Task Keyboard_ReachesEverySetting_AndShowsWhereItIs() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync();
+        var window = desk.Window;
+        var page = ShowPage(window);
+
+        Control[] targets =
+        [
+            Chip(page, "跟著 Windows"), Option(page, StartWithSystem), Option(page, AlertWhenDisconnected), Option(page, HideToastContent),
+            Option(page, IncludeMyAccount), ButtonWith(page, "匯出設定"), ButtonWith(page, "匯入設定"),
+        ];
+        foreach (var target in targets)
+        {
+            window.FocusManager!.Focus(null);
+            target.BringIntoView();
+            window.UpdateLayout();
+            var before = AreaPixels(window, target);
+
+            for (var presses = 0; window.FocusManager.GetFocusedElement() != target; presses++)
+            {
+                Assert.True(presses < 40, $"用 Tab 走不到「{Label(target)}」");
+                window.KeyPressQwerty(PhysicalKey.Tab, RawInputModifiers.None);
+                window.KeyReleaseQwerty(PhysicalKey.Tab, RawInputModifiers.None);
+            }
+            window.UpdateLayout();
+            Assert.False(before.SequenceEqual(AreaPixels(window, target)), $"「{Label(target)}」有焦點時看不出來");
+        }
+
+        // 色塊用空白鍵選
+        var coral = Chip(page, "橘");
+        coral.Focus(NavigationMethod.Tab);
+        window.KeyPressQwerty(PhysicalKey.Space, RawInputModifiers.None);
+        window.KeyReleaseQwerty(PhysicalKey.Space, RawInputModifiers.None);
+        await HeadlessApp.Until(() => desk.Services.Settings.Current.Appearance.Accent == AccentColor.Coral, "按空白鍵沒有選到橘色");
+
+        static string? Label(Control control) => control switch
+        {
+            ContentControl { Content: string text } => text,
+            _ => AutomationProperties.GetName(control),
+        };
+    });
+
+    // 控制項四周多 4 個點的範圍，焦點外框畫在控制項外面也看得到
+    private static byte[] AreaPixels(Window window, Control control)
+    {
+        using var frame = window.CaptureRenderedFrame()!;
+        using var buffer = frame.Lock();
+        var area = new Rect(control.TranslatePoint(default, window)!.Value, control.Bounds.Size).Inflate(4);
+        var (left, top) = (Math.Max(0, (int)area.Left), Math.Max(0, (int)area.Top));
+        var (right, bottom) = (Math.Min(buffer.Size.Width, (int)area.Right), Math.Min(buffer.Size.Height, (int)area.Bottom));
+        var pixels = new List<byte>();
+        var row = new byte[(right - left) * 4];
+        for (var y = top; y < bottom; y++)
+        {
+            System.Runtime.InteropServices.Marshal.Copy(buffer.Address + (y * buffer.RowBytes) + (left * 4), row, 0, row.Length);
+            pixels.AddRange(row);
+        }
+        return [.. pixels];
+    }
+
+    [Fact]
     public Task EveryLook_IsDrawn() => HeadlessApp.RunAsync(async () =>
     {
         var folder = new PluginFolder();
@@ -717,15 +779,20 @@ public sealed class SettingsViewTests : IDisposable
 
     private static IEnumerable<RadioButton> Chips(Visual root) => root.GetVisualDescendants().OfType<RadioButton>().Where(r => r.IsEffectivelyVisible);
 
-    private static RadioButton Chip(Visual root, string text) => Assert.Single(Chips(root), r => r.Content as string == text);
+    private static RadioButton Chip(Visual root, string text) => Assert.Single(Chips(root), r => Label(r) == text);
+
+    // 主題色的色塊上沒有字，用螢幕報讀的名稱
+    private static string? Label(RadioButton chip) => chip.Content as string ?? AutomationProperties.GetName(chip);
 
     // 主視窗左側選單的一列，用文字找
     private static RadioButton NavRow(MainWindow window, string text) =>
         window.GetVisualDescendants().OfType<DeskKit.UI.SideNav>().Single().GetVisualDescendants().OfType<RadioButton>()
             .Single(r => ((DeskKit.UI.SideNavItem)r.DataContext!).Text == text);
 
-    private static CheckBox Option(Visual root, string text) =>
-        Assert.Single(root.GetVisualDescendants().OfType<CheckBox>(), c => c.IsEffectivelyVisible && c.Content as string == text);
+    // 馬上生效的設定是 ToggleSwitch，用螢幕報讀的名稱找。「包含我的帳號」是勾選框，用上面的字找
+    private static ToggleButton Option(Visual root, string text) =>
+        Assert.Single(root.GetVisualDescendants().OfType<ToggleButton>(), c => c.IsEffectivelyVisible && c is ToggleSwitch or CheckBox
+            && (c.Content as string ?? AutomationProperties.GetName(c)) == text);
 
     private static Button ButtonWith(Visual root, string text) =>
         Assert.Single(root.GetVisualDescendants().OfType<Button>(), b => b.IsEffectivelyVisible && b.Content as string == text);

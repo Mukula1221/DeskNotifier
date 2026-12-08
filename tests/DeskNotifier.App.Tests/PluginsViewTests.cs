@@ -396,7 +396,7 @@ public sealed class PluginsViewTests : IDisposable
         // 按鈕列的主按鈕可以是「啟用」，標題那一列只有「更多操作」
         var more = MoreButton(page);
         var header = more.GetVisualAncestors().OfType<DockPanel>()
-            .First(d => d.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Classes.Contains("heading")));
+            .First(d => d.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Classes.Contains("subheading")));
         Assert.DoesNotContain(header.GetVisualDescendants().OfType<Button>(), b => b.Content as string is "啟用" or "停用" or "重新啟動");
         Assert.Contains("flat", more.Classes);
         Assert.Equal("更多操作", ToolTip.GetTip(more));
@@ -2320,8 +2320,10 @@ public sealed class PluginsViewTests : IDisposable
     private static List<string> Texts(Visual root) =>
         [.. root.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible && t.Text is { Length: > 0 }).Select(t => t.Text!)];
 
+    // 頁面的大標題，和右欄插件名稱那種區塊標題
     private static List<string> Headings(Visual root) =>
-        [.. root.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible && t.Classes.Contains("heading")).Select(t => t.Text!)];
+        [.. root.GetVisualDescendants().OfType<TextBlock>()
+            .Where(t => t.IsEffectivelyVisible && (t.Classes.Contains("heading") || t.Classes.Contains("subheading"))).Select(t => t.Text!)];
 
     // 右欄的文字，不含左欄的插件清單
     private static List<string> DetailTexts(PluginsView page) =>

@@ -56,6 +56,8 @@
   </UserControl.Resources>
 
   <DockPanel>
+    <TextBlock DockPanel.Dock="Top" Classes="heading" Text="插件" Margin="0,0,0,12" />
+
     <Border x:Name="PendingInstalls" DockPanel.Dock="Top" Classes="notice" IsEnabled="{Binding !IsBlocked}"
             IsVisible="{Binding PendingInstalls, Converter={x:Static ObjectConverters.IsNotNull}}">
       <DockPanel>
@@ -138,7 +140,7 @@
                       </Viewbox>
                     </Border>
                     <StackPanel VerticalAlignment="Center">
-                      <TextBlock Classes="heading" Text="{Binding Name}" ToolTip.Tip="{Binding Name}" />
+                      <TextBlock Classes="subheading" Text="{Binding Name}" ToolTip.Tip="{Binding Name}" />
                       <TextBlock Classes="caption" Text="{Binding Status}" TextWrapping="Wrap" />
                     </StackPanel>
                   </DockPanel>
