@@ -30,7 +30,7 @@ public sealed partial class PluginPackage
     public const string NeedsNewerHost = "需要更新主程式才能安裝這個插件";
     private const string UnsafePath = "插件檔裡有不安全的路徑，沒有安裝";
 
-    private const int MaxFileBytes = 100 * 1024 * 1024;
+    internal const int MaxFileBytes = 100 * 1024 * 1024;
     private const long MaxUnpackedBytes = 300L * 1024 * 1024;
     private const int MaxEntries = 5000;
     private const int MaxPathLength = 260;

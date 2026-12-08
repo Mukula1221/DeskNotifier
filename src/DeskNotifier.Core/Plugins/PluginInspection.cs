@@ -22,7 +22,7 @@ internal static class PluginInspection
 
     /// <summary>插件名稱整理後最長幾個字，和通知上的插件名稱一樣長。插件檔的說明檔裡的名稱也用這個長度。</summary>
     internal const int MaxPluginNameLength = 50;
-    private const int MaxDescriptionLength = 300;
+    internal const int MaxDescriptionLength = 300;
 
     /// <summary>依載入的順序檢查，識別碼一樣的留第一個。</summary>
     /// <param name="loaded">載入的結果。</param>
