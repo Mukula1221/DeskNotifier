@@ -68,7 +68,7 @@
     </Border>
 
     <Border x:Name="ContentArea">
-      <DockPanel Margin="26,20,26,0">
+      <DockPanel Margin="24,16,24,0">
         <StackPanel DockPanel.Dock="Top">
           <TextBlock x:Name="ToastProblem" Text="{Binding ToastProblem}" IsVisible="{Binding ToastProblem, Converter={x:Static ObjectConverters.IsNotNull}}"
                      Foreground="{DynamicResource DeskKitProblemBrush}" TextWrapping="Wrap" Margin="0,0,0,12" />

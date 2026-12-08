@@ -50,9 +50,9 @@
       <Setter Property="StrokeLineCap" Value="Round" />
       <Setter Property="StrokeJoin" Value="Round" />
     </Style>
-    <!-- 圖示按鈕疊在整則的右邊，要對齊整則的框線和內距：卡片是 1 + 14，下面還有 8 的間隔 -->
+    <!-- 圖示按鈕疊在整則的右邊，要對齊整則的框線和內距：卡片是 1 + 16，下面還有 8 的間隔 -->
     <Style Selector=":is(Window).cards StackPanel.actions">
-      <Setter Property="Margin" Value="0,0,15,8" />
+      <Setter Property="Margin" Value="0,0,17,8" />
     </Style>
     <Style Selector=":is(Window).lines StackPanel.actions">
       <Setter Property="Margin" Value="0,0,4,0" />
@@ -164,7 +164,7 @@
               -->
               <Grid Classes="row">
                 <Button Classes="item" Command="{Binding OpenCommand}" AutomationProperties.Name="{Binding ItemName}">
-                  <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="13">
+                  <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="12">
                     <StackPanel Orientation="Horizontal" Spacing="8">
                       <Ellipse Classes="dot" Classes.read="{Binding IsRead}" />
                       <Border Classes="tile">
