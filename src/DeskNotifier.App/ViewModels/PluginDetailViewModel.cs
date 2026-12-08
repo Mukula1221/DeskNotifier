@@ -6,6 +6,7 @@ using DeskKit.Forms;
 using DeskKit.UI.Forms;
 using DeskNotifier.Core;
 using DeskNotifier.Core.Plugins;
+using DeskNotifier.Core.Updates;
 
 namespace DeskNotifier.App.ViewModels;
 
@@ -41,6 +42,7 @@ public sealed class PluginDetailViewModel : ObservableObject, IPluginMenu, IDisp
     private string? _primaryTextWhileRunning;
     private string? _runningPrimaryTip;
     private bool _isRemoving;
+    private UpdateBarViewModel? _updateBar;
     private bool _isDisposed;
 
     internal PluginDetailViewModel(PluginEntry entry, PluginManager plugins, JsonStore<AppSettings> settings, FileLog log, PluginsViewModel page)
@@ -149,6 +151,22 @@ public sealed class PluginDetailViewModel : ObservableObject, IPluginMenu, IDisp
     /// 整理過。沒有的話是 null。
     /// </summary>
     public string? InstallProblem => _entry.InstallProblem;
+
+    /// <summary>有 <see cref="InstallProblem"/>，而且新版的橫條沒有在講同一件事（「0.2.0 裝不上去」）。</summary>
+    public bool ShowsInstallProblem => InstallProblem is not null && _updateBar is not { IsLoadFailed: true };
+
+    /// <summary>插件索引有新版時，說明下面的橫條。沒有新版、或已經排好等重新啟動是 null。</summary>
+    public UpdateBarViewModel? UpdateBar
+    {
+        get => _updateBar;
+        private set
+        {
+            if (SetProperty(ref _updateBar, value)) OnPropertyChanged(nameof(ShowsInstallProblem));
+        }
+    }
+
+    /// <summary>插件識別碼。</summary>
+    internal string PluginId => _entry.Info.Id;
 
     /// <summary>啟用、停用、重新啟動或移除失敗的原因，或移除時密碼刪不掉這類要讓使用者知道的事。沒有的話是 null。</summary>
     public string? Problem
@@ -381,6 +399,13 @@ public sealed class PluginDetailViewModel : ObservableObject, IPluginMenu, IDisp
         Message = null;
         Problem = null;
         Refresh();
+    }
+
+    /// <summary>插件索引裡可以更新的版本，沒有的話是 null。</summary>
+    internal void ShowUpdate(PluginOffer? update)
+    {
+        UpdateBar = UpdateBarViewModel.Show(_updateBar, _page, update);
+        OnPropertyChanged(nameof(ShowsInstallProblem));
     }
 
     /// <summary>顯示移除的結果，放在 <see cref="Problem"/>。</summary>

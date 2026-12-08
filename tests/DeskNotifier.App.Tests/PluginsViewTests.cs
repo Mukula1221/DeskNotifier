@@ -28,7 +28,7 @@ using PluginFolder = DeskNotifier.Core.Tests.PluginFolder;
 
 namespace DeskNotifier.App.Tests;
 
-public sealed class PluginsViewTests : IDisposable
+public sealed partial class PluginsViewTests : IDisposable
 {
     private const string SavedPassword = "已儲存，要換才需要輸入";
     private const string AskToDiscard = "設定還沒儲存，要放棄修改嗎？";
@@ -52,6 +52,9 @@ public sealed class PluginsViewTests : IDisposable
     private readonly FakeToastService _toasts = new();
     private readonly TestSecretStore _secrets = new();
     private readonly FakeReleases _releases = new();
+
+    // 打開「插件」畫面就會檢查更新。先放一份空的插件索引，沒在測更新的測試才不會多出「檢查更新失敗」
+    public PluginsViewTests() => _releases.Publish(1, Array.Empty<System.Text.Json.Nodes.JsonObject>());
 
     private string Data => Path.Combine(_root.FullName, "data");
 

@@ -3,12 +3,14 @@ using System.ComponentModel;
 using Avalonia.Media;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using DeskKit.Core.Look;
 using DeskKit.Core.Storage;
 using DeskKit.UI;
 using DeskNotifier.Core;
 using DeskNotifier.Core.Plugins;
 using DeskNotifier.Core.Plugins.Packages;
+using DeskNotifier.Core.Updates;
 
 namespace DeskNotifier.App.ViewModels;
 
@@ -31,6 +33,9 @@ public sealed class PluginItemViewModel : ObservableObject, IPluginMenu
     private ActionState _toggleState = new(true, null);
     private ActionState _restartState = new(true, null);
     private ActionState _removeState = new(true, null);
+    private bool _hasUpdate;
+    private string? _updateTip;
+    private UpdateBarViewModel? _updateBar;
 
     internal PluginItemViewModel(PluginsViewModel page, PluginEntry entry)
     {
@@ -81,6 +86,17 @@ public sealed class PluginItemViewModel : ObservableObject, IPluginMenu
         RefreshActions();
     }
 
+    internal PluginItemViewModel(PluginsViewModel page, PluginOffer offer)
+    {
+        _page = page;
+        Offer = offer;
+        _name = offer.Latest.Name;
+        Icon = PluginLook.Of(offer.Latest.Icon, offer.Latest.AccentColor).Icon;
+        _statusKind = StatusKind.NotLoaded;
+        _statusText = "";
+        RefreshActions();
+    }
+
     /// <summary>
     /// 插件的名稱，整理過。載入好的是顯示名稱。沒有載入的從插件檔裝的是說明檔的名稱，手動放的資料夾是資料夾名稱。
     /// </summary>
@@ -118,6 +134,27 @@ public sealed class PluginItemViewModel : ObservableObject, IPluginMenu
     {
         get => _removeProblem;
         internal set => SetProperty(ref _removeProblem, value);
+    }
+
+    /// <summary>現在可以按「更新」，左欄狀態圖示左邊顯示主題色的向上箭頭。需要比較新的主程式、正在下載、失敗過的都不算。</summary>
+    public bool HasUpdate
+    {
+        get => _hasUpdate;
+        private set => SetProperty(ref _hasUpdate, value);
+    }
+
+    /// <summary>箭頭的 tooltip 和報讀名稱，例如「有新版 0.2.0」。沒有箭頭時是 null。</summary>
+    public string? UpdateTip
+    {
+        get => _updateTip;
+        private set => SetProperty(ref _updateTip, value);
+    }
+
+    /// <summary>沒有載入、剛排好還沒重新啟動的插件有新版時，右欄的橫條。沒有新版是 null。載入好的插件用 <see cref="PluginDetailViewModel.UpdateBar"/>。</summary>
+    public UpdateBarViewModel? UpdateBar
+    {
+        get => _updateBar;
+        private set => SetProperty(ref _updateBar, value);
     }
 
     /// <summary>右欄顯示這一個的時候，插件都沒有載入，第一個項目一定是「啟用」。</summary>
@@ -162,6 +199,12 @@ public sealed class PluginItemViewModel : ObservableObject, IPluginMenu
 
     internal PendingRemoval? Removal { get; }
 
+    /// <summary>「可以安裝」裡的那一列：插件索引裡有、這台電腦沒有的插件。其他的是 null。</summary>
+    internal PluginOffer? Offer { get; private set; }
+
+    /// <summary>插件識別碼。手動放的資料夾沒載入過、上次啟動資料夾刪不掉的是 null。</summary>
+    internal string? PluginId => Entry?.Info.Id ?? Broken?.Id ?? Install?.Id ?? Offer?.Latest.Id;
+
     // 沒有載入的插件沒有連線，借用插件 Id：連線 Id 現在和插件 Id 一樣（看 ConnectionSettings.ConnectionId）
     /// <summary>這個插件的通知存在哪一組連線，左側選單用來算未讀和篩選清單。不知道的話是 null，例如手動放的資料夾沒載入過。</summary>
     internal string? ConnectionId => Entry?.ConnectionId ?? Broken?.Id ?? Install?.Id;
@@ -182,7 +225,24 @@ public sealed class PluginItemViewModel : ObservableObject, IPluginMenu
         && ((Entry is not null && Entry == other.Entry)
             || (Broken is not null && Broken == other.Broken)
             || (Install is not null && Install == other.Install)
-            || (Removal is not null && Removal == other.Removal));
+            || (Removal is not null && Removal == other.Removal)
+            || (Offer is not null && Offer.Latest.Id == other.Offer?.Latest.Id));
+
+    /// <summary>已安裝的插件：插件索引有可以更新的版本是 <paramref name="update"/>，沒有是 null。</summary>
+    internal void ShowUpdate(PluginOffer? update)
+    {
+        var tip = update is { State: OfferState.Available } ? $"有新版 {update.Latest.Version}" : null;
+        HasUpdate = tip is not null;
+        UpdateTip = tip;
+        UpdateBar = UpdateBarViewModel.Show(UpdateBar, _page, update);
+    }
+
+    /// <summary>「可以安裝」的那一列：插件索引或下載的狀態變了。</summary>
+    internal void ShowOffer(PluginOffer offer)
+    {
+        Offer = offer;
+        Name = offer.Latest.Name;
+    }
 
     internal void Refresh()
     {
@@ -216,14 +276,14 @@ public sealed class PluginItemViewModel : ObservableObject, IPluginMenu
 }
 
 /// <summary>
-/// 「插件」畫面：左欄是插件清單和「從檔案安裝…」，右欄是選到的插件的設定，上方是等著重新啟動才會裝好或移除的插件。
-/// 插件的狀態變了就跟著變。只能在畫面執行緒上使用。
+/// 「插件」畫面：左欄是已安裝和可以安裝的插件、「從檔案安裝…」和「檢查更新」，右欄是選到的插件的設定或「安裝」，上方是等著重新啟動才會裝好或移除的插件。
+/// 插件的狀態、插件索引和下載的狀態變了就跟著變。只能在畫面執行緒上使用。
 /// </summary>
 /// <remarks>
 /// 匯入設定會換掉連線的設定，不能和這一頁的存檔、安裝同時做。匯入前先用 <see cref="WaitUntilIdleAsync"/> 等 <see cref="IsBusy"/> 變成 false，
 /// 再把 <see cref="IsBlocked"/> 設成 true，匯入完設回 false，表單會換成新的設定。「從檔案安裝…」和「移除…」也照這個做法。
 /// </remarks>
-public sealed class PluginsViewModel : ObservableObject, IDisposable
+public sealed partial class PluginsViewModel : ObservableObject, IDisposable
 {
     private const string LogSource = "畫面";
 
@@ -232,6 +292,7 @@ public sealed class PluginsViewModel : ObservableObject, IDisposable
     private readonly JsonStore<AppSettings> _settings;
     private readonly FileLog _log;
     private readonly IFilePicker _files;
+    private readonly PluginUpdates _updates;
 
     private IReadOnlyList<PluginEntry> _knownPlugins = [];
     private IReadOnlyList<BrokenPlugin> _knownBroken = [];
@@ -252,6 +313,9 @@ public sealed class PluginsViewModel : ObservableObject, IDisposable
     private bool _isRemoving;
     private string? _installProblem;
     private string? _pendingInstalls;
+    private IReadOnlyList<PluginOffer> _offers = [];
+    private bool _isChecking;
+    private string? _checkText;
     private bool _isDisposed;
 
     /// <param name="services">插件、設定、log 和安裝插件檔都從這裡拿，重新啟動也是請它做。</param>
@@ -266,8 +330,10 @@ public sealed class PluginsViewModel : ObservableObject, IDisposable
         _settings = services.Settings;
         _log = services.Log;
         _files = files;
+        _updates = services.Updates;
         _plugins.Changed += OnPluginsChanged;
         services.Installer.Changed += OnInstallsChanged;
+        _updates.Changed += OnUpdatesChanged;
         Refresh();
         _pendingInstalls = DescribePending();
     }
@@ -278,8 +344,42 @@ public sealed class PluginsViewModel : ObservableObject, IDisposable
     /// </summary>
     public ObservableCollection<PluginItemViewModel> Items { get; } = [];
 
-    /// <summary>有任何插件，包含沒有載入的。</summary>
-    public bool HasPlugins => Items.Count > 0;
+    /// <summary>
+    /// 左欄「可以安裝」的插件：插件索引裡有、「已安裝」任何一列都沒有這個識別碼的，依名稱排序。從來沒抓到插件索引時是空的。
+    /// 插件索引或下載的狀態變了只更新內容，有插件加進來、拿掉或順序變了才整份重建。
+    /// </summary>
+    public ObservableCollection<PluginItemViewModel> Available { get; } = [];
+
+    /// <summary>「可以安裝」有任何一個，標題才顯示。</summary>
+    public bool HasAvailable => Available.Count > 0;
+
+    /// <summary>「已安裝」有任何一個，標題才顯示。</summary>
+    public bool HasInstalled => Items.Count > 0;
+
+    /// <summary>有任何插件，包含沒有載入的和「可以安裝」的。都沒有時顯示「還沒有插件」。</summary>
+    public bool HasPlugins => Items.Count > 0 || Available.Count > 0;
+
+    /// <summary>正在抓插件索引，「檢查更新」不能按。</summary>
+    public bool IsChecking
+    {
+        get => _isChecking;
+        private set
+        {
+            if (SetProperty(ref _isChecking, value)) OnPropertyChanged(nameof(CheckTip));
+        }
+    }
+
+    /// <summary>「檢查更新」不能按的原因，能按時是 null。</summary>
+    public string? CheckTip => _isChecking ? "正在檢查" : null;
+
+    /// <summary>
+    /// 「檢查更新」下面的小字：「檢查中…」、按了之後沒有新版的「都是最新版」，或最近一次失敗的「檢查更新失敗：（原因）」。其他時候是 null。
+    /// </summary>
+    public string? CheckText
+    {
+        get => _checkText;
+        private set => SetProperty(ref _checkText, value);
+    }
 
     /// <summary>左欄選到的插件。</summary>
     public PluginItemViewModel? Selected => _selected;
@@ -354,13 +454,21 @@ public sealed class PluginsViewModel : ObservableObject, IDisposable
         }
     }
 
-    /// <summary>主視窗現在在「插件」這一頁。離開時取消正在測試的連線。</summary>
+    /// <summary>主視窗現在在「插件」這一頁。打開時距離上次檢查夠久就在背景檢查更新。離開時取消正在測試的連線，拿掉「都是最新版」。</summary>
     public bool IsPageShown
     {
         get => _isPageShown;
         set
         {
-            if (SetProperty(ref _isPageShown, value) && !value) Detail?.CancelTest();
+            if (!SetProperty(ref _isPageShown, value)) return;
+            if (value)
+            {
+                _updates.PageOpened();
+                return;
+            }
+
+            Detail?.CancelTest();
+            _updates.ClearFoundNothing();
         }
     }
 
@@ -384,6 +492,7 @@ public sealed class PluginsViewModel : ObservableObject, IDisposable
 
         _plugins.Changed -= OnPluginsChanged;
         _services.Installer.Changed -= OnInstallsChanged;
+        _updates.Changed -= OnUpdatesChanged;
         Detail?.Dispose();
     }
 
@@ -510,6 +619,16 @@ public sealed class PluginsViewModel : ObservableObject, IDisposable
         _services.RequestRestart();
     }
 
+    /// <summary>「更新」「安裝」或「再試一次」：排進下載，在背景一次做一個。匯入設定或安裝時整頁擋住，這時候不做。</summary>
+    internal void Download(string id)
+    {
+        if (!_isBlocked) _updates.Download(id);
+    }
+
+    /// <summary>「檢查更新」：馬上抓一次插件索引，不管上次什麼時候抓過。</summary>
+    [RelayCommand]
+    private Task CheckAsync() => _updates.CheckAsync(byUser: true);
+
     /// <summary>換到 <paramref name="item"/>。目前的插件有還沒存的修改時，先問要不要放棄。</summary>
     internal void Select(PluginItemViewModel item)
     {
@@ -579,7 +698,13 @@ public sealed class PluginsViewModel : ObservableObject, IDisposable
         Detail?.Dispose();
         _selected = item;
         SetPending(null);
-        Shown = item?.Entry is { } entry ? new PluginDetailViewModel(entry, _plugins, _settings, _log, this) : item;
+        Shown = item switch
+        {
+            { Entry: { } entry } => new PluginDetailViewModel(entry, _plugins, _settings, _log, this),
+            { Offer: { } offer } => new AvailablePluginViewModel(this, offer),
+            _ => item,
+        };
+        Detail?.ShowUpdate(UpdateOf(_offers, item?.PluginId));
         ShowSelection();
     }
 
@@ -700,7 +825,7 @@ public sealed class PluginsViewModel : ObservableObject, IDisposable
 
     private void ShowSelection()
     {
-        foreach (var item in Items) item.ShowSelection();
+        foreach (var item in Items.Concat(Available)) item.ShowSelection();
     }
 
     private void Refresh()
@@ -715,6 +840,8 @@ public sealed class PluginsViewModel : ObservableObject, IDisposable
         // 載入好的和沒有載入的已經在左欄了，這裡只剩上次啟動資料夾刪不掉、這次沒有載入的
         IReadOnlyList<PendingRemoval> leftovers =
             [.. _removals.Where(r => !plugins.Any(e => e.Info.Id == r.Id) && !broken.Any(b => b.Folder is not null && IsSame(r, b)))];
+        var selected = _selected;
+        var changed = false;
         if (!ReferenceEquals(plugins, _knownPlugins) || !ReferenceEquals(broken, _knownBroken)
             || !installs.SequenceEqual(_knownInstalls) || !leftovers.SequenceEqual(_knownLeftovers))
         {
@@ -723,32 +850,85 @@ public sealed class PluginsViewModel : ObservableObject, IDisposable
             _knownBroken = broken;
             _knownInstalls = installs;
             _knownLeftovers = leftovers;
-            var selected = _selected;
             Items.Clear();
             foreach (var entry in plugins) Items.Add(new PluginItemViewModel(this, entry));
             foreach (var problem in broken) Items.Add(new PluginItemViewModel(this, problem));
             foreach (var install in installs) Items.Add(new PluginItemViewModel(this, install));
             foreach (var removal in leftovers) Items.Add(new PluginItemViewModel(this, removal));
+            OnPropertyChanged(nameof(HasInstalled));
             OnPropertyChanged(nameof(HasPlugins));
-
-            var keep = Items.FirstOrDefault(i => i.IsSameAs(selected));
-            if (keep is null) Show(Items.FirstOrDefault());
-            else
-            {
-                _selected = keep;
-                ShowSelection();
-            }
+            changed = true;
         }
 
-        foreach (var item in Items) item.Refresh();
+        _offers = _updates.Offers();
+        changed |= RefreshAvailable();
+        if (changed) KeepSelection(selected);
+
+        foreach (var item in Items)
+        {
+            item.Refresh();
+            item.ShowUpdate(UpdateOf(_offers, item.PluginId));
+        }
+
         Detail?.Refresh();
+        Detail?.ShowUpdate(UpdateOf(_offers, Detail.PluginId));
+        if (Shown is AvailablePluginViewModel available && _offers.FirstOrDefault(o => o.Latest.Id == available.Id) is { } offer) available.Show(offer);
+
+        IsChecking = _updates.IsChecking;
+        CheckText = IsChecking ? "檢查中…"
+            : _updates.CheckProblem is { } reason ? $"檢查更新失敗：{reason}"
+            : _updates.FoundNothing ? "都是最新版"
+            : null;
     }
+
+    /// <returns>整份重建了是 true。</returns>
+    private bool RefreshAvailable()
+    {
+        var installed = Items.Select(i => i.PluginId).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        List<PluginOffer> offers =
+        [
+            .. _offers.Where(o => o.Kind == JobKind.Install && !installed.Contains(o.Latest.Id))
+                .OrderBy(o => o.Latest.Name, StringComparer.CurrentCulture).ThenBy(o => o.Latest.Id, StringComparer.Ordinal),
+        ];
+        if (offers.Select(o => o.Latest.Id).SequenceEqual(Available.Select(i => i.PluginId)))
+        {
+            for (var i = 0; i < offers.Count; i++) Available[i].ShowOffer(offers[i]);
+            return false;
+        }
+
+        Available.Clear();
+        foreach (var offer in offers) Available.Add(new PluginItemViewModel(this, offer));
+        OnPropertyChanged(nameof(HasAvailable));
+        OnPropertyChanged(nameof(HasPlugins));
+        return true;
+    }
+
+    // 選到的插件還在就留著。從「可以安裝」排好的插件，改選「已安裝」新多的那一列，和從檔案安裝一樣
+    private void KeepSelection(PluginItemViewModel? selected)
+    {
+        var keep = Items.Concat(Available).FirstOrDefault(i => i.IsSameAs(selected));
+        if (keep is not null)
+        {
+            _selected = keep;
+            ShowSelection();
+            return;
+        }
+
+        var installed = selected?.Offer is { } offer ? Items.FirstOrDefault(i => i.Install?.Id == offer.Latest.Id) : null;
+        Show(installed ?? Items.FirstOrDefault() ?? Available.FirstOrDefault());
+    }
+
+    private static PluginOffer? UpdateOf(IReadOnlyList<PluginOffer> offers, string? id) =>
+        id is null ? null : offers.FirstOrDefault(o => o.Kind == JobKind.Update && o.Latest.Id == id);
 
     // 可能在任何執行緒上觸發。用 Post 不用 Invoke，關閉時等插件停下來才不會互相等
     private void OnPluginsChanged() => Dispatcher.UIThread.Post(Refresh);
 
     // 排隊在背景執行緒上做完，事件也在那裡觸發
     private void OnInstallsChanged() => Dispatcher.UIThread.Post(ShowInstalls);
+
+    // 檢查和下載在背景執行緒上做，事件也在那裡觸發
+    private void OnUpdatesChanged() => Dispatcher.UIThread.Post(Refresh);
 
     // 從檔案安裝和移除做完時也直接呼叫一次，不等事件排進畫面執行緒：回到畫面時清單已經換好，焦點才找得到還在的按鈕。
     // 排進安裝或移除時會把 plugins.json 重建好，「移除…」可能從不能用變成能用，所以每一列都要重算

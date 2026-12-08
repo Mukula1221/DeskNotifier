@@ -35,7 +35,27 @@
                 ToolTip.Tip="{Binding InstallTip}" ToolTip.ShowOnDisabled="True" />
         <TextBlock Classes="problem" Text="{Binding InstallProblem}" TextWrapping="Wrap"
                    IsVisible="{Binding InstallProblem, Converter={x:Static ObjectConverters.IsNotNull}}" />
+        <Button x:Name="CheckButton" Classes="flat accent" Classes.flush="{Binding !HasPlugins}" Content="檢查更新" Command="{Binding CheckCommand}"
+                IsEnabled="{Binding !IsChecking}" ToolTip.Tip="{Binding CheckTip}" ToolTip.ShowOnDisabled="True" />
+        <TextBlock Classes="caption" Text="{Binding CheckText}" TextWrapping="Wrap"
+                   IsVisible="{Binding CheckText, Converter={x:Static ObjectConverters.IsNotNull}}" />
       </StackPanel>
+    </DataTemplate>
+
+    <!-- 已安裝的插件有新版：載入好和沒有載入的插件，右欄都用這一份 -->
+    <DataTemplate x:Key="UpdateBar" x:DataType="vm:UpdateBarViewModel">
+      <Border x:Name="UpdateBar" Classes="notice">
+        <DockPanel>
+          <Button DockPanel.Dock="Right" VerticalAlignment="Top" Classes="flat accent" Content="{Binding ButtonText}" Command="{Binding UpdateCommand}"
+                  IsEnabled="{Binding CanPress}" IsVisible="{Binding ButtonText, Converter={x:Static ObjectConverters.IsNotNull}}"
+                  ToolTip.Tip="{Binding ButtonTip}" ToolTip.ShowOnDisabled="True" />
+          <StackPanel Spacing="2" VerticalAlignment="Center">
+            <TextBlock Text="{Binding Text}" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding Notes}" TextWrapping="Wrap"
+                       IsVisible="{Binding Notes, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          </StackPanel>
+        </DockPanel>
+      </Border>
     </DataTemplate>
 
     <!-- 載入好和沒有載入的插件，右欄右上角都用這一份 -->
@@ -79,7 +99,7 @@
 
       <Grid ColumnDefinitions="180,*" ColumnSpacing="20" IsVisible="{Binding HasPlugins}" IsEnabled="{Binding !IsBlocked}">
         <DockPanel>
-          <TextBlock DockPanel.Dock="Top" Classes="caption" Text="已安裝" Margin="10,4,0,8" />
+          <TextBlock DockPanel.Dock="Top" Classes="caption" Text="已安裝" Margin="10,4,0,8" IsVisible="{Binding HasInstalled}" />
           <ScrollViewer>
             <StackPanel Margin="0,0,0,20">
               <ItemsControl ItemsSource="{Binding Items}" ToggleButton.IsCheckedChanged="OnPluginCheckedChanged">
@@ -99,15 +119,46 @@
                         </Viewbox>
                         <TextBlock Grid.Column="1" Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}"
                                    VerticalAlignment="Center" />
-                        <!-- 有底色才整塊都能叫出 tooltip，不然只有線條上才行 -->
-                        <Border x:Name="StatusIcon" Grid.Column="2" Background="Transparent" VerticalAlignment="Center"
-                                ToolTip.Tip="{Binding StatusText}" AutomationProperties.Name="{Binding StatusText}">
-                          <Path Classes="status"
-                                Classes.ok="{Binding StatusKind, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:StatusKind.Ok}}"
-                                Classes.idle="{Binding StatusKind, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:StatusKind.Idle}}"
-                                Classes.attention="{Binding StatusKind, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:StatusKind.Attention}}"
-                                Classes.notloaded="{Binding StatusKind, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:StatusKind.NotLoaded}}" />
-                        </Border>
+                        <!-- StackPanel 不幫看不到的箭頭留間距，沒有新版時狀態圖示的位置不變 -->
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                          <!-- 有底色才整塊都能叫出 tooltip，不然只有線條上才行。箭頭是 16x16 畫的，縮成和狀態圖示一樣的 12，線條跟著畫粗一點 -->
+                          <Border x:Name="UpdateIcon" Background="Transparent" VerticalAlignment="Center"
+                                  IsVisible="{Binding HasUpdate}" ToolTip.Tip="{Binding UpdateTip}" AutomationProperties.Name="{Binding UpdateTip}">
+                            <Viewbox Width="12" Height="12">
+                              <Canvas Width="16" Height="16">
+                                <Path Data="M8 13V3 M4 7l4-4 4 4" Stroke="{DynamicResource DeskKitAccentBrush}"
+                                      StrokeThickness="2.6" StrokeLineCap="Round" StrokeJoin="Round" />
+                              </Canvas>
+                            </Viewbox>
+                          </Border>
+                          <Border x:Name="StatusIcon" Background="Transparent" VerticalAlignment="Center"
+                                  ToolTip.Tip="{Binding StatusText}" AutomationProperties.Name="{Binding StatusText}">
+                            <Path Classes="status"
+                                  Classes.ok="{Binding StatusKind, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:StatusKind.Ok}}"
+                                  Classes.idle="{Binding StatusKind, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:StatusKind.Idle}}"
+                                  Classes.attention="{Binding StatusKind, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:StatusKind.Attention}}"
+                                  Classes.notloaded="{Binding StatusKind, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:StatusKind.NotLoaded}}" />
+                          </Border>
+                        </StackPanel>
+                      </Grid>
+                    </RadioButton>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <TextBlock Classes="caption" Text="可以安裝" Margin="10,8,0,8" IsVisible="{Binding HasAvailable}" />
+              <ItemsControl ItemsSource="{Binding Available}" ToggleButton.IsCheckedChanged="OnPluginCheckedChanged">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:PluginItemViewModel">
+                    <RadioButton Classes="chip nav plugin" GroupName="plugin" IsChecked="{Binding IsSelected}">
+                      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                        <Viewbox Width="16" Height="16" VerticalAlignment="Center">
+                          <Canvas Width="24" Height="24" ClipToBounds="True">
+                            <Path Data="{Binding Icon}" Stroke="{Binding $parent[RadioButton].Foreground}"
+                                  StrokeThickness="2.5" StrokeLineCap="Round" StrokeJoin="Round" />
+                          </Canvas>
+                        </Viewbox>
+                        <TextBlock Grid.Column="1" Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}"
+                                   VerticalAlignment="Center" />
                       </Grid>
                     </RadioButton>
                   </DataTemplate>
@@ -151,8 +202,10 @@
 
                   <TextBlock DockPanel.Dock="Top" Text="{Binding Description}" TextWrapping="Wrap" Margin="0,0,0,8"
                              IsVisible="{Binding Description, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                  <ContentControl DockPanel.Dock="Top" Content="{Binding UpdateBar}" ContentTemplate="{StaticResource UpdateBar}" Margin="0,0,0,8"
+                                  IsVisible="{Binding UpdateBar, Converter={x:Static ObjectConverters.IsNotNull}}" />
                   <TextBlock DockPanel.Dock="Top" Classes="problem" Text="{Binding InstallProblem}" TextWrapping="Wrap" Margin="0,0,0,8"
-                             IsVisible="{Binding InstallProblem, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                             IsVisible="{Binding ShowsInstallProblem}" />
                   <TextBlock DockPanel.Dock="Top" Classes="problem" Text="{Binding Problem}" TextWrapping="Wrap" Margin="0,0,0,8"
                              IsVisible="{Binding Problem, Converter={x:Static ObjectConverters.IsNotNull}}" />
 
@@ -197,6 +250,37 @@
                   <TextBlock Text="{Binding Version}" Margin="0,4,0,0"
                              IsVisible="{Binding Version, Converter={x:Static ObjectConverters.IsNotNull}}" />
                   <TextBlock Text="{Binding Problem}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                  <ContentControl Content="{Binding UpdateBar}" ContentTemplate="{StaticResource UpdateBar}" Margin="0,8,0,0"
+                                  IsVisible="{Binding UpdateBar, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                </StackPanel>
+              </DataTemplate>
+
+              <!-- 「可以安裝」的插件：和載入好的插件一樣的標題列，沒有「…」選單 -->
+              <DataTemplate DataType="vm:AvailablePluginViewModel">
+                <StackPanel>
+                  <DockPanel Margin="0,0,0,8">
+                    <Border Classes="tile" DockPanel.Dock="Left" Margin="0,0,13,0">
+                      <Viewbox MaxWidth="20" MaxHeight="20">
+                        <!-- 圖示是插件索引給的，超出 24x24 的部分不能畫到別的地方 -->
+                        <Canvas Width="24" Height="24" ClipToBounds="True">
+                          <Path Data="{Binding Icon}" />
+                        </Canvas>
+                      </Viewbox>
+                    </Border>
+                    <StackPanel VerticalAlignment="Center">
+                      <TextBlock Classes="subheading" Text="{Binding Name}" ToolTip.Tip="{Binding Name}" />
+                      <TextBlock Classes="caption" Text="{Binding VersionText}" />
+                    </StackPanel>
+                  </DockPanel>
+                  <TextBlock Text="{Binding Description}" TextWrapping="Wrap" Margin="0,0,0,8"
+                             IsVisible="{Binding Description, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                  <StackPanel Spacing="6" Margin="0,10,0,20">
+                    <Button Classes="primary" HorizontalAlignment="Left" Content="{Binding ButtonText}" Command="{Binding InstallCommand}"
+                            IsEnabled="{Binding CanInstall}" IsVisible="{Binding ButtonText, Converter={x:Static ObjectConverters.IsNotNull}}"
+                            ToolTip.Tip="{Binding ButtonTip}" ToolTip.ShowOnDisabled="True" />
+                    <TextBlock Text="{Binding StatusText}" Classes.problem="{Binding StatusIsProblem}" TextWrapping="Wrap"
+                               IsVisible="{Binding StatusText, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                  </StackPanel>
                 </StackPanel>
               </DataTemplate>
             </ContentControl.DataTemplates>
