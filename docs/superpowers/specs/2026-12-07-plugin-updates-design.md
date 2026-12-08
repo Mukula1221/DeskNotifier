@@ -721,11 +721,11 @@ dotnet run --project src/DeskNotifier.Release -- check-published --expect 5
 | 每天檢查的排程、上次檢查的時間、醒來後補檢查 | 這次做在主程式。子專案 4 加一份清單進同一個排程 |
 | 發布指令和金鑰 | 這次做 `keygen`、`release`、`check-published`。子專案 4 加簽主程式的子指令 |
 | 「重新啟動」 | 沿用現有的 `Program.cs` 和 `ExitChoice.cs`（關掉自己，啟動新的一份）。子專案 4 換主程式時要等程式關掉才換檔，流程不同 |
-| 「需要更新主程式才能安裝」 | 這次只顯示文字。子專案 4 做好後，旁邊加一個前往更新主程式的按鈕 |
+| 「需要更新主程式才能安裝」 | 這次只顯示文字。子專案 4 做好後，旁邊加一個前往更新主程式的按鈕。子專案 4 加了「更新主程式」按鈕，按了換到「設定」畫面的「版本」區塊（[安裝檔與主程式自我更新的設計](2026-12-07-installer-design.md)第 12.4 節） |
 
 要留意的交界：
 
-- 主程式如果改用 Velopack 這類框架，安裝位置可能和資料資料夾 `%LOCALAPPDATA%\DeskNotifier` 撞名。子專案 4 先規劃好名稱。【未驗證，研究報告第 7 節】
+- 主程式如果改用 Velopack 這類框架，安裝位置可能和資料資料夾 `%LOCALAPPDATA%\DeskNotifier` 撞名。子專案 4 先規劃好名稱。【未驗證，研究報告第 7 節】子專案 4 定為 `DeskNotifierApp`，裝在 `%LOCALAPPDATA%\DeskNotifierApp`（[安裝檔與主程式自我更新的設計](2026-12-07-installer-design.md)第 8.1 節）。
 - 這次主程式版本升到 0.4.0（0.3.0 是閱讀內文子專案）。【提案】`PluginSdk` 沒有改，插件不用重新編譯，`MinimumHostVersion` 不用調。
 
 ## 19. 效能

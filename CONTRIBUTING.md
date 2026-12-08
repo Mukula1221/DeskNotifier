@@ -1,0 +1,82 @@
+# 參與開發
+
+編譯和測試的方法寫在 [README.md](README.md#編譯和測試)。這份寫版本號怎麼取，以及怎麼發布新版的主程式。插件的發布寫在 `desk-notifier-plugins` 的 README。
+
+## 版本號
+
+照[語意化版本](https://semver.org/lang/zh-TW/)：
+
+- 只修問題：加第三碼，例如 0.5.0 → 0.5.1。
+- 加功能或改畫面：加第二碼，例如 0.5.1 → 0.6.0。
+- 舊資料或舊設定不能直接沿用：加第一碼，例如 1.2.0 → 2.0.0。1.0.0 之前改成加第二碼，並寫進那一版的「要注意」。例如通知檔的格式升版，舊版主程式讀不懂。
+
+版本號只寫在 `Directory.Build.props` 的 `<Version>`。主程式、`PluginSdk`、發布指令都讀那裡。
+
+版本紀錄只寫在 [CHANGELOG.md](CHANGELOG.md)。發布指令從那裡抄到三個地方：主程式「版本」區塊顯示的新版說明、GitHub Release 的說明、安裝套件裡的說明。格式：
+
+- 每一版一段 `## 0.5.1 - 2026-12-20`，新的版本放最上面。
+- 底下每行一件事，用 `- ` 開頭，寫使用者看得懂的話。最多 20 行，每行最多 200 個字。
+- 要另外提醒的事放在 `### 要注意` 底下，可以沒有。這一段只出現在 Release 說明，主程式的畫面不顯示。不能用其他的 `###` 標題。
+
+標籤是 `v` 加版本號，例如 `v0.5.1`，打在 `main` 上。
+
+## 發布新版
+
+### 只做一次的準備
+
+1. **金鑰。** 主程式和插件用同一把金鑰簽章。還沒有的話，照 [插件更新驗收項目](docs/stage5-plugin-updates-acceptance.md#上線前) 的「上線前」第 1、2 步產生金鑰，把公鑰貼進 `src/DeskNotifier.Core/Updates/SigningKeys.cs`。
+2. **不能出現在程式裡的字。** 在任何 git repo 外面建一個文字檔，例如 `D:\keys\forbidden-words.txt`，一行寫一個不能出現在公開程式裡的字：公司名稱、內部主機的名稱和網址。`#` 開頭的行是註解。這個檔放在 repo 裡的話，發布指令會拒絕。
+3. **工具。** 裝 [GitHub CLI](https://cli.github.com/)，用 `gh auth login` 登入。打包用的 `vpk` 是這個 repo 的本機工具，發布指令會自己還原，不用另外裝。
+
+### 每一版
+
+1. 在分支上改程式。改 `Directory.Build.props` 的 `<Version>`，在 `CHANGELOG.md` 最上面加這一版。日期先寫預計發布的那天。
+2. 在 `desk-notifier` 的根目錄確認版本號和版本紀錄對得上：
+
+   ```powershell
+   dotnet run --project src/DeskNotifier.Release -- check
+   ```
+
+3. 合併到 `main`，推上 GitHub。旁邊的 `deskkit` 目前的 commit 也要已經推上 `deskkit` 的 `main`。發布當天和 `CHANGELOG.md` 寫的日期不一樣的話，先改日期、commit、推上去。
+4. 在 `main` 上、`desk-notifier` 的根目錄執行發布指令，`D:\keys` 換成放金鑰的資料夾：
+
+   ```powershell
+   dotnet run --project src/DeskNotifier.Release -- host-release --key D:\keys\desk-notifier-signing.pem --forbidden D:\keys\forbidden-words.txt --output artifacts\releases
+   ```
+
+   第一次發布、GitHub 上還沒有任何主程式的 Release 時，最後加 `--first`。
+
+   指令會問金鑰的密碼，接著依序做這些事，任何一步不對就停下來，不會留下做到一半的檔案：
+   - 檢查 `desk-notifier` 在 `main`、沒有沒 commit 的改動、和 GitHub 上的 `main` 一樣，標籤 `v0.5.1` 還不存在。沒加進 git 的檔案和資料夾也算改動，先刪掉或寫進 `.gitignore`。
+   - 檢查旁邊的 `deskkit` 沒有沒 commit 的改動，目前的 commit 已經在 GitHub 的 `main` 上。
+   - 抓目前發布的主程式索引，確認新的版本號比較大。主程式索引是一份簽過章的清單，主程式靠它知道最新版是哪一版、每個檔案的 SHA-256。
+   - 跑全部的測試，要幾分鐘。
+   - 編譯，掃描編譯結果裡有沒有這台電腦的 Windows 帳號名稱、電腦名稱、家目錄路徑和 `--forbidden` 檔案裡的字。
+   - 打包，產生主程式索引並簽章，寫出 Release 說明。
+
+   做完的檔案在 `artifacts\releases\v0.5.1`，最後印出接下來要跑的指令。
+
+5. 照印出來的指令，在 `desk-notifier` 的根目錄依序執行。發布指令不會幫你跑：
+   1. `git tag -a v0.5.1 -m "deskkit …"`：打標籤。標籤訊息記著 `deskkit` 的 commit，GitHub Actions 照這個 commit 編譯 `deskkit`。
+   2. `git push origin v0.5.1`：推標籤。GitHub Actions 開始在 Windows 和 macOS 檢查和測試。
+   3. `gh release create v0.5.1 … --draft …`：建 Release 草稿，上傳主程式索引、安裝檔、portable 版和更新套件。草稿不會出現在「最新版」的下載網址，同事的主程式還看不到新版。
+   4. `gh run watch`：等 Actions 跑完。Windows 和 macOS 兩台都要過。
+   5. `gh release edit v0.5.1 … --draft=false --latest`：把草稿改成正式，標成最新版。改完之後，同事的主程式在下次檢查時就會下載。
+   6. `check-published --host --expect v0.5.1`：用主程式抓的網址重新下載一次，確認簽章和每個檔案的 SHA-256 都對。印出「v0.5.1 發布好了：…」才算完成。
+6. 在自己的安裝版打開「設定」最下面的「版本」區塊，按「檢查更新」，看得到新版。
+
+### 測試沒過時
+
+還沒改成正式之前，刪掉草稿和標籤、修好、從第 3 步重來。刪的指令（以 `v0.5.1` 為例）：
+
+```powershell
+gh release delete v0.5.1 --repo Mukula1221/desk-notifier --cleanup-tag --yes
+```
+
+```powershell
+git tag -d v0.5.1
+```
+
+重跑發布指令之前，刪掉 `artifacts\releases\v0.5.1`。資料夾已經存在時，發布指令會拒絕，不會蓋掉。
+
+已經改成正式的版本不要刪，也不要用同一個版本號重發。同事的主程式可能已經下載了，修好之後發下一個版本，例如 `v0.5.2`。

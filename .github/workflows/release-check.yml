@@ -1,0 +1,77 @@
+name: Release check
+
+# 推上 v1.2.3 這種標籤時：確認標籤、版本號和 CHANGELOG.md 對得上，用標籤訊息記的 deskkit commit 編譯並跑全部測試。
+# 打包、簽章、建 Release 草稿都在維護者的電腦做，私鑰不進 Actions。這裡只有讀取權限，不碰 Release。
+# 兩台都過了，維護者才把草稿改成正式。步驟寫在 CONTRIBUTING.md「發布新版」。
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: read
+
+# 同一個標籤一次只跑一個，後來的會停掉前面的。
+# 測試沒過、刪掉標籤重推時，前一次如果還在跑，舊的結果會讓人以為新的那次過了
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: ${{ matrix.os }}
+    strategy:
+      # 一個系統失敗時，另一個也要跑完，才知道是不是只有一邊有問題
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # checkout 抓標籤時可能只留下沒有訊息的輕量標籤，這裡重新抓一次 annotated tag 本身。
+      # 標籤訊息是發布指令印出來的「deskkit <40 碼 commit>」，維護者打包時用的就是那個 deskkit commit
+      - name: 取得 deskkit
+        shell: bash
+        run: |
+          git fetch --no-tags --force origin "refs/tags/${GITHUB_REF_NAME}:refs/tags/${GITHUB_REF_NAME}"
+          if [ "$(git cat-file -t "refs/tags/${GITHUB_REF_NAME}")" != "tag" ]; then
+            echo "${GITHUB_REF_NAME} 不是 annotated tag，照發布指令印出來的 git tag -a 重打一次。"
+            exit 1
+          fi
+          commit=$(git tag -l --format='%(contents)' "${GITHUB_REF_NAME}" | sed -n 's/^deskkit \([0-9a-f]\{40\}\)$/\1/p' | head -n 1)
+          if [ -z "$commit" ]; then
+            echo "標籤訊息裡沒有「deskkit <40 碼 commit>」這一行，照發布指令印出來的 git tag -a 重打一次。"
+            exit 1
+          fi
+          git clone --quiet --no-checkout https://github.com/Mukula1221/deskkit.git ../deskkit
+          git -C ../deskkit checkout --quiet --detach "$commit"
+          echo "deskkit $(git -C ../deskkit rev-parse HEAD)"
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+
+      # 執行 Actions 的電腦已經裝了更新的 SDK。global.json 指定 10.0，這裡確認真的用到 10.0，不是就失敗
+      - name: 確認 SDK 版本
+        shell: bash
+        run: dotnet --version | grep '^10[.]0[.]'
+
+      - name: 檢查，標籤要跟版本號和 CHANGELOG.md 一樣
+        shell: bash
+        run: dotnet run --project src/DeskNotifier.Release -- check --tag "$GITHUB_REF_NAME"
+
+      - name: 編譯
+        shell: bash
+        run: dotnet build DeskNotifier.slnx
+
+      # 用 pwsh：從 Git Bash 啟動的程式不受檔案權限限制，檢查權限的測試會略過
+      - name: 測試
+        shell: pwsh
+        run: dotnet test --solution DeskNotifier.slnx --no-build

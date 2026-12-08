@@ -6,9 +6,148 @@ Desk Notifier 是常駐在桌面右下角的小程式，把各個服務的新內
 - 電腦關機、睡眠或斷網的時候漏掉的，恢復後會補上，合併成一則通知。
 - 密碼和 token 存在作業系統的密碼庫，不會寫進設定檔和 log。
 
-> **還在開發，還沒有發布，現在不能拿來用。** Windows 版的主程式做好了：常駐圖示、系統通知，以及「通知」「插件」「設定」三個畫面。插件可以在「插件」畫面從插件檔安裝，現在只有送假通知的示範插件，信箱和聊天的插件還沒做。自己編譯來試的步驟在 [docs/stage2-acceptance.md](docs/stage2-acceptance.md)。
+> **第一版還沒發布。** Windows 版的主程式做好了：常駐圖示、系統通知，以及「通知」「插件」「設定」三個畫面。信箱和聊天的插件放在 `desk-notifier-plugins`，在「插件」畫面就能安裝和更新。發布之後，從 [Releases](https://github.com/Mukula1221/desk-notifier/releases) 下載，照下面的步驟安裝。
 >
 > 先做 Windows 11，之後才做 macOS。
+
+## 安裝
+
+有兩種：
+
+- **安裝版**：跑安裝檔，裝好後開始功能表有「Desk Notifier」。大部分人用這個。
+- **portable 版**：解壓縮就能用，不會出現在開始功能表和「安裝的應用程式」。寫在下一節。
+
+兩種都不需要系統管理員權限，也不用另外裝 .NET，之後都會自己更新。
+
+安裝版的步驟：
+
+1. 到 [Releases](https://github.com/Mukula1221/desk-notifier/releases/latest) 下載 `DeskNotifierApp-win-Setup.exe`。
+2. 點兩下 `DeskNotifierApp-win-Setup.exe`。Windows 擋下來的話，看[Windows 擋下來的時候](#windows-擋下來的時候)。
+3. 裝好後 Desk Notifier 會自己打開。之後從開始功能表打開，桌面不會有捷徑。
+
+程式裝在 `%LOCALAPPDATA%\DeskNotifierApp`，設定、通知和插件放在 `%LOCALAPPDATA%\DeskNotifier`。兩個都在自己的 Windows 帳號底下，同一台電腦的其他帳號要各自安裝。
+
+**不要用 `--installto` 指定已經存在的資料夾，那個資料夾裡原本的東西會被刪掉。**
+
+想確認下載的檔案沒被換掉，比對 Release 說明裡的 SHA-256。在下載的資料夾執行：
+
+```powershell
+Get-FileHash .\DeskNotifierApp-win-Setup.exe -Algorithm SHA256
+```
+
+## portable 版
+
+1. 到 [Releases](https://github.com/Mukula1221/desk-notifier/releases/latest) 下載 `DeskNotifierApp-win-Portable.zip`。
+2. 解壓縮到一個新的資料夾，放在自己的使用者資料夾裡，例如 `%LOCALAPPDATA%` 或「文件」底下。不要放在共用資料夾、網路磁碟或隨身碟：別人寫得進去的話，可以換掉裡面的程式。
+3. 點資料夾裡的 `Desk Notifier.exe`。Windows 擋下來的話，看[Windows 擋下來的時候](#windows-擋下來的時候)。
+
+- 設定、通知和插件一樣放在 `%LOCALAPPDATA%\DeskNotifier`，不在 portable 資料夾裡。密碼存在 Windows 的認證管理員，所以把 portable 資料夾複製到別台電腦，設定和密碼都不會跟著過去。
+- 第一次更新會下載完整的新版，約 50 MB。之後只下載改過的部分。
+- 不要解壓縮到舊的解壓縮版資料夾上面。舊資料夾最上層的 `DeskNotifier.exe` 是舊的主程式，蓋上去之後兩種檔案會混在一起。舊的解壓縮版怎麼換過來，看[從解壓縮版換過來](#從解壓縮版換過來)。
+- 安裝版和 portable 版可以同時裝在同一台電腦，但是同時只能開一份。兩份讀同一份設定和通知。
+
+## Windows 擋下來的時候
+
+Desk Notifier 還沒有程式碼簽章，第一次打開時 Windows 可能顯示「Windows 已保護您的電腦」。這是 Windows 的 SmartScreen，對沒簽章、下載的人還不多的程式都會這樣。
+
+1. 按畫面上的「其他資訊」。
+2. 確認「應用程式」那一行是 `DeskNotifierApp-win-Setup.exe` 或 `Desk Notifier.exe`。
+3. 按「仍要執行」。
+
+- 電腦開著「智慧型應用程式控制」(Smart App Control) 的話，沒簽章的程式完全不能執行，也沒有「仍要執行」。要等程式有簽章才能用。
+- 公司的防毒或防護軟體擋下來時，找公司的 IT。不要自己關掉防護。
+
+## 更新
+
+主程式每天檢查一次有沒有新版，有新版就在背景下載，下次啟動時換上。換的時候不跳出任何視窗。
+
+- 「設定」畫面最下面的「版本」區塊看得到目前的版本，也可以按「檢查更新」。
+- 新版下載好之後，「版本」區塊、主視窗上方和右下角常駐圖示的選單都會出現「重新啟動並更新」。按了馬上換，不想等下次開機就按這個。
+- 不想自動下載，取消勾選「版本」區塊的「自動下載新版」。有新版時只會顯示「有新版」，按「下載並更新」才下載。
+- 換版本之前，程式會先備份設定和通知，放在 `%LOCALAPPDATA%\DeskNotifier\backups`。新版把資料弄壞時，看[更新之後資料不見或打不開](#更新之後資料不見或打不開)。
+- 不會換回舊版。
+
+## 從解壓縮版換過來
+
+以前自己編譯、用解壓縮資料夾跑 Desk Notifier 的人，照這幾步換成安裝版或 portable 版：
+
+1. 在右下角的常駐圖示按右鍵，選「結束」。
+2. 換成安裝版：跑 `DeskNotifierApp-win-Setup.exe`，裝好後會自己打開。換成 portable 版：把 `DeskNotifierApp-win-Portable.zip` 解壓縮到新的資料夾，點裡面的 `Desk Notifier.exe`。
+3. 新的那一份讀同一份資料。設定、帳號、通知、插件、密碼都在，不用重新設定。點通知叫起的程式會改成新的那一份，開機啟動有開的話也會。
+4. 自己刪掉舊的解壓縮資料夾。
+
+忘了第 1 步的話，會看到「另一份 Desk Notifier 還開著。請在右下角的圖示按右鍵選「結束」，再打開一次 Desk Notifier。」照著做就好。
+
+## 解除安裝
+
+到 Windows 的「設定 > 應用程式 > 安裝的應用程式」，找到「Desk Notifier」，按「解除安裝」。
+
+會刪掉的：
+
+- 程式本身，也就是整個 `%LOCALAPPDATA%\DeskNotifierApp`。
+- 開始功能表的捷徑。
+- 開機啟動，以及點通知時叫起程式的登記。
+
+會留著的，重新安裝時直接沿用：
+
+- 設定、通知、插件和 log，也就是整個 `%LOCALAPPDATA%\DeskNotifier`。
+- Windows 認證管理員裡的密碼。
+- Windows「通知」設定裡 Desk Notifier 的開關。
+
+同一台電腦還有 portable 版的話，portable 版的開機啟動和通知登記會留著，portable 版照常能用。
+
+要連資料一起刪掉，看[全部刪乾淨](#全部刪乾淨)。
+
+## 移除 portable 版
+
+portable 版沒有解除安裝。照這幾步移除：
+
+1. 打開 Desk Notifier，到「設定」畫面取消勾選「開機時自動啟動」。
+2. 在右下角的常駐圖示按右鍵，選「結束」。
+3. 刪掉整個 portable 資料夾。
+4. 在 PowerShell 執行下面這段，清掉開機啟動和點通知時叫起程式的登記：
+
+```powershell
+Remove-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'DeskNotifier' -ErrorAction SilentlyContinue
+Remove-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run' -Name 'DeskNotifier' -ErrorAction SilentlyContinue
+$clsid = (Get-ItemProperty -Path 'HKCU:\Software\Classes\AppUserModelId\DeskNotifier' -ErrorAction SilentlyContinue).CustomActivator; if ($clsid) { Remove-Item -Path "HKCU:\Software\Classes\CLSID\$clsid" -Recurse -ErrorAction SilentlyContinue }
+Remove-Item -Path 'HKCU:\Software\Classes\AppUserModelId\DeskNotifier' -Recurse -ErrorAction SilentlyContinue
+```
+
+第 3 行要在第 4 行前面跑，因為登記的位置寫在第 4 行要刪的地方。
+
+同一台電腦還裝著安裝版的話，跳過第 1 步和第 4 步，刪掉資料夾之後打開安裝版一次。通知登記會改成指向安裝版，開機啟動有開的話也會。
+
+設定、通知和密碼還留著。要一起刪掉，看下一節。
+
+## 全部刪乾淨
+
+先解除安裝，或照上一節移除 portable 版，再做這兩步。刪了就救不回來，帳號和密碼要重新設定。
+
+1. 刪掉設定、通知、插件和 log：
+
+   ```powershell
+   Remove-Item -Path "$env:LOCALAPPDATA\DeskNotifier" -Recurse -Force -ErrorAction SilentlyContinue
+   ```
+
+2. 刪掉 Windows 認證管理員裡的密碼，名稱都是 `DeskNotifier/` 開頭。也可以到「控制台 > 認證管理員 > Windows 認證」一筆一筆移除：
+
+   ```powershell
+   cmdkey /list | Select-String 'target=(DeskNotifier/.*)$' | ForEach-Object { cmdkey "/delete:$($_.Matches[0].Groups[1].Value)" }
+   ```
+
+安裝程式自己的 log 會留在 `%LOCALAPPDATA%\velopack\velopack_DeskNotifierApp.log`，要的話一起刪掉。
+
+## 更新之後資料不見或打不開
+
+每次換版本之前，程式會把設定、插件紀錄、通知和內文備份到 `%LOCALAPPDATA%\DeskNotifier\backups\before-版本號`，只留最近的一份。新版把資料弄壞時，照這幾步還原：
+
+1. 在右下角的常駐圖示按右鍵，選「結束」。
+2. 把 `%LOCALAPPDATA%\DeskNotifier\backups\before-0.5.1` 裡的所有東西，包含 `contents` 和 `checkpoints` 兩個資料夾，複製回 `%LOCALAPPDATA%\DeskNotifier`，遇到同名的檔案選「取代」。`0.5.1` 換成資料夾實際的名稱。
+3. 從開始功能表打開 Desk Notifier。portable 版點 portable 資料夾裡的 `Desk Notifier.exe`。
+
+- 還原的是舊版存的資料，搭配新版用。不能拿來退回舊版。
+- 備份之後才收到的通知，還原後會不見。插件下次會從上次看到的地方補收，補得回來多少看插件。
 
 ## 編譯和測試
 
@@ -35,10 +174,11 @@ dotnet test --solution DeskNotifier.slnx
 
 | 資料夾 | 內容 |
 |---|---|
-| `src/DeskNotifier.App` | 主程式的執行檔：啟動、常駐圖示和畫面 |
-| `src/DeskNotifier.Core` | 主程式不含畫面的部分：設定、通知清單、執行插件、匯出和匯入 |
+| `src/DeskNotifier.App` | 主程式的執行檔：啟動、常駐圖示、畫面和自動更新 |
+| `src/DeskNotifier.Core` | 主程式不含畫面的部分：設定、通知清單、執行插件、匯出和匯入、檢查和下載更新 |
 | `src/DeskNotifier.PluginSdk` | 主程式和插件之間的約定，以及寫插件用的基底類別 |
 | `src/DeskNotifier.PluginSdk.Testing` | 檢查插件有沒有遵守約定的工具 |
+| `src/DeskNotifier.Release` | 發布指令：打包插件、產生金鑰、發布主程式和插件 |
 | `samples/DemoPlugin` | 示範插件，送假的通知，不連到任何主機 |
 | `tests` | 測試。`Architecture.Tests` 檢查專案之間的依賴和安全相關的編譯設定 |
 | `docs` | 文件 |
@@ -48,9 +188,13 @@ dotnet test --solution DeskNotifier.slnx
 
 - [docs/writing-plugins.md](docs/writing-plugins.md)：第一次寫插件看這份。
 - [SECURITY.md](SECURITY.md)：怎麼回報漏洞、擋得住什麼、擋不住什麼。
+- [CONTRIBUTING.md](CONTRIBUTING.md)：版本號怎麼取、怎麼發布新版。
+- [CHANGELOG.md](CHANGELOG.md)：每一版改了什麼。
 - [設計文件](docs/superpowers/specs/2026-12-03-desk-notifier-design.md)：要解決什麼問題、畫面長什麼樣子、為什麼這樣設計。
+- [安裝檔和自動更新的設計](docs/superpowers/specs/2026-12-07-installer-design.md)：安裝、更新、解除安裝怎麼運作。
 - [主程式的計畫](docs/superpowers/plans/2026-12-03-stage2-main-app.md)：接下來要做什麼，分成哪些步驟。
 - [開工前的試驗結果](docs/stage1-results.md)。
 - [第二階段驗收項目](docs/stage2-acceptance.md)：怎麼打包、啟動，以及要一項一項確認的操作。
+- [安裝檔驗收項目](docs/stage6-installer-acceptance.md)：安裝、更新、解除安裝要一項一項確認的操作。
 
 授權是 [MIT](LICENSE)。
