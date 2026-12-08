@@ -87,3 +87,10 @@
 - Task 6：在閱讀畫面刪掉一則，清單要等通知中心的事件才拿掉那一則。回到清單放焦點的工作排在 `Background`，才不會放回要拿掉的那一則。
 - Task 7：示範插件送內文，所以 `MinimumHostVersion` 改成 0.3.0。`PluginPackerTests` 打包用的主程式版本跟著改成 0.3.0。插件版本留在 0.1.0，安裝和更新的測試拿它當舊版。
 - Task 7：設計第 19 節裡 Mattermost 和 Mail2000 設計文件要改的地方，在第 2、3 步改插件時一起改。
+- 第 2 步：Mattermost 插件的版本在「通知內容」三選一（e1a9ba5，還沒發布）就已經是 0.3.0，這次只把 `MinimumHostVersion` 改成 0.3.0，版本不再往上加。
+- 第 2 步：Markdown 超過 2000 個區塊時，在每個清單項目之前就檢查上限，剩下的原文從那一項的位置開始併進最後一段。
+- 第 3 步：MimeKit 5.0.0 的 `HtmlToText` 有 `OutputLinkUrls`、`OutputImageAltText`、`MaxInputLength`、`MaxElementDepth`，不用 `HtmlTokenizer` 備案，`Content.Format` 一律 `PlainText`。
+- 第 3 步：MailKit 的 `Attachments` 只列 disposition 是 attachment 的段落，內嵌圖片不算附件。大 5 碼要先登記 `CodePagesEncodingProvider`。
+- 第 3 步：一輪 16 MB 的上限用「已經抓的 + 這一封最多會抓的」判斷，超過就不抓，所以實際抓到的合計不會超過 16 MB。
+- 驗證：三個 repo 全測，deskkit 1110（7 略過）、desk-notifier 1322（8 略過）、plugins 434，0 失敗。`artifacts/looks` 加了 `rich-text-*`（deskkit，每一種外觀組合都檢查對比）和 `reading-*`（desk-notifier）。
+- 驗證：真的視窗用 `--data-folder` 啟動開發版，使用者幫忙裝好示範插件。點開、返回、點系統通知要使用者在視窗上操作，結果還沒回來。
