@@ -31,8 +31,8 @@ Mattermost 和 Mail2000 兩個插件多了一種回報：訊息或信在來源�
 4. 到 `desk-notifier-plugins` 的根目錄，打包兩個插件：
 
    ```powershell
-   dotnet run --project ../desk-notifier/src/DeskNotifier.PluginPack -- src/Mattermost/Mattermost.csproj --output artifacts
-   dotnet run --project ../desk-notifier/src/DeskNotifier.PluginPack -- src/Mail2000/Mail2000.csproj --output artifacts
+   dotnet run --project ../desk-notifier/src/DeskNotifier.Release -- src/Mattermost/Mattermost.csproj --output artifacts
+   dotnet run --project ../desk-notifier/src/DeskNotifier.Release -- src/Mail2000/Mail2000.csproj --output artifacts
    ```
 
    做出 `artifacts/Mattermost-0.2.0.dnplugin` 和 `artifacts/Mail2000-0.2.0.dnplugin`。

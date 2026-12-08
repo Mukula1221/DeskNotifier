@@ -20,7 +20,7 @@
 1. **產生金鑰。** 在 `desk-notifier` 的根目錄執行，`D:\keys` 換成你要放金鑰的資料夾。資料夾不能在任何 git repo 裡。
 
    ```powershell
-   dotnet run --project src/DeskNotifier.PluginPack -- keygen --out D:\keys\desk-notifier-signing.pem
+   dotnet run --project src/DeskNotifier.Release -- keygen --out D:\keys\desk-notifier-signing.pem
    ```
 
    指令會問兩次密碼，至少 12 個字。最後印出一行公鑰。金鑰檔和密碼要另外備份，例如抄一份放隨身碟收起來。弄丟就不能再發布插件。
@@ -38,7 +38,7 @@
 4. **第一次發布。** 在 `desk-notifier-plugins` 的根目錄執行：
 
    ```powershell
-   dotnet run --project ../desk-notifier/src/DeskNotifier.PluginPack -- release --plugins . --key D:\keys\desk-notifier-signing.pem --output artifacts\releases --first
+   dotnet run --project ../desk-notifier/src/DeskNotifier.Release -- release --plugins . --key D:\keys\desk-notifier-signing.pem --output artifacts\releases --first
    ```
 
    指令會問金鑰的密碼，做完印出兩行指令：一行 `gh release create release-1 …` 上傳，一行 `check-published --expect 1` 確認。依序執行這兩行，`gh` 那一行在 `desk-notifier-plugins` 的根目錄執行，`check-published` 那一行在 `desk-notifier` 的根目錄執行。`check-published` 印出「release-1 發布好了：…」才算完成。
@@ -84,7 +84,7 @@ log 在 `--data-folder` 給的資料夾底下的 `logs`，每天一個檔。不�
 3. 對測試 repo 發布，在 `desk-notifier-plugins` 的根目錄執行。第一次加 `--first`，之後拿掉：
 
    ```powershell
-   dotnet run --project ../desk-notifier/src/DeskNotifier.PluginPack -- release --plugins ..\desk-notifier-plugins-test --key D:\keys\desk-notifier-signing.pem --output artifacts\test-releases --plugin-releases https://github.com/Mukula1221/desk-notifier-plugins-test/releases --first
+   dotnet run --project ../desk-notifier/src/DeskNotifier.Release -- release --plugins ..\desk-notifier-plugins-test --key D:\keys\desk-notifier-signing.pem --output artifacts\test-releases --plugin-releases https://github.com/Mukula1221/desk-notifier-plugins-test/releases --first
    ```
 
    印出來的 `gh release create` 指令會自動用 `Mukula1221/desk-notifier-plugins-test`，照著執行。`check-published` 那一行要在 `desk-notifier` 的根目錄執行。

@@ -244,7 +244,7 @@ checkpoint 的內容：最後處理到的訊息時間（毫秒），加上第 6 
 - 新開本機 repo `Tools\Deskkit\desk-notifier-plugins`，不建 GitHub。這是總設計第 4 節「發布」規劃的插件 repo，之後 Mail2000 插件也放這裡。
 - 插件識別碼 `mattermost`，名稱「Mattermost」。版本和 `MinimumHostVersion` 都是 `0.3.0`。
 - 用 `ProjectReference` 參考 `../desk-notifier/src/DeskNotifier.PluginSdk`，測試參考 `DeskNotifier.PluginSdk.Testing`。和 desk-notifier 參考 deskkit 的方式一樣。
-- 用 `desk-notifier/src/DeskNotifier.PluginPack` 打包成 `.dnplugin`，從「插件」畫面安裝。
+- 用 `desk-notifier/src/DeskNotifier.Release` 打包成 `.dnplugin`，從「插件」畫面安裝。
 - 連 Mattermost 的程式從 `probe/ConnectionProbe/Mattermost/` 改寫，不用外面的套件。WebSocket 用 .NET 內建的。
 - 照總設計第 10 節，插件 repo 只能參考 PluginSdk，不能參考主程式的其他專案。
 - repo 裡的網址一律用 `example.com`。

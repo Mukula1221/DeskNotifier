@@ -1,6 +1,6 @@
 using System.Security.Cryptography;
 
-namespace DeskNotifier.PluginPack;
+namespace DeskNotifier.Release;
 
 /// <summary>
 /// 維護者簽插件索引用的私鑰：P-256 金鑰，用密碼加密存成 PKCS#8 PEM 檔，只放在維護者自己的電腦。

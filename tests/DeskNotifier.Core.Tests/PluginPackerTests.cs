@@ -1,7 +1,7 @@
 using System.IO.Compression;
 using DeskNotifier.Core.Plugins;
 using DeskNotifier.Core.Plugins.Packages;
-using DeskNotifier.PluginPack;
+using DeskNotifier.Release;
 using DeskNotifier.PluginSdk;
 using DeskNotifier.Samples;
 

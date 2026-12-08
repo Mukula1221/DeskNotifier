@@ -20,7 +20,7 @@
   <Folder Name="/src/">
     <Project Path="src/DeskNotifier.App/DeskNotifier.App.csproj" />
     <Project Path="src/DeskNotifier.Core/DeskNotifier.Core.csproj" />
-    <Project Path="src/DeskNotifier.PluginPack/DeskNotifier.PluginPack.csproj" />
+    <Project Path="src/DeskNotifier.Release/DeskNotifier.Release.csproj" />
     <Project Path="src/DeskNotifier.PluginSdk/DeskNotifier.PluginSdk.csproj" />
     <Project Path="src/DeskNotifier.PluginSdk.Testing/DeskNotifier.PluginSdk.Testing.csproj" />
   </Folder>

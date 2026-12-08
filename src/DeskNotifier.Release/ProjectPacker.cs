@@ -3,7 +3,7 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 
-namespace DeskNotifier.PluginPack;
+namespace DeskNotifier.Release;
 
 /// <summary>
 /// 從插件的 <c>.csproj</c> 打包插件檔：先 <c>dotnet publish</c> 到暫存資料夾，再把自己啟動一次，在子程序裡載入插件檢查、打包。

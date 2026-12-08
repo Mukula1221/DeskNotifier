@@ -28,7 +28,7 @@ dotnet publish src/DeskNotifier.App -c Release -r win-x64 --self-contained -o ar
 再到 `desk-notifier-plugins` 的根目錄打包插件：
 
 ```powershell
-dotnet run --project ../desk-notifier/src/DeskNotifier.PluginPack -- src/Mail2000/Mail2000.csproj --output artifacts
+dotnet run --project ../desk-notifier/src/DeskNotifier.Release -- src/Mail2000/Mail2000.csproj --output artifacts
 ```
 
 打包插件的那一行指令，會做出 `artifacts/Mail2000-0.2.0.dnplugin`。回到 `desk-notifier` 的根目錄啟動，每次重開也用這一行：

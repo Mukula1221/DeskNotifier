@@ -6,7 +6,7 @@ using DeskKit.Core.Updates;
 using DeskNotifier.Core.Plugins;
 using DeskNotifier.Core.Plugins.Packages;
 using DeskNotifier.Core.Updates;
-using DeskNotifier.PluginPack;
+using DeskNotifier.Release;
 
 namespace DeskNotifier.Core.Tests;
 
@@ -274,7 +274,7 @@ public sealed class ReleaseCommandsTests : IDisposable
     }
 
     private ReleaseCommands Commands(IReadOnlyList<byte[]>? trusted = null) => new(
-        new Downloader(TimeProvider.System, "DeskNotifier-PluginPack/test", _releases),
+        new Downloader(TimeProvider.System, "DeskNotifier-Release/test", _releases),
         _output,
         [.. (trusted ?? []).Select(k => (ReadOnlyMemory<byte>)k), .. _releases.Keys],
         Pack,

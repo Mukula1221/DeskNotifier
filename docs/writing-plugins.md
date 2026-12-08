@@ -513,10 +513,10 @@ public static class PostItems
 插件寫好之後，一行指令打包成插件檔，交給使用者：
 
 ```text
-dotnet run --project src/DeskNotifier.PluginPack -- samples/DemoPlugin/DemoPlugin.csproj --output artifacts/plugins
+dotnet run --project src/DeskNotifier.Release -- samples/DemoPlugin/DemoPlugin.csproj --output artifacts/plugins
 ```
 
-在其他 repo 打包時，`--project` 要指到 desk-notifier 裡的 `src/DeskNotifier.PluginPack`。
+在其他 repo 打包時，`--project` 要指到 desk-notifier 裡的 `src/DeskNotifier.Release`。
 
 指令會印出插件檔的完整路徑，例如 `artifacts/plugins/DemoPlugin-0.1.0.dnplugin`。檔名是「專案名稱-版本」，版本是插件的 `Info.Version`。
 
@@ -551,7 +551,7 @@ dotnet run --project src/DeskNotifier.PluginPack -- samples/DemoPlugin/DemoPlugi
 第一次發布前，產生簽章用的金鑰：
 
 ```text
-dotnet run --project src/DeskNotifier.PluginPack -- keygen --out D:\keys\desk-notifier-signing.pem
+dotnet run --project src/DeskNotifier.Release -- keygen --out D:\keys\desk-notifier-signing.pem
 ```
 
 - 指令問兩次密碼，至少 12 個字。金鑰檔用這個密碼加密。
@@ -564,7 +564,7 @@ dotnet run --project src/DeskNotifier.PluginPack -- keygen --out D:\keys\desk-no
 在 desk-notifier-plugins 執行：
 
 ```text
-dotnet run --project ../desk-notifier/src/DeskNotifier.PluginPack -- release --plugins . --key D:\keys\desk-notifier-signing.pem --output artifacts\releases
+dotnet run --project ../desk-notifier/src/DeskNotifier.Release -- release --plugins . --key D:\keys\desk-notifier-signing.pem --output artifacts\releases
 ```
 
 指令會打包 `src` 底下每個插件、跟目前發布的版本比對、產生新的插件索引並簽章，寫到 `artifacts\releases\release-{序號}`。任何一步不對就停下來，不留下半成品。

@@ -8,7 +8,7 @@ using DeskNotifier.Core.Plugins;
 using DeskNotifier.Core.Plugins.Packages;
 using DeskNotifier.PluginSdk;
 
-namespace DeskNotifier.PluginPack;
+namespace DeskNotifier.Release;
 
 /// <summary>把 <c>dotnet publish</c> 的輸出打包成插件檔（<c>.dnplugin</c>）。</summary>
 public static class PluginPacker

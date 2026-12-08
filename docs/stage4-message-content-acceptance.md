@@ -23,11 +23,11 @@ dotnet publish src/DeskNotifier.App -c Release -r win-x64 --self-contained -o ar
 再到 `desk-notifier-plugins` 的根目錄打包兩個插件：
 
 ```powershell
-dotnet run --project ../desk-notifier/src/DeskNotifier.PluginPack -- src/Mattermost/Mattermost.csproj --output artifacts
+dotnet run --project ../desk-notifier/src/DeskNotifier.Release -- src/Mattermost/Mattermost.csproj --output artifacts
 ```
 
 ```powershell
-dotnet run --project ../desk-notifier/src/DeskNotifier.PluginPack -- src/Mail2000/Mail2000.csproj --output artifacts
+dotnet run --project ../desk-notifier/src/DeskNotifier.Release -- src/Mail2000/Mail2000.csproj --output artifacts
 ```
 
 兩行指令做出 `artifacts/Mattermost-0.3.0.dnplugin` 和 `artifacts/Mail2000-0.3.0.dnplugin`。回到 `desk-notifier` 的根目錄啟動，每次重開也用這一行：

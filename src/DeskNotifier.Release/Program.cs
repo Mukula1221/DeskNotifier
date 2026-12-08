@@ -2,14 +2,14 @@ using System.Text;
 using DeskKit.Core.Updates;
 using DeskNotifier.Core.Plugins;
 using DeskNotifier.Core.Updates;
-using DeskNotifier.PluginPack;
+using DeskNotifier.Release;
 
 const string Usage = """
     用法：
-      打包一個插件  dotnet run --project src/DeskNotifier.PluginPack -- <插件的 .csproj> --output <資料夾>
-      產生金鑰      dotnet run --project src/DeskNotifier.PluginPack -- keygen --out <金鑰檔>
-      發布          dotnet run --project src/DeskNotifier.PluginPack -- release --plugins <插件 repo> --key <金鑰檔> --output <資料夾> [--first] [--drop <識別碼>]... [--plugin-releases <https 網址>]
-      確認上傳      dotnet run --project src/DeskNotifier.PluginPack -- check-published --expect <serial> [--plugin-releases <https 網址>]
+      打包一個插件  dotnet run --project src/DeskNotifier.Release -- <插件的 .csproj> --output <資料夾>
+      產生金鑰      dotnet run --project src/DeskNotifier.Release -- keygen --out <金鑰檔>
+      發布          dotnet run --project src/DeskNotifier.Release -- release --plugins <插件 repo> --key <金鑰檔> --output <資料夾> [--first] [--drop <識別碼>]... [--plugin-releases <https 網址>]
+      確認上傳      dotnet run --project src/DeskNotifier.Release -- check-published --expect <serial> [--plugin-releases <https 網址>]
     """;
 
 // 金鑰密碼最短幾個字。金鑰檔外流時，只剩密碼擋著
@@ -157,7 +157,7 @@ static async Task<int> CheckPublishedAsync(string[] rest)
 }
 
 static ReleaseCommands Commands() => new(
-    new Downloader(TimeProvider.System, $"DeskNotifier-PluginPack/{PluginManager.HostVersion.ToString(3)}"),
+    new Downloader(TimeProvider.System, $"DeskNotifier-Release/{PluginManager.HostVersion.ToString(3)}"),
     Console.Out,
     SigningKeys.Trusted,
     ProjectPacker.PackForRelease,

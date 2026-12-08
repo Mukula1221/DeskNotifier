@@ -618,12 +618,12 @@
 
 ## 16. 維護者的發布指令
 
-擴充現有的 `DeskNotifier.PluginPack`（維護者打包插件的指令）。現在的用法 `-- <插件的 .csproj> --output <資料夾>` 保留不變。新加三個子指令：
+擴充現有的 `DeskNotifier.Release`（維護者打包插件的指令）。現在的用法 `-- <插件的 .csproj> --output <資料夾>` 保留不變。新加三個子指令：
 
 ### `keygen`：產生金鑰
 
 ```text
-dotnet run --project src/DeskNotifier.PluginPack -- keygen --out D:\keys\desk-notifier-signing.pem
+dotnet run --project src/DeskNotifier.Release -- keygen --out D:\keys\desk-notifier-signing.pem
 ```
 
 - 問兩次密碼，產生 P-256 金鑰，存成加密的 PEM。
@@ -634,7 +634,7 @@ dotnet run --project src/DeskNotifier.PluginPack -- keygen --out D:\keys\desk-no
 ### `release`：打包、簽章、產生插件索引
 
 ```text
-dotnet run --project src/DeskNotifier.PluginPack -- release --plugins ..\desk-notifier-plugins --key D:\keys\desk-notifier-signing.pem --output artifacts\releases
+dotnet run --project src/DeskNotifier.Release -- release --plugins ..\desk-notifier-plugins --key D:\keys\desk-notifier-signing.pem --output artifacts\releases
 ```
 
 依序做這些事，任何一步失敗就停，不留下半成品：
@@ -665,7 +665,7 @@ gh release create release-5 --repo OWNER/desk-notifier-plugins --target main --l
 ### `check-published`：確認上傳成功
 
 ```text
-dotnet run --project src/DeskNotifier.PluginPack -- check-published --expect 5
+dotnet run --project src/DeskNotifier.Release -- check-published --expect 5
 ```
 
 - 用和主程式一樣的方式抓 `latest/download/` 的插件索引、驗章，確認 `serial` 是 5、每個插件檔都下載得到而且 SHA-256 對。
@@ -709,7 +709,7 @@ dotnet run --project src/DeskNotifier.PluginPack -- check-published --expect 5
 不抽的：
 
 - 插件索引的格式和 `serial`、什麼時候檢查、下載工作和 3 次規則、畫面：只有 Desk Notifier 有這種做法，留在 `DeskNotifier.Core` 和 `DeskNotifier.App`。
-- 簽章和產生金鑰：只有維護者的指令用，放在 `DeskNotifier.PluginPack`。子專案 4 簽主程式也用同一個指令。
+- 簽章和產生金鑰：只有維護者的指令用，放在 `DeskNotifier.Release`。子專案 4 簽主程式也用同一個指令。
 
 ## 18. 和子專案 4 共用
 

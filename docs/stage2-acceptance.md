@@ -10,7 +10,7 @@
 
 ```powershell
 dotnet publish src/DeskNotifier.App -c Release -r win-x64 --self-contained -o artifacts/app-win
-dotnet run --project src/DeskNotifier.PluginPack -- samples/DemoPlugin/DemoPlugin.csproj --output artifacts/plugins
+dotnet run --project src/DeskNotifier.Release -- samples/DemoPlugin/DemoPlugin.csproj --output artifacts/plugins
 ```
 
 第二行做出 `artifacts/plugins/DemoPlugin-0.1.0.dnplugin`，第 2 項從「插件」畫面安裝它。

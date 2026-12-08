@@ -9,7 +9,7 @@ using DeskNotifier.Core.Plugins;
 using DeskNotifier.Core.Plugins.Packages;
 using DeskNotifier.Core.Updates;
 
-namespace DeskNotifier.PluginPack;
+namespace DeskNotifier.Release;
 
 /// <summary><c>release</c> 的參數。</summary>
 /// <param name="PluginsRepo">插件 repo 的資料夾，打包底下 <c>src/*/*.csproj</c> 的每個插件。</param>
@@ -370,7 +370,7 @@ internal sealed class ReleaseCommands(
         output.WriteLine("GitHub 的「最新版」照 Release 對應的 commit 時間排，標籤要打在 main 最新的 commit 上，所以指令用 --target main。");
         output.WriteLine("上傳之後確認：");
         var testSource = source == PluginReleases.Default ? "" : $" --plugin-releases {source.AbsoluteUri}";
-        output.WriteLine($"dotnet run --project src/DeskNotifier.PluginPack -- check-published --expect {serial}{testSource}");
+        output.WriteLine($"dotnet run --project src/DeskNotifier.Release -- check-published --expect {serial}{testSource}");
     }
 
     private static string Quote(string path) => path.Contains(' ', StringComparison.Ordinal) ? $"\"{path}\"" : path;

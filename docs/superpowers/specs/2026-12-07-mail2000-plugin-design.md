@@ -275,7 +275,7 @@ checkpoint 裡沒有的資料夾（使用者新建的，或剛從「不用跳通
 - 用 MailKit 讀 IMAP，版本和第一階段一樣（`probe/ConnectionProbe/ConnectionProbe.csproj` 的 5.0.0），寫進 repo 最上層的 `Directory.Packages.props`。
 - 連 IMAP 的程式從 `probe/ConnectionProbe/Mail/` 改寫。
 - 照總設計第 10 節，插件只能參考 PluginSdk，不能參考主程式的其他專案。
-- 用 `desk-notifier/src/DeskNotifier.PluginPack` 打包成 `.dnplugin`，從「插件」畫面安裝。
+- 用 `desk-notifier/src/DeskNotifier.Release` 打包成 `.dnplugin`，從「插件」畫面安裝。
 - repo 裡的網址一律用 `example.com`。
 
 ## 11. 測試和驗收
