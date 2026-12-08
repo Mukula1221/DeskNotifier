@@ -6,3 +6,4 @@ artifacts/
 .env
 *.key
 *.pem
+.superpowers/
