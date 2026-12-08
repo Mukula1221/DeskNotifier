@@ -16,7 +16,7 @@
       <Setter Property="AutomationProperties.Name" Value="清除搜尋" />
     </Style>
     <Style Selector="Button.item TextBlock.title">
-      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
     <Style Selector="Button.item TextBlock.title.read">
       <Setter Property="FontWeight" Value="Normal" />

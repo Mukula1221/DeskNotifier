@@ -231,7 +231,7 @@ public sealed partial class NotificationsViewTests : IDisposable
 
         await HeadlessApp.Until(() => IsRead(window, "同事 B"), "讀過的那一則沒有變成已讀");
         Assert.Equal(["同事 B", "同事 A"], Titles(window));
-        Assert.Equal(FontWeight.Bold, TitleOf(window, "同事 A").FontWeight);
+        Assert.Equal(FontWeight.SemiBold, TitleOf(window, "同事 A").FontWeight);
         Assert.Equal(FontWeight.Normal, TitleOf(window, "同事 B").FontWeight);
         Assert.Equal(Resource(window, "DeskKitSubtleBrush"), ((ISolidColorBrush)TitleOf(window, "同事 B").Foreground!).Color);
 
@@ -1427,7 +1427,7 @@ public sealed partial class NotificationsViewTests : IDisposable
         Assert.DoesNotContain(Texts(window), t => t.EndsWith(" 則未讀", StringComparison.Ordinal) || t == "都看完了");
 
         // 圓點和粗體和收件夾一樣
-        Assert.Equal(FontWeight.Bold, TitleOf(window, "人事公告").FontWeight);
+        Assert.Equal(FontWeight.SemiBold, TitleOf(window, "人事公告").FontWeight);
         Assert.Equal(FontWeight.Normal, TitleOf(window, "同事 A").FontWeight);
         Assert.Equal(1, DotOf(window, "人事公告").Opacity);
         Assert.Equal(0, DotOf(window, "同事 A").Opacity);
