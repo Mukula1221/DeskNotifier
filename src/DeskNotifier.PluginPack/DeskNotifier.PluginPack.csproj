@@ -4,6 +4,9 @@
     <Description>維護者用的指令：把插件的專案打包成使用者可以從檔案安裝的插件檔。</Description>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="DeskNotifier.Core.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../DeskNotifier.Core/DeskNotifier.Core.csproj" />
     <ProjectReference Include="../DeskNotifier.PluginSdk/DeskNotifier.PluginSdk.csproj" />
   </ItemGroup>

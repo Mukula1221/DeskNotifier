@@ -34,7 +34,13 @@ public static class PluginPacker
     /// <exception cref="ArgumentNullException"><paramref name="hostVersion"/> 是 null。</exception>
     /// <exception cref="InvalidOperationException">插件不能打包，或打好的插件檔使用者裝不起來。<see cref="Exception.Message"/> 是原因。</exception>
     /// <exception cref="IOException">讀不到資料夾，或寫不進輸出的資料夾。</exception>
-    public static string Pack(string publishFolder, string outputFolder, Version hostVersion)
+    public static string Pack(string publishFolder, string outputFolder, Version hostVersion) => PackPlugin(publishFolder, outputFolder, hostVersion).Path;
+
+    /// <summary>和 <see cref="Pack"/> 一樣，另外回傳檢查過、名稱整理過的插件介紹，發布時插件索引要用說明、圖示和代表色。</summary>
+    /// <inheritdoc cref="Pack" path="/param"/>
+    /// <inheritdoc cref="Pack" path="/exception"/>
+    /// <returns>寫好的插件檔的完整路徑，和插件的介紹。</returns>
+    public static (string Path, PluginInfo Info) PackPlugin(string publishFolder, string outputFolder, Version hostVersion)
     {
         ArgumentException.ThrowIfNullOrEmpty(publishFolder);
         ArgumentException.ThrowIfNullOrEmpty(outputFolder);
@@ -89,7 +95,7 @@ public static class PluginPacker
             throw;
         }
 
-        return path;
+        return (path, info);
     }
 
     // 回傳檢查過、名稱整理過的插件介紹

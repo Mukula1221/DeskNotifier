@@ -290,7 +290,7 @@ public sealed partial class PluginUpdates : IDisposable
     }
 
     // 驗章之前就要知道 tag 才抓得到簽章，所以先看一眼。格式不對的不拿來組網址
-    private static string TagOf(byte[] json)
+    internal static string TagOf(byte[] json)
     {
         ReadOnlySpan<byte> content = json;
         if (content.StartsWith(Encoding.UTF8.Preamble)) content = content[Encoding.UTF8.Preamble.Length..];
