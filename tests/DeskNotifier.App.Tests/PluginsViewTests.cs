@@ -393,16 +393,15 @@ public sealed class PluginsViewTests : IDisposable
         Assert.False(HasButton(page, "重新啟動"));
         Assert.False(HasButton(page, "停用"));
 
-        // 按鈕列的主按鈕可以是「啟用」，標題那一列只有「…」
-        var more = ButtonWith(page, "…");
+        // 按鈕列的主按鈕可以是「啟用」，標題那一列只有「更多操作」
+        var more = MoreButton(page);
         var header = more.GetVisualAncestors().OfType<DockPanel>()
             .First(d => d.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Classes.Contains("heading")));
         Assert.DoesNotContain(header.GetVisualDescendants().OfType<Button>(), b => b.Content as string is "啟用" or "停用" or "重新啟動");
         Assert.Contains("flat", more.Classes);
-        Assert.Contains("accent", more.Classes);
         Assert.Equal("更多操作", ToolTip.GetTip(more));
 
-        // 報讀軟體只念按鈕上的字的話，使用者只聽到「…」
+        // 報讀軟體只念按鈕上的字的話，使用者不知道這個圖示按鈕做什麼
         Assert.Equal("更多操作", AutomationProperties.GetName(more));
         Assert.IsType<MenuFlyout>(more.Flyout);
     });
@@ -448,7 +447,7 @@ public sealed class PluginsViewTests : IDisposable
         var window = desk.Window;
         var page = ShowPage(window);
         Click(window, PluginButton(page, "Broken"));
-        Assert.Equal("更多操作", AutomationProperties.GetName(ButtonWith(page, "…")));
+        Assert.Equal("更多操作", AutomationProperties.GetName(MoreButton(page)));
 
         var menu = OpenMenu(window, page);
         var items = MenuItems(menu);
@@ -500,8 +499,8 @@ public sealed class PluginsViewTests : IDisposable
         Assert.Equal(PluginCondition.Disabled, DemoOf(desk).State.Condition);
         Assert.False(desk.Services.Settings.Current.Connections.Single().IsEnabled);
 
-        // 選單關起來之後焦點回到「…」，用鍵盤的人才不用從頭再走一次
-        Assert.Equal(ButtonWith(page, "…"), Focused(window));
+        // 選單關起來之後焦點回到「更多操作」，用鍵盤的人才不用從頭再走一次
+        Assert.Equal(MoreButton(page), Focused(window));
     });
 
     [Fact]
@@ -840,7 +839,7 @@ public sealed class PluginsViewTests : IDisposable
         plugins.IsBlocked = true;
 
         Assert.False(ButtonWith(page, "測試連線").IsEffectivelyEnabled);
-        Assert.False(ButtonWith(page, "…").IsEffectivelyEnabled);
+        Assert.False(MoreButton(page).IsEffectivelyEnabled);
         Assert.False(Input<TextBox>(page, "Server 網址（必填）").IsEffectivelyEnabled);
         Assert.False(PluginButton(page, "示範插件").IsEffectivelyEnabled);
 
@@ -1381,7 +1380,6 @@ public sealed class PluginsViewTests : IDisposable
             var page = ShowPage(window);
             HeadlessApp.SaveLook(window, $"plugins-empty-{look.Style}-{look.Mode}.png".ToLowerInvariant());
             problems.Add(Misaligned(look, page, "還沒有插件", InstallText));
-            problems.Add(Misaligned(look, ShowSettings(window), "匯出和匯入設定", "匯出設定"));
         }
 
         problems.RemoveAll(p => p.Length == 0);
@@ -1938,7 +1936,7 @@ public sealed class PluginsViewTests : IDisposable
 
         Click(window, ButtonWith(page, "啟用"));
 
-        // 等於「…」選單的「啟用」，不顯示訊息
+        // 等於「更多操作」選單的「啟用」，不顯示訊息
         await HeadlessApp.Until(() => HasMenuItem(window, page, "停用"), "按了「啟用」沒有啟用");
         Assert.Null(window.ViewModel.Plugins.Detail!.Message);
         Assert.Equal(["測試連線", "儲存", "放棄修改"], ActionButtons(page));
@@ -2456,16 +2454,20 @@ public sealed class PluginsViewTests : IDisposable
     private static Button ButtonWith(Visual root, string text) =>
         Assert.Single(root.GetVisualDescendants().OfType<Button>(), b => b.IsEffectivelyVisible && b.Content as string == text);
 
+    // 「更多操作」是圖示按鈕，用螢幕報讀的名稱找
+    private static Button MoreButton(Visual root) =>
+        Assert.Single(root.GetVisualDescendants().OfType<Button>(), b => b.IsEffectivelyVisible && AutomationProperties.GetName(b) == "更多操作");
+
     private static bool HasButton(Visual root, string text) =>
         root.GetVisualDescendants().OfType<Button>().Any(b => b.IsEffectivelyVisible && b.Content as string == text);
 
-    // 選單關著的時候項目不在畫面上，綁定的文字和能不能按都不會更新，所以要先按「…」打開
+    // 選單關著的時候項目不在畫面上，綁定的文字和能不能按都不會更新，所以要先按「更多操作」打開
     private static MenuFlyout OpenMenu(Window window, PluginsView page)
     {
-        var more = ButtonWith(page, "…");
+        var more = MoreButton(page);
         Click(window, more);
         var menu = Assert.IsType<MenuFlyout>(more.Flyout);
-        Assert.True(menu.IsOpen, "按了「…」沒有打開選單");
+        Assert.True(menu.IsOpen, "按了「更多操作」沒有打開選單");
         return menu;
     }
 

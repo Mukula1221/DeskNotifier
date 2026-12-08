@@ -7,14 +7,19 @@
         Title="{Binding ConfirmText}" Width="480" SizeToContent="Height"
         CanResize="False" ShowInTaskbar="False" WindowStartupLocation="CenterOwner">
 
-  <DockPanel Margin="24,20">
-    <WrapPanel DockPanel.Dock="Bottom" ItemSpacing="8" Margin="0,8,0,0">
-      <!-- 不設 IsDefault：刪掉的東西救不回來，按 Enter 不能就這樣刪 -->
-      <Button Classes="primary" Content="{Binding ConfirmText}" Click="OnConfirmClick" />
-      <Button Classes="flat" Content="取消" IsCancel="True" Click="OnCancelClick" />
-    </WrapPanel>
+  <DockPanel>
+    <Border DockPanel.Dock="Bottom" Classes="dialogfooter">
+      <!-- UniformGrid 讓兩格一樣寬。間距用兩邊各 4 的 Margin，按鈕才會一樣寬 -->
+      <UniformGrid Rows="1" Columns="2" HorizontalAlignment="Right">
+        <!-- 不設 IsDefault：刪掉的東西救不回來，按 Enter 不能就這樣刪 -->
+        <Button Classes="primary" Content="{Binding ConfirmText}" Margin="0,0,4,0" Click="OnConfirmClick" />
+        <Button Content="取消" IsCancel="True" Margin="4,0,0,0" Click="OnCancelClick" />
+      </UniformGrid>
+    </Border>
 
-    <TextBlock DockPanel.Dock="Top" Classes="heading" Text="{Binding Title}" TextWrapping="Wrap" />
-    <TextBlock Text="{Binding Details}" TextWrapping="Wrap" Margin="0,4,0,12" />
+    <DockPanel Margin="24,20,24,12">
+      <TextBlock DockPanel.Dock="Top" Classes="heading" Text="{Binding Title}" TextWrapping="Wrap" />
+      <TextBlock Text="{Binding Details}" TextWrapping="Wrap" Margin="0,4,0,12" />
+    </DockPanel>
   </DockPanel>
 </Window>

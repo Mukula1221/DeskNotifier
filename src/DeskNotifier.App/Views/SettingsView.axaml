@@ -60,8 +60,8 @@
       <TextBlock Text="檔案裡有公司網址，不要放到公開的地方" TextWrapping="Wrap" />
       <ContentControl Content="{Binding IncludeMyAccount}" ContentTemplate="{StaticResource Check}" />
       <WrapPanel ItemSpacing="8">
-        <Button Classes="flat accent flush" Content="匯出設定" Click="OnExportClick" />
-        <Button Classes="flat accent" Content="匯入設定" Click="OnImportClick" />
+        <Button Content="匯出設定" Click="OnExportClick" />
+        <Button Content="匯入設定" Click="OnImportClick" />
       </WrapPanel>
       <TextBlock Text="{Binding TransferMessage}" Classes.problem="{Binding TransferMessageIsProblem}" TextWrapping="Wrap"
                  IsVisible="{Binding TransferMessage, Converter={x:Static ObjectConverters.IsNotNull}}" />

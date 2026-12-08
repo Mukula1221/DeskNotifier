@@ -13,16 +13,21 @@
     </Style>
   </Window.Styles>
 
-  <DockPanel Margin="24,20">
-    <WrapPanel DockPanel.Dock="Bottom" ItemSpacing="8" Margin="0,8,0,0">
-      <!-- 不設 IsDefault：使用者還在讀警告時按 Enter，不能就這樣裝下去 -->
-      <Button Classes="primary" Content="安裝" Click="OnInstallClick" />
-      <Button Classes="flat" Content="取消" IsCancel="True" Click="OnCancelClick" />
-    </WrapPanel>
+  <DockPanel>
+    <Border DockPanel.Dock="Bottom" Classes="dialogfooter">
+      <!-- UniformGrid 讓兩格一樣寬。間距用兩邊各 4 的 Margin，按鈕才會一樣寬 -->
+      <UniformGrid Rows="1" Columns="2" HorizontalAlignment="Right">
+        <!-- 不設 IsDefault：使用者還在讀警告時按 Enter，不能就這樣裝下去 -->
+        <Button Classes="primary" Content="安裝" Margin="0,0,4,0" Click="OnInstallClick" />
+        <Button Content="取消" IsCancel="True" Margin="4,0,0,0" Click="OnCancelClick" />
+      </UniformGrid>
+    </Border>
 
-    <TextBlock DockPanel.Dock="Top" Classes="heading" Text="{Binding Title}" TextWrapping="Wrap" />
-    <TextBlock DockPanel.Dock="Top" Text="{Binding Details}" TextWrapping="Wrap" Margin="0,4,0,0"
-               IsVisible="{Binding Details, Converter={x:Static ObjectConverters.IsNotNull}}" />
-    <TextBlock Classes="problem" Text="{Binding Warning}" TextWrapping="Wrap" Margin="0,12,0,12" />
+    <DockPanel Margin="24,20,24,12">
+      <TextBlock DockPanel.Dock="Top" Classes="heading" Text="{Binding Title}" TextWrapping="Wrap" />
+      <TextBlock DockPanel.Dock="Top" Text="{Binding Details}" TextWrapping="Wrap" Margin="0,4,0,0"
+                 IsVisible="{Binding Details, Converter={x:Static ObjectConverters.IsNotNull}}" />
+      <TextBlock Classes="problem" Text="{Binding Warning}" TextWrapping="Wrap" Margin="0,12,0,12" />
+    </DockPanel>
   </DockPanel>
 </Window>

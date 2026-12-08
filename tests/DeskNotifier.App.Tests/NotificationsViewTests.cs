@@ -1701,6 +1701,15 @@ public sealed partial class NotificationsViewTests : IDisposable
         Assert.False(buttons[0].IsDefault);
         Assert.True(buttons[1].IsCancel);
 
+        // Windows 11 的對話框：按鈕靠右、一樣寬，主要按鈕在左
+        dialog.UpdateLayout();
+        HeadlessApp.SaveLook(dialog, "dialog-confirm.png");
+        var (confirm, cancel) = (buttons[0].TranslatePoint(default, dialog)!.Value, buttons[1].TranslatePoint(default, dialog)!.Value);
+        Assert.Equal(buttons[0].Bounds.Width, buttons[1].Bounds.Width);
+        Assert.True(buttons[0].Bounds.Width >= 116, $"按鈕只有 {buttons[0].Bounds.Width} 寬");
+        Assert.True(confirm.X < cancel.X);
+        Assert.Equal(dialog.ClientSize.Width - 24, cancel.X + buttons[1].Bounds.Width, 1);
+
         // 只送按下去：刪除了的話視窗會關掉，放開的按鍵送不進去
         dialog.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
         Avalonia.Threading.Dispatcher.UIThread.RunJobs();

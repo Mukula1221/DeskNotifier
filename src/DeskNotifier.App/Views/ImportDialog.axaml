@@ -13,34 +13,39 @@
     </Style>
   </Window.Styles>
 
-  <DockPanel Margin="24,20">
-    <WrapPanel DockPanel.Dock="Bottom" ItemSpacing="8" Margin="0,8,0,0">
-      <Button Classes="primary" Content="匯入" Click="OnImportClick" />
-      <Button Classes="flat" Content="取消" IsCancel="True" Click="OnCancelClick" />
-    </WrapPanel>
+  <DockPanel>
+    <Border DockPanel.Dock="Bottom" Classes="dialogfooter">
+      <!-- UniformGrid 讓兩格一樣寬。間距用兩邊各 4 的 Margin，按鈕才會一樣寬 -->
+      <UniformGrid Rows="1" Columns="2" HorizontalAlignment="Right">
+        <Button Classes="primary" Content="匯入" Margin="0,0,4,0" Click="OnImportClick" />
+        <Button Content="取消" IsCancel="True" Margin="4,0,0,0" Click="OnCancelClick" />
+      </UniformGrid>
+    </Border>
 
-    <TextBlock DockPanel.Dock="Top" Classes="heading" Text="要匯入這些設定嗎？" TextWrapping="Wrap" />
-    <TextBlock DockPanel.Dock="Top" Text="外觀和其他設定會換成檔案裡的" TextWrapping="Wrap" Margin="0,4,0,12" />
+    <DockPanel Margin="24,20,24,12">
+      <TextBlock DockPanel.Dock="Top" Classes="heading" Text="要匯入這些設定嗎？" TextWrapping="Wrap" />
+      <TextBlock DockPanel.Dock="Top" Text="外觀和其他設定會換成檔案裡的" TextWrapping="Wrap" Margin="0,4,0,12" />
 
-    <ScrollViewer>
-      <ItemsControl ItemsSource="{Binding Rows}">
-        <ItemsControl.ItemTemplate>
-          <DataTemplate x:DataType="vm:ImportRow">
-            <StackPanel Spacing="2" Margin="0,0,0,12">
-              <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" />
-              <TextBlock Classes="caption" Text="{Binding Status}" TextWrapping="Wrap" />
-              <TextBlock Classes="problem" Text="網址會改變" IsVisible="{Binding ChangesAddress}" />
-              <ItemsControl ItemsSource="{Binding Addresses}">
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="x:String">
-                    <TextBlock Text="{Binding}" TextWrapping="Wrap" />
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-            </StackPanel>
-          </DataTemplate>
-        </ItemsControl.ItemTemplate>
-      </ItemsControl>
-    </ScrollViewer>
+      <ScrollViewer>
+        <ItemsControl ItemsSource="{Binding Rows}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:ImportRow">
+              <StackPanel Spacing="2" Margin="0,0,0,12">
+                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                <TextBlock Classes="caption" Text="{Binding Status}" TextWrapping="Wrap" />
+                <TextBlock Classes="problem" Text="網址會改變" IsVisible="{Binding ChangesAddress}" />
+                <ItemsControl ItemsSource="{Binding Addresses}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="x:String">
+                      <TextBlock Text="{Binding}" TextWrapping="Wrap" />
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+    </DockPanel>
   </DockPanel>
 </Window>
