@@ -29,6 +29,9 @@ internal sealed class FakeReleases : HttpMessageHandler
     /// <summary>設了之後，每個請求都要等這個完成才回應。</summary>
     public TaskCompletionSource? Hold { get; set; }
 
+    /// <summary>取消也繼續等 <see cref="Hold"/>，像是取消之前就已經下載完、取消來不及了。</summary>
+    public bool HoldIgnoresCancel { get; set; }
+
     public static JsonObject Plugin(string id, string version = "0.2.0", string minimumHostVersion = "0.1.0", string sha256 = "", long size = 100) => new()
     {
         ["id"] = id,
@@ -78,7 +81,7 @@ internal sealed class FakeReleases : HttpMessageHandler
     {
         _userAgents.Enqueue(request.Headers.UserAgent.ToString());
         _requests.Enqueue(request.RequestUri!);
-        if (Hold is { } hold) await hold.Task.WaitAsync(cancellationToken);
+        if (Hold is { } hold) await (HoldIgnoresCancel ? hold.Task : hold.Task.WaitAsync(cancellationToken));
         return _responses.TryGetValue(request.RequestUri!.AbsoluteUri, out var respond) ? respond() : new HttpResponseMessage(HttpStatusCode.NotFound);
     }
 }

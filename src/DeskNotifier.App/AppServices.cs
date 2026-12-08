@@ -316,7 +316,7 @@ public sealed class AppServices : IAsyncDisposable
     }
 
     /// <summary>
-    /// 先把還沒存好的通知存進去，再停止插件，最久等 10 秒，插件卡住也一樣。最後收掉通知中心，再存一次。可以重複呼叫。
+    /// 先把還沒存好的通知存進去，等插件更新的背景檢查和下載收尾，再停止插件。兩邊各最久等 10 秒，卡住也一樣。最後收掉通知中心，再存一次。可以重複呼叫。
     /// 不會等畫面執行緒，所以可以在畫面執行緒上同步等。
     /// </summary>
     /// <returns>關好時完成的 task。</returns>
@@ -331,10 +331,10 @@ public sealed class AppServices : IAsyncDisposable
 
         _platform.Wake.CameBack -= OnCameBack;
         Updates.Dispose();
-        Downloader.Dispose();
 
         // 登出或關機時，Windows 可能等不到插件停下來就結束程式
         _store.SavePending();
+        await StopUpdatesAsync().ConfigureAwait(false);
         try
         {
             // PluginManager 自己最多等 10 秒，但是有別的呼叫正在等插件停下來的話，它要先等那一個，加起來會超過
@@ -355,6 +355,27 @@ public sealed class AppServices : IAsyncDisposable
                 // 插件停下來之前可能又送了通知
                 _store.SavePending();
             }
+        }
+    }
+
+    // 取消之前已經下載完的還會寫檔，等它寫完，不然關好之後還在寫
+    private async Task StopUpdatesAsync()
+    {
+        try
+        {
+            await Updates.StopAsync().WaitAsync(LongestClose, _time).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            Log.Write(LogSource, "插件更新 10 秒內沒有停下來，不等了");
+        }
+        catch (Exception ex)
+        {
+            Log.Write(LogSource, ex);
+        }
+        finally
+        {
+            Downloader.Dispose();
         }
     }
 

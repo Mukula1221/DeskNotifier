@@ -33,6 +33,23 @@ public sealed class PluginUpdatesJobTests : IDisposable
     private int FileRequests(long serial = 5, string version = "0.2.0") =>
         _harness.Releases.Requests.Count(uri => uri.AbsoluteUri.EndsWith($"release-{serial}/mattermost-{version}.dnplugin", StringComparison.Ordinal));
 
+    // 主程式關好之後，背景的下載不能再寫檔
+    [Fact]
+    public async Task Stop_WaitsForTheDownloadInProgress()
+    {
+        var updates = await UpdatableAsync();
+        _harness.Releases.Hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _harness.Releases.HoldIgnoresCancel = true;
+        updates.Download("mattermost");
+        Assert.True(SpinWait.SpinUntil(() => FileRequests() > 0, TimeSpan.FromSeconds(30)), "沒有開始下載");
+
+        var stopping = updates.StopAsync();
+        _harness.Releases.Hold.SetResult();
+        await stopping.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+        Assert.True(updates.LastWork.IsCompleted, "StopAsync 完成時，背景的下載還沒做完");
+    }
+
     [Fact]
     public async Task Download_StagesTheNewVersion_AndCleansUp()
     {

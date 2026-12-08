@@ -61,6 +61,24 @@ public sealed class PluginUpdatesCheckTests : IDisposable
         await updates.LastCheck;
     }
 
+    // 主程式關好之後，背景的檢查不能再寫檔
+    [Fact]
+    public async Task Stop_WaitsForTheCheckInProgress()
+    {
+        _releases.Publish(5, Plugin("mattermost"));
+        _releases.Hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _releases.HoldIgnoresCancel = true;
+        var updates = Create();
+        var checking = updates.CheckAsync(byUser: true);
+        Assert.True(SpinWait.SpinUntil(() => _releases.Requests.Count > 0, TimeSpan.FromSeconds(30)), "檢查沒有開始下載");
+
+        var stopping = updates.StopAsync();
+        _releases.Hold.SetResult();
+        await stopping.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+        Assert.True(checking.IsCompleted, "StopAsync 完成時，背景的檢查還沒做完");
+    }
+
     [Fact]
     public async Task Start_WaitsTwoMinutes_BeforeTheFirstCheck()
     {

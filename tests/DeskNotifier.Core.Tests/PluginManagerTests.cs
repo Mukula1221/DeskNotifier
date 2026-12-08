@@ -18,8 +18,8 @@ public sealed class PluginManagerTests : IAsyncDisposable
     // 改變文字方向的字元，可以讓 photo‮gpj.exe 看起來像 photoexe.jpg
     private const string Bidi = "‮";
 
-    // FileLog 寫進檔案的樣子
-    private const string EscapedBidi = @"\u202E";
+    // 寬度是 0 的空白。真的建在硬碟上的檔名用這個，不用 Bidi：防毒和資安軟體會把含 Bidi 的檔名當成偽裝副檔名的攻擊
+    private const char Invisible = '​';
 
     private static readonly SettingField[] NoteFields = [new("note", "備註", FieldKind.Text)];
 
@@ -195,17 +195,17 @@ public sealed class PluginManagerTests : IAsyncDisposable
     public void UnreadableManifest_CleansTheFolderNameInTheReason()
     {
         var folder = new PluginFolder();
-        folder.AddDemoPlugin($"Demo{Bidi}Plugin");
-        WriteManifest(folder, $"Demo{Bidi}Plugin", "{ 這不是 JSON");
+        folder.AddDemoPlugin($"Demo{Invisible}Plugin");
+        WriteManifest(folder, $"Demo{Invisible}Plugin", "{ 這不是 JSON");
 
         var manager = Create();
         manager.LoadAll(PluginFolder.Candidates(folder.Path));
 
         Assert.Equal("插件資料夾「DemoPlugin」沒有載入：讀不了說明檔，詳細內容在 log。", Assert.Single(manager.Broken).Problem);
 
-        // FileLog 把改變文字方向的字元寫成看得見的跳脫寫法，出現的話代表名稱沒有先整理
+        // FileLog 把寬度是 0 的空白原樣寫進檔案，出現的話代表名稱沒有先整理。比字元，依文化比較的話它在哪裡都「找得到」
         Assert.Contains("讀不了說明檔", LogText);
-        Assert.DoesNotContain(EscapedBidi, LogText, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(Invisible, LogText);
     }
 
     // 認不得的原因不猜，請使用者看 log
@@ -962,8 +962,8 @@ public sealed class PluginManagerTests : IAsyncDisposable
         var folder = new PluginFolder();
         folder.Add("BadId", () => new FakePlugin { Info = Info($"x{Bidi}\nid") });
         folder.Add("Constructor", () => throw new InvalidOperationException($"建構{Bidi}失敗\n第二行"));
-        var odd = Directory.CreateDirectory(Path.Combine(folder.Path, $"怪{Bidi}名"));
-        File.WriteAllText(Path.Combine(odd.FullName, $"怪{Bidi}名.dll"), "這不是 DLL");
+        var odd = Directory.CreateDirectory(Path.Combine(folder.Path, $"怪{Invisible}名"));
+        File.WriteAllText(Path.Combine(odd.FullName, $"怪{Invisible}名.dll"), "這不是 DLL");
 
         var manager = Create();
         manager.LoadAll(PluginFolder.Candidates(folder.Path));
@@ -971,7 +971,7 @@ public sealed class PluginManagerTests : IAsyncDisposable
         Assert.Equal(["BadId", "Constructor", "怪名"], manager.Broken.Select(b => b.Name).Order(StringComparer.Ordinal));
         Assert.Contains("「x id」", Problem(manager, "BadId"));
         Assert.Contains("建構失敗 第二行", Problem(manager, "Constructor"));
-        Assert.All(manager.Broken, b => Assert.DoesNotMatch(@"[\p{Cc}‪-‮⁦-⁩]", b.Name + b.Problem));
+        Assert.All(manager.Broken, b => Assert.DoesNotMatch(@"[\p{Cc}‪-‮⁦-⁩​]", b.Name + b.Problem));
     }
 
     // 寫成 null 的話，JsonStore 會把設定檔當成壞掉。整個欄位不見才會讀成 null

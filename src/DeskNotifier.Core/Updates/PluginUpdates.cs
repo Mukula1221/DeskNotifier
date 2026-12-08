@@ -232,6 +232,25 @@ public sealed partial class PluginUpdates : IDisposable
         _stopping.Cancel();
     }
 
+    /// <summary>
+    /// 和 <see cref="Dispose"/> 一樣停止計時、取消檢查和下載，再等背景的檢查和下載收尾。
+    /// 取消之前已經下載完的，還會寫完插件索引或排好新版，所以要等，不然關好之後還在寫檔。
+    /// </summary>
+    /// <returns>背景的檢查和下載都做完時完成。</returns>
+    public async Task StopAsync()
+    {
+        Dispose();
+        Task checking;
+        Task work;
+        lock (_gate)
+        {
+            checking = _checking;
+            work = _work;
+        }
+
+        await Task.WhenAll(checking, work).ConfigureAwait(false);
+    }
+
     private void Look()
     {
         CountLaterTimesAsNow();

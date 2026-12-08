@@ -4,11 +4,19 @@ using System.Reflection.Emit;
 using DeskKit.Forms;
 using DeskNotifier.PluginSdk;
 
+[assembly: AssemblyFixture(typeof(DeskNotifier.Core.Tests.PluginRunsCleanup))]
+
 namespace DeskNotifier.Core.Tests;
+
+/// <summary>所有測試做完時，刪掉 <see cref="PluginFolder"/> 建的資料夾，不留到下一次執行。</summary>
+public sealed class PluginRunsCleanup : IDisposable
+{
+    public void Dispose() => PluginFolder.DeleteWhatCanBeDeleted();
+}
 
 /// <summary>
 /// 一個測試自己的 plugins 資料夾。主程式要從資料夾載入插件，所以假插件也要是資料夾裡的 DLL。
-/// 載入過的 DLL 在 Windows 會鎖到測試程式結束，所以放在測試的輸出資料夾，每次執行的一開始刪掉上一次留下的。
+/// 載入過的 DLL 在 Windows 會鎖到測試程式結束，所以放在測試的輸出資料夾，測試程式結束時刪掉，刪不掉的在下一次執行的一開始刪。
 /// </summary>
 internal sealed class PluginFolder
 {
@@ -79,6 +87,36 @@ internal sealed class PluginFolder
         var root = System.IO.Path.Combine(AppContext.BaseDirectory, "PluginRuns");
         if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
         return root;
+    }
+
+    /// <summary>所有測試做完時，由 <see cref="PluginRunsCleanup"/> 呼叫。還被鎖住的 DLL 刪不掉，留給下一次執行一開始刪。</summary>
+    internal static void DeleteWhatCanBeDeleted()
+    {
+        if (!Root.IsValueCreated) return;
+        var root = Root.Value;
+        if (!Directory.Exists(root)) return;
+        foreach (var file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
+        {
+            TryDelete(() => File.Delete(file));
+        }
+
+        // 從最深的資料夾刪起，裡面還有東西的會刪不掉
+        foreach (var folder in Directory.EnumerateDirectories(root, "*", SearchOption.AllDirectories).OrderByDescending(f => f.Length).Append(root))
+        {
+            TryDelete(() => Directory.Delete(folder));
+        }
+
+        static void TryDelete(Action delete)
+        {
+            try
+            {
+                delete();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // 刪不掉的下一次執行一開始會刪
+            }
+        }
     }
 }
 
