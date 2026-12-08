@@ -374,6 +374,19 @@ public sealed class PluginUpdatesJobTests : IDisposable
     }
 
     [Fact]
+    public void Start_NeverTouchesHostDownloads()
+    {
+        var host = Path.Combine(_harness.DataFolder, HostDownloads.FolderName);
+        Directory.CreateDirectory(host);
+        File.WriteAllBytes(Path.Combine(host, "DeskNotifierApp-0.5.1-full.nupkg.part"), [1]);
+        File.WriteAllBytes(Path.Combine(host, "DeskNotifierApp-0.5.1-full.nupkg"), [1]);
+
+        _harness.Create().Start();
+
+        Assert.Equal(2, Directory.EnumerateFiles(host).Count());
+    }
+
+    [Fact]
     public async Task Forget_DuringADownload_KeepsThePluginFromBeingStaged()
     {
         var updates = await UpdatableAsync();
