@@ -1,5 +1,3 @@
-using System.Text;
-using System.Text.Json;
 using System.Text.RegularExpressions;
 using DeskKit.Core.Storage;
 using DeskKit.Core.Updates;
@@ -308,30 +306,8 @@ public sealed partial class PluginUpdates : IDisposable
         }
     }
 
-    // 驗章之前就要知道 tag 才抓得到簽章，所以先看一眼。格式不對的不拿來組網址
-    internal static string TagOf(byte[] json)
-    {
-        ReadOnlySpan<byte> content = json;
-        if (content.StartsWith(Encoding.UTF8.Preamble)) content = content[Encoding.UTF8.Preamble.Length..];
-
-        string? tag = null;
-        try
-        {
-            using var document = JsonDocument.Parse(content.ToArray());
-            if (document.RootElement.ValueKind == JsonValueKind.Object
-                && document.RootElement.TryGetProperty("tag", out var value) && value.ValueKind == JsonValueKind.String)
-            {
-                tag = value.GetString();
-            }
-        }
-        // 只剩一半的 surrogate 變不成 string
-        catch (Exception ex) when (ex is JsonException or InvalidOperationException or ArgumentException)
-        {
-            throw new PluginIndexException(IndexProblem.BadSignature, "插件索引不是 JSON");
-        }
-
-        return tag is not null && TagPattern().IsMatch(tag) ? tag : throw new PluginIndexException(IndexProblem.BadSignature, "tag 的格式不對");
-    }
+    internal static string TagOf(byte[] json) =>
+        SignedIndex.PeekTag(json, TagPattern(), "插件索引", (problem, detail) => new PluginIndexException(problem, detail));
 
     private void Accept(PluginIndex index, byte[] json, byte[] signature)
     {

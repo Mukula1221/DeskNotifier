@@ -23,7 +23,7 @@ public static class PluginReleases
     public static Uri FileAddress(Uri source, string tag, string file) =>
         Under(source, $"download/{Uri.EscapeDataString(tag)}/{Uri.EscapeDataString(file)}");
 
-    private static Uri Under(Uri source, string path)
+    internal static Uri Under(Uri source, string path)
     {
         ArgumentNullException.ThrowIfNull(source);
         return new Uri(source.AbsoluteUri.TrimEnd('/') + "/" + path);
