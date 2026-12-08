@@ -381,7 +381,7 @@
 | SmartScreen 擋下沒簽章的程式 | README 有「Windows 擋下來的時候」一節，Release 說明連到那一節。 |
 
 - 解除安裝 hook 只清路徑在安裝資料夾底下的登記，portable 版和解壓縮版的登記留著。測試：`UninstallHookTests.Run_KeepsWhatPointsOutside_LikeAPortableCopy`。
-- 設計第 21 節最後要求「請安全檢查的 agent 看一次」，這次沒有做，使用者規定不主動派子 agent。
+- 設計第 21 節最後要求「請安全檢查的 agent 看一次」，使用者同意後派了 1 個 Sonnet 審查，結果寫在下面「安全審查」。
 
 ### 自己審查
 
@@ -405,7 +405,23 @@ Review Focus 的五條都有測試：
 
 延後不修的小問題：
 
-- `HostUpdateState.HighestSerial` 不分來源。用 `--host-releases` 指到測試來源之後，正式來源的索引 serial 比較小，會被當成舊的。驗收文件已經安排先做正式來源的項目，驗收完也會刪掉資料。
+- `HostUpdateState.HighestSerial` 和存下來的主程式索引不分來源。用 `--host-releases` 指到測試來源、又沒帶 `--data-folder` 時，換回正式來源後，serial 比測試來源小的正式索引會被當成舊的，畫面顯示「已經是最新版」。測試來源已經下載好的版本，下次啟動也照樣會換上去。一般使用者不會用 `--host-releases`。驗收文件已經安排先做正式來源的項目，驗收完也會刪掉資料。
+- `InstallPlace.Overlaps` 只用 `Path.GetFullPath` 比路徑，沒有解 junction 和 8.3 短檔名。使用者要自己用 junction 或短檔名把安裝資料夾和資料資料夾疊在一起，檢查才會放行。
+- 發布指令最後印出的指令只在路徑有空格時加引號。路徑有 `$`、`;`、`&` 時，貼到 PowerShell 會出錯。路徑是維護者自己給的。
+
+### 安全審查（設計第 21 節）
+
+使用者同意後，派 1 個 Sonnet 只讀程式碼，看主程式索引的檢查、自訂來源、解除安裝 hook 和發布指令，順便看 `DataBackup`、`OtherCopy`。沒有 Critical 或 Important。
+
+| 發現 | 處理 |
+|---|---|
+| `HighestSerial` 不分來源 | 和自己審查找到的是同一個，延後不修，見上面。 |
+| 發布指令在跑測試之前就讀私鑰 | 不改，照設計第 18.3 節的順序。理由寫在下面「自己做的決定」。 |
+| 發布指令用 `git`、`dotnet` 這種沒有路徑的名稱啟動外部程式 | 不改。理由寫在下面「自己做的決定」。 |
+| `InstallPlace.Overlaps` 沒解 junction 和短檔名 | 延後不修，見上面。 |
+| 第 7 步只掃 publish 資料夾，沒掃 `vpk` 加進去的檔案 | 實測一次：照發布指令的參數打包 0.5.0，解開 full 套件和 `Portable.zip`。`vpk` 多出來的 16 個檔案裡都找不到這台電腦的帳號名稱、家目錄、家目錄的短路徑和電腦名稱，UTF-8 和 UTF-16 都找了。搜尋方法先用放了家目錄的檔案確認找得到。不改。 |
+
+審查員看過、沒發現問題的部分：驗章在讀任何欄位之前；`serial` 和版本只往上走；`source` 用 Ordinal 比對；檔名、大小、SHA-256 的限制；`notes` 經過 `DisplayText.Clean`；下載只走 https；解除安裝 hook 只刪安裝資料夾底下的登記；發布指令用 `ArgumentList` 帶參數、私鑰和密碼不進 log；`release-check.yml` 只有讀取權限、沒有 secrets、標籤名稱不放進 `${{ }}`。
 
 ### 自己做的決定
 
@@ -465,7 +481,7 @@ Review Focus 的五條都有測試：
 - Task 10：測試放 tests/DeskNotifier.Core.Tests/ 根目錄（ChangelogTests、HostReleaseCommandsTests），和既有的 ReleaseCommandsTests 一起 — 計畫寫「放在現有發布指令測試的位置」— 沒有代價。
 - Task 10：主程式索引不寫 sha1，也不讀 vpk 的 releases.win.json — 照計畫（E2 確認 Velopack 有 SHA256 就不用 sha1），設計第 18.3 節第 10 步寫的抄 sha1 不做 — 錯的話 Velopack 要 sha1 時換不了版本，驗收會看到。
 - Task 10：host-release 先檢查版本號和輸出資料夾，再檢查 git — 檢查標籤存不存在要先知道版本號，設計寫的順序是 git 在前 — 沒有代價。
-- Task 10：git status --porcelain 把沒追蹤的檔案也算成沒 commit 的改動 — 沒追蹤的 .cs 也會被編進去 — 代價：發布前要先收掉 .superpowers/ 這類沒追蹤的資料夾，或加進 .gitignore。
+- Task 10：git status --porcelain 把沒追蹤的檔案也算成沒 commit 的改動 — 沒追蹤的 .cs 也會被編進去 — 代價：發布前要先收掉沒追蹤的檔案；.superpowers/ 已經加進 .gitignore。
 - Task 10：兩個 repo 都先 git fetch origin main 再比對 — 不 fetch 的話比的是上次抓的 origin/main — 代價：會更新本機的 origin/main 記錄，不動工作目錄。
 - Task 10：掃描同時找 UTF-8 和 UTF-16 的寫法，英文字母不分大小寫；錯誤訊息只說是哪一條規則（這台電腦的帳號名稱…、--forbidden 第幾行），不印那個字 — 執行檔裡的字串兩種編碼都有，路徑大小寫常不一樣 — 代價：極少數情況會誤判，要維護者自己看。
 - Task 10：Changelog 比 check.js 多擋三件事：每版最多 20 行、每行最多 200 字（主程式索引的上限）、只認得「### 要注意」、每行要用「- 」開頭。標題壞掉時先只報標題，不報順序和最上面一版 — 避免一個錯報三次 — 沒有代價。
@@ -480,3 +496,5 @@ Review Focus 的五條都有測試：
 - Task 11：主設計第 476 行拆成兩條：Windows【已決定】加 SignPath，macOS 維持【提案】— 設計第 24 節只說 Windows 的部分改成已決定 — 沒有代價。
 - Task 11：驗收的測試環境用 desk-notifier 的複本推到 desk-notifier-test 發布 — host-release 要求 main、乾淨、和 origin 一樣，改版本號一定要 commit，不能在正式 repo 做 — 代價：驗收前多一步 clone。
 - Task 11：驗收第 16 項照設計用插件索引，但主程式在 tag 格式就擋下（release-N 不是 v 開頭），文件寫明 source 不同由 HostIndexTests 檢查；第 17 項用 pwsh 重新簽（這台實測過 ImportFromEncryptedPem 和 IeeeP1363 簽章可以在 PowerShell 7.7 呼叫）；第 18、19 項的做法標【未驗證】；第 22-3 項改在維護者電腦跑 Measure_TheWorstCase（驗收的電腦沒有 SDK）— 都是為了讓每一條照著做得出來 — 代價：第 16 項沒有在真的環境驗 source。
+- 安全審查：發布指令照設計第 18.3 節，先讀私鑰再跑測試，不照審查建議改到測試之後 — 測試和編譯時跑的程式和維護者同一個身分，本來就能讀加密的金鑰檔、記下下次輸入的密碼，晚一點讀私鑰擋不住；先讀私鑰，密碼打錯時不用先等幾分鐘的測試 — 錯的話：某個 NuGet 套件被換成惡意的，可以在發布時從記憶體拿到解開的私鑰。
+- 安全審查：發布指令用沒有路徑的 `git`、`dotnet` 啟動外部程式，不改成絕對路徑 — 照 Windows `CreateProcess` 的文件，會先找程式自己的資料夾和目前資料夾（沒實測）；能在那裡放假的 `git.exe` 的人，也能改 repo 裡的 `.csproj`，讓 `dotnet test` 跑他的程式，兩者要的權限一樣 — 錯的話：維護者在被放了假 `git.exe` 的資料夾執行發布指令，會跑到假的程式。
