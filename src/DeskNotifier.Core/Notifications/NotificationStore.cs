@@ -333,7 +333,7 @@ public sealed class NotificationStore
 
             var now = _time.GetUtcNow();
             _entries[index] = _entries[index] with { TrashedAt = now };
-            TidyAt(now, (connectionId, itemId));
+            TidyAt(now, new HashSet<(string, string)> { (connectionId, itemId) });
             return true;
         });
     }
@@ -355,9 +355,37 @@ public sealed class NotificationStore
 
             var now = _time.GetUtcNow();
             _entries[index] = _entries[index] with { TrashedAt = null, InboxSince = now };
-            TidyAt(now, (connectionId, itemId));
+            TidyAt(now, new HashSet<(string, string)> { (connectionId, itemId) });
             return true;
         });
+    }
+
+    /// <summary>
+    /// 一次從收件夾移進回收桶，規則和 <see cref="MoveToTrash(string, string)"/> 一樣，只寫一次檔案。
+    /// 回收桶滿了的話，刪掉的是原本就在回收桶裡最舊的，這一批不會互相擠掉。
+    /// </summary>
+    /// <param name="items">要移的。只看 <see cref="StoredItem.ConnectionId"/> 和 <see cref="NotificationItem.Id"/>，已經在回收桶或不在清單裡的會略過。</param>
+    /// <returns>真的移進回收桶的那幾則，是移完的樣子，順序和 <see cref="Items"/> 一樣。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="items"/> 是 null。</exception>
+    public IReadOnlyList<StoredItem> MoveToTrash(IReadOnlyCollection<StoredItem> items)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+
+        return MoveMany(KeysOf(items), e => e.TrashedAt is null, (e, now) => e with { TrashedAt = now });
+    }
+
+    /// <summary>
+    /// 一次從回收桶移回收件夾，規則和 <see cref="Restore(string, string)"/> 一樣，只寫一次檔案。
+    /// 收件夾滿了的話，移進回收桶的是原本就在收件夾裡最舊的，這一批不會互相擠掉。
+    /// </summary>
+    /// <param name="items">要移回的。只看 <see cref="StoredItem.ConnectionId"/> 和 <see cref="NotificationItem.Id"/>，不在回收桶或不在清單裡的會略過。</param>
+    /// <returns>移回了幾則。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="items"/> 是 null。</exception>
+    public int Restore(IReadOnlyCollection<StoredItem> items)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+
+        return MoveMany(KeysOf(items), e => e.TrashedAt is not null, (e, now) => e with { TrashedAt = null, InboxSince = now }).Count;
     }
 
     /// <summary>永久刪除回收桶裡全部的通知。收件夾的不動，之後再收到也不會加入。</summary>
@@ -524,8 +552,35 @@ public sealed class NotificationStore
 
     private static HashSet<(string, string)> KeysOf(IReadOnlyCollection<StoredItem> items) => items.Select(i => (i.ConnectionId, i.Item.Id)).ToHashSet();
 
-    private IReadOnlyList<StoredItem> Snapshot() =>
-        [.. _entries.Select(e => new StoredItem(e.ConnectionId, e.Item, VisibleAt(e), e.IsRead, e.InboxSince, e.TrashedAt))];
+    private IReadOnlyList<StoredItem> Snapshot() => [.. _entries.Select(Stored)];
+
+    private static StoredItem Stored(Entry e) => new(e.ConnectionId, e.Item, VisibleAt(e), e.IsRead, e.InboxSince, e.TrashedAt);
+
+    // 一次移動好幾則：只看 keys 裡、符合 canMove 的，移完整理時保留這一批。回傳移動後的樣子
+    private IReadOnlyList<StoredItem> MoveMany(HashSet<(string, string)> keys, Func<Entry, bool> canMove, Func<Entry, DateTimeOffset, Entry> move)
+    {
+        IReadOnlyList<StoredItem> result = [];
+        Change(() =>
+        {
+            var now = _time.GetUtcNow();
+            var moved = new HashSet<(string, string)>();
+            for (var i = 0; i < _entries.Count; i++)
+            {
+                var entry = _entries[i];
+                if (!canMove(entry) || !keys.Contains((entry.ConnectionId, entry.Item.Id))) continue;
+
+                _entries[i] = move(entry, now);
+                moved.Add((entry.ConnectionId, entry.Item.Id));
+            }
+
+            if (moved.Count == 0) return false;
+
+            TidyAt(now, moved);
+            result = [.. _entries.Where(e => moved.Contains((e.ConnectionId, e.Item.Id))).Select(Stored)];
+            return true;
+        });
+        return result;
+    }
 
     private static DateTimeOffset VisibleAt(Entry entry)
     {
@@ -547,12 +602,12 @@ public sealed class NotificationStore
         return true;
     }
 
-    // keep 是這次呼叫剛移動的那一則。時間往回調時，很多則的時間會一樣，不排除的話，剛移動的那一則可能馬上又被移走或刪掉
-    private bool TidyAt(DateTimeOffset now, (string ConnectionId, string ItemId)? keep = null)
+    // keep 是這次呼叫剛移動的那幾則。時間往回調時，很多則的時間會一樣，不排除的話，剛移動的可能馬上又被移走或刪掉
+    private bool TidyAt(DateTimeOffset now, IReadOnlySet<(string, string)>? keep = null)
     {
         var changed = false;
         var cutoff = now - KeepFor;
-        bool IsKept(int index) => keep is { } k && _entries[index].ConnectionId == k.ConnectionId && _entries[index].Item.Id == k.ItemId;
+        bool IsKept(int index) => keep is not null && keep.Contains((_entries[index].ConnectionId, _entries[index].Item.Id));
 
         // 電腦的時間曾經太快的話，那時候的時間改成現在，不然會一直不過期，還排在新的前面
         // 這一步要最先做，後面的到期判斷才看得到修好的時間

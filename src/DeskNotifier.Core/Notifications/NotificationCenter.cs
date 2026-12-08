@@ -268,6 +268,37 @@ public sealed class NotificationCenter : IDisposable
     public void Restore(string connectionId, string itemId) => ChangeList(() => _store.Restore(connectionId, itemId));
 
     /// <summary>
+    /// 一次從收件夾移進回收桶，跳過的系統通知收回。已經在回收桶、或已經不在清單裡的略過。只寫一次檔案，<see cref="Changed"/> 只觸發一次。
+    /// 清單勾選好幾則按「刪除」用這個。
+    /// </summary>
+    /// <param name="items">要移的，就是畫面上勾選的。只看 <see cref="StoredItem.ConnectionId"/> 和 <see cref="NotificationItem.Id"/>。</param>
+    /// <returns>真的移進回收桶的那幾則。「復原」把這些交給 <see cref="Restore(IReadOnlyCollection{StoredItem})"/>。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="items"/> 是 null。</exception>
+    public IReadOnlyList<StoredItem> MoveToTrash(IReadOnlyCollection<StoredItem> items)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+
+        IReadOnlyList<StoredItem> moved = [];
+        ChangeList(() => moved = _store.MoveToTrash(items));
+        return moved;
+    }
+
+    /// <summary>
+    /// 一次從回收桶移回收件夾，不會再跳系統通知。已經不在回收桶的略過，例如刪除之後又被永久刪除的。只寫一次檔案，<see cref="Changed"/> 只觸發一次。
+    /// </summary>
+    /// <param name="items">要移回的。只看 <see cref="StoredItem.ConnectionId"/> 和 <see cref="NotificationItem.Id"/>。</param>
+    /// <returns>移回了幾則。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="items"/> 是 null。</exception>
+    public int Restore(IReadOnlyCollection<StoredItem> items)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+
+        var count = 0;
+        ChangeList(() => count = _store.Restore(items));
+        return count;
+    }
+
+    /// <summary>
     /// 永久刪除，收件夾或回收桶裡的都可以，跳過的系統通知收回。之後插件再送來同一則也不會回來。
     /// 使用者按「永久刪除」，和插件說這一則已經不存在了，都走這裡。
     /// </summary>

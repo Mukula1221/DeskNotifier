@@ -1590,6 +1590,67 @@ public sealed class NotificationStoreTests : IDisposable
     }
 
     [Fact]
+    public void MoveToTrashMany_WritesOnce_AndSkipsWhatIsNotInTheInbox()
+    {
+        var store = Open();
+        for (var i = 1; i <= 5; i++) store.Add("mail", Mail(i));
+        store.MoveToTrash("mail", "1");
+        store.MarkRead("mail", "2");
+        _background.Run();
+        var saved = 0;
+        store.Saved += () => saved++;
+        _time.Advance(TimeSpan.FromHours(1));
+
+        // 已經在回收桶的、沒有的都略過
+        var moved = store.MoveToTrash([.. store.Items, Inbox("chat", Mail("unknown"), Start)]);
+        _background.Run();
+
+        Assert.Equal(["5", "4", "3", "2"], moved.Select(i => i.Item.Id));
+        Assert.All(moved, i => Assert.Equal(Start.AddHours(1), i.TrashedAt));
+        Assert.Equal(moved, store.Items.Where(i => i.Item.Id != "1"));
+        Assert.True(Find(store, "2").IsRead);
+        Assert.Equal(Start, Find(store, "1").TrashedAt);
+        Assert.Equal(1, saved);
+        Assert.Equal(store.Items, Open().Items);
+
+        Assert.Empty(store.MoveToTrash(store.Items));
+        Assert.Empty(store.MoveToTrash([]));
+        _background.Run();
+        Assert.Equal(1, saved);
+    }
+
+    [Fact]
+    public void RestoreMany_OnlyRestoresTheBatchStillInTheTrash_AndKeepsTheReadState()
+    {
+        var store = Open();
+        for (var i = 1; i <= 4; i++) store.Add("mail", Mail(i));
+        store.MarkRead("mail", "1");
+        var batch = store.MoveToTrash([.. store.Items.Where(i => i.Item.Id is "1" or "2" or "3")]);
+
+        // 不是這一批的留在回收桶，已經永久刪除的略過
+        store.MoveToTrash("mail", "4");
+        store.Remove("mail", "3");
+        _time.Advance(TimeSpan.FromDays(5));
+        _background.Run();
+        var saved = 0;
+        store.Saved += () => saved++;
+
+        Assert.Equal(2, store.Restore(batch));
+        _background.Run();
+
+        Assert.Equal([("4", true), ("2", false), ("1", false)], store.Items.Select(i => (i.Item.Id, i.IsInTrash)));
+        Assert.True(Find(store, "1").IsRead);
+        Assert.False(Find(store, "2").IsRead);
+        Assert.Equal(Start.AddDays(5), Find(store, "1").InboxSince);
+        Assert.Equal(1, saved);
+        Assert.Equal(store.Items, Open().Items);
+
+        Assert.Equal(0, store.Restore(batch));
+        _background.Run();
+        Assert.Equal(1, saved);
+    }
+
+    [Fact]
     public void ForgetConnection_RemovesItsInboxAndTrash()
     {
         var store = Open();
@@ -1774,6 +1835,38 @@ public sealed class NotificationStoreTests : IDisposable
         Assert.True(Find(store, "trashed").IsInTrash);
         Assert.DoesNotContain("t2000", Ids(store));
         Assert.Equal(NotificationStore.MaxTrash, store.Items.Count);
+    }
+
+    // 一次刪好幾則時，這一批都要留在回收桶，不能互相擠掉
+    [Fact]
+    public void MoveToTrashMany_WithAFullTrash_AfterTheClockMovedBack_KeepsTheWholeBatch()
+    {
+        var trash = Enumerable.Range(1, NotificationStore.MaxTrash).Select(i => V2Entry($"t{i}", Start.AddHours(-1), trashedAt: Start));
+        WriteVersion2([V2Entry("a", Start.AddDays(-2)), V2Entry("b", Start.AddDays(-2)), V2Entry("c", Start.AddDays(-2)), .. trash], []);
+        _time.AdjustTime(Start.AddDays(-1));
+        var store = Open();
+
+        var moved = store.MoveToTrash([.. store.Items.Where(i => !i.IsInTrash)]);
+
+        Assert.Equal(["a", "b", "c"], moved.Select(i => i.Item.Id));
+        Assert.All(new[] { "a", "b", "c" }, id => Assert.True(Find(store, id).IsInTrash));
+        Assert.Equal(NotificationStore.MaxTrash, store.Items.Count);
+    }
+
+    [Fact]
+    public void RestoreMany_WithAFullInbox_AfterTheClockMovedBack_KeepsTheWholeBatch()
+    {
+        var inbox = Enumerable.Range(1, NotificationStore.MaxInbox).Select(i => V2Entry($"i{i}", Start.AddHours(-1)));
+        var restored = new[] { "r1", "r2" }.Select(id => V2Entry(id, Start.AddHours(-1), trashedAt: Start.AddMinutes(-30)));
+        WriteVersion2([.. inbox, .. restored], []);
+        _time.AdjustTime(Start.AddDays(-1));
+        var store = Open();
+
+        Assert.Equal(2, store.Restore([.. store.Items.Where(i => i.IsInTrash)]));
+
+        Assert.False(Find(store, "r1").IsInTrash);
+        Assert.False(Find(store, "r2").IsInTrash);
+        Assert.Equal(["i1999", "i2000"], store.Items.Where(i => i.IsInTrash).Select(i => i.Item.Id).Order());
     }
 
     [Fact]

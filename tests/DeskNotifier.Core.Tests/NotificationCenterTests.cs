@@ -1835,6 +1835,49 @@ public sealed class NotificationCenterTests : IDisposable
         Assert.Equal("1", Assert.Single(_center.Trash).Item.Id);
     }
 
+    // 清單勾選好幾則一起刪除
+    [Fact]
+    public void MoveToTrashMany_WithdrawsTheToasts_AndChangesOnce()
+    {
+        PublishMail(1, 2, 3);
+        _center.MoveToTrash("mail", "3");
+        var changes = _changes;
+
+        var moved = _center.MoveToTrash([.. _store.Items]);
+
+        Assert.Equal(["1", "2"], moved.Select(i => i.Item.Id).Order());
+        Assert.All(moved, i => Assert.True(i.IsInTrash));
+        Assert.Empty(_toasts.Visible);
+        Assert.Empty(_center.Inbox);
+        Assert.Equal(3, _center.Trash.Count);
+        Assert.Equal(changes + 1, _changes);
+    }
+
+    // 「復原」只移回這一批，回收桶裡原本的不動，也不會再跳通知
+    [Fact]
+    public void RestoreMany_OnlyRestoresTheBatch_AndDoesNotShowTheToastsAgain()
+    {
+        PublishMail(1, 2, 3);
+        _center.MoveToTrash("mail", "3");
+        var batch = _center.MoveToTrash([.. _center.Inbox]);
+        var calls = _toasts.Calls;
+        var changes = _changes;
+
+        Assert.Equal(2, _center.Restore(batch));
+
+        Assert.Equal(["1", "2"], _center.Inbox.Select(i => i.Item.Id).Order());
+        Assert.Equal("3", Assert.Single(_center.Trash).Item.Id);
+        Assert.Equal(calls, _toasts.Calls);
+        Assert.Equal(changes + 1, _changes);
+    }
+
+    [Fact]
+    public void MoveToTrashManyOrRestoreMany_NeedsItems()
+    {
+        Assert.Throws<ArgumentNullException>(() => _center.MoveToTrash(null!));
+        Assert.Throws<ArgumentNullException>(() => _center.Restore(null!));
+    }
+
     [Fact]
     public void MarkUnreadOrRestore_DoesNotShowTheToastAgain()
     {
