@@ -329,4 +329,154 @@
 
 ## 結果
 
-（做完後填）
+更新日期：2026-12-08。三個 repo 都在 `feature/installer` 分支，都沒有 push。
+
+### 自動測試
+
+| repo | 測試專案 | 結果 |
+|---|---|---|
+| desk-notifier | Architecture.Tests | 53 個全過 |
+| desk-notifier | DeskNotifier.Core.Tests | 1250 個全過，從 PowerShell 跑，權限相關的測試也有跑 |
+| desk-notifier | DeskNotifier.App.Tests | 436 個全過 |
+| deskkit | 全部 5 個測試專案 | 1165 個，1159 個過，6 個略過 |
+| desk-notifier-plugins | Mail2000.Tests、Mattermost.Tests | 464 個全過 |
+
+- desk-notifier 的 Core 和 App 各有 2 個量時間的測試標成 Explicit，平常不跑，驗收第 22-3 條另外跑。
+- deskkit 略過的 6 個原本就會略過：4 個是只在 macOS 跑的「其他作業系統不支援」，2 個要建立 symlink 的權限。
+- 把 `Directory.Build.props` 的版本暫時改成 0.5.1，App 和 Core 也全過。發布指令升版號後跑測試不會因為寫死的版本號失敗。
+
+### 打包試跑
+
+照設計第 16 節的參數 `dotnet publish`，再 `dotnet vpk pack` 0.5.0，沒有執行 `Setup.exe`，暫存資料夾已經刪掉。
+
+| 檔案 | 大小 |
+|---|---|
+| `DeskNotifierApp-0.5.0-full.nupkg` | 52,015,053 bytes（49.6 MB），246 個檔，沒有 `.pdb` |
+| `DeskNotifierApp-win-Setup.exe` | 59,529,165 bytes（56.8 MB） |
+| `DeskNotifierApp-win-Portable.zip` | 52,013,974 bytes（49.6 MB） |
+
+- publish 資料夾裡有 SkiaSharp 和 HarfBuzzSharp 原生檔附的 `.pdb`，`vpk pack` 照預設排除掉了。
+- `vpk` 只印「沒有簽章參數」的警告，沒有 `Velopack.dll` 版本不同的警告。
+- 第一次打包失敗，原因和修法寫在下面「自己審查」的第 3 條。
+
+### 安全檢查清單（設計第 21 節）
+
+| 攻擊方式 | 程式裡的檢查 |
+|---|---|
+| 換掉 Release 裡的套件 | `HostDownloads` 照主程式索引的 size 和 SHA-256 下載和比對，`HostUpdateSource` 把同一個 SHA-256 交給 Velopack 再比一次。 |
+| 換掉主程式索引 | `HostIndex.Read` 用 `SigningKeys.Trusted` 驗章，發布指令簽完也用同一份清單驗一次。 |
+| 拿舊的合法索引騙主程式裝回舊版 | `HostUpdates` 拒絕 serial 比看過的小的索引，版本不比目前新就不建下載工作。 |
+| 拿插件索引或測試 repo 的索引冒充 | `SignedIndex.Header` 比對 `source`，`HostReleases.TagOf` 只收 `v` 加三段版本號的 tag。 |
+| 刪掉 Release 或一直不發新版 | 設計決定不擋。 |
+| 換掉 `Setup.exe` 或 `Portable.zip` | 發布指令把兩個檔案的 SHA-256 寫進 Release 說明，README 教怎麼用 `Get-FileHash` 對。 |
+| 別人改掉 portable 資料夾裡的程式 | README 提醒解壓縮到只有自己能寫入的資料夾。 |
+| 改 repo 原始碼等維護者打包 | `release-check.yml` 在推標籤後用同一份程式在 Windows 和 macOS 跑測試。 |
+| 回傳超大的檔案 | 主程式索引最多 64 KB，套件照索引的 size 卡，size 只能 1 byte 到 300 MB。 |
+| 索引裡的檔名想寫到別的資料夾 | `SignedIndex.IsFileName` 只收英文、數字、`.`、`_`、`-`。 |
+| 索引的 `notes` 想弄壞畫面 | `HostIndex` 讀 `notes` 時每一行都經過 `DisplayText.Clean`。 |
+| `Setup.exe` 載入旁邊的假 DLL | 實驗 E11 確認不會載入，所以 README 不另外寫。 |
+| 解除安裝刪到資料 | packId 是 `DeskNotifierApp`，`Program` 在建立任何資料檔之前用 `InstallPlace.Overlaps` 擋下互相包含的位置。 |
+| `--installto` 指到已經有東西的資料夾 | 實驗 E12 找不到限制的參數，README 只寫警告。 |
+| 公司資訊或帳號出現在公開的 exe | 發布指令掃描打包結果，找 `--forbidden` 清單和這台電腦的帳號名稱、電腦名稱、家目錄。 |
+| SmartScreen 擋下沒簽章的程式 | README 有「Windows 擋下來的時候」一節，Release 說明連到那一節。 |
+
+- 解除安裝 hook 只清路徑在安裝資料夾底下的登記，portable 版和解壓縮版的登記留著。測試：`UninstallHookTests.Run_KeepsWhatPointsOutside_LikeAPortableCopy`。
+- 設計第 21 節最後要求「請安全檢查的 agent 看一次」，這次沒有做，使用者規定不主動派子 agent。
+
+### 自己審查
+
+使用者規定不派子 agent，整個分支由寫程式的人自己審一次。作者自己審比換一個人審弱。
+
+找到三個要修的問題，每個都先寫出會失敗的測試再修：
+
+1. 備份資料夾改名被防毒軟體擋下。換版本前的備份最後一步把 `backups\.partial` 改名成 `before-<版本>`，防毒軟體剛好在掃複製好的檔案時，改名會被拒絕，整個備份失敗。全部測試一起跑時實際遇過。現在 `DataBackup.MoveWhenFree` 最多等約 3 秒再試。測試：`DataBackupTests.MoveWhenFree_WaitsForAFileThatIsBrieflyInUse`。
+2. User-Agent 的測試寫死 `DeskNotifier/0.5.0`。每次升版號，發布指令跑測試就失敗。現在期望值跟著 `PluginManager.HostVersion`。測試：`AppServicesTests.PluginUpdates_AreNotCheckedInTheFirstTwoMinutes`，版本暫改 0.5.1 時先看到失敗。
+3. 打包試跑時 `vpk pack` 停下來。`vpk` 打包前會掃 `Main`，找直接呼叫 `VelopackApp.Run()` 的地方。Task 11 為了記開機時間，把 `velopack.Run` 當 delegate 傳給別的函式，`vpk` 就找不到。現在 `Main` 直接呼叫 `velopack.Run()`，前後記時間。測試：`ProgramTests.Main_CallsVelopackAppRunDirectly` 掃描 `Main` 的 IL。
+
+Review Focus 的五條都有測試：
+
+| Review Focus | 測試 |
+|---|---|
+| 1. 別的索引冒充主程式索引 | `HostIndexTests.Read_RejectsAnIndexSignedForAnotherSource`、`HostIndexTests.Read_NewerFormat_SaysSo` |
+| 2. 一直換不上去的新版 | `HostApplyLogTests.ThreeFailures_StopAutomaticApplying_ButNotTheUsers`、`UpdateLaunchTests.ApplyAtStart_StopsAfterThreeFailuresOfTheSameVersion` |
+| 3. 解除安裝清到 portable 版的登記 | `UninstallHookTests.Run_KeepsWhatPointsOutside_LikeAPortableCopy` |
+| 4. 兩邊的下載清理互相刪檔 | `PluginUpdatesJobTests.Start_NeverTouchesHostDownloads`、`HostDownloadsTests.DeleteUnused_KeepsOnlyTheFilesOfThatIndex_AndNeverTouchesPluginDownloads` |
+| 5. 安裝資料夾和資料資料夾互相包含 | `InstallPlaceTests`，`Program` 在建立任何資料檔之前檢查 |
+
+延後不修的小問題：
+
+- `HostUpdateState.HighestSerial` 不分來源。用 `--host-releases` 指到測試來源之後，正式來源的索引 serial 比較小，會被當成舊的。驗收文件已經安排先做正式來源的項目，驗收完也會刪掉資料。
+
+### 自己做的決定
+
+每一條的格式是「決定 — 為什麼 — 錯的話代價是什麼」。
+
+
+- 開工前：Velopack 用 1.2.161，不另找更新的版本 — E1–E12、P1–P5 都用這一版驗過，換版本要重跑實驗 — 錯的話只是少了新版的修正，之後照發布流程升版。
+- 開工前：主程式索引不寫 sha1 — 設計第 28 節第 8 條「E2 照預期就拿掉」，E2 結果和預期一樣 — 錯的話 Velopack 拿不到雜湊，但 E2 已證明只給大寫 SHA256 就夠。
+- 開工前：主程式索引的 setup、portable 可以沒有，有的話要合格 — 設計沒寫一定要有，主程式也不用它們 — 錯的話只是少一個檢查，發布指令一定會寫。
+- 開工前：主程式索引用自己的 HostIndexException，不把 PluginIndexException 改名 — 子專案 3 的程式和測試不動 — 錯的話只是多一個型別。
+- 開工前：HostApplyLog 和 HostUpdates 讀寫同一個 host-update.json，但不會同時開：Program 在建立 AppServices 之前用完 HostApplyLog — 錯的話 HostUpdates 讀到的 Apply 紀錄是舊的，下次啟動會再讀。
+- Task 2：測試檔放 tests/DeskNotifier.Core.Tests/ 根目錄，不放計畫寫的 Updates/ — 既有的 PluginIndexTests 等都在根目錄 — 錯的話只是位置不同。
+- Task 2：HostReason 遇到 HostIndexException(NewerFormat) 回傳整句「這一版沒辦法自動更新，請到 GitHub 下載新版」（UpdateErrors.HostNewerFormat），不是簽章那句 — 設計第 12.5 節說格式比較新要用這一句，HostUpdates 也會單獨處理 — 錯的話只差在 log 和畫面的字。
+- Task 2：version 和 from 只收寫成最簡形式的三段（0.5.1，不收 0.05.1）— tag 一定是 v 加 version，兩種寫法會對不上 — 錯的話維護者寫了前導 0 的版本會被拒絕，發布指令產生的不會。
+- Task 2：HostInstallException 在 Task 2 就照 Task 4 的簽章建好（含 inner）— HostReason 要用 — 沒有代價。
+- Task 3：PluginUpdates 的測試加在 PluginUpdatesJobTests.cs（Start_NeverTouchesHostDownloads），計畫寫的 PluginUpdatesTests.cs 不存在 — 和既有的 Start_DeletesDownloadsThatNoJobOwns 放一起 — 沒有代價。
+- Task 3：HostDownloads 多一個 public Folder 屬性；host-downloads 裡已經有的檔案大小或雜湊不對時先刪掉再下載 — Velopack 的 FetchAsync 要能重來 — 錯的話只是多下載一次。
+- Task 4：「格式比較新」（NewerFormat）只記在記憶體，不存進 host-update.json；簽章對所以算檢查成功，更新 LastCheckSuccess — 下一次檢查會再看到 — 錯的話重開程式後到下一次檢查前不顯示那一句。
+- Task 4：「自動下載新版」關著時，已經有使用者按過的舊版本工作，抓到更新的版本照樣換成新版本繼續做 — 設計第 11.2 節「已經有下載工作，又抓到更新的版本：改成下載最新的」沒有限定自動下載 — 錯的話使用者會多下載一次新版。
+- Task 4：下載中又抓到更新的版本，不取消正在做的那一次，做完接著做新版本 — Velopack 準備好舊版後，新版可以用差異版 — 錯的話多下載一個舊版。
+- Task 4：IsFirstStartOfNewVersion 在第一次安裝（LastRunVersion 是 null）也是 true — 設計第 11.1 節「和目前的不一樣就是」— 錯的話第一次安裝時多抓一次插件索引。
+- Task 5：DataBackup.Create 多一個 FileLog 參數 — 新的備份好了之後舊的刪不掉時要寫 log，不能吞例外 — 沒有代價，Program 本來就能開 FileLog。
+- Task 5：備份失敗時馬上刪 .partial（刪不掉寫 log），不等下次啟動 — 最壞的情況有幾百 MB — 錯的話只是多一次刪除。
+- Task 5：contents、checkpoints 用 8 個同時複製 — 一個一個複製量到 24.1 秒（超過設計第 13 節的 15 秒），同時 8 個量到 4.9 秒和 6.1 秒（4000 個 90 KB + 25 MB，這台有公司防毒）— 錯的話只是硬碟同時多幾個寫入；不用請使用者決定要不要少備份 contents。
+- Task 5：HostApplyLog 多一個 static BackupProblem(Exception)（「資料備份不了：{InstallErrors 的說法}」），RecordStart 遇到已經是目標版本或更新的版本時，不管是不是 InProgress 都清掉紀錄 — 設計第 13 節的句子要有地方產生；使用者用 Setup.exe 手動換到新版時也該清掉 — 沒有代價。
+- Task 6：測試放 tests/DeskNotifier.App.Tests/ 根目錄（HostUpdateSourceTests、AppFoldersTests、VelopackParts），不放 Updates/ — 和 Task 2 一樣照既有位置 — 沒有代價。
+- Task 6：VelopackLog 建構式收 (dataFolder, TimeProvider)，多一個 Share(FileLog)，不是計畫寫的無參數、固定寫預設資料資料夾 — 帶 --data-folder 試用時 log 才不會寫進平常那一份；AppServices 建好後改用同一個 FileLog，避免兩個 FileLog 同時寫同一個資料夾掉一筆 — 錯的話只是 log 位置不同。
+- Task 6：VelopackHost 建構式收 IVelopackLocator，UpdateManager 的來源先放一個空的，Connect(HostUpdates) 才接上 HostUpdateSource — AppServices 要先有安裝元件才能建 HostUpdates，HostUpdateSource 又要用 HostUpdates — 錯的話 Program 忘了 Connect，PrepareAsync 會變成「準備不起來」，有測試的 Task 7 會接。
+- Task 6：AppServices 先傳 () => true 當「自動下載新版」，Task 8 加 AppSettings.AutoDownloadHostUpdates 時換掉 — 計畫把設定放在 Task 8，在那之前畫面沒有開關可以關，行為一樣 — 錯的話是 Task 8 忘了換，Task 8 的測試會抓到。
+- Task 6：Architecture 測試的套件白名單在 DeskNotifier.App 加 Velopack — 設計「Velopack 只放 DeskNotifier.App」；Core、DeskKit 照樣不准 — 沒有代價。
+- Task 6：AppServicesTests 的 UserAgent 從 DeskNotifier/0.4.0 改成 0.5.0 — 計畫要把版本升到 0.5.0，User-Agent 跟著版本 — 沒有代價。
+- Task 7：不先放空的 UninstallHook.Run — Task 9 建立並接進 OnBeforeUninstallFastCallback，計畫 Task 9 也寫了「接進」— 沒有代價，Task 9 前解除安裝不清登記，本來就還不能發布。
+- Task 7：Program 只在 VelopackLocator.IsCurrentSet 時建 VelopackHost；安裝位置、舊的那一份只在 IsInstalled（含 portable）時檢查；更新另外看 HostUpdatePolicy — 開發版 Run() 會失敗但照常啟動 — 錯的話開發版也會被擋，實測照常打開。
+- Task 7：App 多兩個 static 屬性 Host、UpdateLog（和既有的 Folders、OpensWindow 一樣由 Program 設定）；StartServices 建好 AppServices 後 UpdateLog.Share(services.Log)、Host.Connect(services.HostUpdates) — Task 6 的接法 — 沒有代價。
+- Task 7：App.RequestUpdate() 做成 static（和 ShowWindowFromAnotherStart 一樣），用 Current.ApplicationLifetime 關程式 — 畫面、常駐圖示都叫得到 — 沒有代價。
+- Task 7：按「重新啟動並更新」（路徑 A）失敗時 RecordFailure(counts: false)，和 HostApplyLog 說明的「使用者按的不算」一致；接著 StartAgain 打開的舊版啟動時會照路徑 B 自動再試一次（算一次）— 設計第 13 節說失敗「算一次一般失敗」，這樣按一次剛好算一次 — 錯的話備份失敗時多等一次備份的時間（最壞 6 秒）。
+- Task 7：HostApplyLog.RecordStart 沒有紀錄時不寫檔（新增測試 RecordStart_WithNothingRecorded_WritesNothing，先看到失敗）— JsonStore.Update 一定寫檔，第一次安裝時會在 AppServices 之前建立資料資料夾 — 沒有代價。
+- Task 7：OtherCopy 用目前程式的名稱找同名程式，讀不到路徑（別的帳號、剛結束）不算；AnyOutside 沒有單元測試，要另一份真的程式，留給驗收第 34 條 — 錯的話舊的那一份還開著時照舊把視窗交給它，不會擋錯。
+- Task 7：測試檔照既有位置放 tests/DeskNotifier.App.Tests/ 根目錄 — 同 Task 6 — 沒有代價。
+- Task 8：測試放 tests/DeskNotifier.App.Tests/ 根目錄：HostUpdateLookTests、HostUpdateViewTests（SettingsViewTests 的 partial，共用它的小工具）、TrayTests，「更新主程式」放 PluginsViewTests.Updates；沒有另開 SettingsViewModelTests、MainViewModelTests — 這兩個畫面既有的測試都是 headless 畫面測試 — 沒有代價。
+- Task 8：ForBanner 回傳 (string Text, string? Button, HostAction Action)?，按鈕可以是 null — 設計第 12.2 節「按了下載並更新之後，和版本區塊第二行同一句和同一個按鈕」，下載中那一列沒有按鈕 — 沒有代價。
+- Task 8：「版本」的標題用 TextBlock.subheading、按鈕用沒有 class 的 Button，不是設計第 12.1 節寫的 TextBlock.caption section 和 Button.flat.accent — 同一段也寫「和現有的「匯出和匯入設定」同一個樣式」「和「匯出設定」一樣」，現有的這兩個實際上是 subheading 和沒有 class 的 Button；設計文件沒有改，留給使用者決定要不要更正 — 錯的話改兩個 class。
+- Task 8：「重新啟動並更新」經過 AppServices.RequestHostUpdate() 的事件，App 收到再呼叫 App.RequestUpdate()，和插件的 RequestRestart 同一個做法 — 測試不會碰到 App 的 static 結束狀態 — 沒有代價。
+- Task 8：AppServices 多 OpenHostDownloadPage()，走既有的 OpenInBrowser（只開 https）；HostApplyLog.MaxFailures 改成 public，「版本」區塊用它分「之後會自動再試」和「上次更新沒有完成」— 設計第 12.1、12.5 節 — 沒有代價。
+- Task 8：「版本」區塊第二行的按鈕放右邊（Grid 兩欄）；「可以安裝」的插件，「更新主程式」和那行字放在 WrapPanel，字太長時按鈕換到下一行 — 設計「右邊或下面」「旁邊」— 錯的話只是排版。
+- Task 8：截圖改用 headless 畫出來（HeadlessApp.SaveLook，artifacts/looks/version-*.png），不開開發版 — 開發版每次都會在登錄檔留 AUMID 和 CLSID；headless 畫的是同一份 XAML，還能多畫「下載中」 — 錯的話是沒看到真的視窗外框，外框不是這次改的。
+- Task 8：第 25 節第 27 條寫成自動測試 Version_TextAndProgress_AreReadableInEveryLook：3 種風格 × 2 種明暗 × 4 種主題色，「版本」區塊和橫條每一行字對它底下的顏色、進度條填滿的部分對卡片底色，都至少 4.5（不能按的按鈕除外）；全部通過；把一行字改成 #C8C8C8 時這個測試失敗 — 錯的話是進度條要和軌道比，DeskKit 的軌道是 DeskKitLineBrush。
+- Task 9：ToastRegistration 的參數叫 onlyIf，不叫計畫寫的 keepUnless — 意思一樣（回傳 false 兩個都留著），onlyIf 讀起來是「只有…才刪」比較直接 — 錯的話只是名稱不同。
+- Task 9：ToastRegistration 收 registry 位置的多載是 public，不是計畫寫的 internal — desk-notifier 的 hook 測試要用測試位置，DeskKit 不能為了 Desk Notifier 開 InternalsVisibleTo — 代價：DeskKit 多一個公開成員。
+- Task 9：UninstallHook 直接刪 Run 和 StartupApproved\Run 的值，不呼叫設計寫的 WindowsStartup.Set(false) — WindowsStartup 換位置的建構式是 DeskKit 的 internal，測試換不了位置；而且要先讀 Run 的路徑判斷是不是安裝版的，WindowsStartup 不提供。刪的兩個值和 Set(false) 一樣 — 代價：兩個地方知道這兩個 registry 位置。
+- Task 9：UninstallHook.Run(installRoot) 加上 Run(installRoot, name, dataFolder, places, time) 給測試，不是計畫寫的 Run(installRoot, dataFolder) — 名稱和資料資料夾都從預設的 AppFolders 拿，不會對不上 — 錯的話只是簽名不同。
+- Task 9：沒有開機啟動（Run 值不存在）時，工作管理員的開關也清掉 — 開關少了 Run 就沒有作用，留著只會在工作管理員多一列 — 錯的話 portable 版之後重新打開開機啟動時，工作管理員的停用記號不見（WindowsStartup.Set(true) 本來就會刪）。
+- Task 9：「刪不掉」用名稱超過 255 字的 registry 位置模擬，不改權限 — 使用者規定不能改 registry ACL — 沒有代價。測試位置叫 Software\DeskKitTests-{guid}，不是計畫寫的 DeskKitTests\{guid} — 照 DeskKit 既有測試，跑完整個刪掉 — 沒有代價。
+- Task 9：測試檔放 tests/DeskNotifier.App.Tests/ 根目錄，照 Task 2、6 — 沒有代價。
+- Task 9：Program 的 hook 用 VelopackLocator.Current.RootAppDir，沒設好時用程式所在資料夾的上一層 — Velopack 文件沒寫 hook 執行時 locator 設好了沒有，安裝版的程式一定在「安裝資料夾\current」— 錯的話兩個都指同一個資料夾，沒有代價；驗收第 20 條會看到。
+- Task 9：DeskKit README 的範例另外放 tests/DeskKit.UI.Tests/ReadmeExamples/RemoveToastRegistrationExample.cs（只編譯、不執行），README 抄 #region — ReadmeTests 規定 — 沒有代價。
+- Task 10：測試放 tests/DeskNotifier.Core.Tests/ 根目錄（ChangelogTests、HostReleaseCommandsTests），和既有的 ReleaseCommandsTests 一起 — 計畫寫「放在現有發布指令測試的位置」— 沒有代價。
+- Task 10：主程式索引不寫 sha1，也不讀 vpk 的 releases.win.json — 照計畫（E2 確認 Velopack 有 SHA256 就不用 sha1），設計第 18.3 節第 10 步寫的抄 sha1 不做 — 錯的話 Velopack 要 sha1 時換不了版本，驗收會看到。
+- Task 10：host-release 先檢查版本號和輸出資料夾，再檢查 git — 檢查標籤存不存在要先知道版本號，設計寫的順序是 git 在前 — 沒有代價。
+- Task 10：git status --porcelain 把沒追蹤的檔案也算成沒 commit 的改動 — 沒追蹤的 .cs 也會被編進去 — 代價：發布前要先收掉 .superpowers/ 這類沒追蹤的資料夾，或加進 .gitignore。
+- Task 10：兩個 repo 都先 git fetch origin main 再比對 — 不 fetch 的話比的是上次抓的 origin/main — 代價：會更新本機的 origin/main 記錄，不動工作目錄。
+- Task 10：掃描同時找 UTF-8 和 UTF-16 的寫法，英文字母不分大小寫；錯誤訊息只說是哪一條規則（這台電腦的帳號名稱…、--forbidden 第幾行），不印那個字 — 執行檔裡的字串兩種編碼都有，路徑大小寫常不一樣 — 代價：極少數情況會誤判，要維護者自己看。
+- Task 10：Changelog 比 check.js 多擋三件事：每版最多 20 行、每行最多 200 字（主程式索引的上限）、只認得「### 要注意」、每行要用「- 」開頭。標題壞掉時先只報標題，不報順序和最上面一版 — 避免一個錯報三次 — 沒有代價。
+- Task 10：上一版的 full 套件先下載到另一個資料夾，再複製進 vpk 的輸出資料夾 — 下載中途的暫存檔不會混進 vpk 的輸出 — 沒有代價。
+- Task 10：CHANGELOG.md 0.5.0 的日期先寫 2026-12-08，發布當天要改成發布日 — check 不檢查日期是不是今天 — 代價：忘了改的話版本紀錄日期不對，CONTRIBUTING（Task 11）會寫。
+- Task 10：Release 說明連到 README 的「Windows 擋下來的時候」一節，Task 11 的 README 要用這個標題 — 錯的話連結只到 README 開頭。
+- Task 10：HostReleaseCommands 多收一個 thisComputer（帳號名稱、電腦名稱、家目錄），Program 傳 Environment 的值 — 測試才換得掉 — 沒有代價。
+- Task 11：Program 啟動時在 log 寫「VelopackApp.Run() 花了 N 毫秒」（`UpdateLaunch.LogElapsed`，`Main` 裡照樣直接呼叫 `velopack.Run()`）— 驗收第 36 條要用真的程式量 Run() 的時間，程式原本沒有記錄，驗收量不到；讀 UpdatePendingRestart 照 E10 幾乎不花時間，不另外量 — 代價：每次啟動 log 多一行。
+- Task 11：release-check.yml 先重新抓 annotated tag，標籤訊息要有「deskkit <40 碼 commit>」，deskkit 從固定的 https://github.com/Mukula1221/deskkit.git clone — checkout 可能把 annotated tag 換成輕量標籤；網址和 README、FindDeskKit 的說明一致 — 代價：fork 的人要改網址；macOS 那台從沒跑過 desk-notifier 的測試，第一次推標籤才知道過不過。
+- Task 11：README 不寫「存到空的資料夾再點 Setup.exe」 — 設計第 21 節說 E11 沒過才寫，E11 過了 — 沒有代價。
+- Task 11：README「移除 portable 版」的 PowerShell 清四處（和 hook 一樣），另外寫「同一台還有安裝版就跳過，改成打開安裝版一次」— 設計要求範圍和 hook 一樣；不加說明的話會關掉安裝版的開機啟動 — 代價：使用者多讀一段。
+- Task 11：主設計第 476 行拆成兩條：Windows【已決定】加 SignPath，macOS 維持【提案】— 設計第 24 節只說 Windows 的部分改成已決定 — 沒有代價。
+- Task 11：驗收的測試環境用 desk-notifier 的複本推到 desk-notifier-test 發布 — host-release 要求 main、乾淨、和 origin 一樣，改版本號一定要 commit，不能在正式 repo 做 — 代價：驗收前多一步 clone。
+- Task 11：驗收第 16 項照設計用插件索引，但主程式在 tag 格式就擋下（release-N 不是 v 開頭），文件寫明 source 不同由 HostIndexTests 檢查；第 17 項用 pwsh 重新簽（這台實測過 ImportFromEncryptedPem 和 IeeeP1363 簽章可以在 PowerShell 7.7 呼叫）；第 18、19 項的做法標【未驗證】；第 22-3 項改在維護者電腦跑 Measure_TheWorstCase（驗收的電腦沒有 SDK）— 都是為了讓每一條照著做得出來 — 代價：第 16 項沒有在真的環境驗 source。
