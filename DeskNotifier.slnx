@@ -9,6 +9,7 @@
   <Folder Name="/probe/">
     <Project Path="probe/ConnectionProbe/ConnectionProbe.csproj" />
     <Project Path="probe/ConnectionProbe.Tests/ConnectionProbe.Tests.csproj" />
+    <Project Path="probe/InstallerSpike/InstallerSpike.csproj" />
     <Project Path="probe/SamplePlugin/SamplePlugin.csproj" />
     <Project Path="probe/ShellTrial/ShellTrial.csproj" />
     <Project Path="probe/ShellTrial.Tests/ShellTrial.Tests.csproj" />

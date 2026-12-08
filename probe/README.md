@@ -80,6 +80,10 @@
 
 想知道的是：預設要用哪一種、字的大小和間距舒不舒服、哪裡要調整。
 
+## InstallerSpike：安裝檔實驗
+
+子專案 4 動手前，用一支小程式試 Velopack 的安裝、換版本和解除安裝。在目前登入的 Windows 帳號跑，跑完腳本會清掉留下的東西。步驟在 [docs/stage4-installer-probe.md](../docs/stage4-installer-probe.md)。
+
 ## 重新打包
 
 在 `desk-notifier` 資料夾執行：
