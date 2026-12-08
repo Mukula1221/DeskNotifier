@@ -30,6 +30,57 @@ public sealed class ExitChoiceTests
     }
 
     [Fact]
+    public void Update_IsRemembered_AndWinsOverLaterChoices()
+    {
+        var choice = new ExitChoice();
+        Assert.False(choice.Updates);
+
+        Assert.True(choice.TryUpdate());
+        Assert.True(choice.Updates);
+        Assert.False(choice.Restarts);
+
+        choice.MarkExiting();
+        Assert.False(choice.TryRestart());
+        Assert.False(choice.TryUpdate());
+        Assert.True(choice.Updates);
+        Assert.False(choice.Restarts);
+    }
+
+    [Fact]
+    public void RestartThatCameFirst_DoesNotTurnIntoAnUpdate()
+    {
+        var choice = new ExitChoice();
+
+        Assert.True(choice.TryRestart());
+
+        Assert.False(choice.TryUpdate());
+        Assert.False(choice.Updates);
+        Assert.True(choice.Restarts);
+    }
+
+    [Fact]
+    public void ExitThatAlreadyStarted_DoesNotTurnIntoAnUpdate()
+    {
+        var choice = new ExitChoice();
+
+        choice.MarkExiting();
+
+        Assert.False(choice.TryUpdate());
+        Assert.False(choice.Updates);
+    }
+
+    [Fact]
+    public void RestartAndUpdateAtOnce_OnlyOneCounts()
+    {
+        var choice = new ExitChoice();
+
+        var accepted = Enumerable.Range(0, 8).AsParallel().Count(i => i % 2 == 0 ? choice.TryRestart() : choice.TryUpdate());
+
+        Assert.Equal(1, accepted);
+        Assert.NotEqual(choice.Restarts, choice.Updates);
+    }
+
+    [Fact]
     public void ManyRestartsAtOnce_CloseTheAppOnlyOnce()
     {
         var choice = new ExitChoice();

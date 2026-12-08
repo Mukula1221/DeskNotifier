@@ -5,20 +5,32 @@ using Avalonia;
 using Avalonia.Labs.Notifications;
 using DeskKit.Core.Storage;
 using DeskKit.Platform;
+using DeskNotifier.App.Updates;
 using DeskNotifier.Core;
+using DeskNotifier.Core.Plugins;
+using DeskNotifier.Core.Updates;
+using Velopack;
+using Velopack.Locators;
 
 namespace DeskNotifier.App;
 
 internal static class Program
 {
-    // 重新啟動時，新的一份用這個參數知道要等哪一份結束
-    private const string AfterArgument = "--after";
+    /// <summary>重新啟動時，新的一份用這個參數知道要等哪一份結束。</summary>
+    internal const string AfterArgument = "--after";
+
+    private const string UpdateLogSource = "主程式更新";
 
     private static readonly TimeSpan LongestWaitForPreviousRun = TimeSpan.FromSeconds(10);
 
     [STAThread]
     public static int Main(string[] args)
     {
+        // Velopack 規定放第一行。安裝、換版本、解除安裝時 Velopack 帶特殊參數叫起來，Run() 做完 hook 就結束程式，
+        // 不會往下拿 SingleInstance、建立資料檔。換版本由下面自己決定時機，所以關掉 Velopack 的自動換
+        var updateLog = new VelopackLog(DataFolderForLog(args), TimeProvider.System);
+        VelopackApp.Build().SetAutoApplyOnStartup(false).SetLogger(updateLog).Run();
+
         // SingleInstance 和 WakeMonitor 只有 Windows 能用，macOS 的系統功能還沒做
         if (!OperatingSystem.IsWindows())
         {
@@ -41,6 +53,17 @@ internal static class Program
         // 接著做下去會建立設定、金鑰、開機啟動和常駐圖示，以後每次登入都多一個空的程式
         if (IsClickBeforeFirstStart(args, folders)) return 0;
 
+        // 從 bin 執行的開發版 Velopack 認不得，root 是 null，不檢查位置也不更新
+        var host = VelopackLocator.IsCurrentSet ? new VelopackHost(VelopackLocator.Current) : null;
+        var root = host is { IsInstalled: true } ? host.RootAppDir : null;
+
+        // 要在建立任何資料檔之前擋，不然解除安裝時會連剛建立的資料一起刪掉
+        if (root is not null && InstallPlace.Overlaps(root, folders.Data))
+        {
+            App.StartProblem = InstallPlace.Problem;
+            return Run(args, folders: null);
+        }
+
         WaitForPreviousRun(args, folders, WaitForExit);
 
         SingleInstance? instance;
@@ -56,18 +79,43 @@ internal static class Program
             return Run(args, folders: null);
         }
 
+        var updates = host is not null && HostUpdatePolicy.IsEnabled(host.IsInstalled, folders);
         int exitCode;
         using (instance)
         {
-            if (instance is null) return 0;
+            if (instance is null)
+            {
+                // 舊的解壓縮版還開著的話，視窗交給它，使用者看到的會是舊版，不知道為什麼
+                if (root is not null && OtherCopy.AnyOutside(root))
+                {
+                    App.StartProblem = OtherCopy.Problem;
+                    return Run(args, folders: null);
+                }
+
+                return 0;
+            }
+
+            // 拿到 SingleInstance 才換：Velopack 換版本時會結束安裝資料夾裡所有的程式
+            if (updates && ApplyAtStart(host!, folders, args)) return 0;
 
             App.Folders = folders;
             App.OpensWindow = OpensWindow(args);
+            App.Host = updates ? host : null;
+            App.UpdateLog = updateLog;
             exitCode = Run(args, folders);
         }
 
         // 要等 SingleInstance 放掉才啟動，不然新的那一份會以為已經有一份在執行，把視窗交給這一份就結束
-        if (App.RestartRequested) StartAgain(Environment.ProcessPath, args, folders);
+        if (App.UpdateRequested)
+        {
+            // 換不了就打開舊版，使用者按了按鈕，不能什麼都沒出現
+            if (!ApplyRequested(App.Host, folders, args)) StartAgain(Environment.ProcessPath, args, folders);
+        }
+        else if (App.RestartRequested)
+        {
+            StartAgain(Environment.ProcessPath, args, folders);
+        }
+
         return exitCode;
     }
 
@@ -177,7 +225,95 @@ internal static class Program
 
     private static FileLog Log(AppFolders folders) => new(Path.Combine(folders.Data, "logs"), TimeProvider.System);
 
-    private static bool IsStartedByClick(string[] args) => args.Any(IsClick);
+    // 這時候資料夾的參數還沒檢查，參數錯的話先寫到預設的資料夾，接著會顯示參數的問題
+    private static string DataFolderForLog(string[] args)
+    {
+        try
+        {
+            return AppFolders.FromArguments(args).Data;
+        }
+        catch (ArgumentException)
+        {
+            return AppFolders.FromArguments([]).Data;
+        }
+    }
+
+    // 設計第 11.4 節 B：拿到 SingleInstance 之後、建立畫面之前
+    private static bool ApplyAtStart(VelopackHost host, AppFolders folders, string[] args)
+    {
+        var log = Log(folders);
+        try
+        {
+            var applyLog = HostApplyLog.Open(folders.Data);
+            applyLog.RecordStart(PluginManager.HostVersion);
+            var pending = host.Pending;
+            return pending is not null
+                && UpdateLaunch.ApplyAtStart(args, pending, PluginManager.HostVersion, applyLog)
+                && Apply(host, folders, applyLog, pending, UpdateLaunch.StartArguments(args), byUser: false, log);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // host-update.json 讀寫不了，這次照常用舊版啟動，下次再看
+            log.Write(UpdateLogSource, ex);
+            return false;
+        }
+    }
+
+    // 設計第 11.4 節 A：使用者按了「重新啟動並更新」，畫面和插件都已經關好
+    private static bool ApplyRequested(VelopackHost? host, AppFolders folders, string[] args)
+    {
+        var log = Log(folders);
+        if (host?.Pending is not { } pending)
+        {
+            log.Write(UpdateLogSource, "按了重新啟動並更新，但是沒有準備好的新版");
+            return false;
+        }
+
+        try
+        {
+            // HostUpdates 開著時寫過 host-update.json，要重新讀
+            return Apply(host, folders, HostApplyLog.Open(folders.Data), pending, RestartArguments(args), byUser: true, log);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            log.Write(UpdateLogSource, ex);
+            return false;
+        }
+    }
+
+    // 先備份資料檔再交給 Velopack。失敗的原因記在 host-update.json，「版本」區塊看得到
+    private static bool Apply(VelopackHost host, AppFolders folders, HostApplyLog applyLog, Version target, string[] restartArgs, bool byUser, FileLog log)
+    {
+        try
+        {
+            DataBackup.Create(folders.Data, target, log);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            log.Write(UpdateLogSource, ex);
+            applyLog.RecordFailure(target, HostApplyLog.BackupProblem(ex), counts: !byUser);
+            return false;
+        }
+
+        applyLog.MarkApplying(target);
+        try
+        {
+            host.Apply(target, restartArgs);
+        }
+        // Velopack 開不了 Update.exe 時丟什麼例外，文件沒有寫，一律當成換不上去，照常用舊版啟動
+        catch (Exception ex)
+        {
+            log.Write(UpdateLogSource, ex);
+            applyLog.RecordFailure(target, HostApplyLog.NotApplied, counts: !byUser);
+            return false;
+        }
+
+        log.Write(UpdateLogSource, $"資料備份好了，交給 Velopack 換到 {target}");
+        return true;
+    }
+
+    /// <summary>Windows 因為點了舊的通知而啟動，帶 <c>-Embedding</c>，不分大小寫。</summary>
+    internal static bool IsStartedByClick(string[] args) => args.Any(IsClick);
 
     private static bool HidesWindow(string argument) => argument == "--background" || IsClick(argument);
 

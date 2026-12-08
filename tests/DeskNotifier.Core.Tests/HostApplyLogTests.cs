@@ -36,6 +36,19 @@ public sealed class HostApplyLogTests : IDisposable
         Assert.Null(Open().Apply);
     }
 
+    // 每次啟動都會呼叫，第一次安裝時資料資料夾還不存在，不能在 AppServices 之前建立任何檔案
+    [Fact]
+    public void RecordStart_WithNothingRecorded_WritesNothing()
+    {
+        var missing = Path.Combine(_data.FullName, "not-yet");
+
+        HostApplyLog.Open(missing).RecordStart(Old);
+        Open().RecordStart(Old);
+
+        Assert.False(Directory.Exists(missing));
+        Assert.False(File.Exists(Path.Combine(_data.FullName, HostUpdates.StateFileName)));
+    }
+
     [Fact]
     public void RecordStart_CountsAFailure_WhenTheOldVersionIsStillRunning()
     {

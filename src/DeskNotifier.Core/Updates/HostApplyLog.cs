@@ -47,6 +47,9 @@ public sealed class HostApplyLog
         ArgumentNullException.ThrowIfNull(current);
         var running = ThreePart(current);
 
+        // JsonStore.Update 一定寫檔。第一次安裝時資料資料夾還不存在，在 AppServices 之前不能建立任何檔案
+        if (_store.Current.Apply is null) return;
+
         _store.Update(state => state.Apply switch
         {
             { } apply when running >= apply.Target => state with { Apply = null },

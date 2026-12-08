@@ -9,6 +9,7 @@ using Avalonia.Threading;
 using DeskKit.Core.Storage;
 using DeskKit.Platform;
 using DeskKit.UI;
+using DeskNotifier.App.Updates;
 using DeskNotifier.App.ViewModels;
 using DeskNotifier.App.Views;
 using DeskNotifier.Core;
@@ -38,8 +39,31 @@ internal sealed partial class App : Application
     /// <summary>啟動時要不要打開視窗，由 <see cref="Program"/> 在畫面準備好之前設定。</summary>
     public static bool OpensWindow { get; set; }
 
+    /// <summary>用 Velopack 更新主程式的元件，由 <see cref="Program"/> 在畫面準備好之前設定。這一份不更新主程式時是 null。</summary>
+    internal static VelopackHost? Host { get; set; }
+
+    /// <summary>Velopack 的 log，由 <see cref="Program"/> 在畫面準備好之前設定。<see cref="AppServices"/> 建好後改用它的 log。</summary>
+    internal static VelopackLog? UpdateLog { get; set; }
+
     /// <summary>使用者要重新啟動。程式關好、<see cref="Program"/> 放掉 <see cref="SingleInstance"/> 之後，才啟動新的一份。</summary>
     public static bool RestartRequested => Choice.Restarts;
+
+    /// <summary>使用者按了「重新啟動並更新」。程式關好、<see cref="Program"/> 放掉 <see cref="SingleInstance"/> 之後，才備份和換版本。</summary>
+    public static bool UpdateRequested => Choice.Updates;
+
+    /// <summary>
+    /// 「重新啟動並更新」：記下要更新，走「結束」的流程關掉程式。和「重新啟動」「結束」幾乎同時按的時候，先開始的那一個算數。
+    /// 可以從任何執行緒呼叫。
+    /// </summary>
+    public static void RequestUpdate()
+    {
+        // 要馬上記下來：等 Post 排到時，使用者可能已經按了「結束」
+        if (!Choice.TryUpdate()) return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop) desktop.Shutdown();
+        });
+    }
 
     /// <summary>使用者又啟動一次時呼叫，在背景執行緒。這時候可能還在啟動，那就記下來，啟動完再打開視窗。</summary>
     public static void ShowWindowFromAnotherStart()
@@ -99,7 +123,7 @@ internal sealed partial class App : Application
         var toasts = new ToastService();
         var watch = new ToastWatch(toasts, toasts.IsAvailable, action => Dispatcher.UIThread.Post(action), (call, error) => services?.ReportToast(call, error));
         toasts.Failed += watch.OnFailed;
-        var platform = PlatformServices.ForWindows(folders, watch, Environment.ProcessPath!, out var wakeProblem);
+        var platform = PlatformServices.ForWindows(folders, watch, Environment.ProcessPath!, out var wakeProblem) with { HostInstaller = Host };
 
         // 選了「結束」或說明視窗關掉之後才會到這裡。插件和通知中心不會等畫面執行緒，所以在這裡同步等不會卡死，最久 10 秒左右
         desktop.Exit += (_, _) =>
@@ -119,6 +143,11 @@ internal sealed partial class App : Application
         }
 
         _services = services;
+
+        // 同一個資料夾有兩個 FileLog 同時寫的話，其中一筆會寫不進去
+        UpdateLog?.Share(services.Log);
+        if (services.HostUpdates is { } hostUpdates) Host?.Connect(hostUpdates);
+
         AppDomain.CurrentDomain.UnhandledException += (_, e) => services.Log.Write(
             "程式", $"沒有處理的例外，程式要結束了。{(e.ExceptionObject is Exception error ? ErrorText.WithoutMessages(error) : e.ExceptionObject.GetType().FullName)}");
 
