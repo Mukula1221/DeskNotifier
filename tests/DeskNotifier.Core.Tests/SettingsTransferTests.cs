@@ -97,6 +97,25 @@ public sealed class SettingsTransferTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task ApplyAsync_WaitsForThePluginChangeLock()
+    {
+        var first = await OpenWithDemoAsync();
+        var exported = first.Transfer.Export(includeIdentity: false);
+        var second = Open();
+        var before = second.Settings.Current;
+        var held = await second.ChangeLock.EnterAsync(TestContext.Current.CancellationToken);
+
+        var apply = second.Transfer.ApplyAsync(exported);
+        await Task.Delay(200, TestContext.Current.CancellationToken);
+        Assert.False(apply.IsCompleted);
+        Assert.Same(before, second.Settings.Current);
+
+        held.Dispose();
+        await apply;
+        Assert.NotSame(before, second.Settings.Current);
+    }
+
+    [Fact]
     public async Task ExportThenImport_KeepsTheDisplayName()
     {
         var first = Open();
@@ -727,10 +746,12 @@ public sealed class SettingsTransferTests : IAsyncDisposable
             Settings = new JsonStore<AppSettings>(SettingsPath, AppSettings.Default);
             Manager = new PluginManager(Settings, Secrets, _center, new FileLog(Path.Combine(_data.FullName, "logs"), _time), _data.FullName, _time);
             Manager.LoadAll(PluginFolder.Candidates(pluginsFolder));
-            Transfer = new SettingsTransfer(Settings, Manager, Secrets);
+            Transfer = new SettingsTransfer(Settings, Manager, Secrets, ChangeLock);
         }
 
         public string SettingsPath => Path.Combine(_data.FullName, "settings.json");
+
+        public PluginChangeLock ChangeLock { get; } = new();
 
         public TestSecretStore Secrets { get; } = new();
 

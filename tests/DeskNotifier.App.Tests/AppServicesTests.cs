@@ -621,7 +621,7 @@ public sealed class AppServicesTests : IAsyncDisposable
         {
             var error = Assert.Throws<CannotStartException>(() => Create());
 
-            Assert.StartsWith("讀不到插件清單，所以沒有啟動。可能有別的程式正開著這個檔案，關掉之後再啟動一次。\n\n", error.Message);
+            Assert.StartsWith("讀不到已安裝的插件紀錄，所以沒有啟動。可能有別的程式正開著這個檔案，關掉之後再啟動一次。\n\n", error.Message);
             Assert.DoesNotContain("設定檔", error.Message);
             Assert.Contains(file, error.Message);
         }

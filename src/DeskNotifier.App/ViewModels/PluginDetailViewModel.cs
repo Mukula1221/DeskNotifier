@@ -421,7 +421,7 @@ public sealed class PluginDetailViewModel : ObservableObject, IPluginMenu, IDisp
         RefreshActions();
     }
 
-    /// <summary>重新決定「…」選單哪些項目能用。插件清單讀不讀得到可能變了的時候呼叫。</summary>
+    /// <summary>重新決定「…」選單哪些項目能用。已安裝的插件紀錄讀不讀得到可能變了的時候呼叫。</summary>
     internal void RefreshActions()
     {
         var condition = _entry.State.Condition;

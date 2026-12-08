@@ -697,7 +697,7 @@ public sealed class PluginInstaller
     private PluginInstallException CannotRemove(Exception error)
     {
         _log.Write(LogSource, error);
-        return new PluginInstallException("沒辦法移除，插件清單存不進去。可能有別的程式正開著這個檔案，關掉之後再試一次", error);
+        return new PluginInstallException("沒辦法移除，已安裝的插件紀錄存不進去。可能有別的程式正開著這個檔案，關掉之後再試一次", error);
     }
 
     private static string Shown(string folderName) =>

@@ -26,7 +26,8 @@ public sealed partial class PluginPackage
     public const string TooLarge = "插件檔太大，沒有安裝";
 
     internal const string NewerFormat = "這個插件檔來自比較新的版本，請先更新程式";
-    private const string NeedsNewerHost = "需要更新主程式才能安裝這個插件";
+    /// <summary>插件需要比較新的主程式時給使用者看的原因。從檔案安裝和從 GitHub 安裝用同一句。</summary>
+    public const string NeedsNewerHost = "需要更新主程式才能安裝這個插件";
     private const string UnsafePath = "插件檔裡有不安全的路徑，沒有安裝";
 
     private const int MaxFileBytes = 100 * 1024 * 1024;

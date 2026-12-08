@@ -628,7 +628,8 @@ public sealed class PluginsViewModel : ObservableObject, IDisposable
         try
         {
             // 插件檔最大 100 MB，解壓不能卡住畫面
-            await Task.Run(() => _services.Installer.Stage(question.Package));
+            using (await _services.ChangeLock.EnterAsync())
+                await Task.Run(() => _services.Installer.Stage(question.Package));
             return null;
         }
         catch (PluginPackageException ex)

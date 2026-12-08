@@ -741,7 +741,7 @@ public sealed class PluginInstallerTests : IAsyncDisposable
         using (new FileStream(PluginListPath, FileMode.Open, FileAccess.Read, FileShare.None))
             error = Assert.Throws<PluginInstallException>(() => installer.MarkRemoved(folder));
 
-        Assert.Equal("沒辦法移除，插件清單存不進去。可能有別的程式正開著這個檔案，關掉之後再試一次", error.Message);
+        Assert.Equal("沒辦法移除，已安裝的插件紀錄存不進去。可能有別的程式正開著這個檔案，關掉之後再試一次", error.Message);
         Assert.Equal(before, File.ReadAllText(PluginListPath));
         Assert.Equal(folders, Directory.GetFileSystemEntries(PluginsFolder).Order(StringComparer.Ordinal));
         Assert.Equal(pending, installer.Pending);
@@ -763,7 +763,7 @@ public sealed class PluginInstallerTests : IAsyncDisposable
             error = Assert.Throws<PluginInstallException>(() => installer.MarkRemoved(Path.GetFileName(mail)));
         }
 
-        Assert.Equal("沒辦法移除，插件清單存不進去。可能有別的程式正開著這個檔案，關掉之後再試一次", error.Message);
+        Assert.Equal("沒辦法移除，已安裝的插件紀錄存不進去。可能有別的程式正開著這個檔案，關掉之後再試一次", error.Message);
         Assert.True(Directory.Exists(mail));
         Assert.False(File.Exists(PluginListPath));
         Assert.Empty(installer.Removals);

@@ -24,13 +24,13 @@ public sealed record PluginActionContext(bool IsLoaded, bool IsRemoving, bool Is
 
 /// <summary>
 /// 「插件」畫面右欄「…」選單的三個項目什麼時候能用。不能用的原因有好幾個時，照設計文件的順序取第一個：
-/// 排定移除、還沒裝好、讀不到插件清單、正在儲存、沒有載入、沒有出錯停止。
+/// 排定移除、還沒裝好、讀不到已安裝的插件紀錄、正在儲存、沒有載入、沒有出錯停止。
 /// </summary>
 public static class PluginActions
 {
     internal const string Removing = "重新啟動後就會移除";
     private const string PendingInstall = "重新啟動後才能使用";
-    private const string NoList = "讀不到插件清單，重新啟動後再試";
+    private const string NoList = "讀不到已安裝的插件紀錄，重新啟動後再試";
     internal const string Busy = "正在儲存，完成後才能操作";
     internal const string SavingAndEnabling = "正在儲存並啟用，完成後才能操作";
     internal const string Enabling = "正在啟用，完成後才能操作";

@@ -49,19 +49,22 @@ public sealed class SettingsTransfer
     private readonly JsonStore<AppSettings> _settings;
     private readonly PluginManager _plugins;
     private readonly ISecretStore _secrets;
+    private readonly PluginChangeLock _changeLock;
 
     /// <summary>準備好匯出和匯入。</summary>
     /// <param name="settings">程式的設定。</param>
     /// <param name="plugins">載入好的插件，匯入後由它照新的設定重新啟動。</param>
     /// <param name="secrets">存密碼的地方，匯入時刪掉用不到的舊密碼。</param>
-    /// <exception cref="ArgumentNullException">任何參數是 null。</exception>
-    public SettingsTransfer(JsonStore<AppSettings> settings, PluginManager plugins, ISecretStore secrets)
+    /// <param name="changeLock">套用新設定時和安裝、移除、下載好的插件排隊。null 的話用自己的。</param>
+    /// <exception cref="ArgumentNullException"><paramref name="settings"/>、<paramref name="plugins"/> 或 <paramref name="secrets"/> 是 null。</exception>
+    public SettingsTransfer(JsonStore<AppSettings> settings, PluginManager plugins, ISecretStore secrets, PluginChangeLock? changeLock = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(plugins);
         ArgumentNullException.ThrowIfNull(secrets);
 
         _settings = settings;
+        _changeLock = changeLock ?? new PluginChangeLock();
         _plugins = plugins;
         _secrets = secrets;
     }
@@ -155,6 +158,7 @@ public sealed class SettingsTransfer
     public async Task ApplyAsync(string json)
     {
         var plan = Plan(json);
+        using var held = await _changeLock.EnterAsync().ConfigureAwait(false);
         var errors = new List<Exception>();
 
         AppSettings? next = null;

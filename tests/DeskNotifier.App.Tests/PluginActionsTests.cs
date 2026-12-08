@@ -7,7 +7,7 @@ public sealed class PluginActionsTests
 {
     private const string Removing = "重新啟動後就會移除";
     private const string PendingInstall = "重新啟動後才能使用";
-    private const string NoList = "讀不到插件清單，重新啟動後再試";
+    private const string NoList = "讀不到已安裝的插件紀錄，重新啟動後再試";
     private const string Busy = "正在儲存，完成後才能操作";
     private const string NotLoaded = "插件沒有載入，不能啟用";
     private const string NotStopped = "插件出錯停止時才能重新啟動";

@@ -82,6 +82,30 @@ public sealed class PluginRemoverTests : IAsyncDisposable
         Assert.Empty(installer.Removals);
     }
 
+    // 下載工作也在插件異動鎖裡面拿掉，不然移除之後還會被下載工作裝回來
+    [Fact]
+    public async Task RemoveAsync_WaitsForThePluginChangeLock_AndTellsWhichPluginIsRemoved()
+    {
+        var plugins = Directory.CreateDirectory(Path.Combine(_data.FullName, "plugins")).FullName;
+        var (installer, manager) = Start(plugins);
+        installer.Stage(PluginInstallerTests.Package("0.1.0"));
+        var pending = Assert.Single(installer.Pending);
+        var gate = new PluginChangeLock();
+        var removing = new List<string>();
+        var remover = new PluginRemover(installer, manager, _log, gate) { Removing = removing.Add };
+        var held = await gate.EnterAsync(TestContext.Current.CancellationToken);
+
+        var remove = remover.RemoveAsync(pending.Folder, pending.Id);
+        await Task.Delay(200, TestContext.Current.CancellationToken);
+        Assert.False(remove.IsCompleted);
+        Assert.Single(installer.Pending);
+        Assert.Empty(removing);
+
+        held.Dispose();
+        Assert.Equal(RemoveResult.InstallCancelled, await remove);
+        Assert.Equal(["demo"], removing);
+    }
+
     // 只有排隊的新版：取消安裝就好，以前留下來的同一個識別碼的設定和密碼不動
     [Fact]
     public async Task RemoveAsync_PendingOnly_ReturnsInstallCancelledWithoutForgetting()

@@ -17,7 +17,7 @@ public sealed record AppFolders(string Data, string Plugins)
     /// <summary>
     /// 從啟動參數決定資料夾。<c>--data-folder</c> 和 <c>--plugin-folder</c> 後面接資料夾，可以換位置。
     /// 預設是 LocalApplicationData/DeskNotifier 和它底下的 plugins，換了資料夾沒有指定插件的話，用新資料夾底下的 plugins。
-    /// 兩個 Data 資料夾不能共用同一個插件資料夾：插件清單放在 Data，啟動時會刪掉從插件檔裝、但自己清單裡沒有的插件資料夾。
+    /// 兩個 Data 資料夾不能共用同一個插件資料夾：已安裝的插件紀錄放在 Data，啟動時會刪掉從插件檔裝、但自己紀錄裡沒有的插件資料夾。
     /// 其他參數不理會，例如 <c>--background</c> 和 Windows 點通知時加的 <c>-Embedding</c>。
     /// </summary>
     /// <param name="args">啟動參數。</param>

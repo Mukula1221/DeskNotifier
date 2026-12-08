@@ -476,7 +476,7 @@ public sealed class PluginsViewTests : IDisposable
         var menu = OpenMenu(window, page);
         var remove = MenuItemWith(menu, "移除…");
         Assert.False(remove.IsEffectivelyEnabled);
-        Assert.Equal("讀不到插件清單，重新啟動後再試", ToolTip.GetTip(remove));
+        Assert.Equal("讀不到已安裝的插件紀錄，重新啟動後再試", ToolTip.GetTip(remove));
         Assert.True(ToolTip.GetShowOnDisabled(remove));
         menu.Hide();
     });
@@ -1567,8 +1567,8 @@ public sealed class PluginsViewTests : IDisposable
         {
             Click(dialog, ButtonWith(dialog, "移除"));
             await HeadlessApp.Until(
-                () => ProblemTexts(page).Contains("沒辦法移除，插件清單存不進去。可能有別的程式正開著這個檔案，關掉之後再試一次"),
-                "插件清單存不進去沒有說");
+                () => ProblemTexts(page).Contains("沒辦法移除，已安裝的插件紀錄存不進去。可能有別的程式正開著這個檔案，關掉之後再試一次"),
+                "已安裝的插件紀錄存不進去沒有說");
         }
 
         Assert.False(window.ViewModel.Plugins.IsBlocked);

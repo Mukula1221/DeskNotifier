@@ -140,7 +140,7 @@ public sealed class AppServices : IAsyncDisposable
         var pluginList = Path.Combine(folders.Data, "plugins.json");
         Installer = Open(
             () => new PluginInstaller(folders.Data, folders.Plugins, Log),
-            reason => $"讀不到插件清單，所以沒有啟動。可能有別的程式正開著這個檔案，關掉之後再啟動一次。\n\n{pluginList}\n\n{reason}");
+            reason => $"讀不到已安裝的插件紀錄，所以沒有啟動。可能有別的程式正開著這個檔案，關掉之後再啟動一次。\n\n{pluginList}\n\n{reason}");
 
         var storeFile = Path.Combine(folders.Data, "notifications.dat");
         _store = Open(
@@ -167,8 +167,8 @@ public sealed class AppServices : IAsyncDisposable
         Settings.Changed += () => Notifications.HideContent = Settings.Current.HideToastContent;
 
         Plugins = new PluginManager(Settings, platform.Secrets, Notifications, Log, folders.Data, time);
-        Remover = new PluginRemover(Installer, Plugins, Log);
-        Transfer = new SettingsTransfer(Settings, Plugins, platform.Secrets);
+        Remover = new PluginRemover(Installer, Plugins, Log, ChangeLock);
+        Transfer = new SettingsTransfer(Settings, Plugins, platform.Secrets, ChangeLock);
     }
 
     // 數字小的排在前面。通知不能用最嚴重，使用者完全收不到
@@ -181,6 +181,9 @@ public sealed class AppServices : IAsyncDisposable
         NotWithdrawn,
         BrowserFailed,
     }
+
+    /// <summary>從檔案安裝、移除、匯入設定、下載好的插件都要先拿到這個，同一時間只做一件。</summary>
+    public PluginChangeLock ChangeLock { get; } = new();
 
     /// <summary>程式的設定。</summary>
     public JsonStore<AppSettings> Settings { get; }
