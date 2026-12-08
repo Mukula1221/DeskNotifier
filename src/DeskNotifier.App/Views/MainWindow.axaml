@@ -18,11 +18,9 @@
 
   <Window.Styles>
     <Style Selector="Border.notice">
-      <Setter Property="Background" Value="{DynamicResource DeskKitCardBrush}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource DeskKitLineBrush}" />
-      <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="CornerRadius" Value="{DynamicResource DeskKitCardCornerRadius}" />
-      <Setter Property="Padding" Value="14,8,8,8" />
+      <Setter Property="Background" Value="{DynamicResource DeskKitAccentBackgroundBrush}" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Padding" Value="16,8,8,8" />
       <Setter Property="Margin" Value="0,0,0,12" />
     </Style>
     <Style Selector="Border.notice TextBlock">

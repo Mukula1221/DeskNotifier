@@ -2219,6 +2219,11 @@ public sealed partial class NotificationsViewTests : IDisposable
             var explained = string.Join('\n', Texts(notice));
             Assert.Contains("上次的設定讀不出來，已經用預設值重新開始", explained);
             Assert.Contains("上次的通知清單讀不出來，已經從空的清單重新開始", explained);
+            foreach (var mode in new[] { ColorMode.Light, ColorMode.Dark })
+            {
+                await ApplyLookAsync(desk, new Appearance(LookStyle.Cards, mode, AccentColor.Teal));
+                HeadlessApp.SaveLook(desk.Window, $"notice-{mode}.png".ToLowerInvariant());
+            }
 
             Click(desk.Window, ButtonWith(notice, "知道了"));
             Assert.False(notice.IsEffectivelyVisible);
