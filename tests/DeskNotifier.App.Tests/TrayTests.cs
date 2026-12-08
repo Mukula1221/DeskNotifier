@@ -1,5 +1,9 @@
+using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 
 namespace DeskNotifier.App.Tests;
 
@@ -12,22 +16,89 @@ public sealed class TrayTests
         var updates = 0;
         using var tray = new Tray(Application.Current!, () => { }, () => { }, () => updates++);
         var menu = TrayIcon.GetIcons(Application.Current!)![0].Menu!;
-        Assert.Equal(["打開", "結束"], Headers(menu));
+        Assert.Equal(["打開", "-", "結束"], Headers(menu));
 
         tray.ShowUpdate("重新啟動並更新到 0.5.1");
-        Assert.Equal(["打開", "重新啟動並更新到 0.5.1", "結束"], Headers(menu));
+        Assert.Equal(["打開", "重新啟動並更新到 0.5.1", "-", "結束"], Headers(menu));
 
         // 同一句不再加一次
         tray.ShowUpdate("重新啟動並更新到 0.5.1");
-        Assert.Equal(["打開", "重新啟動並更新到 0.5.1", "結束"], Headers(menu));
+        Assert.Equal(["打開", "重新啟動並更新到 0.5.1", "-", "結束"], Headers(menu));
 
         ((INativeMenuItemExporterEventsImplBridge)menu.Items[1]).RaiseClicked();
         Assert.Equal(1, updates);
 
         tray.ShowUpdate(null);
-        Assert.Equal(["打開", "結束"], Headers(menu));
+        Assert.Equal(["打開", "-", "結束"], Headers(menu));
         return Task.CompletedTask;
     });
 
-    private static List<string?> Headers(NativeMenu menu) => [.. menu.Items.OfType<NativeMenuItem>().Select(i => i.Header)];
+    // 照 Windows 11 的選單：每一項左邊有線條圖示，用 32 點畫，縮成 16 點顯示
+    [Fact]
+    public Task EveryItem_HasAnIcon() => HeadlessApp.RunAsync(() =>
+    {
+        using var tray = new Tray(Application.Current!, () => { }, () => { }, () => { });
+        var menu = TrayIcon.GetIcons(Application.Current!)![0].Menu!;
+        tray.ShowUpdate("重新啟動並更新到 0.5.1");
+
+        var items = Items(menu).ToList();
+        Assert.Equal(3, items.Count);
+        Assert.All(items, item =>
+        {
+            var icon = Assert.IsAssignableFrom<Bitmap>(item.Icon);
+            Assert.Equal(new PixelSize(32, 32), icon.PixelSize);
+        });
+        return Task.CompletedTask;
+    });
+
+    // 選單跟著程式的明暗變，圖示的線要跟著換顏色，不然深色選單上會是黑線
+    [Fact]
+    public Task UseColors_RedrawsTheIcons() => HeadlessApp.RunAsync(() =>
+    {
+        using var tray = new Tray(Application.Current!, () => { }, () => { }, () => { });
+        var menu = TrayIcon.GetIcons(Application.Current!)![0].Menu!;
+        tray.ShowUpdate("重新啟動並更新到 0.5.1");
+        var text = Color.Parse("#F0F0F0");
+        var accent = Color.Parse("#C5A3F5");
+
+        tray.UseColors(text, accent);
+
+        var items = Items(menu).ToList();
+        Assert.Equal(text, Strongest(items[0].Icon!));
+        Assert.Equal(accent, Strongest(items[1].Icon!));
+        Assert.Equal(text, Strongest(items[2].Icon!));
+
+        // 更新那一項拿掉再出現，也是新的顏色
+        tray.ShowUpdate(null);
+        tray.ShowUpdate("重新啟動並更新到 0.5.2");
+        Assert.Equal(accent, Strongest(Items(menu).ElementAt(1).Icon!));
+        return Task.CompletedTask;
+    });
+
+    private static List<string?> Headers(NativeMenu menu) =>
+        [.. menu.Items.Select(i => i is NativeMenuItemSeparator ? "-" : ((NativeMenuItem)i).Header)];
+
+    private static IEnumerable<NativeMenuItem> Items(NativeMenu menu) =>
+        menu.Items.OfType<NativeMenuItem>().Where(i => i is not NativeMenuItemSeparator);
+
+    // 線條邊緣是半透明，取最不透明的那個點。線的中間完全不透明，預乘透明度也不會改到顏色
+    private static Color Strongest(Bitmap bitmap)
+    {
+        var (width, height) = (bitmap.PixelSize.Width, bitmap.PixelSize.Height);
+        using var copy = new WriteableBitmap(bitmap.PixelSize, bitmap.Dpi, PixelFormat.Bgra8888, AlphaFormat.Premul);
+        using var buffer = copy.Lock();
+        bitmap.CopyPixels(buffer);
+        var bytes = new byte[buffer.RowBytes * height];
+        Marshal.Copy(buffer.Address, bytes, 0, bytes.Length);
+        var best = 0;
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                var i = (y * buffer.RowBytes) + (x * 4);
+                if (bytes[i + 3] > bytes[best + 3]) best = i;
+            }
+        }
+        return Color.FromRgb(bytes[best + 2], bytes[best + 1], bytes[best]);
+    }
 }

@@ -9,6 +9,7 @@ using Avalonia.Threading;
 using DeskKit.Core.Storage;
 using DeskKit.Platform;
 using DeskKit.UI;
+using DeskKit.UI.Look;
 using DeskNotifier.App.Updates;
 using DeskNotifier.App.ViewModels;
 using DeskNotifier.App.Views;
@@ -27,6 +28,7 @@ internal sealed partial class App : Application
 
     private AppServices? _services;
     private Tray? _tray;
+    private IDisposable? _trayLook;
     private Window? _window;
     private Window? _errorWindow;
 
@@ -110,6 +112,8 @@ internal sealed partial class App : Application
             LogStartFailure(folders, error);
             _tray?.Dispose();
             _tray = null;
+            _trayLook?.Dispose();
+            _trayLook = null;
             ShowProblemAndExit(desktop, "發生沒有預期的錯誤，詳細內容在 log。");
         }
     }
@@ -160,6 +164,13 @@ internal sealed partial class App : Application
 
         _tray = new Tray(this, ShowWindow, () => desktop.Shutdown(), RequestUpdate);
 
+        // 右鍵選單是 Avalonia 自己開的視窗，要另外跟著設定裡的外觀。選單項目的圖示是點陣圖，外觀或 Windows 的主題色變了要重畫
+        _trayLook = TrayMenuLook.Follow(() => services.Settings.Current.Appearance);
+        services.Settings.Changed += UpdateTrayColorsLater;
+        ActualThemeVariantChanged += (_, _) => UpdateTrayColorsLater();
+        if (PlatformSettings is { } system) system.ColorValuesChanged += (_, _) => UpdateTrayColorsLater();
+        UpdateTrayColors();
+
         // 走跟「結束」一樣的流程，插件和通知清單才會好好收掉。事件可能不在畫面執行緒上觸發。
         // 要馬上記下來：等 Post 排到時，使用者可能已經按了「結束」
         services.RestartRequested += () =>
@@ -196,6 +207,8 @@ internal sealed partial class App : Application
         try
         {
             tray?.Dispose();
+            _trayLook?.Dispose();
+            _trayLook = null;
         }
         catch (Exception error)
         {
@@ -243,6 +256,17 @@ internal sealed partial class App : Application
         var plugins = services.Plugins.Plugins.Select(p => (p.DisplayName, p.State)).ToList();
         tray.Show(TrayPresenter.Describe(services.Notifications.UnreadCount, plugins, services.ToastProblem));
         tray.ShowUpdate(HostUpdateLook.ForTray(services.HostUpdates?.Status));
+    }
+
+    // 設定可能在背景執行緒上存檔
+    private void UpdateTrayColorsLater() => Dispatcher.UIThread.Post(UpdateTrayColors);
+
+    private void UpdateTrayColors()
+    {
+        if (_services is not { } services || _tray is not { } tray) return;
+
+        var colors = TrayMenuLook.ColorsFor(services.Settings.Current.Appearance);
+        tray.UseColors(colors.Text, colors.Accent);
     }
 
     private void ShowWindow() => ShowWindow(null);
