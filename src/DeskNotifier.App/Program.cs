@@ -29,7 +29,9 @@ internal static class Program
         // Velopack 規定放第一行。安裝、換版本、解除安裝時 Velopack 帶特殊參數叫起來，Run() 做完 hook 就結束程式，
         // 不會往下拿 SingleInstance、建立資料檔。換版本由下面自己決定時機，所以關掉 Velopack 的自動換
         var updateLog = new VelopackLog(DataFolderForLog(args), TimeProvider.System);
-        VelopackApp.Build().SetAutoApplyOnStartup(false).SetLogger(updateLog).Run();
+        var velopack = VelopackApp.Build().SetAutoApplyOnStartup(false).SetLogger(updateLog);
+        if (OperatingSystem.IsWindows()) velopack = velopack.OnBeforeUninstallFastCallback(_ => BeforeUninstall());
+        velopack.Run();
 
         // SingleInstance 和 WakeMonitor 只有 Windows 能用，macOS 的系統功能還沒做
         if (!OperatingSystem.IsWindows())
@@ -224,6 +226,18 @@ internal static class Program
     }
 
     private static FileLog Log(AppFolders folders) => new(Path.Combine(folders.Data, "logs"), TimeProvider.System);
+
+    // 解除安裝前 Velopack 帶特殊參數叫起安裝資料夾 current 裡的這支程式，做完就結束
+    private static void BeforeUninstall()
+    {
+        // Velopack 只在 Windows 呼叫，分析器看不出來
+        if (!OperatingSystem.IsWindows()) return;
+
+        // 文件沒寫 hook 執行時 locator 設好了沒有。安裝版的程式一定在「安裝資料夾\current」裡，上一層就是安裝資料夾
+        var root = VelopackLocator.IsCurrentSet ? VelopackLocator.Current.RootAppDir : null;
+        root ??= Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory));
+        if (root is not null) UninstallHook.Run(root);
+    }
 
     // 這時候資料夾的參數還沒檢查，參數錯的話先寫到預設的資料夾，接著會顯示參數的問題
     private static string DataFolderForLog(string[] args)
