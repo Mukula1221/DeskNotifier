@@ -527,6 +527,59 @@ dotnet run --project src/DeskNotifier.PluginPack -- samples/DemoPlugin/DemoPlugi
 
 使用者在「插件」畫面按「從檔案安裝…」，選這個檔就好。
 
+### 版本號
+
+版本寫在插件自己的 `.csproj`：
+
+```xml
+<Version>0.3.0</Version>
+```
+
+`Info` 的版本不要寫死，改成讀組件的版本。desk-notifier-plugins 的插件寫成 `OwnVersion.Of(typeof(MattermostPlugin))`，只取前三段。
+
+- 組件版本是四段，例如 `0.3.0.0`。直接用的話，插件檔名和畫面都會多一段 `.0`，所以只取前三段。
+- 讀版本的小函式 `OwnVersion` 放在 desk-notifier-plugins 的 `src/Shared`，不放進 `PluginSdk`。插件跑起來用的是主程式那一份 `PluginSdk`，舊版主程式沒有新加的方法，插件就載入不了。
+- 忘了寫 `<Version>` 的話，.NET 給 `1.0.0`。desk-notifier-plugins 的每個插件都有一個測試擋這件事。
+- 每個插件資料夾放一個 `CHANGELOG.md`，每一版一個 `## 0.3.0` 標題，下一行寫這一版改了什麼。發布指令把這一行放進插件索引，使用者在「插件」畫面看到的就是這一行。
+
+## 發布到插件索引
+
+官方插件放在 desk-notifier-plugins 的 GitHub Releases。主程式定時抓插件索引 `plugin-index.json`，驗過維護者的簽章，才會在「插件」畫面顯示「更新」和「可以安裝」。
+
+### 金鑰
+
+第一次發布前，產生簽章用的金鑰：
+
+```text
+dotnet run --project src/DeskNotifier.PluginPack -- keygen --out D:\keys\desk-notifier-signing.pem
+```
+
+- 指令問兩次密碼，至少 12 個字。金鑰檔用這個密碼加密。
+- 金鑰檔已經存在、或路徑在任何 git repo 裡，指令就不做。
+- 指令印出公鑰的 Base64。把它貼進 `src/DeskNotifier.Core/Updates/SigningKeys.cs` 的清單，發一版主程式。清單裡沒有的金鑰，發布指令不會拿來簽。
+- 金鑰檔和密碼要另外備份。弄丟就不能再簽，只能換鑰，換鑰的步驟在 `docs/superpowers/specs/2026-12-07-plugin-updates-design.md` 第 11 節。
+
+### 發布
+
+在 desk-notifier-plugins 執行：
+
+```text
+dotnet run --project ../desk-notifier/src/DeskNotifier.PluginPack -- release --plugins . --key D:\keys\desk-notifier-signing.pem --output artifacts\releases
+```
+
+指令會打包 `src` 底下每個插件、跟目前發布的版本比對、產生新的插件索引並簽章，寫到 `artifacts\releases\release-{序號}`。任何一步不對就停下來，不留下半成品。
+
+- 第一次發布、GitHub 上還沒有任何 Release 時，加 `--first`。
+- 版本沒變的插件，沿用目前已發布的插件檔。版本變大的插件，`CHANGELOG.md` 一定要有那一版的段落。版本變小會停下來。
+- 目前發布的插件這次沒打包到，會停下來。真的要拿掉的話加 `--drop <識別碼>`。
+- 做完印出上傳用的 `gh release create` 指令，和上傳後確認用的 `check-published` 指令。這兩個指令只印出來，要自己執行。
+
+### 和官方插件同一個識別碼
+
+主程式用識別碼判斷是不是同一個插件。別人做了一個和官方插件同識別碼的插件，使用者從檔案裝了之後，「插件」畫面會提示「更新」成官方版。插件索引有簽章，換上去的一定是維護者發布的版本。自己做的插件不要用官方插件的識別碼。
+
+手動放進 `plugins` 資料夾的開發用插件不會被提示更新。
+
 ## 約定以後怎麼變
 
 約定是 `DeskNotifier.PluginSdk` 和 `DeskKit.Forms` 的公開型別。有插件之後只會增加，不會改掉舊的，所以舊插件不用重新編譯：
