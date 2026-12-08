@@ -214,6 +214,44 @@ public sealed class DataBackupTests : IDisposable
         restored.Dispose();
     }
 
+    // 防毒軟體會在剛複製好的檔案上開著 handle 掃描，整個資料夾改名會被拒絕。實測在全部測試一起跑時遇過
+    [Fact]
+    public async Task MoveWhenFree_WaitsForAFileThatIsBrieflyInUse()
+    {
+        var from = Directory.CreateDirectory(Path.Combine(Data, "from")).FullName;
+        var file = Path.Combine(from, "a.dat");
+        File.WriteAllText(file, "內容");
+        var to = Path.Combine(Data, "to");
+        var scanning = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
+        var scanned = Task.Run(async () =>
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(300), TestContext.Current.CancellationToken);
+            await scanning.DisposeAsync();
+        }, TestContext.Current.CancellationToken);
+
+        DataBackup.MoveWhenFree(from, to, TimeProvider.System);
+        await scanned;
+
+        Assert.Equal("內容", File.ReadAllText(Path.Combine(to, "a.dat")));
+        Assert.False(Directory.Exists(from));
+    }
+
+    [Fact]
+    public void MoveWhenFree_GivesUpWhenTheFileStaysInUse()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        var from = Directory.CreateDirectory(Path.Combine(Data, "from")).FullName;
+        var file = Path.Combine(from, "a.dat");
+        File.WriteAllText(file, "內容");
+        using (new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            Assert.ThrowsAny<IOException>(() => DataBackup.MoveWhenFree(from, Path.Combine(Data, "to"), TimeProvider.System));
+        }
+
+        Assert.True(File.Exists(file));
+    }
+
     private (NotificationCenter Center, NotificationStore Store) Open(ISecretStore secrets)
     {
         var store = new NotificationStore(Path.Combine(Data, "notifications.dat"), secrets, _time, NotificationStoreTests.RunNow);

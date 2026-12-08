@@ -24,6 +24,11 @@ public static class DataBackup
     private static readonly string[] Files = ["settings.json", "plugins.json", "notifications.dat"];
     private static readonly string[] Folders = ["checkpoints", "contents"];
 
+    private static readonly TimeSpan[] MoveWaits =
+    [
+        TimeSpan.FromMilliseconds(100), TimeSpan.FromMilliseconds(200), TimeSpan.FromMilliseconds(400), TimeSpan.FromMilliseconds(800), TimeSpan.FromMilliseconds(1500),
+    ];
+
     // 連結到別處的資料夾不跟進去，只複製資料資料夾裡真的有的檔案
     private static readonly EnumerationOptions AllFiles = new()
     {
@@ -61,7 +66,7 @@ public static class DataBackup
             foreach (var name in Folders) CopyFolder(Path.Combine(dataFolder, name), Path.Combine(partial, name));
 
             if (Directory.Exists(done)) Directory.Delete(done, recursive: true);
-            Directory.Move(partial, done);
+            MoveWhenFree(partial, done, TimeProvider.System);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -93,6 +98,33 @@ public static class DataBackup
         }
 
         return done;
+    }
+
+    /// <summary>把 <paramref name="from"/> 改名成 <paramref name="to"/>。裡面有檔案正被別的程式開著時，等一下再試，最多等約 3 秒。</summary>
+    /// <param name="from">原本的資料夾。</param>
+    /// <param name="to">新的名稱。</param>
+    /// <param name="time">等待用的計時。</param>
+    /// <exception cref="IOException">一直改不了名。</exception>
+    /// <exception cref="UnauthorizedAccessException">沒有權限改名。</exception>
+    internal static void MoveWhenFree(string from, string to, TimeProvider time)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(from);
+        ArgumentException.ThrowIfNullOrEmpty(to);
+        ArgumentNullException.ThrowIfNull(time);
+
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                Directory.Move(from, to);
+                return;
+            }
+            // 防毒軟體掃剛複製好的檔案時開著 handle，這時候整個資料夾改名會被拒絕，通常等一下就好
+            catch (Exception ex) when ((ex is IOException or UnauthorizedAccessException) && attempt < MoveWaits.Length)
+            {
+                Task.Delay(MoveWaits[attempt], time).GetAwaiter().GetResult();
+            }
+        }
     }
 
     /// <summary>刪掉上次複製到一半留下的 <c>backups\.partial</c>。沒有的話不做任何事。</summary>

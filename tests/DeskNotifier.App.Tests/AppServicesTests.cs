@@ -165,7 +165,7 @@ public sealed class AppServicesTests : IAsyncDisposable
         _time.Advance(TimeSpan.FromSeconds(1));
         await Until(() => network.Requests.Count > 0, "啟動 2 分鐘後沒有檢查插件更新");
         Assert.Equal(PluginReleases.IndexAddress(PluginReleases.Default), network.Requests[0]);
-        Assert.Equal("DeskNotifier/0.5.0", network.UserAgents[0]);
+        Assert.Equal($"DeskNotifier/{PluginManager.HostVersion.ToString(3)}", network.UserAgents[0]);
     }
 
     // 開發版、帶 --data-folder 的那一份不更新主程式，連紀錄檔都不建立
