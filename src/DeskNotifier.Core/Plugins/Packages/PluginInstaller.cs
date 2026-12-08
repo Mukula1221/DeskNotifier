@@ -132,6 +132,9 @@ public sealed class PluginInstaller
             .Select(p => new PendingInstall(p.Id!, ShownName(p.Pending!.Name, p.Id!), p.Pending.Version!, p.Pending.Folder, p.Current is null)),
     ];
 
+    /// <summary><c>plugins.json</c> 裡的每一筆，順序照 <c>plugins.json</c>，包括排定移除的和手動放的資料夾。</summary>
+    public IReadOnlyList<InstalledPlugin> Installed => [.. Latest()];
+
     /// <summary>排定移除、重新啟動時才會刪掉資料夾的插件，順序照 <c>plugins.json</c>。</summary>
     public IReadOnlyList<PendingRemoval> Removals =>
     [

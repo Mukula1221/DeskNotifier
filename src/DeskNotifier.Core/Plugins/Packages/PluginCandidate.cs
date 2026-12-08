@@ -24,4 +24,7 @@ public sealed record PluginCandidate(
 /// 排隊的新版沒有裝上去時，給使用者看的說明，整理過。新版有裝上去，或 <see cref="PluginCandidate.First"/> 不是新版時是 null。
 /// </param>
 /// <param name="Loaded">載入好的那一份的介紹，名稱整理過。兩份都沒有載入時是 null。</param>
-public sealed record CandidateResult(PluginCandidate Candidate, bool FirstLoaded, string? Problem, PluginInfo? Loaded = null);
+/// <param name="Reason">
+/// <see cref="PluginCandidate.First"/> 沒有載入的短原因，例如「插件建立時出錯」，可以接在「：」後面。載入了，或認不得原因時是 null。
+/// </param>
+public sealed record CandidateResult(PluginCandidate Candidate, bool FirstLoaded, string? Problem, PluginInfo? Loaded = null, string? Reason = null);

@@ -98,6 +98,12 @@ public sealed partial class PluginUpdates : IDisposable
 
         _store = new JsonStore<PluginUpdateState>(Path.Combine(dataFolder, StateFileName), PluginUpdateState.Empty);
         if (_store.WasBroken) _log.Write(LogSource, $"{StateFileName} 壞掉了，改名留著，重新開始");
+
+        // 啟動時 RecordLoadResults 在 Start 之前呼叫，要先知道插件索引裡有哪些插件
+        _index = ReadSaved();
+
+        // plugin-updates.json 壞掉或被刪掉時，靠存下來的插件索引保住防退版
+        if (_index is not null && _index.Serial > State.HighestSerial) Save(state => state with { HighestSerial = _index.Serial });
     }
 
     /// <summary>檢查中、檢查結果或下載工作改變時觸發，可能在背景執行緒。</summary>
@@ -130,7 +136,7 @@ public sealed partial class PluginUpdates : IDisposable
         }
     }
 
-    /// <summary>使用者按了「檢查更新」，而且檢查成功。換到別的畫面時用 <see cref="ClearFoundNothing"/> 清掉。</summary>
+    /// <summary>使用者按了「檢查更新」，檢查成功，而且沒有可以更新的插件。換到別的畫面時用 <see cref="ClearFoundNothing"/> 清掉。</summary>
     public bool FoundNothing
     {
         get
@@ -151,15 +157,11 @@ public sealed partial class PluginUpdates : IDisposable
         }
     }
 
-    /// <summary>讀存下來的插件索引並重新驗章，開始計時。只呼叫一次。</summary>
+    /// <summary>刪掉沒有下載工作對應的下載檔，開始計時。2 分鐘後接著做上次沒做完的下載工作。只呼叫一次。</summary>
     public void Start()
     {
-        var saved = ReadSaved();
-        lock (_gate) _index = saved;
-
-        // plugin-updates.json 壞掉或被刪掉時，靠存下來的插件索引保住防退版
-        if (saved is not null && saved.Serial > State.HighestSerial) Save(state => state with { HighestSerial = saved.Serial });
         CountLaterTimesAsNow();
+        DeleteUnusedDownloads();
 
         var timer = _time.CreateTimer(_ => Look(), null, FirstLook, LookEvery);
         lock (_gate) _timer = timer;
@@ -196,10 +198,11 @@ public sealed partial class PluginUpdates : IDisposable
         if (Since(State.LastCheckAttempt) >= PageCheckEvery) _ = CheckAsync(byUser: false);
     }
 
-    /// <summary>電腦醒來或網路恢復時呼叫。距離上次成功超過一天就在背景抓。</summary>
+    /// <summary>電腦醒來或網路恢復時呼叫。接著做還沒做完的下載工作，距離上次成功超過一天就在背景抓插件索引。</summary>
     public void CameBack()
     {
         CountLaterTimesAsNow();
+        ResumeJobs();
         if (Since(State.LastCheckSuccess) >= CheckEvery) _ = CheckAsync(byUser: false);
     }
 
@@ -215,7 +218,7 @@ public sealed partial class PluginUpdates : IDisposable
         RaiseChanged();
     }
 
-    /// <summary>停止計時，取消正在進行的下載。</summary>
+    /// <summary>停止計時，取消正在進行的下載。下載工作留著，下次啟動接著做。</summary>
     public void Dispose()
     {
         ITimer? timer;
@@ -232,6 +235,7 @@ public sealed partial class PluginUpdates : IDisposable
     private void Look()
     {
         CountLaterTimesAsNow();
+        ResumeJobsAfterStart();
         if (Since(State.LastCheckAttempt) >= CheckEvery) _ = CheckAsync(byUser: false);
     }
 
@@ -240,12 +244,14 @@ public sealed partial class PluginUpdates : IDisposable
         Save(state => state with { LastCheckAttempt = attempt });
 
         string? problem = null;
+        var updates = 0;
         try
         {
             var json = await GetAsync(PluginReleases.IndexAddress(_source), PluginIndex.MaxBytes);
             var signature = await GetAsync(PluginReleases.SignatureAddress(_source, TagOf(json)), PluginIndex.MaxSignatureBytes);
             Accept(PluginIndex.Read(json, signature, _source, _keys), json, signature);
             Save(state => state with { LastCheckSuccess = _time.GetUtcNow() });
+            updates = UpdateCount;
         }
         catch (OperationCanceledException) when (_stopping.IsCancellationRequested)
         {
@@ -264,7 +270,7 @@ public sealed partial class PluginUpdates : IDisposable
         lock (_gate)
         {
             _checkProblem = problem;
-            _foundNothing = problem is null && _checkByUser;
+            _foundNothing = problem is null && _checkByUser && updates == 0;
         }
 
         RaiseChanged();

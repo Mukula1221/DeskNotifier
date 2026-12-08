@@ -170,7 +170,7 @@ public sealed class PluginManager : IAsyncDisposable
                     {
                         usable.Add(old);
                         installProblems.Add(problem);
-                        results.Add(new(candidate, false, problem, old.Info));
+                        results.Add(new(candidate, false, problem, old.Info, first.Reason));
                         continue;
                     }
 
@@ -185,7 +185,7 @@ public sealed class PluginManager : IAsyncDisposable
                     broken.Add(new(name, problem ?? Shown(first.Problem, candidate.First), firstName, candidate.Id));
                 }
 
-                results.Add(new(candidate, false, problem));
+                results.Add(new(candidate, false, problem, Reason: first.Reason));
             }
 
             _plugins = Sorted(usable.Select((p, i) => new PluginEntry(p.Info.Id, p, StoredConnection(p.Info.Id, p.Info.Id), _secrets, _log, installProblems[i])));

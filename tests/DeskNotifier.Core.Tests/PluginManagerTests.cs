@@ -230,6 +230,7 @@ public sealed class PluginManagerTests : IAsyncDisposable
     [Fact]
     public void NewVersionThatIsLocked_FallsBack_WithTheReason()
     {
+        IReadOnlyList<CandidateResult> results;
         var folder = new PluginFolder();
         folder.AddDemoPlugin("DemoPlugin", "old");
         folder.AddDemoPlugin("DemoPlugin", "new");
@@ -237,12 +238,14 @@ public sealed class PluginManagerTests : IAsyncDisposable
 
         var manager = Create();
         using (new FileStream(Path.Combine(folder.Path, "new", PluginManifest.FileName), FileMode.Open, FileAccess.Read, FileShare.None))
-            manager.LoadAll([NewVersion(folder)]);
+            results = manager.LoadAll([NewVersion(folder)]);
 
         Assert.Equal("old", Assert.Single(manager.Plugins).FolderName);
         Assert.Equal(
             "示範插件 0.2.0 沒有裝上去：檔案被其他程式使用中，可能是防毒軟體。現在用的是 0.1.0，要更新請再從檔案安裝一次",
             Demo(manager).InstallProblem);
+        // 插件更新要接在「0.2.0 裝不上去：」後面，所以另外給短的原因
+        Assert.Equal("檔案被其他程式使用中，可能是防毒軟體", Assert.Single(results).Reason);
     }
 
     [Fact]
@@ -278,6 +281,7 @@ public sealed class PluginManagerTests : IAsyncDisposable
         Assert.False(result.FirstLoaded);
         Assert.Null(result.Loaded);
         Assert.StartsWith("示範插件 0.2.0 沒有裝上去：", result.Problem);
+        Assert.Contains("新版壞了", result.Reason);
     }
 
     // .NET 的訊息是英文，還有完整路徑和 32 個亂碼的資料夾名稱，只寫進 log。畫面上只講 DeskKit 的中文原因

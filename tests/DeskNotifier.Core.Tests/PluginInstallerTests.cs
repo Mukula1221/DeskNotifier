@@ -1067,9 +1067,11 @@ public sealed class PluginInstallerTests : IAsyncDisposable
     }
 
     // version.txt 寫的是插件檔的版本，看得出資料夾裡是哪一版
-    internal static PluginPackage Package(string version, string name = "示範插件")
+    internal static PluginPackage Package(string version, string name = "示範插件") => PluginPackage.Read(PackageBytes(version, name: name), Host);
+
+    internal static byte[] PackageBytes(string version, string id = "demo", string name = "示範插件")
     {
-        var manifest = new PluginManifest("DemoPlugin", "demo", name, Version.Parse(version), Host);
+        var manifest = new PluginManifest("DemoPlugin", id, name, Version.Parse(version), Host);
         using var stream = new MemoryStream();
         using (var zip = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
         {
@@ -1078,12 +1080,15 @@ public sealed class PluginInstallerTests : IAsyncDisposable
             Add(zip, "version.txt", Encoding.UTF8.GetBytes(version));
         }
 
-        return PluginPackage.Read(stream.ToArray(), Host);
+        return stream.ToArray();
     }
 
     private static void Add(ZipArchive zip, string name, byte[] content)
     {
-        using var data = zip.CreateEntry(name, CompressionLevel.Fastest).Open();
+        var entry = zip.CreateEntry(name, CompressionLevel.Fastest);
+        // 預設是現在的時間，固定下來，同一版每次打包的 SHA-256 才會一樣
+        entry.LastWriteTime = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        using var data = entry.Open();
         data.Write(content);
     }
 
