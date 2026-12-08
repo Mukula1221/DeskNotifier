@@ -12,6 +12,7 @@ public sealed class NotificationItemViewModel : ObservableObject
     private IBrush? _iconBrush;
     private bool _isRead;
     private bool _isInTrash;
+    private bool _isSelected;
 
     internal NotificationItemViewModel(StoredItem stored, PluginLook look, NotificationsViewModel list, DateTimeOffset now)
     {
@@ -82,6 +83,13 @@ public sealed class NotificationItemViewModel : ObservableObject
     {
         get => _isInTrash;
         private set => SetProperty(ref _isInTrash, value);
+    }
+
+    /// <summary>勾選了。由 <see cref="NotificationsViewModel"/> 決定，勾選框按下去要交給 <see cref="NotificationsViewModel.Select"/>。</summary>
+    public bool IsSelected
+    {
+        get => _isSelected;
+        internal set => SetProperty(ref _isSelected, value);
     }
 
     /// <summary>螢幕報讀程式念的整則名稱。畫面上靠粗體分已讀未讀，報讀程式看不到，所以未讀的前面加「未讀」。</summary>

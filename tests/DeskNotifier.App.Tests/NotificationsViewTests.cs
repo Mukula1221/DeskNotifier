@@ -400,7 +400,8 @@ public sealed partial class NotificationsViewTests : IDisposable
         Press(window, PhysicalKey.Enter);
         await HeadlessApp.Until(() => Focused(window) == Item(window, "同事 A"), "焦點沒有移到補上來的那一則");
 
-        // 訊息列在清單下面，從清單往下按 Tab 就到
+        // 訊息列在清單下面，從清單往下按 Tab 就到：整則、勾選框、標成已讀、刪除，下一個是「復原」
+        Press(window, PhysicalKey.Tab);
         Press(window, PhysicalKey.Tab);
         Press(window, PhysicalKey.Tab);
         Press(window, PhysicalKey.Tab);
@@ -1072,7 +1073,7 @@ public sealed partial class NotificationsViewTests : IDisposable
         Assert.True(IsInView(Item(window, "同事 i2000")), "捲到最下面，看不到最後一則");
     });
 
-    // 每一則有整則、標成已讀、刪除三個按鈕。一路按 Tab 往下，不能跳回前面，也不能跑出清單
+    // 每一則有整則、勾選框、標成已讀、刪除四個地方可以停。一路按 Tab 往下，不能跳回前面，也不能跑出清單
     [Fact]
     public Task Keyboard_ReachesTheLastOfManyItems() => HeadlessApp.RunAsync(async () =>
     {
@@ -1085,7 +1086,7 @@ public sealed partial class NotificationsViewTests : IDisposable
         var reached = 1;
         for (var presses = 0; reached < 300; presses++)
         {
-            Assert.True(presses < 3 * 300, $"按了 {presses} 次 Tab，停在第 {reached} 則");
+            Assert.True(presses < 4 * 300, $"按了 {presses} 次 Tab，停在第 {reached} 則");
             Press(window, PhysicalKey.Tab);
             var at = Focused(window) is Control { DataContext: NotificationItemViewModel item } ? int.Parse(item.ItemId[1..]) : 0;
             Assert.True(at == reached || at == reached + 1, $"焦點從第 {reached} 則跳到{(at == 0 ? "清單外面" : $"第 {at} 則")}");
@@ -1110,7 +1111,7 @@ public sealed partial class NotificationsViewTests : IDisposable
         var reached = 300;
         for (var presses = 0; reached > 1 || !IsItem(Focused(window), "i1"); presses++)
         {
-            Assert.True(presses < 3 * 300, $"按了 {presses} 次 Shift+Tab，停在第 {reached} 則");
+            Assert.True(presses < 4 * 300, $"按了 {presses} 次 Shift+Tab，停在第 {reached} 則");
             Press(window, PhysicalKey.Tab, RawInputModifiers.Shift);
             var at = Focused(window) is Control { DataContext: NotificationItemViewModel item } ? int.Parse(item.ItemId[1..]) : 0;
             Assert.True(at == reached || at == reached - 1, $"焦點從第 {reached} 則跳到{(at == 0 ? "清單外面" : $"第 {at} 則")}");
@@ -1746,6 +1747,8 @@ public sealed partial class NotificationsViewTests : IDisposable
         Assert.Same(ButtonWith(window, "清空回收桶"), Focused(window));
         Press(window, PhysicalKey.Tab);
 
+        Press(window, PhysicalKey.Tab);
+        Assert.Same(SelectBox(window, "同事 A"), Focused(window));
         Press(window, PhysicalKey.Tab);
         Assert.Same(TrashButton(window, "同事 A", "移回收件夾"), Focused(window));
         Press(window, PhysicalKey.Tab);
@@ -2419,9 +2422,10 @@ public sealed partial class NotificationsViewTests : IDisposable
     // 回收桶的按鈕是文字按鈕，用按鈕上的字找
     private static Button TrashButton(MainWindow window, string title, string text) => ButtonWith(Item(window, title).GetVisualParent()!, text);
 
-    // 疊在整則上面的按鈕，照畫面物件的順序
+    // 疊在整則上面的按鈕，照畫面物件的順序。勾選框也是 Button，另外看
     private static List<Button> RowButtonControls(MainWindow window, string title) =>
-        [.. Item(window, title).GetVisualParent()!.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible && !b.Classes.Contains("item"))];
+        [.. Item(window, title).GetVisualParent()!.GetVisualDescendants().OfType<Button>()
+            .Where(b => b.IsEffectivelyVisible && !b.Classes.Contains("item") && b is not CheckBox)];
 
     private static List<string?> RowButtons(MainWindow window, string title) =>
         [.. RowButtonControls(window, title).Select(b => b.Content as string ?? AutomationProperties.GetName(b))];

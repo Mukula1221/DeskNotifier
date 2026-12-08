@@ -57,6 +57,12 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
     // 「只看未讀」打開後，使用者在這個畫面自己標成已讀的。先留在清單上，不然按下去那一則馬上不見，鍵盤的焦點也跟著跳走
     private readonly HashSet<(string ConnectionId, string ItemId)> _kept = [];
 
+    // 勾選的，一定是清單上看得到的。看不到的在 Refresh 拿掉，才不會刪到使用者沒看到的
+    private readonly HashSet<(string ConnectionId, string ItemId)> _selected = [];
+
+    // Shift + 點勾選框時，從這一則開始
+    private (string ConnectionId, string ItemId)? _anchor;
+
     private ListPlace _place = ListPlace.All;
     private IReadOnlyList<StoredItem> _shown = [];
     private int _countHere;
@@ -110,8 +116,8 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
         Refresh();
     }
 
-    /// <summary>按了「刪除」，那一則已經移到回收桶。畫面要顯示「復原」。</summary>
-    public event Action<NotificationItemViewModel>? MovedToTrash;
+    /// <summary>按了「刪除」，那幾則已經移到回收桶，照清單上的順序。畫面要顯示「復原」。</summary>
+    public event Action<IReadOnlyList<NotificationItemViewModel>>? MovedToTrash;
 
     /// <summary><see cref="Rows"/> 要整份換掉之前觸發。換掉時畫面上每一列都重建，焦點會不見。</summary>
     public event Action? RowsReplacing;
@@ -260,7 +266,110 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
         if (!isMoving) return;
 
         _kept.Clear();
+        _selected.Clear();
+        _anchor = null;
         ClearSearch();
+    }
+
+    /// <summary>勾了幾則。</summary>
+    public int SelectedCount => _selected.Count;
+
+    /// <summary>有勾選。畫面要顯示選取列，每一則的勾選框都出現。</summary>
+    public bool HasSelection => _selected.Count > 0;
+
+    /// <summary>選取列上的「已選 3 則」。</summary>
+    public string SelectionText => $"已選 {_selected.Count} 則";
+
+    /// <summary>「全選」勾選框：清單上看得到的全部勾了是 true，一則都沒勾是 false，勾了一部分是 null。</summary>
+    public bool? AllSelected => _selected.Count == 0 ? false : _selected.Count == _shown.Count ? true : null;
+
+    /// <summary>勾選或取消一則。清單上看不到的不理。</summary>
+    /// <param name="item">那一則。</param>
+    /// <param name="selected">要勾起還是取消。</param>
+    /// <param name="extend">Shift + 點：從上一次點的那一則到這一則，整段都照 <paramref name="selected"/>。</param>
+    /// <exception cref="ArgumentNullException"><paramref name="item"/> 是 null。</exception>
+    public void Select(NotificationItemViewModel item, bool selected, bool extend)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+
+        var items = ShownItems();
+        var at = items.IndexOf(item);
+        if (at < 0) return;
+
+        var from = extend && _anchor is { } anchor ? items.FindIndex(i => (i.ConnectionId, i.ItemId) == anchor) : -1;
+        if (from < 0) from = at;
+        for (var i = Math.Min(from, at); i <= Math.Max(from, at); i++)
+        {
+            if (selected) _selected.Add(KeyOf(items[i]));
+            else _selected.Remove(KeyOf(items[i]));
+        }
+
+        _anchor = KeyOf(item);
+        ShowSelection();
+    }
+
+    /// <summary>勾起清單上看得到的每一則，搜尋和「只看未讀」之後的。</summary>
+    public void SelectAll()
+    {
+        foreach (var item in _shown) _selected.Add((item.ConnectionId, item.Item.Id));
+        ShowSelection();
+    }
+
+    /// <summary>全部取消勾選。</summary>
+    public void ClearSelection()
+    {
+        _selected.Clear();
+        _anchor = null;
+        ShowSelection();
+    }
+
+    /// <summary>
+    /// 收件夾的「刪除」：勾選的一次移到回收桶，只寫一次檔案，然後清掉勾選。真的移進去的交給 <see cref="MovedToTrash"/>。
+    /// 按下去的當下勾著的才算，之後清單再變也不會多刪。
+    /// </summary>
+    public void DeleteSelected()
+    {
+        if (IsTrash) return;
+
+        var chosen = SelectedItems();
+        var stored = SelectedStored();
+        ClearSelection();
+        if (stored.Count == 0) return;
+
+        // 清單還沒跟上時，有的可能已經在來源被刪掉，只說真的移進去的
+        var moved = _center.MoveToTrash(stored).Select(i => (i.ConnectionId, i.Item.Id)).ToHashSet();
+        List<NotificationItemViewModel> items = [.. chosen.Where(i => moved.Contains(KeyOf(i)))];
+        if (items.Count > 0) MovedToTrash?.Invoke(items);
+    }
+
+    /// <summary>回收桶的「移回收件夾」：勾選的一次移回，已讀或未讀不變，然後清掉勾選。</summary>
+    public void RestoreSelected()
+    {
+        if (!IsTrash) return;
+
+        var stored = SelectedStored();
+        ClearSelection();
+        if (stored.Count > 0) _center.Restore(stored);
+    }
+
+    /// <summary>
+    /// 回收桶的「永久刪除」：用 <paramref name="confirm"/> 問過，按了「刪除」才永久刪除問的時候勾著、而且還在回收桶的那幾則。
+    /// 按「取消」的話勾選留著。確認視窗已經開著的話什麼都不做。
+    /// </summary>
+    /// <param name="confirm">顯示確認視窗，使用者按「刪除」時回傳 true。</param>
+    /// <returns>真的刪了。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="confirm"/> 是 null。</exception>
+    public async Task<bool> DeleteSelectedForeverAsync(Func<ConfirmViewModel, Task<bool>> confirm)
+    {
+        ArgumentNullException.ThrowIfNull(confirm);
+
+        var asked = SelectedStored();
+        if (!IsTrash || asked.Count == 0) return false;
+        if (!await AskAsync(confirm, new ConfirmViewModel($"要永久刪除選取的 {asked.Count} 則通知嗎？", "刪除後找不回來。", "刪除"))) return false;
+
+        _center.EmptyTrash(asked);
+        ClearSelection();
+        return true;
     }
 
     /// <summary>清掉搜尋，馬上顯示全部，不等 0.2 秒。</summary>
@@ -271,13 +380,19 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
         ApplySearch();
     }
 
-    /// <summary>「復原」：那一則移回收件夾，已讀或未讀照刪除前的樣子。已經不在回收桶的話（例如在來源被刪掉了）什麼都不做。</summary>
-    /// <param name="item"><see cref="MovedToTrash"/> 給的那一則。</param>
-    /// <exception cref="ArgumentNullException"><paramref name="item"/> 是 null。</exception>
-    public void Undo(NotificationItemViewModel item)
+    /// <summary>
+    /// 「復原」：那幾則一起移回收件夾，已讀或未讀照刪除前的樣子，只寫一次檔案。已經不在回收桶的（例如在來源被刪掉了）略過，
+    /// 回收桶裡其他的不動。
+    /// </summary>
+    /// <param name="items"><see cref="MovedToTrash"/> 給的那幾則。</param>
+    /// <exception cref="ArgumentNullException"><paramref name="items"/> 是 null。</exception>
+    public void Undo(IReadOnlyList<NotificationItemViewModel> items)
     {
-        ArgumentNullException.ThrowIfNull(item);
-        Restore(item);
+        ArgumentNullException.ThrowIfNull(items);
+
+        var keys = items.Select(KeyOf).ToHashSet();
+        List<StoredItem> trashed = [.. _center.Trash.Where(i => keys.Contains((i.ConnectionId, i.Item.Id)))];
+        if (trashed.Count > 0) _center.Restore(trashed);
     }
 
     /// <summary>「永久刪除」：用 <paramref name="confirm"/> 問過，按了「刪除」才永久刪除那一則。確認視窗已經開著的話什麼都不做。</summary>
@@ -372,7 +487,7 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
         var item = FindShown(reading.ConnectionId, reading.ItemId) ?? reading.OpenedFrom
             ?? new NotificationItemViewModel(stored, _unknownPlugin ??= PluginLook.Of(null, null), this, _time.GetLocalNow());
         CloseReading();
-        MovedToTrash?.Invoke(item);
+        MovedToTrash?.Invoke([item]);
     }
 
     internal async Task<bool> DeleteReadingForeverAsync(ReadingViewModel reading, Func<ConfirmViewModel, Task<bool>> confirm)
@@ -428,7 +543,25 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
     internal void Delete(NotificationItemViewModel item)
     {
         // 清單還沒跟上時，那一則可能已經在來源被刪掉，沒有移動就不能說「已移到回收桶」
-        if (_center.MoveToTrash(item.ConnectionId, item.ItemId)) MovedToTrash?.Invoke(item);
+        if (_center.MoveToTrash(item.ConnectionId, item.ItemId)) MovedToTrash?.Invoke([item]);
+    }
+
+    private static (string, string) KeyOf(NotificationItemViewModel item) => (item.ConnectionId, item.ItemId);
+
+    // 清單上的順序，和畫面由上到下一樣
+    private List<NotificationItemViewModel> ShownItems() => [.. Groups.SelectMany(g => g.Items)];
+
+    private List<NotificationItemViewModel> SelectedItems() => [.. ShownItems().Where(i => _selected.Contains(KeyOf(i)))];
+
+    private List<StoredItem> SelectedStored() => [.. _shown.Where(i => _selected.Contains((i.ConnectionId, i.Item.Id)))];
+
+    private void ShowSelection()
+    {
+        foreach (var item in Groups.SelectMany(g => g.Items)) item.IsSelected = _selected.Contains(KeyOf(item));
+        OnPropertyChanged(nameof(SelectedCount));
+        OnPropertyChanged(nameof(HasSelection));
+        OnPropertyChanged(nameof(SelectionText));
+        OnPropertyChanged(nameof(AllSelected));
     }
 
     internal void Restore(NotificationItemViewModel item) => _center.Restore(item.ConnectionId, item.ItemId);
@@ -525,6 +658,12 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
         }).ToList();
         Sync(Groups, groups);
         SyncRows([.. groups.SelectMany(g => g.Items.Prepend<object>(g))]);
+
+        // 搜尋、只看未讀改了，或在來源被刪掉，看不到的就不算勾選
+        var shownKeys = _shown.Select(i => (i.ConnectionId, i.Item.Id)).ToHashSet();
+        _selected.IntersectWith(shownKeys);
+        if (_anchor is { } anchor && !shownKeys.Contains(anchor)) _anchor = null;
+        ShowSelection();
 
         // 看的時候那一則被永久刪除了（例如在來源被刪掉），自動回到清單。被移到回收桶的話按鈕跟著換
         if (_reading is { } reading)

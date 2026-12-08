@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
@@ -18,10 +19,13 @@ internal sealed partial class NotificationsView : UserControl
     // 按「復原」時訊息列先關掉，焦點跟著不見，事後看不出是用鍵盤還是滑鼠按的，所以自己記
     private bool _usedKeyboard;
 
+    // Shift + 點勾選框是勾一整段。Click 事件看不到當時按著哪些鍵，所以按下去時自己記
+    private bool _extend;
+
     private TopLevel? _window;
 
-    // 訊息列開著時，Ctrl+Z 要復原的那一則
-    private (NotificationsViewModel? List, NotificationItemViewModel Item)? _undoable;
+    // 訊息列開著時，Ctrl+Z 要復原的那幾則
+    private (NotificationsViewModel? List, IReadOnlyList<NotificationItemViewModel> Items)? _undoable;
 
     // 打開閱讀畫面時從哪一則、清單的第幾列、用什麼打開，以及清單捲到哪裡。回到清單時照這個放回去
     private (NotificationItemViewModel? Item, int Row, NavigationMethod Method, Vector Offset)? _readingFrom;
@@ -35,7 +39,11 @@ internal sealed partial class NotificationsView : UserControl
 
         // Tunnel 才會在按鈕之前收到
         AddHandler(PointerPressedEvent, OnPointerPressed, RoutingStrategies.Tunnel);
-        AddHandler(KeyDownEvent, (_, _) => _usedKeyboard = true, RoutingStrategies.Tunnel);
+        AddHandler(KeyDownEvent, (_, e) =>
+        {
+            _usedKeyboard = true;
+            _extend = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+        }, RoutingStrategies.Tunnel);
         AddHandler(KeyDownEvent, OnArrowKeyDown, RoutingStrategies.Tunnel);
         List.AddHandler(GotFocusEvent, OnListGotFocus);
     }
@@ -145,6 +153,7 @@ internal sealed partial class NotificationsView : UserControl
     private void OnPointerPressed(object? sender, PointerPressedEventArgs e)
     {
         _usedKeyboard = false;
+        _extend = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
 
         // 點開的那一則留在原地，連點兩下的第二下也點在它上面，網頁會開兩次
         // 疊在整則上的按鈕，第二下來的時候清單可能已經重排：「刪除」「移回收件夾」「永久刪除」會按到補上來那一則，「標成已讀」會變成「標成未讀」
@@ -167,10 +176,14 @@ internal sealed partial class NotificationsView : UserControl
 
     private async void OnDeleteForeverClick(object? sender, RoutedEventArgs e)
     {
-        if (sender is not Button { DataContext: NotificationItemViewModel item } button || _list is not { } list
-            || TopLevel.GetTopLevel(this) is not Window owner) return;
+        if (sender is Button { DataContext: NotificationItemViewModel item } button) await DeleteForeverAsync(item, button, MethodOf(button));
+    }
 
-        var method = MethodOf(button);
+    // back 是按「取消」之後焦點要回去的地方
+    private async Task DeleteForeverAsync(NotificationItemViewModel item, Control back, NavigationMethod method)
+    {
+        if (_list is not { } list || TopLevel.GetTopLevel(this) is not Window owner) return;
+
         NotificationItemViewModel? next = null;
         var deleted = false;
         await list.DeleteForeverAsync(item, async question =>
@@ -187,11 +200,141 @@ internal sealed partial class NotificationsView : UserControl
             // 清單要等通知中心通知之後才變，所以排在比較後面
             Dispatcher.UIThread.Post(() => FocusOn(next, method), DispatcherPriority.Background);
         }
-        else if (ReferenceEquals(button.DataContext, item))
+        else if (ReferenceEquals(back.DataContext, item))
         {
             // 確認視窗關掉後焦點不一定回到主視窗原本的地方，用鍵盤的人要回到原本的「永久刪除」
-            button.Focus(method);
+            back.Focus(method);
         }
+    }
+
+    private void OnSelectClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not CheckBox { DataContext: NotificationItemViewModel item } box || _list is null) return;
+
+        _list.Select(item, box.IsChecked == true, _extend);
+
+        // 清單還沒跟上時，按到的那一則可能已經不在清單上，沒有勾起來。勾選框要和實際的一樣
+        box.SetCurrentValue(ToggleButton.IsCheckedProperty, item.IsSelected);
+    }
+
+    // 已經全選時是全部取消，其他時候是全選
+    private void OnSelectAllClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not CheckBox box || _list is not { } list) return;
+
+        if (list.AllSelected == true) ClearSelectionFromBar(MethodOf(box));
+        else list.SelectAll();
+        box.SetCurrentValue(ToggleButton.IsCheckedProperty, list.AllSelected);
+    }
+
+    private void OnDeleteSelectedClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button button) LeaveSelected(() => _list?.DeleteSelected(), MethodOf(button));
+    }
+
+    private void OnRestoreSelectedClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button button) LeaveSelected(() => _list?.RestoreSelected(), MethodOf(button));
+    }
+
+    private async void OnDeleteSelectedForeverClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button button) await DeleteSelectedForeverAsync(button, MethodOf(button));
+    }
+
+    private void OnClearSelectionClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button button) ClearSelectionFromBar(MethodOf(button));
+    }
+
+    // 勾選的一起離開清單，選取列跟著藏起來，焦點就不見了。移到補上來的那一則，用鍵盤的人才能接著按
+    private void LeaveSelected(Action leave, NavigationMethod method)
+    {
+        var next = NextAfterSelected();
+        leave();
+
+        // 清單要等通知中心通知之後才變，所以排在比較後面
+        Dispatcher.UIThread.Post(() => FocusOn(next, method), DispatcherPriority.Background);
+    }
+
+    // back 是按「取消」之後焦點要回去的地方
+    private async Task DeleteSelectedForeverAsync(Control back, NavigationMethod method)
+    {
+        if (_list is not { } list || TopLevel.GetTopLevel(this) is not Window owner) return;
+
+        NotificationItemViewModel? next = null;
+        var deleted = await list.DeleteSelectedForeverAsync(async question =>
+        {
+            var yes = await new ConfirmDialog(question, list.Appearance).ShowDialog<bool>(owner);
+
+            // 問的時候清單可能變了，所以關掉視窗之後才找下一則
+            if (yes) next = NextAfterSelected();
+            return yes;
+        });
+
+        if (deleted) Dispatcher.UIThread.Post(() => FocusOn(next, method), DispatcherPriority.Background);
+        else if (back.IsEffectivelyVisible) back.Focus(method);
+    }
+
+    // 選取列跟著勾選一起藏起來，焦點就不見了。移到原本勾的第一則
+    private void ClearSelectionFromBar(NavigationMethod method)
+    {
+        if (_list is not { } list) return;
+
+        var first = list.Groups.SelectMany(g => g.Items).FirstOrDefault(i => i.IsSelected);
+        list.ClearSelection();
+        FocusOn(first, method);
+    }
+
+    // 清單和選取列上的快速鍵：Ctrl+A 全選，Esc 取消勾選，Delete 處理勾選的，沒有勾選就處理焦點那一則
+    // 回收桶裡的 Delete 是永久刪除，和按鈕一樣要先問
+    private async void OnListKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (_list is not { IsReading: false } list) return;
+
+        var fromBar = ReferenceEquals(sender, SelectionBar);
+        if (e.Key == Key.A && e.KeyModifiers == KeyModifiers.Control)
+        {
+            e.Handled = true;
+            list.SelectAll();
+        }
+        else if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && list.HasSelection)
+        {
+            e.Handled = true;
+            if (fromBar) ClearSelectionFromBar(NavigationMethod.Tab);
+            else list.ClearSelection();
+        }
+        else if (e.Key == Key.Delete && e.KeyModifiers == KeyModifiers.None
+                 && TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is Control focused)
+        {
+            e.Handled = true;
+            if (list.HasSelection)
+            {
+                if (list.IsTrash) await DeleteSelectedForeverAsync(focused, NavigationMethod.Tab);
+                else LeaveSelected(list.DeleteSelected, NavigationMethod.Tab);
+            }
+            else if (!fromBar && ItemOf(focused) is { } item)
+            {
+                if (list.IsTrash) await DeleteForeverAsync(item, focused, NavigationMethod.Tab);
+                else
+                {
+                    var next = NextAfter(item);
+                    item.DeleteCommand.Execute(null);
+                    Dispatcher.UIThread.Post(() => FocusOn(next, NavigationMethod.Tab), DispatcherPriority.Background);
+                }
+            }
+        }
+    }
+
+    // 勾選的一起離開清單後要給焦點的：最後一個勾選的後面第一則沒勾的，後面都勾了就往前找，都沒有是 null
+    private NotificationItemViewModel? NextAfterSelected()
+    {
+        if (_list is null) return null;
+
+        var items = _list.Groups.SelectMany(g => g.Items).ToList();
+        var last = items.FindLastIndex(i => i.IsSelected);
+        if (last < 0) return null;
+        return items.Skip(last + 1).FirstOrDefault(i => !i.IsSelected) ?? items.Take(last).LastOrDefault(i => !i.IsSelected);
     }
 
     private async void OnEmptyTrashClick(object? sender, RoutedEventArgs e)
@@ -234,19 +377,20 @@ internal sealed partial class NotificationsView : UserControl
     // 用滑鼠按的人不需要看到焦點的外框
     private static NavigationMethod MethodOf(Button button) => button.Classes.Contains(":focus-visible") ? NavigationMethod.Tab : NavigationMethod.Pointer;
 
-    private void OnMovedToTrash(NotificationItemViewModel item)
+    private void OnMovedToTrash(IReadOnlyList<NotificationItemViewModel> items)
     {
         var list = _list;
-        _undoable = (list, item);
-        UndoBar.Show("已移到回收桶", "復原", () => Undo(list, item, _usedKeyboard ? NavigationMethod.Tab : NavigationMethod.Pointer));
+        _undoable = (list, items);
+        var text = items.Count == 1 ? "已移到回收桶" : $"已將 {items.Count} 則移到回收桶";
+        UndoBar.Show(text, "復原", () => Undo(list, items, _usedKeyboard ? NavigationMethod.Tab : NavigationMethod.Pointer));
     }
 
-    private void Undo(NotificationsViewModel? list, NotificationItemViewModel item, NavigationMethod method)
+    private void Undo(NotificationsViewModel? list, IReadOnlyList<NotificationItemViewModel> items, NavigationMethod method)
     {
-        list?.Undo(item);
+        list?.Undo(items);
 
-        // 清單要等通知中心通知之後才有移回來的那一則，所以排在比較後面
-        Dispatcher.UIThread.Post(() => FocusOn(FindShown(item), method), DispatcherPriority.Background);
+        // 清單要等通知中心通知之後才有移回來的那幾則，所以排在比較後面
+        Dispatcher.UIThread.Post(() => FocusOn(FindShown(items[0]), method), DispatcherPriority.Background);
     }
 
     // 清單一長，用 Tab 走到清單下面的「復原」要按上百下，5 秒內走不到，所以訊息列開著時 Ctrl+Z 等於按「復原」
@@ -254,14 +398,14 @@ internal sealed partial class NotificationsView : UserControl
     private void OnUndoKeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Key != Key.Z || e.KeyModifiers != KeyModifiers.Control || !UndoBar.IsOpen || !IsEffectivelyVisible
-            || _undoable is not (var list, var item)) return;
+            || _undoable is not (var list, var items)) return;
 
         // 搜尋框自己的 Ctrl+Z 是復原打的字
         var focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Visual;
         if (focused?.FindAncestorOfType<TextBox>(includeSelf: true) is not null) return;
 
         UndoBar.Close();
-        Undo(list, item, NavigationMethod.Tab);
+        Undo(list, items, NavigationMethod.Tab);
         e.Handled = true;
     }
 

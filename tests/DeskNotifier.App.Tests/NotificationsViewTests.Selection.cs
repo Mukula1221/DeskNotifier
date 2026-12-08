@@ -1,0 +1,455 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Media;
+using Avalonia.VisualTree;
+using DeskKit.Core.Look;
+using DeskNotifier.App.ViewModels;
+using DeskNotifier.App.Views;
+
+namespace DeskNotifier.App.Tests;
+
+// 設計：docs/superpowers/specs/2026-12-09-list-selection-and-looks-design.md 第 1 節，勾選好幾則一起處理
+public sealed partial class NotificationsViewTests
+{
+    private static readonly string[] Three = ["同事 A", "同事 B", "同事 C"];
+
+    [Fact]
+    public Task Select_ShowsTheBar_AndEveryCheckbox() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        var window = desk.Window;
+        Assert.All(new[] { "同事 B", "同事 C" }, title => Assert.Equal(0, SelectBox(window, title).Opacity));
+        Assert.False(SelectionBar(window).IsVisible);
+        var topOfA = Item(window, "同事 A").TranslatePoint(default, window);
+
+        Click(window, SelectBox(window, "同事 B"));
+
+        Assert.Equal(["同事 B"], Selected(desk));
+        Assert.True(SelectionBar(window).IsEffectivelyVisible);
+        Assert.Contains("已選 1 則", Texts(SelectionBar(window)));
+        Assert.True(HasButton(SelectionBar(window), "刪除"));
+        Assert.True(HasButton(SelectionBar(window), "取消選取"));
+        Assert.All(Three, title => Assert.Equal(1, SelectBox(window, title).Opacity));
+        Assert.Equal(Resource(window, "DeskKitAccentBackgroundBrush"), Assert.IsAssignableFrom<ISolidColorBrush>(Item(window, "同事 B").Background).Color);
+
+        // 選取列換掉標題那一行，清單不會往下跳
+        Assert.False(SearchBox(window).IsEffectivelyEnabled);
+        Assert.Equal(topOfA, Item(window, "同事 A").TranslatePoint(default, window));
+
+        Click(window, ButtonWith(SelectionBar(window), "取消選取"));
+
+        Assert.Empty(Selected(desk));
+        Assert.False(SelectionBar(window).IsVisible);
+        Assert.True(SearchBox(window).IsEffectivelyEnabled);
+    });
+
+    [Fact]
+    public Task SelectAll_SelectsOnlyWhatIsShown() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        var window = desk.Window;
+        Search(window, "會議");
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 B"]), "搜尋之後不是只有一則");
+
+        Item(window, "同事 B").Focus(NavigationMethod.Tab);
+        Press(window, PhysicalKey.A, RawInputModifiers.Control);
+        Assert.Equal(["同事 B"], Selected(desk));
+
+        // 搜尋清掉之後，原本看不到的不會自動勾起，「全選」是半勾
+        ListOf(desk).ClearSearch();
+        await HeadlessApp.Until(() => Titles(window).Count == 3, "清掉搜尋之後沒有回到三則");
+        Assert.Equal(["同事 B"], Selected(desk));
+        Assert.Null(SelectAllBox(window).IsChecked);
+
+        Click(window, SelectAllBox(window));
+        Assert.Equal(Three, Selected(desk));
+        Assert.True(SelectAllBox(window).IsChecked);
+        Assert.Contains("已選 3 則", Texts(SelectionBar(window)));
+
+        // 已經全選，再按一次是全部取消
+        Click(window, SelectAllBox(window));
+        Assert.Empty(Selected(desk));
+        Assert.False(SelectionBar(window).IsVisible);
+    });
+
+    [Fact]
+    public Task ShiftClick_SelectsTheRange() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open(seenWelcome: true);
+        var window = desk.Window;
+        string[] five = ["同事 A", "同事 B", "同事 C", "同事 D", "同事 E"];
+        for (var i = 0; i < five.Length; i++) Publish(desk, Demo, $"{i + 1}", five[i], $"內文 {i + 1}", TimeSpan.FromMinutes(i + 1));
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(five), "清單沒有五則");
+
+        Click(window, SelectBox(window, "同事 A"));
+        ShiftClick(window, SelectBox(window, "同事 D"));
+        Assert.Equal(["同事 A", "同事 B", "同事 C", "同事 D"], Selected(desk));
+
+        // 整段跟著這一次的結果：B 變成沒勾，D 到 B 都取消
+        ShiftClick(window, SelectBox(window, "同事 B"));
+        Assert.Equal(["同事 A"], Selected(desk));
+    });
+
+    [Fact]
+    public Task DeleteSelected_MovesThemToTrash_AndUndoBringsThemBack() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        var window = desk.Window;
+        var center = desk.Services.Notifications;
+        center.MarkRead("demo", "1");
+        await HeadlessApp.Until(() => IsRead(window, "同事 A"), "同事 A 沒有標成已讀");
+
+        Click(window, SelectBox(window, "同事 A"));
+        Click(window, SelectBox(window, "同事 C"));
+        Click(window, ButtonWith(SelectionBar(window), "刪除"));
+
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 B"]), "勾選的兩則沒有從清單拿掉");
+        Assert.Equal(["1", "3"], center.Trash.Select(i => i.Item.Id).Order());
+        Assert.True(UndoBar(window).IsOpen);
+        Assert.Contains("已將 2 則移到回收桶", Texts(UndoBar(window)));
+        Assert.Empty(Selected(desk));
+        Assert.False(SelectionBar(window).IsVisible);
+
+        Click(window, ButtonWith(window, "復原"));
+
+        await HeadlessApp.Until(() => Titles(window).Count == 3, "按了「復原」沒有全部回來");
+        Assert.Empty(center.Trash);
+        Assert.True(IsRead(window, "同事 A"));
+        Assert.False(IsRead(window, "同事 C"));
+
+        // 只勾一則時和單則刪除說的一樣
+        Click(window, SelectBox(window, "同事 B"));
+        Click(window, ButtonWith(SelectionBar(window), "刪除"));
+        await HeadlessApp.Until(() => Titles(window).Count == 2, "勾選的那一則沒有從清單拿掉");
+        Assert.Contains("已移到回收桶", Texts(UndoBar(window)));
+    });
+
+    [Fact]
+    public Task DeleteSelected_CtrlZ() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        var window = desk.Window;
+        Click(window, SelectBox(window, "同事 A"));
+        Click(window, SelectBox(window, "同事 B"));
+        Click(window, ButtonWith(SelectionBar(window), "刪除"));
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 C"]), "勾選的兩則沒有從清單拿掉");
+
+        Press(window, PhysicalKey.Z, RawInputModifiers.Control);
+
+        await HeadlessApp.Until(() => Titles(window).Count == 3, "按 Ctrl+Z 沒有全部回來");
+        Assert.Empty(desk.Services.Notifications.Trash);
+    });
+
+    // 勾了之後才看不到的，例如搜尋改了，不能跟著被刪掉
+    [Fact]
+    public Task Search_DropsHiddenSelection_SoTheyAreNotDeleted() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        var window = desk.Window;
+        Click(window, SelectBox(window, "同事 A"));
+        Click(window, SelectBox(window, "同事 B"));
+
+        ListOf(desk).SearchText = "會議";
+        _time.Advance(TimeSpan.FromSeconds(0.2));
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 B"]), "搜尋之後不是只有一則");
+
+        Assert.Equal(["同事 B"], Selected(desk));
+        Assert.Contains("已選 1 則", Texts(SelectionBar(window)));
+        Click(window, ButtonWith(SelectionBar(window), "刪除"));
+
+        await HeadlessApp.Until(() => desk.Services.Notifications.Trash.Count == 1, "沒有移進回收桶");
+        Assert.Equal("2", Assert.Single(desk.Services.Notifications.Trash).Item.Id);
+        Assert.Equal(["1", "3"], desk.Services.Notifications.Inbox.Select(i => i.Item.Id).Order());
+    });
+
+    [Fact]
+    public Task ChangingPlace_ClearsSelection() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        var window = desk.Window;
+        Click(window, SelectBox(window, "同事 A"));
+
+        Click(window, NavRow(window, "回收桶"));
+        await HeadlessApp.Until(() => ListOf(desk).IsTrash, "沒有換到回收桶");
+        Assert.Empty(Selected(desk));
+        Assert.False(SelectionBar(window).IsVisible);
+
+        Click(window, NavRow(window, "所有通知"));
+        await HeadlessApp.Until(() => Titles(window).Count == 3, "沒有回到所有通知");
+        Assert.Empty(Selected(desk));
+        Assert.All(Three, title => Assert.False(SelectBox(window, title).IsChecked));
+    });
+
+    // 插件說某一則在來源被刪掉了，勾選跟著拿掉。新送來的不會自動勾起
+    [Fact]
+    public Task VanishedItem_LeavesTheSelection() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        var window = desk.Window;
+        Click(window, SelectAllBox(window, viaFirstCheckbox: true));
+        Assert.Equal(Three, Selected(desk));
+
+        desk.Services.Notifications.Delete("demo", "1");
+        Publish(desk, Demo, "4", "同事 D", "新的訊息", TimeSpan.Zero);
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 D", "同事 B", "同事 C"]), "清單沒有跟著變");
+
+        Assert.Equal(["同事 B", "同事 C"], Selected(desk));
+        Assert.Contains("已選 2 則", Texts(SelectionBar(window)));
+        Assert.Null(SelectAllBox(window).IsChecked);
+    });
+
+    [Fact]
+    public Task Trash_RestoreSelected() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenTrashWithThreeAsync();
+        var window = desk.Window;
+        Assert.False(HasButton(SelectionBar(window), "刪除"));
+        Click(window, SelectBox(window, "同事 A"));
+        Click(window, SelectBox(window, "同事 B"));
+        Assert.False(HasButton(SelectionBar(window), "刪除"));
+
+        Click(window, ButtonWith(SelectionBar(window), "移回收件夾"));
+
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 C"]), "勾選的兩則沒有移回收件夾");
+        Assert.Equal(["1", "2"], desk.Services.Notifications.Inbox.Select(i => i.Item.Id).Order());
+        Assert.False(UndoBar(window).IsOpen);
+        Assert.Empty(Selected(desk));
+    });
+
+    [Fact]
+    public Task Trash_DeleteSelectedForever_AsksWithTheCount() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenTrashWithThreeAsync();
+        var window = desk.Window;
+        var center = desk.Services.Notifications;
+        Click(window, SelectBox(window, "同事 A"));
+        Click(window, SelectBox(window, "同事 B"));
+
+        Click(window, ButtonWith(SelectionBar(window), "永久刪除"));
+        var dialog = await ConfirmDialogAsync(window);
+        Assert.Contains("要永久刪除選取的 2 則通知嗎？", Texts(dialog));
+        Assert.Contains("刪除後找不回來。", Texts(dialog));
+        Click(dialog, ButtonWith(dialog, "取消"));
+        await HeadlessApp.Until(() => window.OwnedWindows.Count == 0, "確認視窗沒有關掉");
+
+        Assert.Equal(3, center.Trash.Count);
+        Assert.Equal(["同事 A", "同事 B"], Selected(desk));
+
+        Click(window, ButtonWith(SelectionBar(window), "永久刪除"));
+        dialog = await ConfirmDialogAsync(window);
+        Click(dialog, ButtonWith(dialog, "刪除"));
+
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 C"]), "勾選的兩則沒有永久刪除");
+        Assert.Equal("3", Assert.Single(center.Trash).Item.Id);
+        Assert.Empty(Selected(desk));
+    });
+
+    // 問的時候勾著、按下去時還在回收桶的才刪。問完之後移回收件夾或新移進來的不動
+    [Fact]
+    public Task Trash_DeleteForever_OnlyWhatWasAsked() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenTrashWithThreeAsync();
+        var window = desk.Window;
+        var center = desk.Services.Notifications;
+        Click(window, SelectBox(window, "同事 A"));
+        Click(window, SelectBox(window, "同事 B"));
+        Click(window, ButtonWith(SelectionBar(window), "永久刪除"));
+        var dialog = await ConfirmDialogAsync(window);
+
+        center.Restore("demo", "1");
+        Publish(desk, Demo, "4", "同事 D", "新的訊息", TimeSpan.Zero);
+        center.MoveToTrash("demo", "4");
+        Click(dialog, ButtonWith(dialog, "刪除"));
+
+        await HeadlessApp.Until(() => center.Trash.All(i => i.Item.Id != "2"), "同事 B 沒有永久刪除");
+        Assert.Equal(["3", "4"], center.Trash.Select(i => i.Item.Id).Order());
+        Assert.Equal("1", Assert.Single(center.Inbox).Item.Id);
+    });
+
+    [Fact]
+    public Task Keyboard_CtrlA_Esc_Delete() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        var window = desk.Window;
+
+        // 搜尋框裡的 Ctrl+A 是選取打的字
+        SearchBox(window).Focus(NavigationMethod.Tab);
+        Press(window, PhysicalKey.A, RawInputModifiers.Control);
+        Assert.Empty(Selected(desk));
+
+        Item(window, "同事 A").Focus(NavigationMethod.Tab);
+        Press(window, PhysicalKey.A, RawInputModifiers.Control);
+        Assert.Equal(Three, Selected(desk));
+        Press(window, PhysicalKey.Escape);
+        Assert.Empty(Selected(desk));
+
+        // 沒有勾選時，Delete 刪焦點那一則
+        Press(window, PhysicalKey.Delete);
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 B", "同事 C"]), "按 Delete 沒有刪掉焦點那一則");
+        Assert.Contains("已移到回收桶", Texts(UndoBar(window)));
+        await HeadlessApp.Until(() => Focused(window) == Item(window, "同事 B"), "焦點沒有移到下一則");
+
+        // 有勾選時，Delete 刪勾選的
+        Press(window, PhysicalKey.A, RawInputModifiers.Control);
+        Press(window, PhysicalKey.Delete);
+        await HeadlessApp.Until(() => Titles(window).Count == 0, "按 Delete 沒有刪掉勾選的");
+        Assert.Contains("已將 2 則移到回收桶", Texts(UndoBar(window)));
+
+        // 回收桶裡的 Delete 是永久刪除，一樣要問
+        Click(window, NavRow(window, "回收桶"));
+        await HeadlessApp.Until(() => Titles(window).Count == 3, "回收桶沒有三則");
+        Item(window, "同事 A").Focus(NavigationMethod.Tab);
+        Press(window, PhysicalKey.Delete);
+        var dialog = await ConfirmDialogAsync(window);
+        Assert.Contains("要永久刪除這則通知嗎？", Texts(dialog));
+        Click(dialog, ButtonWith(dialog, "取消"));
+        await HeadlessApp.Until(() => window.OwnedWindows.Count == 0, "確認視窗沒有關掉");
+        Assert.Equal(3, desk.Services.Notifications.Trash.Count);
+    });
+
+    // 勾選框排在整則後面、右邊的按鈕前面：從上一則按 Tab 還是先到整則
+    [Fact]
+    public Task Keyboard_TabReachesTheCheckbox() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        var window = desk.Window;
+        Item(window, "同事 A").Focus(NavigationMethod.Tab);
+
+        Press(window, PhysicalKey.Tab);
+        Assert.Same(SelectBox(window, "同事 A"), Focused(window));
+        Assert.Equal(1, SelectBox(window, "同事 A").Opacity);
+
+        Press(window, PhysicalKey.Space);
+        Assert.Equal(["同事 A"], Selected(desk));
+
+        Press(window, PhysicalKey.Tab);
+        Assert.Same(ActionButton(window, "同事 A", "標成已讀"), Focused(window));
+    });
+
+    [Fact]
+    public Task FocusAfterDeleteSelected_GoesToTheNextItem() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open(seenWelcome: true);
+        var window = desk.Window;
+        string[] five = ["同事 A", "同事 B", "同事 C", "同事 D", "同事 E"];
+        for (var i = 0; i < five.Length; i++) Publish(desk, Demo, $"{i + 1}", five[i], $"內文 {i + 1}", TimeSpan.FromMinutes(i + 1));
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(five), "清單沒有五則");
+
+        await DeleteByKeyboardAsync("同事 B", "同事 C");
+        await HeadlessApp.Until(() => Focused(window) == Item(window, "同事 D"), "焦點沒有移到刪掉的後面那一則");
+
+        // 刪掉的是最後幾則，移到前面那一則
+        await DeleteByKeyboardAsync("同事 D", "同事 E");
+        await HeadlessApp.Until(() => Focused(window) == Item(window, "同事 A"), "焦點沒有移到前面那一則");
+
+        await DeleteByKeyboardAsync("同事 A");
+        await HeadlessApp.Until(() => Focused(window) is Border { Name: "HeadingFrame" }, "全部刪掉之後焦點沒有停在標題");
+
+        async Task DeleteByKeyboardAsync(params string[] titles)
+        {
+            foreach (var title in titles)
+            {
+                SelectBox(window, title).Focus(NavigationMethod.Tab);
+                Press(window, PhysicalKey.Space);
+            }
+
+            var left = Titles(window).Count - titles.Length;
+            TabTo(window, ButtonWith(SelectionBar(window), "刪除"));
+            Press(window, PhysicalKey.Enter);
+            await HeadlessApp.Until(() => Titles(window).Count == left, "勾選的沒有從清單拿掉");
+        }
+    });
+
+    [Fact]
+    public Task Checkbox_HasAName() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        var window = desk.Window;
+
+        Assert.Equal("選取", AutomationProperties.GetName(SelectBox(window, "同事 A")));
+        Assert.Equal("選取", ToolTip.GetTip(SelectBox(window, "同事 A")));
+
+        Click(window, SelectBox(window, "同事 A"));
+        Assert.Equal("全選", AutomationProperties.GetName(SelectAllBox(window)));
+    });
+
+    // 勾選框和右邊的按鈕一樣疊在整則上面：不能把一列撐高，方框在整則的正中間，焦點的外框貼著方框。選取列也不能比標題那一行高
+    [Fact]
+    public Task Checkbox_FitsEveryLook() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        var window = desk.Window;
+        foreach (var style in Enum.GetValues<LookStyle>())
+        {
+            desk.Services.Settings.Update(s => s with { Appearance = new Appearance(style, ColorMode.Light, AccentColor.Teal) });
+            await HeadlessApp.Until(() => window.Classes.Contains(style.ToString().ToLowerInvariant()), $"{style} 沒有套用");
+            window.UpdateLayout();
+
+            var item = Item(window, "同事 A");
+            var box = SelectBox(window, "同事 A");
+            Assert.Equal(item.Bounds.Height + item.Margin.Bottom, ((Control)item.GetVisualParent()!).Bounds.Height, 0.5);
+            Assert.Equal(MiddleOf(item, window), MiddleOf(box, window), 1.0);
+            Assert.Equal(box.Bounds.Width, box.Bounds.Height, 0.5);
+
+            var top = item.TranslatePoint(default, window);
+            Click(window, SelectBox(window, "同事 A"));
+            Click(window, SelectBox(window, "同事 C"));
+            window.UpdateLayout();
+            Assert.Equal(top, item.TranslatePoint(default, window));
+            var selectAll = SelectAllBox(window);
+            Assert.Equal(box.TranslatePoint(default, window)!.Value.X, selectAll.TranslatePoint(default, window)!.Value.X, 0.5);
+            Assert.Equal(selectAll.Bounds.Width, selectAll.Bounds.Height, 0.5);
+            HeadlessApp.SaveLook(window, $"selection-{style}.png".ToLowerInvariant());
+            ListOf(desk).ClearSelection();
+        }
+
+        static double MiddleOf(Control control, Window window) => control.TranslatePoint(new Point(0, control.Bounds.Height / 2), window)!.Value.Y;
+    });
+
+    private async Task<Desk> OpenWithThreeAsync()
+    {
+        var desk = Open(seenWelcome: true);
+        Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(1));
+        Publish(desk, Demo, "2", "同事 B", "明天會議改到下午三點", TimeSpan.FromMinutes(2));
+        Publish(desk, Demo, "3", "同事 C", "這版的驗收清單麻煩看一下", TimeSpan.FromMinutes(3));
+        await HeadlessApp.Until(() => Titles(desk.Window).SequenceEqual(Three), "清單沒有三則");
+        return desk;
+    }
+
+    private async Task<Desk> OpenTrashWithThreeAsync()
+    {
+        var desk = await OpenWithThreeAsync();
+        foreach (var id in new[] { "1", "2", "3" }) desk.Services.Notifications.MoveToTrash("demo", id);
+        ListOf(desk).Show(ListPlace.Trash);
+        await HeadlessApp.Until(() => Titles(desk.Window).SequenceEqual(Three), "回收桶沒有準備好");
+        return desk;
+    }
+
+    private static List<string> Selected(Desk desk) =>
+        [.. ListOf(desk).Groups.SelectMany(g => g.Items).Where(i => i.IsSelected).Select(i => i.Title)];
+
+    private static CheckBox SelectBox(MainWindow window, string title) =>
+        Item(window, title).GetVisualParent()!.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Classes.Contains("select"));
+
+    private static Border SelectionBar(MainWindow window) => window.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "SelectionBar");
+
+    // 「全選」在選取列上，有勾選才看得到。viaFirstCheckbox 先勾第一則把選取列叫出來
+    private static CheckBox SelectAllBox(MainWindow window, bool viaFirstCheckbox = false)
+    {
+        if (viaFirstCheckbox) Click(window, SelectBox(window, Titles(window)[0]));
+        return SelectionBar(window).GetVisualDescendants().OfType<CheckBox>().Single();
+    }
+
+    private static void ShiftClick(Window window, Control control)
+    {
+        window.UpdateLayout();
+        var center = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
+        window.MouseMove(center, RawInputModifiers.Shift);
+        window.MouseDown(center, MouseButton.Left, RawInputModifiers.Shift);
+        window.MouseUp(center, MouseButton.Left, RawInputModifiers.Shift);
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+    }
+}
