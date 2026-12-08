@@ -31,7 +31,11 @@ internal static class Program
         var updateLog = new VelopackLog(DataFolderForLog(args), TimeProvider.System);
         var velopack = VelopackApp.Build().SetAutoApplyOnStartup(false).SetLogger(updateLog);
         if (OperatingSystem.IsWindows()) velopack = velopack.OnBeforeUninstallFastCallback(_ => BeforeUninstall());
+        // 設計第 4 節：啟動多花的時間上限 150 毫秒。記下來，驗收時看 log 就量得到真的程式
+        // vpk pack 會掃 Main 找直接呼叫的 Run()，找不到就不打包，所以不能把 Run 包成 delegate 傳出去
+        var velopackStarted = TimeProvider.System.GetTimestamp();
         velopack.Run();
+        UpdateLaunch.LogElapsed("VelopackApp.Run()", velopackStarted, updateLog, TimeProvider.System);
 
         // SingleInstance 和 WakeMonitor 只有 Windows 能用，macOS 的系統功能還沒做
         if (!OperatingSystem.IsWindows())

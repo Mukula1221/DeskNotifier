@@ -1,4 +1,5 @@
 using DeskNotifier.Core.Updates;
+using Velopack.Logging;
 
 namespace DeskNotifier.App.Updates;
 
@@ -39,5 +40,18 @@ internal static class UpdateLaunch
         }
 
         return [.. kept];
+    }
+
+    /// <summary>從 <paramref name="started"/> 到現在花了幾毫秒，寫進 log。</summary>
+    /// <param name="what">log 裡的名稱。</param>
+    /// <param name="started">開始時 <see cref="TimeProvider.GetTimestamp"/> 的值。</param>
+    /// <param name="log">寫到哪裡。</param>
+    /// <param name="time">計時。</param>
+    internal static void LogElapsed(string what, long started, IVelopackLogger log, TimeProvider time)
+    {
+        ArgumentNullException.ThrowIfNull(log);
+        ArgumentNullException.ThrowIfNull(time);
+
+        log.Log(VelopackLogLevel.Information, $"{what} 花了 {time.GetElapsedTime(started).TotalMilliseconds:0} 毫秒", null);
     }
 }

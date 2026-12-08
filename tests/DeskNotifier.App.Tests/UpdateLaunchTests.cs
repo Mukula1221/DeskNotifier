@@ -1,5 +1,7 @@
 using DeskNotifier.App.Updates;
 using DeskNotifier.Core.Updates;
+using Microsoft.Extensions.Time.Testing;
+using Velopack.Logging;
 
 namespace DeskNotifier.App.Tests;
 
@@ -72,5 +74,29 @@ public sealed class UpdateLaunchTests : IDisposable
     public void StartArguments_DropOnlyTheWaitForThePreviousRun(string[] args, string[] expected)
     {
         Assert.Equal(expected, UpdateLaunch.StartArguments(args));
+    }
+
+    // 設計第 4 節：啟動多花的時間上限 150 毫秒。驗收第 36 條看這一行量真的程式
+    [Fact]
+    public void LogElapsed_LogsHowLongItTook()
+    {
+        var time = new FakeTimeProvider();
+        var log = new ListLog();
+        var started = time.GetTimestamp();
+        time.Advance(TimeSpan.FromMilliseconds(142));
+
+        UpdateLaunch.LogElapsed("VelopackApp.Run()", started, log, time);
+
+        Assert.Equal(["VelopackApp.Run() 花了 142 毫秒"], log.Messages);
+    }
+
+    private sealed class ListLog : IVelopackLogger
+    {
+        public List<string> Messages { get; } = [];
+
+        public void Log(VelopackLogLevel logLevel, string? message, Exception? exception)
+        {
+            if (logLevel >= VelopackLogLevel.Information && message is not null) Messages.Add(message);
+        }
     }
 }
