@@ -6,10 +6,14 @@ using DeskNotifier.Release;
 
 const string Usage = """
     用法：
-      打包一個插件  dotnet run --project src/DeskNotifier.Release -- <插件的 .csproj> --output <資料夾>
-      產生金鑰      dotnet run --project src/DeskNotifier.Release -- keygen --out <金鑰檔>
-      發布          dotnet run --project src/DeskNotifier.Release -- release --plugins <插件 repo> --key <金鑰檔> --output <資料夾> [--first] [--drop <識別碼>]... [--plugin-releases <https 網址>]
-      確認上傳      dotnet run --project src/DeskNotifier.Release -- check-published --expect <serial> [--plugin-releases <https 網址>]
+      打包一個插件    dotnet run --project src/DeskNotifier.Release -- <插件的 .csproj> --output <資料夾>
+      產生金鑰        dotnet run --project src/DeskNotifier.Release -- keygen --out <金鑰檔>
+      發布插件        dotnet run --project src/DeskNotifier.Release -- release --plugins <插件 repo> --key <金鑰檔> --output <資料夾> [--first] [--drop <識別碼>]... [--plugin-releases <https 網址>]
+      確認插件上傳    dotnet run --project src/DeskNotifier.Release -- check-published --expect <serial> [--plugin-releases <https 網址>]
+      檢查版本紀錄    dotnet run --project src/DeskNotifier.Release -- check [--tag v0.5.1]
+      發布主程式      dotnet run --project src/DeskNotifier.Release -- host-release --key <金鑰檔> --forbidden <檔案> --output <資料夾> [--first] [--host-releases <https 網址>]
+      確認主程式上傳  dotnet run --project src/DeskNotifier.Release -- check-published --host --expect v0.5.1 [--host-releases <https 網址>]
+    主程式的三個指令要在 desk-notifier 的資料夾執行。
     """;
 
 // 金鑰密碼最短幾個字。金鑰檔外流時，只剩密碼擋著
@@ -28,6 +32,16 @@ try
             return Keygen(keyPath);
         case ["release", .. var rest]:
             return await ReleaseAsync(rest);
+        case ["check"]:
+            HostCommands().Check(Directory.GetCurrentDirectory(), tag: null);
+            return 0;
+        case ["check", "--tag", var tag]:
+            HostCommands().Check(Directory.GetCurrentDirectory(), tag);
+            return 0;
+        case ["host-release", .. var rest]:
+            return await HostReleaseAsync(rest);
+        case ["check-published", .. var rest] when rest.Contains("--host"):
+            return await CheckPublishedHostAsync(rest);
         case ["check-published", .. var rest]:
             return await CheckPublishedAsync(rest);
         case [var project, "--output", var output]:
@@ -106,7 +120,7 @@ static async Task<int> ReleaseAsync(string[] rest)
                 drop.Add(rest[++i]);
                 break;
             case "--plugin-releases" when i + 1 < rest.Length:
-                source = Https(rest[++i]);
+                source = Https(rest[++i], "--plugin-releases");
                 break;
             default:
                 Console.Error.WriteLine(Usage);
@@ -138,7 +152,7 @@ static async Task<int> CheckPublishedAsync(string[] rest)
                 i++;
                 break;
             case "--plugin-releases" when i + 1 < rest.Length:
-                source = Https(rest[++i]);
+                source = Https(rest[++i], "--plugin-releases");
                 break;
             default:
                 Console.Error.WriteLine(Usage);
@@ -163,11 +177,93 @@ static ReleaseCommands Commands() => new(
     ProjectPacker.PackForRelease,
     TimeProvider.System);
 
-// 和主程式的 --plugin-releases 一樣只收 https，也不收網址裡的帳號密碼
-static Uri Https(string text) =>
+static async Task<int> HostReleaseAsync(string[] rest)
+{
+    string? key = null, forbidden = null, output = null;
+    var first = false;
+    var source = HostReleases.Default;
+    for (var i = 0; i < rest.Length; i++)
+    {
+        switch (rest[i])
+        {
+            case "--key" when i + 1 < rest.Length:
+                key = rest[++i];
+                break;
+            case "--forbidden" when i + 1 < rest.Length:
+                forbidden = rest[++i];
+                break;
+            case "--output" when i + 1 < rest.Length:
+                output = rest[++i];
+                break;
+            case "--first":
+                first = true;
+                break;
+            case "--host-releases" when i + 1 < rest.Length:
+                source = Https(rest[++i], "--host-releases");
+                break;
+            default:
+                Console.Error.WriteLine(Usage);
+                return 2;
+        }
+    }
+
+    if (key is null || forbidden is null || output is null)
+    {
+        Console.Error.WriteLine(Usage);
+        return 2;
+    }
+
+    var password = ReadPassword("金鑰的密碼：");
+    await HostCommands().HostReleaseAsync(new HostReleaseOptions(Directory.GetCurrentDirectory(), key, forbidden, output, source, first), password);
+    return 0;
+}
+
+static async Task<int> CheckPublishedHostAsync(string[] rest)
+{
+    string? expect = null;
+    var source = HostReleases.Default;
+    for (var i = 0; i < rest.Length; i++)
+    {
+        switch (rest[i])
+        {
+            case "--host":
+                break;
+            case "--expect" when i + 1 < rest.Length && rest[i + 1].StartsWith('v'):
+                expect = rest[++i];
+                break;
+            case "--host-releases" when i + 1 < rest.Length:
+                source = Https(rest[++i], "--host-releases");
+                break;
+            default:
+                Console.Error.WriteLine(Usage);
+                return 2;
+        }
+    }
+
+    if (expect is null)
+    {
+        Console.Error.WriteLine(Usage);
+        return 2;
+    }
+
+    await HostCommands().CheckPublishedAsync(source, expect);
+    return 0;
+}
+
+// 帳號名稱、電腦名稱和家目錄不能出現在公開的程式裡（設計第 18.3 節第 7 步）
+static HostReleaseCommands HostCommands() => new(
+    new Downloader(TimeProvider.System, $"DeskNotifier-Release/{PluginManager.HostVersion.ToString(3)}"),
+    Console.Out,
+    SigningKeys.Trusted,
+    new ReleaseShell(),
+    [Environment.UserName, Environment.MachineName, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)],
+    TimeProvider.System);
+
+// 和主程式的 --plugin-releases、--host-releases 一樣只收 https，也不收網址裡的帳號密碼
+static Uri Https(string text, string option) =>
     Uri.TryCreate(text, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps && uri.UserInfo.Length == 0
         ? uri
-        : throw new InvalidOperationException("--plugin-releases 後面要接 https 的網址。");
+        : throw new InvalidOperationException($"{option} 後面要接 https 的網址。");
 
 // 不回顯、不收參數和環境變數，密碼才不會留在畫面上或指令的歷史紀錄裡
 static string ReadPassword(string prompt)

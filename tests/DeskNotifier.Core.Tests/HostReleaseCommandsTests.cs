@@ -1,0 +1,557 @@
+using System.IO.Compression;
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json.Nodes;
+using DeskKit.Core.Updates;
+using DeskNotifier.Core.Updates;
+using DeskNotifier.Release;
+using Microsoft.Extensions.Time.Testing;
+
+namespace DeskNotifier.Core.Tests;
+
+public sealed class HostReleaseCommandsTests : IDisposable
+{
+    // 測試用的假密碼
+    private const string Password = "not-a-real-password";
+    private const string Head = "1111111111111111111111111111111111111111";
+    private const string DeskKitHead = "3f2a9c1e00000000000000000000000000000000";
+    private const string ThisComputer = "tester-account";
+
+    private static readonly Uri Source = new("https://github.com/owner/desk-notifier/releases");
+
+    private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory("desk-notifier-host-release-");
+    private readonly FakeReleases _releases = new();
+    private readonly FakeShell _shell = new();
+    private readonly StringWriter _output = new();
+    private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 12, 20, 8, 0, 0, TimeSpan.Zero));
+    private byte[] _publicKey = [];
+
+    public HostReleaseCommandsTests()
+    {
+        WriteRepo("0.5.1");
+        _publicKey = ReleaseKey.Create(KeyPath, Password);
+        File.WriteAllText(ForbiddenPath, "# 公司的名稱和內部主機\nexample-corp\n\nintranet.example.test\n");
+        _shell.Respond("git rev-parse --abbrev-ref HEAD", "main\n");
+        _shell.Respond("git rev-parse HEAD", $"{Head}\n", Repo);
+        _shell.Respond("git rev-parse origin/main", $"{Head}\n", Repo);
+        _shell.Respond("git rev-parse HEAD", $"{DeskKitHead}\n", DeskKit);
+    }
+
+    private string Repo => Path.Combine(_root.FullName, "desk-notifier");
+
+    private string DeskKit => Path.Combine(_root.FullName, "deskkit");
+
+    private string KeyPath => Path.Combine(_root.FullName, "keys", "signing.pem");
+
+    private string ForbiddenPath => Path.Combine(_root.FullName, "keys", "forbidden.txt");
+
+    private string Output => Path.Combine(_root.FullName, "releases");
+
+    private string Released => Path.Combine(Output, "v0.5.1");
+
+    public void Dispose()
+    {
+        _output.Dispose();
+        _root.Delete(recursive: true);
+    }
+
+    [Fact]
+    public void Check_PassesForAMatchingChangelog()
+    {
+        Commands().Check(Repo, tag: "v0.5.1");
+
+        Assert.Contains("0.5.1", _output.ToString());
+    }
+
+    [Fact]
+    public void Check_ListsEveryProblem()
+    {
+        File.WriteAllText(Path.Combine(Repo, "CHANGELOG.md"), "# 版本紀錄\n\n## 0.5.0 - 2026/12/18\n\n- 第一版\n");
+
+        var error = Assert.Throws<InvalidOperationException>(() => Commands().Check(Repo, tag: "v0.5.0"));
+
+        Assert.Contains("日期", error.Message);
+        Assert.Contains("標籤", error.Message);
+    }
+
+    [Fact]
+    public async Task HostRelease_First_WritesASignedIndexTheHostAccepts()
+    {
+        _releases.Fail(HostReleases.IndexAddress(Source), HttpStatusCode.NotFound);
+
+        await Commands().HostReleaseAsync(Options(first: true), Password);
+
+        var json = File.ReadAllBytes(Path.Combine(Released, HostReleases.IndexFileName));
+        var index = HostIndex.Read(json, File.ReadAllBytes(Path.Combine(Released, HostReleases.SignatureFileName)), Source, [_publicKey]);
+        Assert.Equal(1, index.Serial);
+        Assert.Equal("v0.5.1", index.Tag);
+        Assert.Equal(new Version(0, 5, 1), index.Version);
+        Assert.Equal(["修正搜尋有時候找不到剛收到的通知。"], index.Notes);
+        Assert.Null(index.Delta);
+        AssertListed(index.Full.File, index.Full.Size, index.Full.Sha256);
+        AssertListed(index.Setup!.File, index.Setup.Size, index.Setup.Sha256);
+        AssertListed(index.Portable!.File, index.Portable.Size, index.Portable.Sha256);
+        Assert.Equal("DeskNotifierApp-0.5.1-full.nupkg", index.Full.File);
+        Assert.DoesNotContain("sha1", Encoding.UTF8.GetString(json));
+        Assert.False(File.Exists(Path.Combine(Released, "releases.win.json")));
+        Assert.False(File.Exists(Path.Combine(Released, "assets.win.json")));
+    }
+
+    [Fact]
+    public async Task HostRelease_RunsTheTestsBeforePublishing_AndPacksWithTheDesignedArguments()
+    {
+        _releases.Fail(HostReleases.IndexAddress(Source), HttpStatusCode.NotFound);
+
+        await Commands().HostReleaseAsync(Options(first: true), Password);
+
+        var test = _shell.Commands.FindIndex(c => c.StartsWith("dotnet test --solution DeskNotifier.slnx", StringComparison.Ordinal));
+        var publish = _shell.Commands.FindIndex(c => c.StartsWith("dotnet publish ", StringComparison.Ordinal));
+        Assert.InRange(test, 0, publish - 1);
+        Assert.Contains("-r win-x64 --self-contained", _shell.Commands[publish]);
+        var pack = Assert.Single(_shell.Commands, c => c.StartsWith("dotnet vpk pack ", StringComparison.Ordinal));
+        foreach (var argument in new[] { "--packId DeskNotifierApp", "--packVersion 0.5.1", "--runtime win-x64", "--packTitle Desk Notifier", "--mainExe DeskNotifier.exe", "--shortcuts StartMenuRoot", "--releaseNotes" })
+            Assert.Contains(argument, pack);
+        Assert.Contains("dotnet tool restore", _shell.Commands);
+    }
+
+    [Fact]
+    public async Task HostRelease_ReleaseNotes_HaveTheNoticesAndTheInstallerHashes()
+    {
+        _releases.Fail(HostReleases.IndexAddress(Source), HttpStatusCode.NotFound);
+        File.WriteAllText(Path.Combine(Repo, "CHANGELOG.md"), Changelog("0.5.1", "### 要注意\n\n- 用解壓縮版的人，先按「結束」。\n"));
+
+        await Commands().HostReleaseAsync(Options(first: true), Password);
+
+        var notes = File.ReadAllText(Path.Combine(Released, "release-notes.md"));
+        Assert.Contains("- 修正搜尋有時候找不到剛收到的通知。", notes);
+        Assert.Contains("- 用解壓縮版的人，先按「結束」。", notes);
+        Assert.Contains(Sha256(Path.Combine(Released, "DeskNotifierApp-win-Setup.exe")), notes);
+        Assert.Contains(Sha256(Path.Combine(Released, "DeskNotifierApp-win-Portable.zip")), notes);
+        Assert.Contains("SmartScreen", notes);
+
+        // 主程式索引的 notes 只抄條列，不抄要注意
+        var index = ReadIndex();
+        Assert.Equal(["修正搜尋有時候找不到剛收到的通知。"], index.Notes);
+        Assert.DoesNotContain("先按", _shell.ReleaseNotesGivenToVpk);
+    }
+
+    [Fact]
+    public async Task HostRelease_PrintsTheNextCommands_WithoutRunningThem()
+    {
+        _releases.Fail(HostReleases.IndexAddress(Source), HttpStatusCode.NotFound);
+
+        await Commands().HostReleaseAsync(Options(first: true), Password);
+
+        var printed = _output.ToString();
+        Assert.Contains($"git tag -a v0.5.1 -m \"deskkit {DeskKitHead}\"", printed);
+        Assert.Contains("git push origin v0.5.1", printed);
+        Assert.Contains("gh release create v0.5.1 --repo owner/desk-notifier --verify-tag --draft", printed);
+        Assert.Contains("gh release edit v0.5.1 --repo owner/desk-notifier --draft=false --latest", printed);
+        Assert.Contains("check-published --host --expect v0.5.1 --host-releases https://github.com/owner/desk-notifier/releases", printed);
+        Assert.DoesNotContain(_shell.Commands, c => c.StartsWith("git tag -a", StringComparison.Ordinal) || c.StartsWith("gh ", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task HostRelease_AfterAPreviousRelease_GivesVpkThePreviousFullPackage_AndListsTheDelta()
+    {
+        var previousFull = PublishPrevious("0.5.0", serial: 3);
+        _shell.ExpectPrevious = ("DeskNotifierApp-0.5.0-full.nupkg", previousFull);
+
+        await Commands().HostReleaseAsync(Options(), Password);
+
+        var index = ReadIndex();
+        Assert.Equal(4, index.Serial);
+        Assert.Equal(new Version(0, 5, 0), index.Delta!.From);
+        AssertListed(index.Delta.File, index.Delta.Size, index.Delta.Sha256);
+        Assert.True(_shell.SawPrevious);
+        Assert.False(File.Exists(Path.Combine(Released, "DeskNotifierApp-0.5.0-full.nupkg")));
+    }
+
+    [Theory]
+    [InlineData("0.5.1")]
+    [InlineData("0.6.0")]
+    public async Task HostRelease_VersionNotNewerThanPublished_Stops(string published)
+    {
+        PublishPrevious(published, serial: 3);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().HostReleaseAsync(Options(), Password));
+
+        Assert.Contains(published, error.Message);
+        AssertNothingBuilt();
+    }
+
+    [Fact]
+    public async Task HostRelease_FirstButSomethingIsPublished_Stops()
+    {
+        PublishPrevious("0.5.0", serial: 1);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().HostReleaseAsync(Options(first: true), Password));
+
+        Assert.Contains("--first", error.Message);
+        AssertNothingBuilt();
+    }
+
+    public static TheoryData<string, string, string, int, string> GitProblems => new()
+    {
+        { "desk-notifier", "git rev-parse --abbrev-ref HEAD", "feature/installer\n", 0, "main" },
+        { "desk-notifier", "git status --porcelain", " M src/Program.cs\n", 0, "沒 commit" },
+        { "desk-notifier", "git rev-parse origin/main", "2222222222222222222222222222222222222222\n", 0, "origin/main" },
+        { "desk-notifier", "git tag -l v0.5.1", "v0.5.1\n", 0, "v0.5.1" },
+        { "desk-notifier", "git ls-remote --tags origin refs/tags/v0.5.1", "abc\trefs/tags/v0.5.1\n", 0, "v0.5.1" },
+        { "desk-notifier", "git fetch origin main", "fatal: unable to access\n", 128, "git fetch" },
+        { "deskkit", "git status --porcelain", "?? notes.txt\n", 0, "deskkit" },
+        { "deskkit", "git merge-base --is-ancestor HEAD origin/main", "", 1, "deskkit" },
+    };
+
+    [Theory]
+    [MemberData(nameof(GitProblems))]
+    public async Task HostRelease_GitNotReady_Stops(string repo, string command, string output, int exitCode, string expected)
+    {
+        _releases.Fail(HostReleases.IndexAddress(Source), HttpStatusCode.NotFound);
+        _shell.Respond(command, output, Path.Combine(_root.FullName, repo), exitCode);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().HostReleaseAsync(Options(first: true), Password));
+
+        Assert.Contains(expected, error.Message);
+        AssertNothingBuilt();
+    }
+
+    [Fact]
+    public async Task HostRelease_ChangelogNotMatchingTheVersion_Stops()
+    {
+        WriteRepo("0.5.2");
+        File.WriteAllText(Path.Combine(Repo, "CHANGELOG.md"), Changelog("0.5.1"));
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().HostReleaseAsync(Options(first: true), Password));
+
+        Assert.Contains("最上面", error.Message);
+        AssertNothingBuilt();
+    }
+
+    [Fact]
+    public async Task HostRelease_KeyNotTrusted_SignsNothing()
+    {
+        _releases.Fail(HostReleases.IndexAddress(Source), HttpStatusCode.NotFound);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands(trustMaintainer: false).HostReleaseAsync(Options(first: true), Password));
+
+        Assert.Contains("公鑰清單", error.Message);
+        AssertNothingBuilt();
+    }
+
+    [Fact]
+    public async Task HostRelease_VpkAndVelopackVersionsDiffer_Stops()
+    {
+        _releases.Fail(HostReleases.IndexAddress(Source), HttpStatusCode.NotFound);
+        File.WriteAllText(Path.Combine(Repo, ".config", "dotnet-tools.json"), ToolManifest("1.2.158"));
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().HostReleaseAsync(Options(first: true), Password));
+
+        Assert.Contains("1.2.158", error.Message);
+        Assert.Contains("1.2.161", error.Message);
+        AssertNothingBuilt();
+    }
+
+    [Fact]
+    public async Task HostRelease_TestsFail_Stops()
+    {
+        _releases.Fail(HostReleases.IndexAddress(Source), HttpStatusCode.NotFound);
+        _shell.Respond("dotnet test --solution DeskNotifier.slnx", "測試失敗 1 個\n", Repo, exitCode: 1);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().HostReleaseAsync(Options(first: true), Password));
+
+        Assert.Contains("測試失敗 1 個", error.Message);
+        Assert.DoesNotContain(_shell.Commands, c => c.StartsWith("dotnet publish", StringComparison.Ordinal));
+        Assert.False(Directory.Exists(Output));
+    }
+
+    [Theory]
+    [InlineData("example-corp", false, "第 2 行")]
+    [InlineData("Intranet.Example.Test", true, "第 4 行")]
+    [InlineData(ThisComputer, true, "這台電腦")]
+    public async Task HostRelease_PublishContainsAForbiddenWord_StopsAndWritesNothing(string word, bool wide, string expected)
+    {
+        _releases.Fail(HostReleases.IndexAddress(Source), HttpStatusCode.NotFound);
+        _shell.PublishExtra = ("Plugins/Default/Leaked.dll", (wide ? Encoding.Unicode : Encoding.UTF8).GetBytes($"build at {word} done"));
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().HostReleaseAsync(Options(first: true), Password));
+
+        Assert.Contains(expected, error.Message);
+        Assert.Contains("Leaked.dll", error.Message);
+        Assert.DoesNotContain(_shell.Commands, c => c.StartsWith("dotnet vpk", StringComparison.Ordinal));
+        Assert.False(Directory.Exists(Output));
+    }
+
+    [Fact]
+    public async Task HostRelease_ForbiddenListInsideARepository_IsRefused()
+    {
+        _releases.Fail(HostReleases.IndexAddress(Source), HttpStatusCode.NotFound);
+        var inside = Path.Combine(Repo, "forbidden.txt");
+        File.Copy(ForbiddenPath, inside);
+        Directory.CreateDirectory(Path.Combine(Repo, ".git"));
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => Commands().HostReleaseAsync(Options(first: true) with { ForbiddenPath = inside }, Password));
+
+        Assert.Contains("repo", error.Message);
+        AssertNothingBuilt();
+    }
+
+    [Fact]
+    public async Task HostRelease_FullPackageWithAPdb_Stops()
+    {
+        _releases.Fail(HostReleases.IndexAddress(Source), HttpStatusCode.NotFound);
+        _shell.FullEntries = ["lib/app/DeskNotifier.dll", "lib/app/DeskNotifier.pdb"];
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().HostReleaseAsync(Options(first: true), Password));
+
+        Assert.Contains("DeskNotifier.pdb", error.Message);
+        Assert.False(Directory.Exists(Output));
+    }
+
+    [Fact]
+    public async Task HostRelease_FullPackageOver60MB_Stops()
+    {
+        _releases.Fail(HostReleases.IndexAddress(Source), HttpStatusCode.NotFound);
+        _shell.FullSize = 60L * 1024 * 1024 + 1;
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().HostReleaseAsync(Options(first: true), Password));
+
+        Assert.Contains("60 MB", error.Message);
+        Assert.False(Directory.Exists(Output));
+    }
+
+    [Theory]
+    [InlineData("DeskNotifierApp-win-Setup.exe")]
+    [InlineData("DeskNotifierApp-win-Portable.zip")]
+    [InlineData("DeskNotifierApp-0.5.1-full.nupkg")]
+    public async Task HostRelease_VpkDidNotMakeAFile_Stops(string missing)
+    {
+        _releases.Fail(HostReleases.IndexAddress(Source), HttpStatusCode.NotFound);
+        _shell.Skip = missing;
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().HostReleaseAsync(Options(first: true), Password));
+
+        Assert.Contains(missing, error.Message);
+        Assert.False(Directory.Exists(Output));
+    }
+
+    [Fact]
+    public async Task HostRelease_OutputAlreadyThere_IsNotOverwritten()
+    {
+        _releases.Fail(HostReleases.IndexAddress(Source), HttpStatusCode.NotFound);
+        Directory.CreateDirectory(Released);
+        File.WriteAllText(Path.Combine(Released, "keep.txt"), "原本的");
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().HostReleaseAsync(Options(first: true), Password));
+
+        Assert.Equal(["keep.txt"], Directory.GetFiles(Released).Select(Path.GetFileName));
+        Assert.Equal([Released], Directory.GetDirectories(Output));
+    }
+
+    [Fact]
+    public async Task CheckPublished_DownloadsEveryFile_AndChecksTheTag()
+    {
+        _releases.Fail(HostReleases.IndexAddress(Source), HttpStatusCode.NotFound);
+        await Commands().HostReleaseAsync(Options(first: true), Password);
+        ServeReleased("v0.5.1");
+
+        await Commands().CheckPublishedAsync(Source, "v0.5.1");
+        Assert.Contains("v0.5.1 發布好了", _output.ToString());
+
+        var wrong = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().CheckPublishedAsync(Source, "v0.5.2"));
+        Assert.Contains("v0.5.1", wrong.Message);
+
+        _releases.Serve(HostReleases.FileAddress(Source, "v0.5.1", "DeskNotifierApp-win-Setup.exe"), [1, 2, 3]);
+        var broken = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().CheckPublishedAsync(Source, "v0.5.1"));
+        Assert.Contains("DeskNotifierApp-win-Setup.exe", broken.Message);
+    }
+
+    private HostReleaseCommands Commands(bool trustMaintainer = true) => new(
+        new Downloader(TimeProvider.System, "DeskNotifier-Release/test", _releases),
+        _output,
+        trustMaintainer ? [_publicKey, .. _releases.Keys] : [.. _releases.Keys],
+        _shell,
+        [ThisComputer],
+        _time);
+
+    private HostReleaseOptions Options(bool first = false) => new(Repo, KeyPath, ForbiddenPath, Output, Source, first);
+
+    private HostIndex ReadIndex() => HostIndex.Read(
+        File.ReadAllBytes(Path.Combine(Released, HostReleases.IndexFileName)),
+        File.ReadAllBytes(Path.Combine(Released, HostReleases.SignatureFileName)),
+        Source,
+        [_publicKey]);
+
+    private void AssertListed(string file, long size, string sha256)
+    {
+        var path = Path.Combine(Released, file);
+        Assert.Equal(new FileInfo(path).Length, size);
+        Assert.Equal(Sha256(path), sha256);
+    }
+
+    private void AssertNothingBuilt()
+    {
+        Assert.DoesNotContain(_shell.Commands, c => c.StartsWith("dotnet ", StringComparison.Ordinal));
+        Assert.False(Directory.Exists(Output));
+    }
+
+    private static string Sha256(string path) => Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path)));
+
+    private void WriteRepo(string version)
+    {
+        Directory.CreateDirectory(Path.Combine(Repo, ".config"));
+        Directory.CreateDirectory(DeskKit);
+        File.WriteAllText(Path.Combine(Repo, "Directory.Build.props"), $"<Project>\n  <PropertyGroup>\n    <Version>{version}</Version>\n  </PropertyGroup>\n</Project>\n");
+        File.WriteAllText(
+            Path.Combine(Repo, "Directory.Packages.props"),
+            "<Project>\n  <ItemGroup>\n    <PackageVersion Include=\"Avalonia\" Version=\"12.2.1\" />\n    <PackageVersion Include=\"Velopack\" Version=\"1.2.161\" />\n  </ItemGroup>\n</Project>\n");
+        File.WriteAllText(Path.Combine(Repo, ".config", "dotnet-tools.json"), ToolManifest("1.2.161"));
+        File.WriteAllText(Path.Combine(Repo, "CHANGELOG.md"), Changelog(version));
+    }
+
+    private static string ToolManifest(string vpk) =>
+        $$"""{ "version": 1, "isRoot": true, "tools": { "vpk": { "version": "{{vpk}}", "commands": ["vpk"], "rollForward": false } } }""";
+
+    private static string Changelog(string version, string notices = "") =>
+        $"# 版本紀錄\n\n## {version} - 2026-12-20\n\n- 修正搜尋有時候找不到剛收到的通知。\n\n{notices}\n## 0.4.0 - 2026-12-01\n\n- 舊的一版。\n";
+
+    // 發布一個簽過章的主程式索引，只有 full 套件
+    private byte[] PublishPrevious(string version, long serial)
+    {
+        var tag = $"v{version}";
+        var full = FakeShell.Package(["lib/app/DeskNotifier.dll"], version);
+        var file = $"DeskNotifierApp-{version}-full.nupkg";
+        var index = new JsonObject
+        {
+            ["format"] = 1,
+            ["source"] = Source.AbsoluteUri,
+            ["serial"] = serial,
+            ["tag"] = tag,
+            ["version"] = version,
+            ["packages"] = new JsonArray(new JsonObject
+            {
+                ["kind"] = "full",
+                ["file"] = file,
+                ["size"] = full.LongLength,
+                ["sha256"] = Convert.ToHexStringLower(SHA256.HashData(full)),
+            }),
+        };
+        var json = Encoding.UTF8.GetBytes(index.ToJsonString());
+        _releases.Serve(HostReleases.IndexAddress(Source), json);
+        _releases.Serve(HostReleases.SignatureAddress(Source, tag), _releases.Sign(json));
+        _releases.Serve(HostReleases.FileAddress(Source, tag, file), full);
+        return full;
+    }
+
+    private void ServeReleased(string tag)
+    {
+        foreach (var path in Directory.GetFiles(Released))
+        {
+            var name = Path.GetFileName(path);
+            var address = name == HostReleases.IndexFileName ? HostReleases.IndexAddress(Source) : HostReleases.FileAddress(Source, tag, name);
+            _releases.Serve(address, File.ReadAllBytes(path));
+        }
+    }
+
+    /// <summary>假的 git、dotnet 和 vpk：記下每個指令，publish 和 vpk pack 產生假的檔案。</summary>
+    private sealed class FakeShell : IReleaseShell
+    {
+        private readonly List<(string Command, string? Folder, int ExitCode, string Output)> _responses = [];
+
+        public List<string> Commands { get; } = [];
+
+        public (string Path, byte[] Content)? PublishExtra { get; set; }
+
+        public IReadOnlyList<string> FullEntries { get; set; } = ["lib/app/DeskNotifier.dll", "lib/app/Velopack.dll"];
+
+        public long? FullSize { get; set; }
+
+        public string? Skip { get; set; }
+
+        public (string File, byte[] Content)? ExpectPrevious { get; set; }
+
+        public bool SawPrevious { get; private set; }
+
+        public string? ReleaseNotesGivenToVpk { get; private set; }
+
+        public static byte[] Package(IEnumerable<string> entries, string version)
+        {
+            using var stream = new MemoryStream();
+            using (var zip = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
+            {
+                foreach (var entry in entries)
+                {
+                    using var writer = new StreamWriter(zip.CreateEntry(entry).Open());
+                    writer.Write($"{entry} {version}");
+                }
+            }
+
+            return stream.ToArray();
+        }
+
+        public void Respond(string command, string output, string? folder = null, int exitCode = 0) =>
+            _responses.Insert(0, (command, folder, exitCode, output));
+
+        public (int ExitCode, string Output) Run(string file, IReadOnlyList<string> arguments, string folder)
+        {
+            var command = $"{file} {string.Join(' ', arguments)}";
+            Commands.Add(command);
+            if (arguments is ["publish", ..]) Publish(Value(arguments, "-o"));
+            if (arguments is ["vpk", "pack", ..]) Pack(arguments);
+
+            foreach (var (expected, where, exitCode, output) in _responses)
+            {
+                if (command.StartsWith(expected, StringComparison.Ordinal) && (where is null || Path.GetFullPath(where) == Path.GetFullPath(folder)))
+                    return (exitCode, output);
+            }
+
+            return (0, "");
+        }
+
+        private static string Value(IReadOnlyList<string> arguments, string name) => arguments[arguments.ToList().IndexOf(name) + 1];
+
+        private void Publish(string folder)
+        {
+            Directory.CreateDirectory(Path.Combine(folder, "Plugins", "Default"));
+            File.WriteAllText(Path.Combine(folder, "DeskNotifier.exe"), "主程式");
+            File.WriteAllText(Path.Combine(folder, "DeskNotifier.deps.json"), "{}");
+            if (PublishExtra is var (path, content)) File.WriteAllBytes(Path.Combine(folder, path), content);
+        }
+
+        private void Pack(IReadOnlyList<string> arguments)
+        {
+            var output = Value(arguments, "--outputDir");
+            var version = Value(arguments, "--packVersion");
+            ReleaseNotesGivenToVpk = File.ReadAllText(Value(arguments, "--releaseNotes"));
+            if (ExpectPrevious is var (previous, bytes))
+            {
+                var path = Path.Combine(output, previous);
+                SawPrevious = File.Exists(path) && File.ReadAllBytes(path).AsSpan().SequenceEqual(bytes);
+                Write(output, $"DeskNotifierApp-{version}-delta.nupkg", Package(["lib/app/DeskNotifier.dll.diff"], version));
+            }
+
+            var full = $"DeskNotifierApp-{version}-full.nupkg";
+            if (FullSize is { } size)
+            {
+                using var stream = File.Create(Path.Combine(output, full));
+                stream.SetLength(size);
+            }
+            else
+            {
+                Write(output, full, Package(FullEntries, version));
+            }
+
+            Write(output, "DeskNotifierApp-win-Setup.exe", Encoding.UTF8.GetBytes($"安裝檔 {version}"));
+            Write(output, "DeskNotifierApp-win-Portable.zip", Package(["current/DeskNotifier.exe", ".portable"], version));
+            Write(output, "releases.win.json", "{}"u8.ToArray());
+            Write(output, "assets.win.json", "[]"u8.ToArray());
+        }
+
+        private void Write(string folder, string file, byte[] content)
+        {
+            if (file != Skip) File.WriteAllBytes(Path.Combine(folder, file), content);
+        }
+    }
+}
