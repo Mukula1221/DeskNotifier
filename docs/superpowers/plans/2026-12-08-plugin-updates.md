@@ -212,3 +212,48 @@
 - 全部 repo 全測，跑安全檢查清單（設計第 20 節）一遍，結果寫在這份計畫最後面。commit。
 
 ## 做完的結果
+
+2026-12-08 做完 Task 1 到 11。驗收步驟在 `docs/stage5-plugin-updates-acceptance.md`，還沒驗收。
+
+### 測試
+
+| repo | 測試專案 | 結果 |
+|---|---|---|
+| deskkit | DeskKit.Core.Tests | 472 個，全過，2 個略過 |
+| deskkit | DeskKit.Forms.Tests | 79 個，全過 |
+| deskkit | DeskKit.Platform.Tests | 110 個，全過，4 個略過 |
+| deskkit | DeskKit.UI.Tests | 359 個，全過 |
+| deskkit | Architecture.Tests | 134 個，全過 |
+| desk-notifier | DeskNotifier.Core.Tests | 1052 個，全過，5 個略過 |
+| desk-notifier | DeskNotifier.App.Tests | 333 個，全過，2 個只在手動時跑 |
+| desk-notifier | Architecture.Tests | 53 個，全過 |
+| desk-notifier-plugins | Mattermost.Tests | 293 個，全過 |
+| desk-notifier-plugins | Mail2000.Tests | 143 個，全過 |
+
+### 安全檢查清單（設計第 20 節）
+
+每一條都對到程式裡的檢查。
+
+| 攻擊方式 | 程式裡怎麼擋 |
+|---|---|
+| 換掉插件檔 | `Downloader` 下載時算 SHA-256 和大小，對不上丟 `HashMismatch`，`PluginPackage.Read` 不會執行 |
+| 換掉插件索引 | `PluginIndex.Read` 用 `SigningKeys` 驗章，失敗時 `PluginUpdates` 繼續用存下來的那一份 |
+| 拿舊的插件索引 | `PluginUpdates` 比對 `HighestSerial`，比較小的不用，記一行 log。`CanUpdate` 只接受比現在新的版本 |
+| 冒充來源 | `PluginIndex.Parse` 要求 `source` 和主程式用的網址一模一樣 |
+| A 版插件索引配 B 版插件檔 | 下載後比對 SHA-256，再比對插件檔說明檔裡的識別碼和版本 |
+| 超大的檔案 | 插件索引最多 256 KB，插件檔照插件索引的 `size` 卡上限，`PluginPackage` 另有 100 MB 上限 |
+| 竊聽或冒充主機 | `Downloader` 只走 https，自己跟轉址，每一次都要是 https，最多 5 次 |
+| 插件索引的字串 | 名稱、說明、`notes` 經過 `DisplayText.Clean` |
+| 插件索引的檔名 | 只接受 `^[A-Za-z0-9_-][A-Za-z0-9._-]*\.dnplugin\z`，寫在 `downloads` 資料夾裡 |
+| 同識別碼的插件 | 「更新」換成插件索引裡、有簽章保護的版本 |
+| 私鑰外流 | `ReleaseKey` 拒絕 git repo 裡的金鑰檔，金鑰用密碼加密，密碼只從主控台讀 |
+
+log 只記網址、狀態碼、大小、比對結果和 serial，不記下載到的內容。
+
+設計第 20 節要的「請安全檢查的 agent 看一次驗章和下載的程式」還沒做，這次只有作者自己對過一遍。
+
+### 做的時候另外修的
+
+- 兩個在硬碟上建插件資料夾的測試改用 U+200B，不再建含 U+202E 的檔名，因為資安軟體會把這種檔名當成攻擊。
+- 測試建的 `PluginRuns` 在所有測試做完時刪掉。
+- 主程式關閉時，等插件更新的背景檢查和下載收尾。

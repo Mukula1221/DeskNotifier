@@ -808,7 +808,7 @@ git commit -m "feat: 回收桶可以移回收件夾、永久刪除、清空"
 - 數字：
   - 「所有通知」是 `center.UnreadCount`。
   - 插件那一列是 `center.Inbox` 裡同一個 `ConnectionId` 沒讀的數量。
-  - 「回收桶」、「插件」、「設定」沒有數字。
+  - 「回收桶」和「設定」沒有數字。「插件」顯示可以更新的插件數量，看插件更新的設計第 8.1 節。
   - `center.Changed` 時用 `Dispatcher.UIThread.Post` 重算。
 - 選到哪一列就顯示哪一頁：
   - 「所有通知」、插件、「回收桶」是「通知」頁，呼叫 `Notifications.Show(...)`。
