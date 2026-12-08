@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using DeskKit.Core.Look;
@@ -71,7 +72,7 @@ public sealed partial class SettingsViewTests : IDisposable
             var window = desk.Window;
             var page = ShowPage(window);
 
-            Assert.Equal(["卡片", "簡潔", "緊湊", "跟著系統", "淺色", "深色", "跟著 Windows", "綠", "藍", "橘", "依時間", "依來源"], Chips(page).Select(Label));
+            Assert.Equal(["卡片", "簡潔", "緊湊", "跟著系統", "淺色", "深色", "跟著 Windows", "綠", "紫", "橘", "依時間", "依來源"], Chips(page).Select(Label));
             Assert.Equal(["卡片", "跟著系統", "跟著 Windows", "依時間"], Chips(page).Where(c => c.IsChecked == true).Select(Label));
             Assert.Contains("風格", Texts(page));
             Assert.Contains("明暗", Texts(page));
@@ -104,6 +105,52 @@ public sealed partial class SettingsViewTests : IDisposable
             Assert.Equal(["緊湊", "深色", "橘", "依來源"], Chips(page).Where(c => c.IsChecked == true).Select(Label));
             Assert.Contains("compact", reopened.Window.Classes);
         }
+    });
+
+    [Fact]
+    public Task Accent_Purple_IsSaved() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync();
+        var window = desk.Window;
+        var page = ShowPage(window);
+
+        Click(window, Chip(page, "紫"));
+
+        await HeadlessApp.Until(() => window.ViewModel.Appearance.Accent == AccentColor.Purple, "選了紫，畫面沒有馬上變");
+        Assert.Equal(AccentColor.Purple, desk.Services.Settings.Current.Appearance.Accent);
+        Assert.Equal(["紫"], Chips(page).Where(c => c.IsChecked == true && c.GroupName == "accent").Select(Label));
+    });
+
+    // 跟著 Windows 的顏色常常就是藍色，畫成色塊會和固定的顏色撞在一起，所以用文字標籤，圓點只是提示現在的顏色
+    [Fact]
+    public Task Accent_FollowWindows_IsAChipWithADot() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync();
+        var page = ShowPage(desk.Window);
+
+        var follow = Chip(page, "跟著 Windows");
+
+        Assert.Contains("chip", follow.Classes);
+        Assert.DoesNotContain("swatch", follow.Classes);
+        Assert.Contains("跟著 Windows", follow.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text));
+        var dot = Assert.Single(follow.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Ellipse>());
+        var system = Assert.IsAssignableFrom<ISolidColorBrush>(follow.FindResource("DeskKitSwatchSystemBrush"));
+        Assert.Equal(system.Color, Assert.IsAssignableFrom<ISolidColorBrush>(dot.Fill).Color);
+    });
+
+    // 0.5.0 之前可以選藍色，選過的人設定檔裡還是藍色。顏色照舊，只是畫面上沒有對應的選項
+    [Fact]
+    public Task Accent_OldBlue_SelectsNothing() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync(before: services =>
+        {
+            services.Settings.Update(s => s with { Appearance = s.Appearance with { Accent = AccentColor.Blue } });
+            return Task.CompletedTask;
+        });
+        var page = ShowPage(desk.Window);
+
+        Assert.DoesNotContain(Chips(page), c => c.IsChecked == true && c.GroupName == "accent");
+        Assert.Equal(AccentColor.Blue, desk.Window.ViewModel.Appearance.Accent);
     });
 
     [Fact]

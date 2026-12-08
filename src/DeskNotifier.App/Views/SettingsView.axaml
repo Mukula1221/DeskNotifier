@@ -108,14 +108,19 @@
               <TextBlock Text="主題色" />
               <!-- 色塊的顏色是 DeskKit 的資源，一個主題色一個，所以照 Accents 的順序一個一個寫 -->
               <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-                <RadioButton Classes="swatch" GroupName="accent" DataContext="{Binding Accents[0]}" IsChecked="{Binding IsSelected}"
-                             Background="{DynamicResource DeskKitSwatchSystemBrush}"
-                             ToolTip.Tip="{Binding Text}" AutomationProperties.Name="{Binding Text}" />
+                <!-- Windows 的主題色常常就是藍色，畫成色塊會和旁邊的顏色撞在一起，所以用文字，圓點提示現在的顏色 -->
+                <RadioButton Classes="chip" GroupName="accent" DataContext="{Binding Accents[0]}" IsChecked="{Binding IsSelected}"
+                             AutomationProperties.Name="{Binding Text}">
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <Ellipse Width="10" Height="10" VerticalAlignment="Center" Fill="{DynamicResource DeskKitSwatchSystemBrush}" />
+                    <TextBlock Text="{Binding Text}" />
+                  </StackPanel>
+                </RadioButton>
                 <RadioButton Classes="swatch" GroupName="accent" DataContext="{Binding Accents[1]}" IsChecked="{Binding IsSelected}"
                              Background="{DynamicResource DeskKitSwatchTealBrush}"
                              ToolTip.Tip="{Binding Text}" AutomationProperties.Name="{Binding Text}" />
                 <RadioButton Classes="swatch" GroupName="accent" DataContext="{Binding Accents[2]}" IsChecked="{Binding IsSelected}"
-                             Background="{DynamicResource DeskKitSwatchBlueBrush}"
+                             Background="{DynamicResource DeskKitSwatchPurpleBrush}"
                              ToolTip.Tip="{Binding Text}" AutomationProperties.Name="{Binding Text}" />
                 <RadioButton Classes="swatch" GroupName="accent" DataContext="{Binding Accents[3]}" IsChecked="{Binding IsSelected}"
                              Background="{DynamicResource DeskKitSwatchCoralBrush}"
