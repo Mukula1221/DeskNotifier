@@ -61,7 +61,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         AllNotificationsNav = new SideNavItem("all", "所有通知") { IsExpanded = !services.Settings.Current.IsAllNotificationsCollapsed };
         TrashNav = new SideNavItem("trash", "回收桶");
-        PluginsNav = new SideNavItem("plugins", "插件") { StartsGroup = true };
+        PluginsNav = new SideNavItem("plugins", "插件") { StartsGroup = true, Count = services.Updates.UpdateCount };
         SettingsNav = new SideNavItem("settings", "設定");
         Nav = [AllNotificationsNav, TrashNav, PluginsNav, SettingsNav];
         _selectedNav = AllNotificationsNav;
@@ -77,6 +77,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         services.Notifications.Changed += OnCenterChanged;
         services.Settings.Changed += OnSettingsChanged;
         services.ToastProblemChanged += OnToastProblemChanged;
+        services.Updates.Changed += OnUpdatesChanged;
     }
 
     /// <summary>「通知」畫面。</summary>
@@ -256,6 +257,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _services.Notifications.Changed -= OnCenterChanged;
         _services.Settings.Changed -= OnSettingsChanged;
         _services.ToastProblemChanged -= OnToastProblemChanged;
+        _services.Updates.Changed -= OnUpdatesChanged;
         Notifications.Dispose();
         Plugins.Dispose();
         Settings.Dispose();
@@ -436,7 +438,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    // 下面兩個事件可能在任何執行緒上觸發。用 Post 不用 Invoke，關閉時等插件停下來才不會互相等
+    // 下面三個事件可能在任何執行緒上觸發。用 Post 不用 Invoke，關閉時等插件停下來才不會互相等
     private void OnSettingsChanged() => Dispatcher.UIThread.Post(() =>
     {
         if (_isDisposed) return;
@@ -447,5 +449,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         if (_isDisposed) return;
         ToastProblem = _services.ToastProblem;
+    });
+
+    // 下載中每 100 毫秒就會觸發一次，數字沒變時 SideNavItem 不會重畫
+    private void OnUpdatesChanged() => Dispatcher.UIThread.Post(() =>
+    {
+        if (_isDisposed) return;
+        PluginsNav.Count = _services.Updates.UpdateCount;
     });
 }

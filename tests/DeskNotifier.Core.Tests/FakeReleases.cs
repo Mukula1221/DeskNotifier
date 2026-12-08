@@ -16,10 +16,13 @@ internal sealed class FakeReleases : HttpMessageHandler
     private readonly ECDsa _key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
     private readonly ConcurrentDictionary<string, Func<HttpResponseMessage>> _responses = new();
     private readonly ConcurrentQueue<Uri> _requests = new();
+    private readonly ConcurrentQueue<string> _userAgents = new();
 
     public ReadOnlyMemory<byte>[] Keys => [_key.ExportSubjectPublicKeyInfo()];
 
     public IReadOnlyList<Uri> Requests => [.. _requests];
+
+    public IReadOnlyList<string> UserAgents => [.. _userAgents];
 
     public int IndexRequests => Requests.Count(uri => uri == PluginReleases.IndexAddress(Source));
 
@@ -73,6 +76,7 @@ internal sealed class FakeReleases : HttpMessageHandler
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
+        _userAgents.Enqueue(request.Headers.UserAgent.ToString());
         _requests.Enqueue(request.RequestUri!);
         if (Hold is { } hold) await hold.Task.WaitAsync(cancellationToken);
         return _responses.TryGetValue(request.RequestUri!.AbsoluteUri, out var respond) ? respond() : new HttpResponseMessage(HttpStatusCode.NotFound);

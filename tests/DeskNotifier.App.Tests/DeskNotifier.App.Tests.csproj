@@ -16,6 +16,7 @@
   </ItemGroup>
   <ItemGroup>
     <!-- 和 Core 的測試用同一份假的系統通知、假插件和拿著資料夾的工具，規則改了只要改一個地方 -->
+    <Compile Include="../DeskNotifier.Core.Tests/FakeReleases.cs" Link="Shared/FakeReleases.cs" />
     <Compile Include="../DeskNotifier.Core.Tests/FakePlugin.cs" Link="Shared/FakePlugin.cs" />
     <Compile Include="../DeskNotifier.Core.Tests/FakeToastService.cs" Link="Shared/FakeToastService.cs" />
     <Compile Include="../DeskNotifier.Core.Tests/HeldFolder.cs" Link="Shared/HeldFolder.cs" />

@@ -51,6 +51,7 @@ public sealed class PluginsViewTests : IDisposable
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 12, 3, 10, 0, 0, TimeSpan.Zero));
     private readonly FakeToastService _toasts = new();
     private readonly TestSecretStore _secrets = new();
+    private readonly FakeReleases _releases = new();
 
     private string Data => Path.Combine(_root.FullName, "data");
 
@@ -652,6 +653,27 @@ public sealed class PluginsViewTests : IDisposable
             };
             Assert.Same(shape.FindResource(key), brush);
         }
+    });
+
+    // 左側選單「插件」旁邊的數字是現在可以按「更新」的插件
+    [Fact]
+    public Task Nav_CountsPluginsThatCanBeUpdated() => HeadlessApp.RunAsync(async () =>
+    {
+        var folder = WithDemo();
+        var first = await OpenAsync(folder, before: services =>
+        {
+            services.Installer.Stage(PluginPackage.Read(PluginFile("0.1.0"), PluginManager.HostVersion));
+            return Task.CompletedTask;
+        });
+        await first.DisposeAsync();
+        await using var desk = await OpenAsync(folder);
+        Assert.Equal(0, desk.Window.ViewModel.PluginsNav.Count);
+
+        _releases.Publish(5, FakeReleases.Plugin("demo", "0.2.0"));
+        await desk.Services.Updates.CheckAsync(byUser: true);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Equal(1, desk.Window.ViewModel.PluginsNav.Count);
     });
 
     // Review Focus 1：新版沒有裝上去、繼續用舊版時，右欄要看得到原因
@@ -2600,8 +2622,9 @@ public sealed class PluginsViewTests : IDisposable
     /// </summary>
     private async Task<Desk> OpenAsync(PluginFolder? plugins = null, Func<AppServices, Task>? before = null, bool seenWelcome = false)
     {
-        var platform = new PlatformServices(_secrets, _toasts, new FakeStartup(), new FakeWakeMonitor()) { OpenBrowser = _ => { } };
-        var services = new AppServices(new AppFolders(Data, plugins?.Path ?? PluginFolder.WithDemoPlugin), platform, _time);
+        var platform = new PlatformServices(_secrets, _toasts, new FakeStartup(), new FakeWakeMonitor()) { OpenBrowser = _ => { }, Network = _releases };
+        var services = new AppServices(
+            new AppFolders(Data, plugins?.Path ?? PluginFolder.WithDemoPlugin) { PluginReleases = FakeReleases.Source }, platform, _time, _releases.Keys);
         services.Start();
         if (seenWelcome) services.Settings.Update(s => s with { HasSeenWelcome = true });
         if (before is not null) await before(services);

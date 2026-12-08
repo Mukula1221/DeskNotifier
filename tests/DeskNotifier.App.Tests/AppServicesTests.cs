@@ -10,6 +10,7 @@ using DeskNotifier.Core.Notifications;
 using DeskNotifier.Core.Plugins;
 using DeskNotifier.Core.Plugins.Packages;
 using DeskNotifier.Core.Tests;
+using DeskNotifier.Core.Updates;
 using DeskNotifier.PluginSdk;
 using Microsoft.Extensions.Time.Testing;
 using Microsoft.Win32;
@@ -131,6 +132,40 @@ public sealed class AppServicesTests : IAsyncDisposable
         Assert.Equal(
             $"--background --data-folder \"{trial}\" --plugin-folder \"{plugins}\"",
             AppFolders.FromArguments(["--data-folder", trial, "--plugin-folder", plugins]).StartupArguments);
+    }
+
+    [Fact]
+    public void PluginReleases_CanBeSwapped_ButOnlyForHttps()
+    {
+        Assert.Equal(PluginReleases.Default, AppFolders.FromArguments([]).PluginReleases);
+        var test = AppFolders.FromArguments(["--plugin-releases", "https://github.com/someone/test-plugins/releases"]);
+        Assert.Equal(new Uri("https://github.com/someone/test-plugins/releases"), test.PluginReleases);
+        Assert.Equal($"--background --plugin-releases \"https://github.com/someone/test-plugins/releases\"", test.StartupArguments);
+
+        foreach (var address in new[] { "http://github.com/someone/test-plugins/releases", "github.com/someone", "https://someone:secret@github.com/x" })
+        {
+            var error = Assert.Throws<ArgumentException>(() => AppFolders.FromArguments(["--plugin-releases", address]));
+            Assert.Equal("啟動參數 --plugin-releases 後面要接 https 的網址。", error.Message);
+        }
+
+        Assert.Equal("啟動參數 --plugin-releases 後面要接 https 的網址。", Assert.Throws<ArgumentException>(() => AppFolders.FromArguments(["--plugin-releases"])).Message);
+    }
+
+    // 開機啟動時大家同時上網，晚一點再檢查插件更新
+    [Fact]
+    public async Task PluginUpdates_AreNotCheckedInTheFirstTwoMinutes()
+    {
+        var network = new FakeReleases();
+        var services = Create(network: network);
+        services.Start();
+
+        _time.Advance(TimeSpan.FromSeconds(119));
+        Assert.Empty(network.Requests);
+
+        _time.Advance(TimeSpan.FromSeconds(1));
+        await Until(() => network.Requests.Count > 0, "啟動 2 分鐘後沒有檢查插件更新");
+        Assert.Equal(PluginReleases.IndexAddress(PluginReleases.Default), network.Requests[0]);
+        Assert.Equal("DeskNotifier/0.4.0", network.UserAgents[0]);
     }
 
     [Theory]
@@ -954,9 +989,14 @@ public sealed class AppServicesTests : IAsyncDisposable
         Assert.Contains("https", LogText);
     }
 
-    private AppServices Create(ISecretStore? secrets = null, string? plugins = null, Action<Uri>? browser = null)
+    private AppServices Create(ISecretStore? secrets = null, string? plugins = null, Action<Uri>? browser = null, FakeReleases? network = null)
     {
-        var platform = new PlatformServices(secrets ?? new MemorySecretStore(), _toasts, _startup, _wake) { OpenBrowser = browser ?? _opened.Enqueue };
+        // 測試不能連到真的 GitHub
+        var platform = new PlatformServices(secrets ?? new MemorySecretStore(), _toasts, _startup, _wake)
+        {
+            OpenBrowser = browser ?? _opened.Enqueue,
+            Network = network ?? new FakeReleases(),
+        };
         var services = new AppServices(new AppFolders(Data, plugins ?? PluginFolder.WithDemoPlugin), platform, _time);
         _services.Add(services);
         return services;

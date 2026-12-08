@@ -8,12 +8,14 @@ using DeskKit.Core.Secrets;
 using DeskKit.Core.Storage;
 using DeskKit.Core.Text;
 using DeskKit.Core.Toasts;
+using DeskKit.Core.Updates;
 using DeskKit.Platform;
 using DeskNotifier.Core;
 using DeskNotifier.Core.Notifications;
 using DeskNotifier.Core.Plugins;
 using DeskNotifier.Core.Plugins.Packages;
 using DeskNotifier.Core.Transfer;
+using DeskNotifier.Core.Updates;
 
 namespace DeskNotifier.App;
 
@@ -26,6 +28,9 @@ public sealed record PlatformServices(ISecretStore Secrets, IToastService Toasts
 {
     /// <summary>用預設的瀏覽器打開網址。丟例外的話，<see cref="AppServices"/> 記到 log 並讓使用者看得到。</summary>
     public Action<Uri> OpenBrowser { get; init; } = OpenInDefaultBrowser;
+
+    /// <summary>下載插件更新送出請求的 handler，測試時換掉網路用。null 的話用系統的 proxy 設定連網路。交給 <see cref="AppServices"/> 後由它 Dispose。</summary>
+    public HttpMessageHandler? Network { get; init; }
 
     /// <summary>Windows 的系統功能。名稱都用 <see cref="AppFolders.InstanceName"/>，開機啟動帶著換過的資料夾。</summary>
     /// <param name="folders">程式的資料夾。</param>
@@ -94,6 +99,9 @@ public sealed class AppServices : IAsyncDisposable
     private static readonly TimeSpan SaveInterval = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan LongestClose = TimeSpan.FromSeconds(10);
 
+    // 只帶版本，不帶任何個人資料
+    private static readonly string UserAgent = $"DeskNotifier/{PluginManager.HostVersion.ToString(3)}";
+
     private readonly AppFolders _folders;
     private readonly PlatformServices _platform;
     private readonly TimeProvider _time;
@@ -115,6 +123,12 @@ public sealed class AppServices : IAsyncDisposable
     /// 設定檔、plugins.json 或通知清單讀不到，或金鑰存不進去。不能用預設值繼續，不然會蓋掉原本的設定，所以要說明原因後結束程式。檔案都沒有變。
     /// </exception>
     public AppServices(AppFolders folders, PlatformServices platform, TimeProvider time)
+        : this(folders, platform, time, SigningKeys.Trusted)
+    {
+    }
+
+    /// <summary>測試用：換掉信任的簽章公鑰，才能驗測試自己簽的插件索引。</summary>
+    internal AppServices(AppFolders folders, PlatformServices platform, TimeProvider time, IEnumerable<ReadOnlyMemory<byte>> signingKeys)
     {
         ArgumentNullException.ThrowIfNull(folders);
         ArgumentNullException.ThrowIfNull(platform);
@@ -167,7 +181,14 @@ public sealed class AppServices : IAsyncDisposable
         Settings.Changed += () => Notifications.HideContent = Settings.Current.HideToastContent;
 
         Plugins = new PluginManager(Settings, platform.Secrets, Notifications, Log, folders.Data, time);
-        Remover = new PluginRemover(Installer, Plugins, Log, ChangeLock);
+        Downloader = new Downloader(time, UserAgent, platform.Network);
+        var updatesFile = Path.Combine(folders.Data, PluginUpdates.StateFileName);
+        Updates = Open(
+            () => new PluginUpdates(folders.Data, folders.PluginReleases, signingKeys, PluginManager.HostVersion, Downloader, Installer, ChangeLock, Log, time),
+            reason => $"讀不到插件更新的紀錄，所以沒有啟動。可能有別的程式正開著這個檔案，關掉之後再啟動一次。\n\n{updatesFile}\n\n{reason}");
+
+        // 移除時拿掉那個插件的下載工作，不然下載好之後會把剛移除的插件裝回來
+        Remover = new PluginRemover(Installer, Plugins, Log, ChangeLock) { Removing = Updates.Forget };
         Transfer = new SettingsTransfer(Settings, Plugins, platform.Secrets, ChangeLock);
     }
 
@@ -202,6 +223,12 @@ public sealed class AppServices : IAsyncDisposable
 
     /// <summary>匯出和匯入設定。</summary>
     public SettingsTransfer Transfer { get; }
+
+    /// <summary>檢查插件有沒有新版，下載和安裝新版。</summary>
+    public PluginUpdates Updates { get; }
+
+    /// <summary>下載插件更新，整個程式共用一個。</summary>
+    internal Downloader Downloader { get; }
 
     /// <summary>程式的 log，放在資料夾裡的 logs。</summary>
     public FileLog Log { get; }
@@ -277,6 +304,8 @@ public sealed class AppServices : IAsyncDisposable
         var candidates = Installer.Prepare();
         var results = Plugins.LoadAll(candidates, Installer.PrepareProblems);
         Installer.Commit(results);
+        Updates.RecordLoadResults(results);
+        Updates.Start();
         Plugins.StartEnabled();
         _platform.Wake.CameBack += OnCameBack;
 
@@ -301,6 +330,8 @@ public sealed class AppServices : IAsyncDisposable
         }
 
         _platform.Wake.CameBack -= OnCameBack;
+        Updates.Dispose();
+        Downloader.Dispose();
 
         // 登出或關機時，Windows 可能等不到插件停下來就結束程式
         _store.SavePending();
@@ -398,6 +429,8 @@ public sealed class AppServices : IAsyncDisposable
         {
             Log.Write(LogSource, $"電腦醒來後重新連線失敗。{ErrorText.WithoutMessages(ex)}");
         }
+
+        Updates.CameBack();
     }
 
     // 在 timer 的執行緒上執行，丟出去的例外會讓程式結束
