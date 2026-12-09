@@ -79,8 +79,12 @@ public sealed class MailKitMailboxTests : IDisposable
     [Fact]
     public async Task SilentServer_EndsWithTimeout()
     {
-        await using var mailbox = CreateMailbox(timeoutMilliseconds: 500);
+        var client = NewClient();
+        await using var mailbox = new MailKitMailbox(client);
         await mailbox.SignInAsync(Settings("right"), Ct);
+
+        // 登入用一般的時限。登入也只給 500 毫秒的話，電腦忙的時候 TLS 交握就超過了，測不到主機不回應的情況
+        client.Timeout = 500;
         _server.IsSilent = true;
 
         var error = await Assert.ThrowsAnyAsync<Exception>(() => mailbox.ReadInboxAsync(Ct));
@@ -90,10 +94,12 @@ public sealed class MailKitMailboxTests : IDisposable
 
     private MailSettings Settings(string password) => new("127.0.0.1", _server.Port, "amy", password);
 
+    private static MailKitMailbox CreateMailbox() => new(NewClient());
+
     // 假主機用的是臨時憑證，只有測試可以略過檢查
-    private static MailKitMailbox CreateMailbox(int timeoutMilliseconds = 5_000) => new(new ImapClient
+    private static ImapClient NewClient() => new()
     {
         ServerCertificateValidationCallback = (_, _, _, _) => true,
-        Timeout = timeoutMilliseconds,
-    });
+        Timeout = 5_000,
+    };
 }
