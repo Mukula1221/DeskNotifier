@@ -37,6 +37,7 @@ internal sealed class Tray : IDisposable
     private TrayAppearance? _shown;
     private (Color Text, Color Accent)? _colors;
     private bool _isPaused;
+    private DateTimeOffset? _shownPause;
 
     /// <param name="app">圖示屬於哪個程式。</param>
     /// <param name="open">按左鍵或選「打開」。</param>
@@ -101,10 +102,14 @@ internal sealed class Tray : IDisposable
     /// <param name="pausedUntil">暫停到什麼時候，換成要顯示的時區。沒有暫停是 null。</param>
     public void ShowPause(DateTimeOffset? pausedUntil)
     {
+        var isShown = _menu.Items.Contains(_pauseItem);
+        if (isShown && pausedUntil == _shownPause) return;
+
+        _shownPause = pausedUntil;
         _isPaused = pausedUntil is not null;
         _pauseItem.Header = pausedUntil is { } until ? $"恢復通知（暫停到 {until:HH:mm}）" : "暫停通知 1 小時";
         if (_colors is { } colors) _pauseItem.Icon = LineIcon(_isPaused ? Bell : PauseShape, colors.Text);
-        if (!_menu.Items.Contains(_pauseItem)) _menu.Items.Insert(_menu.Items.IndexOf(_openItem) + 1, _pauseItem);
+        if (!isShown) _menu.Items.Insert(_menu.Items.IndexOf(_openItem) + 1, _pauseItem);
     }
     /// <summary>
     /// 用選單現在的顏色重畫選單項目的圖示。「重新啟動並更新」用主題色，提醒使用者有新版。和現在一樣就不重畫。

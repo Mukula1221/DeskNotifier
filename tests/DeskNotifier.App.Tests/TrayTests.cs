@@ -121,6 +121,21 @@ public sealed class TrayTests
         return Task.CompletedTask;
     });
 
+    // 每一則新通知都會更新常駐圖示，暫停的狀態沒變時不重畫圖示
+    [Fact]
+    public Task ShowPause_SameState_KeepsTheIcon() => HeadlessApp.RunAsync(() =>
+    {
+        using var tray = new Tray(Application.Current!, () => { }, () => { }, () => { }, () => { }, () => { });
+        var menu = TrayIcon.GetIcons(Application.Current!)![0].Menu!;
+        tray.ShowPause(null);
+        var icon = Items(menu).ElementAt(1).Icon;
+
+        tray.ShowPause(null);
+
+        Assert.Same(icon, Items(menu).ElementAt(1).Icon);
+        return Task.CompletedTask;
+    });
+
     private static List<string?> Headers(NativeMenu menu) =>
         [.. menu.Items.Select(i => i is NativeMenuItemSeparator ? "-" : ((NativeMenuItem)i).Header)];
 
