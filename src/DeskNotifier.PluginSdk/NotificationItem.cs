@@ -22,7 +22,7 @@ public sealed record NotificationKind(string Unit, string Name);
 /// 主程式記得收過的 Id，同一則送兩次只會跳一次。空的 Id 沒辦法分辨，主程式不會收。
 /// </param>
 /// <param name="Title">標題，例如寄件人或頻道名稱。沒有看得見的字的話，主程式會改用種類的名稱。</param>
-/// <param name="Body">內文，例如信的主旨或訊息的開頭。可以是空的。</param>
+/// <param name="Body">內文，例如信的主旨或訊息的開頭。可以是空的。最多 2 行：系統通知和閱讀畫面的標頭分兩行顯示，清單上接成一行。空的行會拿掉，超過的行接在第二行後面。</param>
 /// <param name="Time">內容的時間，例如寄出的時間，不是收到通知的時間。</param>
 /// <param name="OpenUri">
 /// 使用者點下去要開的網址。只接受完整的 <c>https</c> 網址，而且不能有帳號或密碼（例如 <c>https://ming:1234@example.com</c>）。
