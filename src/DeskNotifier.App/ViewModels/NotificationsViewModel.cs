@@ -7,6 +7,7 @@ using CommunityToolkit.Mvvm.Input;
 using DeskKit.Core.Look;
 using DeskKit.Core.Storage;
 using DeskKit.Core.Text;
+using DeskKit.UI;
 using DeskKit.UI.Look;
 using DeskNotifier.Core;
 using DeskNotifier.Core.Notifications;

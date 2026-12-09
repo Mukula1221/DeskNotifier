@@ -3,6 +3,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using DeskKit.UI;
 using DeskNotifier.App.ViewModels;
 
 namespace DeskNotifier.App.Views;

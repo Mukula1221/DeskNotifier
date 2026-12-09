@@ -12,6 +12,7 @@ using DeskKit.Core.Look;
 using DeskKit.Core.Secrets;
 using DeskKit.Core.Storage;
 using DeskKit.Forms;
+using DeskKit.UI;
 using DeskNotifier.App.Views;
 using DeskNotifier.Core;
 using DeskNotifier.Core.Plugins;

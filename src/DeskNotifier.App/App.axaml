@@ -12,18 +12,5 @@
   <Application.Styles>
     <FluentTheme />
     <StyleInclude Source="avares://DeskKit.UI/Look/Styles.axaml" />
-
-    <!-- 確認、安裝、匯入視窗最下面的按鈕區，照 Windows 11 的對話框：深一點的底、靠右、兩個按鈕一樣寬 -->
-    <Style Selector="Border.dialogfooter">
-      <Setter Property="Background" Value="{DynamicResource DeskKitPanelBrush}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource DeskKitLineBrush}" />
-      <Setter Property="BorderThickness" Value="0,1,0,0" />
-      <Setter Property="Padding" Value="24" />
-    </Style>
-    <Style Selector="Border.dialogfooter Button">
-      <Setter Property="MinWidth" Value="116" />
-      <Setter Property="HorizontalAlignment" Value="Stretch" />
-      <Setter Property="HorizontalContentAlignment" Value="Center" />
-    </Style>
   </Application.Styles>
 </Application>

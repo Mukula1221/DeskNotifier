@@ -15,6 +15,7 @@ using Avalonia.VisualTree;
 using DeskKit.Core.Look;
 using DeskKit.Core.Secrets;
 using DeskKit.Forms;
+using DeskKit.UI;
 using DeskKit.UI.Look;
 using DeskNotifier.App.ViewModels;
 using DeskNotifier.App.Views;

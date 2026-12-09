@@ -4,6 +4,7 @@ using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DeskKit.Core.Text;
+using DeskKit.UI;
 using DeskNotifier.Core.Notifications;
 
 namespace DeskNotifier.App.ViewModels;
