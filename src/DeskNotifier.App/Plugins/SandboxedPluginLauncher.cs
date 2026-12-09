@@ -21,9 +21,7 @@ internal sealed class SandboxedPluginLauncher(string instanceName, string appFol
     : IPluginProcessLauncher
 {
     private const string LogSource = "插件沙箱";
-    private const string HostProgram = "DeskNotifier.PluginHost.exe";
     private const ulong MemoryLimit = 512UL * 1024 * 1024;
-    private static readonly TimeSpan ConnectPatience = TimeSpan.FromSeconds(10);
 
     // 只能連外網。公司內部的主機要再加 PrivateNetwork，等公司的主機測過再決定
     private static readonly SandboxCapability[] Capabilities = [SandboxCapability.InternetClient];
@@ -75,7 +73,7 @@ internal sealed class SandboxedPluginLauncher(string instanceName, string appFol
             throw Failed(source, SandboxProblem.FolderAccess, ex);
         }
 
-        var pipeName = $"DeskNotifier.{Guid.NewGuid():N}";
+        var pipeName = PluginHostConnection.NewPipeName();
         NamedPipeServerStream pipe;
         try
         {
@@ -90,7 +88,7 @@ internal sealed class SandboxedPluginLauncher(string instanceName, string appFol
         try
         {
             process = sandbox.Start(
-                Path.Combine(appFolder, HostProgram), ["--pipe", pipeName, "--folder", request.Folder, "--main", request.MainName],
+                Path.Combine(appFolder, PluginHostConnection.ProgramName), PluginHostConnection.Arguments(pipeName, request),
                 NoEnvironmentChanges, new SandboxLimits(MemoryLimit));
         }
         catch (Win32Exception ex)
@@ -101,10 +99,11 @@ internal sealed class SandboxedPluginLauncher(string instanceName, string appFol
 
         try
         {
-            await WaitForConnectionAsync(pipe, process, source, ct).ConfigureAwait(false);
+            await PluginHostConnection.WaitAsync(pipe, process.Exited, time, ct).ConfigureAwait(false);
         }
-        catch (Exception)
+        catch (Exception ex)
         {
+            if (ex is PluginSandboxException { InnerException: { } reason }) log.Write(source, reason);
             process.Kill();
             process.Dispose();
             await pipe.DisposeAsync().ConfigureAwait(false);
@@ -163,33 +162,6 @@ internal sealed class SandboxedPluginLauncher(string instanceName, string appFol
         {
             // 插件照樣能執行，只是移除插件之後它的 AppContainer 會留著
             log.Write(LogSource, ex);
-        }
-    }
-
-    private async Task WaitForConnectionAsync(NamedPipeServerStream pipe, SandboxedProcess process, string source, CancellationToken ct)
-    {
-        using var timeout = new CancellationTokenSource(ConnectPatience, time);
-        using var both = CancellationTokenSource.CreateLinkedTokenSource(ct, timeout.Token);
-        var connecting = pipe.WaitForConnectionAsync(both.Token);
-        if (await Task.WhenAny(connecting, process.Exited).ConfigureAwait(false) != connecting)
-        {
-            // 這裡自己取消的，等它結束就好，結果不用看
-            await both.CancelAsync().ConfigureAwait(false);
-            await connecting.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-            throw Failed(source, SandboxProblem.HostFailed, new IOException($"插件執行程式還沒連上就結束了，結束代碼 {process.Exited.Result}。"));
-        }
-
-        try
-        {
-            await connecting.ConfigureAwait(false);
-        }
-        catch (OperationCanceledException ex) when (timeout.IsCancellationRequested && !ct.IsCancellationRequested)
-        {
-            throw Failed(source, SandboxProblem.HostFailed, new TimeoutException($"插件執行程式 {ConnectPatience.TotalSeconds:0} 秒內沒有連上。", ex));
-        }
-        catch (IOException ex)
-        {
-            throw Failed(source, SandboxProblem.HostFailed, ex);
         }
     }
 
