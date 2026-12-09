@@ -228,11 +228,11 @@ public sealed class SettingsTransfer
         {
             if (!fromFile.TryGetValue(field.Key, out var listed)) continue;
 
-            var selected = PluginManager.Selected(field, values);
+            var selected = ChoiceNames.Selected(field, values);
             var all = listed.DistinctBy(c => c.Value)
                 .Select(c => c with { Label = DisplayText.Clean(c.Label, PluginEntry.MaxChoiceLength) })
                 .ToDictionary(c => c.Value);
-            var names = PluginManager.WithAncestors(all.Values.Where(c => selected.Contains(c.Value)), value => all.GetValueOrDefault(value));
+            var names = ChoiceNames.WithAncestors(all.Values.Where(c => selected.Contains(c.Value)), value => all.GetValueOrDefault(value));
             if (names.Count > 0) known[field.Key] = names;
         }
 

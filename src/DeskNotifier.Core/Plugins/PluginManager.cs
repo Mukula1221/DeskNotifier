@@ -58,9 +58,7 @@ public sealed class PluginManager : IAsyncDisposable
     // 改設定、啟動和停止要一個接一個，不然停到一半的插件可能又被別人啟動
     private readonly SemaphoreSlim _busy = new(1, 1);
 
-    // 最近一次「載入清單」的結果，存檔時從這裡找選項的名稱
-    private readonly object _choicesGate = new();
-    private readonly Dictionary<(string ConnectionId, string FieldKey), IReadOnlyList<FieldChoice>> _loadedChoices = [];
+    private readonly ChoiceNames _choiceNames = new();
 
     private volatile IReadOnlyList<PluginEntry> _plugins = [];
     private volatile IReadOnlyList<BrokenPlugin> _broken = [];
@@ -381,7 +379,7 @@ public sealed class PluginManager : IAsyncDisposable
         }
 
         IReadOnlyList<FieldChoice> cleaned = [.. loaded.Select(c => c with { Label = DisplayText.Clean(c.Label, PluginEntry.MaxChoiceLength) })];
-        lock (_choicesGate) _loadedChoices[(entry.ConnectionId, fieldKey)] = cleaned;
+        _choiceNames.Remember(entry.ConnectionId, fieldKey, cleaned);
         return cleaned;
     }
 
@@ -764,7 +762,7 @@ public sealed class PluginManager : IAsyncDisposable
         var updated = connection with
         {
             Values = newValues,
-            KnownChoices = KnownChoices(entry, newValues),
+            KnownChoices = _choiceNames.For(entry, newValues),
             DisplayName = displayName is null ? connection.DisplayName : entry.StoredName(displayName),
         };
         try
@@ -841,61 +839,6 @@ public sealed class PluginManager : IAsyncDisposable
                 // 設定已經存好了。舊密碼留在密碼庫，但不會再被拿出來
                 _log.Write($"插件 {entry.ConnectionId}", ex);
             }
-        }
-    }
-
-    // 只存現在選的，加上它們的上層，下次還沒載入清單就看得到層次。被選的選項底下的子項不存
-    // 名稱從最近一次載入的清單找，沒有的話用畫面上已經有的。兩邊都整理過，設定檔被改過也不會原樣存回去
-    private Dictionary<string, IReadOnlyList<FieldChoice>> KnownChoices(PluginEntry entry, IReadOnlyDictionary<string, string> values)
-    {
-        var known = new Dictionary<string, IReadOnlyList<FieldChoice>>();
-        foreach (var field in entry.PluginFields.Where(f => f.LoadsChoices && f.Kind is FieldKind.Choice or FieldKind.MultiChoice))
-        {
-            IReadOnlyList<FieldChoice> loaded;
-            lock (_choicesGate) loaded = _loadedChoices.GetValueOrDefault((entry.ConnectionId, field.Key)) ?? [];
-            var shown = entry.Fields.Single(f => f.Key == field.Key).Choices;
-
-            FieldChoice? Find(string value) => loaded.FirstOrDefault(c => c.Value == value) ?? shown.FirstOrDefault(c => c.Value == value);
-            var selected = Selected(field, values).Select(Find).OfType<FieldChoice>();
-            var names = WithAncestors(selected, Find);
-            if (names.Count > 0) known[field.Key] = names;
-        }
-
-        return known;
-    }
-
-    // 下次打開設定畫面不一定重新載入選項，上層不跟著存的話，選到的項目就排不出層次。
-    // 上層只是用來排版，不會變成勾選。設定檔可能被改成循環，所以看過的值不再走第二次。
-    internal static List<FieldChoice> WithAncestors(IEnumerable<FieldChoice> selected, Func<string, FieldChoice?> find)
-    {
-        var result = selected.DistinctBy(c => c.Value).ToList();
-        var seen = result.Select(c => c.Value).ToHashSet();
-        foreach (var choice in result.ToList())
-        {
-            var parent = choice.Parent;
-            while (parent is not null && seen.Add(parent) && find(parent) is { } ancestor)
-            {
-                result.Add(ancestor);
-                parent = ancestor.Parent;
-            }
-        }
-
-        return result;
-    }
-
-    internal static IReadOnlyList<string> Selected(SettingField field, IReadOnlyDictionary<string, string> values)
-    {
-        var value = values.GetValueOrDefault(field.Key) ?? "";
-        if (field.Kind == FieldKind.Choice) return value.Length > 0 ? [value] : [];
-
-        try
-        {
-            return [.. new FieldValues(values, _ => null).List(field.Key).Distinct()];
-        }
-        catch (System.Text.Json.JsonException)
-        {
-            // 看不到的欄位不會被檢查，裡面可能是讀不出來的舊值
-            return [];
         }
     }
 
