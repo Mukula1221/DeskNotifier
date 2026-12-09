@@ -428,7 +428,7 @@ Mail2000、Mattermost 插件 ──> DeskNotifier.PluginSdk
 - 插件不各自開 repo。每個插件是 `desk-notifier-plugins` 裡獨立的資料夾和套件，版本各自管理，寫在各自的 `.csproj`。插件索引和簽章只要維護一份。
 - 某個連線函式庫（例如 Mattermost）如果有別的專案要用，再搬成獨立 repo。
 
-`desk-notifier` 使用 `deskkit` 的方式：旁邊有 `../deskkit` 資料夾時直接用原始碼，兩邊可以一起改。沒有的時候，用 nuget.org 上的套件，別人 clone 下來才編譯得過。所以 `desk-notifier` 公開之前，要先把 DeskKit 發布到 nuget.org。
+`desk-notifier` 使用 `deskkit` 的方式：`../deskkit` 資料夾一定要在旁邊，直接用原始碼，兩邊可以一起改。少了 `deskkit` 時，編譯在還原套件之前就停下來，說明要怎麼下載。【已決定 2026-12-09】v1 不把 DeskKit 和插件 SDK 發布到 nuget.org。別人 clone 時把 `deskkit` 一起 clone 到旁邊，切到 `desk-notifier` 寫明的 git tag。
 
 ### 要撐得住很多系統
 

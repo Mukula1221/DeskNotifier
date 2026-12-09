@@ -102,6 +102,15 @@ dotnet publish probe/SandboxProbe -c Release -r win-x64 --self-contained -o $env
 - `--target` 測 TCP 連不連得上，報告只寫「目標 1」，不寫主機名稱。
 - 報告印在畫面上。跑完會刪掉測試用的 AppContainer、測試密碼和測試機碼。`%TEMP%\sandbox-probe` 資料夾要自己刪。
 
+## 跑測試
+
+`ConnectionProbe.Tests` 和 `ShellTrial.Tests` 不在 `DeskNotifier.slnx` 裡，平常跑全部測試時不會跑到。改到這裡的程式時，在 `desk-notifier` 資料夾單獨跑：
+
+```bash
+dotnet test --project probe/ConnectionProbe.Tests/ConnectionProbe.Tests.csproj
+dotnet test --project probe/ShellTrial.Tests/ShellTrial.Tests.csproj
+```
+
 ## 重新打包
 
 在 `desk-notifier` 資料夾執行：

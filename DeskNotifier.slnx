@@ -7,13 +7,12 @@
     <Project Path="../deskkit/src/DeskKit.UI/DeskKit.UI.csproj" />
   </Folder>
   <Folder Name="/probe/">
+    <!-- probe 的兩個測試專案不放這裡，平常跑全部測試時不會跑到。要跑時照 probe/README.md 單獨跑 -->
     <Project Path="probe/ConnectionProbe/ConnectionProbe.csproj" />
-    <Project Path="probe/ConnectionProbe.Tests/ConnectionProbe.Tests.csproj" />
     <Project Path="probe/InstallerSpike/InstallerSpike.csproj" />
     <Project Path="probe/SamplePlugin/SamplePlugin.csproj" />
     <Project Path="probe/SandboxProbe/SandboxProbe.csproj" />
     <Project Path="probe/ShellTrial/ShellTrial.csproj" />
-    <Project Path="probe/ShellTrial.Tests/ShellTrial.Tests.csproj" />
   </Folder>
   <Folder Name="/samples/">
     <Project Path="samples/DemoPlugin/DemoPlugin.csproj" />
