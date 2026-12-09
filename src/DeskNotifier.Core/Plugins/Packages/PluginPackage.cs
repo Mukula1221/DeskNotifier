@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Text.RegularExpressions;
+using DeskKit.Core.Storage;
 
 namespace DeskNotifier.Core.Plugins.Packages;
 
@@ -154,9 +155,6 @@ public sealed partial class PluginPackage
             throw;
         }
     }
-
-    /// <summary>Windows 把這些名稱當成裝置，不管副檔名是什麼，寫進去的資料不會變成檔案。</summary>
-    internal static bool IsDeviceName(string name) => DeviceName().IsMatch(name.Split('.')[0].TrimEnd(' '));
 
     // zip 結尾的目錄資訊寫的項目數，有 zip64 的版本就一起看，取最大的。找不到的話是 0，交給 ZipArchive 判斷是不是 zip。
     // ZipArchive 認的如果是另一份，後面 CheckEntries 數 Entries 的時候還是會擋
@@ -322,7 +320,7 @@ public sealed partial class PluginPackage
         && segment is not ("." or "..")
         && !segment.EndsWith('.') && !segment.EndsWith(' ')
         && !segment.AsSpan().ContainsAny(ForbiddenCharacters)
-        && !IsDeviceName(segment);
+        && !FileNames.IsDeviceName(segment);
 
     private static bool IsLink(ZipArchiveEntry entry) => ((entry.ExternalAttributes >> 16) & UnixFileType) == UnixSymbolicLink;
 
@@ -333,7 +331,4 @@ public sealed partial class PluginPackage
         var full = Path.GetFullPath(Path.Combine(prefix, name));
         return full.Length > prefix.Length && full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ? full : null;
     }
-
-    [GeneratedRegex(@"^(CON|PRN|AUX|NUL|COM[0-9¹²³]|LPT[0-9¹²³])\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex DeviceName();
 }

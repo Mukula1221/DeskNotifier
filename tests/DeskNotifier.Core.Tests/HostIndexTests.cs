@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
+using DeskKit.Core.Updates;
 using DeskNotifier.Core.Updates;
 
 namespace DeskNotifier.Core.Tests;

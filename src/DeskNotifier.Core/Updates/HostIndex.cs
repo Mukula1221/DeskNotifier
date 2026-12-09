@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using DeskKit.Core.Text;
+using DeskKit.Core.Updates;
 
 namespace DeskNotifier.Core.Updates;
 

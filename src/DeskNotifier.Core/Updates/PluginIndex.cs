@@ -1,19 +1,10 @@
 using System.Text.Json;
 using DeskKit.Core.Text;
+using DeskKit.Core.Updates;
 using DeskNotifier.Core.Plugins;
 using DeskNotifier.Core.Plugins.Packages;
 
 namespace DeskNotifier.Core.Updates;
-
-/// <summary>插件索引為什麼不能用。</summary>
-public enum IndexProblem
-{
-    /// <summary>簽章不對，或內容的格式不對。兩種都當成不是維護者發的。</summary>
-    BadSignature,
-
-    /// <summary>簽章對，但插件索引來自比較新的格式，要先更新主程式。</summary>
-    NewerFormat,
-}
 
 /// <summary>插件索引不能用。</summary>
 /// <param name="problem">不能用的原因。</param>

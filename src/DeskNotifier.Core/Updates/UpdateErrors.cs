@@ -8,7 +8,7 @@ namespace DeskNotifier.Core.Updates;
 public static class UpdateErrors
 {
     /// <summary>連不上、太久沒有進度、整次逾時都用這一句。</summary>
-    public const string Unreachable = "連不到 GitHub，請確認網路";
+    public const string Unreachable = DownloadErrors.Unreachable;
 
     /// <summary>插件檔大小或 SHA-256 不對，或說明檔和插件索引寫的不一樣。</summary>
     public const string Tampered = "下載的插件檔不完整或被改過，沒有使用";
@@ -22,14 +22,7 @@ public static class UpdateErrors
 
         return error switch
         {
-            DownloadException { Failure: DownloadFailure.Network } => Unreachable,
-            DownloadException { Failure: DownloadFailure.Certificate } => "GitHub 的憑證有問題，沒有連線",
-            DownloadException { Failure: DownloadFailure.Http, StatusCode: (int)HttpStatusCode.ProxyAuthenticationRequired } => "公司的 proxy 擋住了連線",
-            DownloadException { Failure: DownloadFailure.Http, StatusCode: (int)HttpStatusCode.NotFound } => "GitHub 上找不到插件的資料",
-            DownloadException { Failure: DownloadFailure.Http, StatusCode: { } status } => $"GitHub 回應錯誤（{status}）",
-            DownloadException { Failure: DownloadFailure.Http } => "GitHub 回應錯誤",
-            DownloadException { Failure: DownloadFailure.UnsafeAddress } => "下載的網址不安全，沒有下載",
-            DownloadException => Tampered,
+            DownloadException download => DownloadErrors.Reason(download, "GitHub 上找不到插件的資料", Tampered),
             PluginIndexException { Problem: IndexProblem.NewerFormat } => "需要更新主程式才能檢查插件更新",
             PluginIndexException => "下載的資料沒有正確的簽章，沒有使用",
             PluginPackageException or PluginInstallException => error.Message,
@@ -72,6 +65,6 @@ public static class UpdateErrors
     public static bool IsNetwork(Exception error)
     {
         ArgumentNullException.ThrowIfNull(error);
-        return error is DownloadException { Failure: DownloadFailure.Network };
+        return DownloadErrors.IsNetwork(error);
     }
 }

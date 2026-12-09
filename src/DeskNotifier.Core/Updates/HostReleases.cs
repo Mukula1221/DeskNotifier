@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using DeskKit.Core.Updates;
 
 namespace DeskNotifier.Core.Updates;
 
@@ -16,18 +17,18 @@ public static partial class HostReleases
     public static Uri Default { get; } = new("https://github.com/Mukula1221/desk-notifier/releases");
 
     /// <summary>最新一個 Release 的主程式索引。</summary>
-    public static Uri IndexAddress(Uri source) => PluginReleases.Under(source, $"latest/download/{IndexFileName}");
+    public static Uri IndexAddress(Uri source) => ReleaseAddress.Under(source, $"latest/download/{IndexFileName}");
 
     /// <summary>某一個 Release 的簽章。用主程式索引寫的 tag，不用 latest，抓到的才會和主程式索引是同一個 Release。</summary>
     public static Uri SignatureAddress(Uri source, string tag) =>
-        PluginReleases.Under(source, $"download/{Uri.EscapeDataString(tag)}/{SignatureFileName}");
+        ReleaseAddress.Under(source, $"download/{Uri.EscapeDataString(tag)}/{SignatureFileName}");
 
     /// <summary>某一個 Release 裡的更新套件。</summary>
     public static Uri FileAddress(Uri source, string tag, string file) =>
-        PluginReleases.Under(source, $"download/{Uri.EscapeDataString(tag)}/{Uri.EscapeDataString(file)}");
+        ReleaseAddress.Under(source, $"download/{Uri.EscapeDataString(tag)}/{Uri.EscapeDataString(file)}");
 
     /// <summary>給人打開的下載頁，是最新一個 Release。</summary>
-    public static Uri DownloadPage(Uri source) => PluginReleases.Under(source, "latest");
+    public static Uri DownloadPage(Uri source) => ReleaseAddress.Under(source, "latest");
 
     /// <summary>驗章之前先看主程式索引的 tag，才知道去哪個 Release 抓簽章。</summary>
     /// <exception cref="HostIndexException">不是 JSON，或 tag 不是 <c>v</c> 加三段版本號。</exception>

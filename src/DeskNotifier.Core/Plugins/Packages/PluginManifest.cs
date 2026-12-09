@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Text.Unicode;
+using DeskKit.Core.Storage;
 using DeskKit.Core.Text;
 
 namespace DeskNotifier.Core.Plugins.Packages;
@@ -125,7 +126,7 @@ public sealed partial record PluginManifest(string MainName, string Id, string N
     }
 
     /// <summary>主檔名稱的格式對不對。主檔名稱會變成檔名，格式不對的可能指到別的地方。Windows 會拿掉結尾的 .，所以也不能以 . 結尾。</summary>
-    internal static bool IsMainName(string name) => MainNamePattern().IsMatch(name) && !name.EndsWith('.') && !PluginPackage.IsDeviceName(name);
+    internal static bool IsMainName(string name) => MainNamePattern().IsMatch(name) && !name.EndsWith('.') && !FileNames.IsDeviceName(name);
 
     private static PluginPackageException NotAPlugin() => new(PluginPackage.NotAPlugin);
 
