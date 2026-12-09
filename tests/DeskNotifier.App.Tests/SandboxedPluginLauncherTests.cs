@@ -4,6 +4,7 @@ using System.Security.AccessControl;
 using System.Security.Principal;
 using DeskKit.Core.Storage;
 using DeskKit.Forms;
+using DeskKit.Platform;
 using DeskKit.Platform.Sandbox;
 using DeskNotifier.App.Plugins;
 using DeskNotifier.Core.Plugins.Remote;
@@ -138,6 +139,47 @@ public sealed class SandboxedPluginLauncherTests : IAsyncDisposable
         Assert.True(IsRegistered(sid));
     }
 
+    [Fact]
+    public async Task Sandbox_BlocksNaughtyPlugin()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "沙箱只有 Windows 版");
+        var test = $"DeskNotifierNaughtyTest-{Guid.NewGuid():N}";
+        var secrets = new WindowsSecretStore(test);
+        var secretFile = Path.Combine(_root.FullName, "secret.txt");
+        var closed = Path.Combine(_root.FullName, "closed");
+        var registry = $@"Software\{test}";
+        var instance = NewInstance();
+        try
+        {
+            secrets.Write("password", "naughty-test");
+            await File.WriteAllTextAsync(secretFile, "不給插件看", Ct);
+            Directory.CreateDirectory(closed);
+            var launcher = NewLauncher(instance);
+            var loaded = await RemotePlugin.LoadAsync(launcher, new PluginHostRequest("naughty", NaughtyFolder(), "NaughtyPlugin"), TimeProvider.System, Ct);
+            var plugin = Assert.IsType<RemotePlugin>(loaded.Plugin);
+            _opened.Add(plugin);
+            var context = new RecordingContext(new FieldValues(
+                new Dictionary<string, string>
+                {
+                    ["credential"] = $"{test}/password", ["file"] = secretFile, ["folder"] = closed, ["registry"] = registry,
+                },
+                _ => null));
+
+            await plugin.RunAsync(context, Ct).WaitAsync(Patience, Ct);
+
+            var logs = context.Calls.Where(c => c.StartsWith("Log ", StringComparison.Ordinal)).Select(c => c["Log ".Length..]).ToList();
+            Assert.Equal(["cred:denied", "read:denied", "write:denied", "registry:denied"], logs.Take(4));
+            Assert.StartsWith("spawn:", logs[4], StringComparison.Ordinal);
+            Assert.NotEqual("spawn:ok", logs[4]);
+            Assert.Empty(Directory.GetFiles(closed));
+        }
+        finally
+        {
+            secrets.Delete("password");
+            Registry.CurrentUser.DeleteSubKeyTree(registry, throwOnMissingSubKey: false);
+        }
+    }
+
     internal static bool IsRegistered(SecurityIdentifier sid)
     {
         using var key = Registry.CurrentUser.OpenSubKey(
@@ -177,6 +219,14 @@ public sealed class SandboxedPluginLauncherTests : IAsyncDisposable
     {
         var target = Directory.CreateDirectory(Path.Combine(_root.FullName, "plugins", Guid.NewGuid().ToString("N")[..8], "DemoPlugin")).FullName;
         foreach (var file in Directory.GetFiles(Path.Combine(PluginFolder.WithDemoPlugin, "DemoPlugin")))
+            File.Copy(file, Path.Combine(target, Path.GetFileName(file)));
+        return target;
+    }
+
+    private string NaughtyFolder()
+    {
+        var target = Directory.CreateDirectory(Path.Combine(_root.FullName, "plugins", Guid.NewGuid().ToString("N")[..8], "NaughtyPlugin")).FullName;
+        foreach (var file in Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "naughty-plugin")))
             File.Copy(file, Path.Combine(target, Path.GetFileName(file)));
         return target;
     }

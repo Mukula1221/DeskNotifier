@@ -31,5 +31,6 @@
     <Project Path="tests/Architecture.Tests/Architecture.Tests.csproj" />
     <Project Path="tests/DeskNotifier.App.Tests/DeskNotifier.App.Tests.csproj" />
     <Project Path="tests/DeskNotifier.Core.Tests/DeskNotifier.Core.Tests.csproj" />
+    <Project Path="tests/NaughtyPlugin/NaughtyPlugin.csproj" />
   </Folder>
 </Solution>

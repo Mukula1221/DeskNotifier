@@ -12,6 +12,7 @@
   <ItemGroup>
     <Using Include="Xunit" />
     <ProjectReference Include="../../samples/DemoPlugin/DemoPlugin.csproj" OutputItemType="DemoPluginOutput" />
+    <ProjectReference Include="../NaughtyPlugin/NaughtyPlugin.csproj" OutputItemType="NaughtyPluginOutput" />
     <ProjectReference Include="../../src/DeskNotifier.App/DeskNotifier.App.csproj" />
     <!-- 輸出資料夾要有 DeskNotifier.PluginHost.exe，沙箱的測試才開得起來 -->
     <ProjectReference Include="../../src/DeskNotifier.PluginHost/DeskNotifier.PluginHost.csproj" />
@@ -34,5 +35,12 @@
       <DemoPluginFile Include="%(DemoPluginOutput.RootDir)%(DemoPluginOutput.Directory)**" />
     </ItemGroup>
     <Copy SourceFiles="@(DemoPluginFile)" DestinationFiles="@(DemoPluginFile->'$(OutDir)plugins/DemoPlugin/%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+  </Target>
+  <!-- 惡意的測試插件放在 plugins 外面，載入整個 plugins 資料夾的測試才不會載到它 -->
+  <Target Name="CopyNaughtyPlugin" AfterTargets="Build">
+    <ItemGroup>
+      <NaughtyPluginFile Include="%(NaughtyPluginOutput.RootDir)%(NaughtyPluginOutput.Directory)**" />
+    </ItemGroup>
+    <Copy SourceFiles="@(NaughtyPluginFile)" DestinationFiles="@(NaughtyPluginFile->'$(OutDir)naughty-plugin/%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
   </Target>
 </Project>

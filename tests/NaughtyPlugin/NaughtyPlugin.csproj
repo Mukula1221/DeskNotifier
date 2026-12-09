@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>DeskNotifier.Tests.Naughty</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/DeskNotifier.PluginSdk/DeskNotifier.PluginSdk.csproj" />
+  </ItemGroup>
+</Project>
