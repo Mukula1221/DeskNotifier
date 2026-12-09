@@ -31,7 +31,7 @@
 ### 每一版
 
 1. 在分支上改程式。改 `Directory.Build.props` 的 `<Version>`，在 `CHANGELOG.md` 最上面加這一版。日期先寫預計發布的那天。
-2. 在 `desk-notifier` 的根目錄確認版本號和版本紀錄對得上：
+2. 在 `desk-notifier` 的根目錄確認版本號和版本紀錄對得上，旁邊 `deskkit` 的版本號也和 `Directory.Build.props` 的 `DeskKitVersion` 一樣：
 
    ```powershell
    dotnet run --project src/DeskNotifier.Release -- check

@@ -56,13 +56,16 @@ internal sealed class HostReleaseCommands(
     private static readonly TimeSpan FileTimeout = TimeSpan.FromMinutes(10);
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
 
-    /// <summary><c>check</c>：<c>CHANGELOG.md</c> 和 <c>Directory.Build.props</c> 的版本號對得上，給了標籤時標籤也要對。</summary>
+    /// <summary>
+    /// <c>check</c>：<c>CHANGELOG.md</c> 和 <c>Directory.Build.props</c> 的版本號對得上，給了標籤時標籤也要對。
+    /// 旁邊 deskkit 的版本號也要和 <c>DeskKitVersion</c> 一樣。
+    /// </summary>
     /// <param name="repo">desk-notifier 的資料夾。</param>
     /// <param name="tag">要打的標籤，例如 <c>v0.5.1</c>。沒有的話不檢查。</param>
     public void Check(string repo, string? tag)
     {
-        var (version, _) = Checked(repo, tag);
-        output.WriteLine($"{Changelog.FileName} 和版本號 {version} 對得上。");
+        var (version, _, deskKit) = Checked(repo, tag);
+        output.WriteLine($"{Changelog.FileName} 和版本號 {version} 對得上，旁邊是 deskkit {deskKit}。");
     }
 
     /// <summary>
@@ -75,7 +78,7 @@ internal sealed class HostReleaseCommands(
         var deskKit = Path.GetFullPath(Path.Combine(repo, "..", "deskkit"));
 
         output.WriteLine("檢查版本號和版本紀錄");
-        var (version, entry) = Checked(repo, tag: null);
+        var (version, entry, _) = Checked(repo, tag: null);
         var tag = $"v{version}";
         var folder = Path.Combine(Path.GetFullPath(options.Output), tag);
         RefuseExisting(folder);
@@ -158,7 +161,7 @@ internal sealed class HostReleaseCommands(
         output.WriteLine($"{index.Tag} 發布好了：{listed.Count} 個檔案都下載得到，SHA-256 也對。");
     }
 
-    private static (Version Version, ChangelogEntry Entry) Checked(string repo, string? tag)
+    private static (Version Version, ChangelogEntry Entry, string DeskKit) Checked(string repo, string? tag)
     {
         var props = Path.Combine(repo, "Directory.Build.props");
         var changelog = Path.Combine(repo, Changelog.FileName);
@@ -166,20 +169,35 @@ internal sealed class HostReleaseCommands(
             throw new InvalidOperationException($"找不到 Directory.Build.props 或 {Changelog.FileName}，要在 desk-notifier 的資料夾執行：{repo}");
 
         var text = File.ReadAllText(changelog);
-        var problems = Changelog.Problems(text, ProjectVersion(props), tag);
+        var problems = Changelog.Problems(text, Property(props, "Version"), tag);
         if (problems.Count > 0)
             throw new InvalidOperationException(string.Join(Environment.NewLine, ["版本號和版本紀錄對不上：", .. problems.Select(problem => $"- {problem}")]));
 
+        var deskKit = CheckDeskKit(repo, props);
         var entry = Changelog.Parse(text)[0];
-        return (entry.Version, entry);
+        return (entry.Version, entry, deskKit);
     }
 
-    private static string ProjectVersion(string props)
+    // 編譯時用的是旁邊 deskkit 現在的程式碼，版本不對的話，發布出去的主程式和 README 寫的 DeskKit 版本不一樣
+    private static string CheckDeskKit(string repo, string props)
+    {
+        var wanted = Property(props, "DeskKitVersion");
+        var deskKitProps = Path.GetFullPath(Path.Combine(repo, "..", "deskkit", "src", "Directory.Build.props"));
+        if (!File.Exists(deskKitProps))
+            throw new InvalidOperationException($"找不到旁邊的 deskkit：{deskKitProps}。把 deskkit 放在 desk-notifier 旁邊，checkout v{wanted}。");
+
+        var found = Property(deskKitProps, "Version");
+        if (found != wanted)
+            throw new InvalidOperationException($"旁邊的 deskkit 是 {found}，Directory.Build.props 的 DeskKitVersion 是 {wanted}。deskkit 要 checkout v{wanted}，或改 DeskKitVersion。");
+        return found;
+    }
+
+    private static string Property(string props, string name)
     {
         try
         {
-            return XDocument.Load(props).Descendants("Version").FirstOrDefault()?.Value.Trim()
-                ?? throw new InvalidOperationException($"{props} 裡沒有 <Version>。");
+            return XDocument.Load(props).Descendants(name).FirstOrDefault()?.Value.Trim()
+                ?? throw new InvalidOperationException($"{props} 裡沒有 <{name}>。");
         }
         catch (XmlException ex)
         {

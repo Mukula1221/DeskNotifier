@@ -11,6 +11,8 @@
     <!-- PluginSdk 用到的 DeskKit.Forms 還沒有人發布，打包出來的套件裝不起來。要發布時再打開 -->
     <IsPackable>false</IsPackable>
     <Version>0.7.0</Version>
+    <!-- 這一版用的 DeskKit。旁邊的 deskkit 要 checkout 同一版的 tag，發布前的 check 會檢查 -->
+    <DeskKitVersion>0.1.0</DeskKitVersion>
     <!-- 執行檔會公開，不能留下編譯電腦的資料夾路徑和帳號名稱 -->
     <PathMap>$(MSBuildThisFileDirectory)=/_/</PathMap>
     <!-- Avalonia 編譯畫面時會重寫 dll，又把路徑加回去，所以發布版不產生除錯資訊 -->

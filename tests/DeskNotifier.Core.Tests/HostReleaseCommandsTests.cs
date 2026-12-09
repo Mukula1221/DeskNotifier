@@ -62,6 +62,7 @@ public sealed class HostReleaseCommandsTests : IDisposable
         Commands().Check(Repo, tag: "v0.5.1");
 
         Assert.Contains("0.5.1", _output.ToString());
+        Assert.Contains("deskkit 0.1.0", _output.ToString());
     }
 
     [Fact]
@@ -73,6 +74,37 @@ public sealed class HostReleaseCommandsTests : IDisposable
 
         Assert.Contains("日期", error.Message);
         Assert.Contains("標籤", error.Message);
+    }
+
+    [Fact]
+    public void Check_Fails_WhenDeskKitBesideIsAnotherVersion()
+    {
+        WriteDeskKit("0.2.0");
+
+        var error = Assert.Throws<InvalidOperationException>(() => Commands().Check(Repo, tag: "v0.5.1"));
+
+        Assert.Contains("0.2.0", error.Message);
+        Assert.Contains("0.1.0", error.Message);
+    }
+
+    [Fact]
+    public void Check_Fails_WhenThereIsNoDeskKitBeside()
+    {
+        Directory.Delete(DeskKit, recursive: true);
+
+        var error = Assert.Throws<InvalidOperationException>(() => Commands().Check(Repo, tag: "v0.5.1"));
+
+        Assert.Contains(DeskKit, error.Message);
+    }
+
+    [Fact]
+    public void Check_Fails_WithoutADeskKitVersion()
+    {
+        File.WriteAllText(Path.Combine(Repo, "Directory.Build.props"), "<Project>\n  <PropertyGroup>\n    <Version>0.5.1</Version>\n  </PropertyGroup>\n</Project>\n");
+
+        var error = Assert.Throws<InvalidOperationException>(() => Commands().Check(Repo, tag: "v0.5.1"));
+
+        Assert.Contains("DeskKitVersion", error.Message);
     }
 
     [Fact]
@@ -402,13 +434,21 @@ public sealed class HostReleaseCommandsTests : IDisposable
     private void WriteRepo(string version)
     {
         Directory.CreateDirectory(Path.Combine(Repo, ".config"));
-        Directory.CreateDirectory(DeskKit);
-        File.WriteAllText(Path.Combine(Repo, "Directory.Build.props"), $"<Project>\n  <PropertyGroup>\n    <Version>{version}</Version>\n  </PropertyGroup>\n</Project>\n");
+        WriteDeskKit("0.1.0");
+        File.WriteAllText(
+            Path.Combine(Repo, "Directory.Build.props"),
+            $"<Project>\n  <PropertyGroup>\n    <Version>{version}</Version>\n    <DeskKitVersion>0.1.0</DeskKitVersion>\n  </PropertyGroup>\n</Project>\n");
         File.WriteAllText(
             Path.Combine(Repo, "Directory.Packages.props"),
             "<Project>\n  <ItemGroup>\n    <PackageVersion Include=\"Avalonia\" Version=\"12.2.1\" />\n    <PackageVersion Include=\"Velopack\" Version=\"1.2.161\" />\n  </ItemGroup>\n</Project>\n");
         File.WriteAllText(Path.Combine(Repo, ".config", "dotnet-tools.json"), ToolManifest("1.2.161"));
         File.WriteAllText(Path.Combine(Repo, "CHANGELOG.md"), Changelog(version));
+    }
+
+    private void WriteDeskKit(string version)
+    {
+        Directory.CreateDirectory(Path.Combine(DeskKit, "src"));
+        File.WriteAllText(Path.Combine(DeskKit, "src", "Directory.Build.props"), $"<Project>\n  <PropertyGroup>\n    <Version>{version}</Version>\n  </PropertyGroup>\n</Project>\n");
     }
 
     private static string ToolManifest(string vpk) =>
