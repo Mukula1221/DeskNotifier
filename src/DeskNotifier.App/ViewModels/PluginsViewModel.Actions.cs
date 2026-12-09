@@ -102,6 +102,105 @@ public sealed partial class PluginsViewModel
         }
     }
 
+    /// <summary>
+    /// 「新增一組連線」：替左欄選到的插件多加一組停用的連線，再換到新的那一列，和在左欄點它一樣，有還沒存的修改時先問要不要放棄。
+    /// 先等存檔做完。不整頁擋住：解開時表單會換成存好的設定，正在改的這一組還沒存的修改就不見了。存不進去的原因顯示在右欄標題下面。
+    /// </summary>
+    public async Task AddConnectionAsync()
+    {
+        if (_isAddingConnection || _isBlocked || _selected is not { Entry: { } entry } item) return;
+        if (Shown is not IPluginMenu { AddConnectionState.IsEnabled: true }) return;
+
+        _isAddingConnection = true;
+        try
+        {
+            await WaitUntilIdleAsync();
+
+            // 等的時候匯入可能已經擋住整頁，或使用者換到了別的插件
+            if (_isBlocked || !item.IsSameAs(_selected)) return;
+
+            ShowRemoveProblem(null);
+            string connectionId;
+            WorkStarted();
+            try
+            {
+                using (await _services.ChangeLock.EnterAsync())
+                    connectionId = await _plugins.AddConnectionAsync(entry.Info.Id);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _log.Write(LogSource, ex);
+                ShowRemoveProblem(SettingsMessages.NotSaved);
+                return;
+            }
+            finally
+            {
+                WorkEnded();
+            }
+
+            // 不等 Changed 事件排進畫面執行緒，換過去的時候左欄已經有新的那一列
+            Refresh();
+            if (item.IsSameAs(_selected)) SelectConnection(connectionId);
+        }
+        finally
+        {
+            _isAddingConnection = false;
+        }
+    }
+
+    /// <summary>
+    /// 「移除這組連線…」：用 <paramref name="confirm"/> 問過，按了「移除」才移除左欄選到的這組連線。設定、密碼、通知和「上次看到哪裡」馬上刪掉，
+    /// 左欄那一列消失，改選同一個插件剩下的第一組。和「移除…」一樣，先等存檔做完，移除時整頁擋住。結果的訊息顯示在右欄標題下面。
+    /// </summary>
+    /// <param name="confirm">顯示確認視窗，使用者按「移除」時回傳 true。</param>
+    public async Task RemoveConnectionAsync(Func<ConfirmViewModel, Task<bool>> confirm)
+    {
+        ArgumentNullException.ThrowIfNull(confirm);
+        if (_isRemoving || _isBlocked || _selected is not { Entry: { } entry } item) return;
+        if (Shown is not IPluginMenu { ShowsRemoveConnection: true, RemoveConnectionState.IsEnabled: true }) return;
+
+        _isRemoving = true;
+        try
+        {
+            var question = new ConfirmViewModel(
+                $"要移除「{item.Name}」這組連線嗎？", "這組連線的設定、存起來的密碼和收到的通知都會一起刪除，刪除後救不回來。插件和其他連線不受影響。", "移除");
+            if (!await confirm(question)) return;
+
+            await WaitUntilIdleAsync();
+            if (_isBlocked || !item.IsSameAs(_selected)) return;
+
+            ShowRemoveProblem(null);
+            WorkStarted();
+            IsBlocked = true;
+            string? problem;
+            try
+            {
+                using (await _services.ChangeLock.EnterAsync())
+                    problem = await _plugins.ForgetConnectionAsync(entry.ConnectionId) ? null : "這組連線已經移除，但有些密碼刪不掉，詳細內容在 log";
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _log.Write(LogSource, ex);
+                problem = SettingsMessages.NotSaved;
+            }
+            finally
+            {
+                IsBlocked = false;
+                WorkEnded();
+            }
+
+            // 那一列不見的話，Refresh 改選的是左欄第一個，要換回同一個插件剩下的第一組
+            Refresh();
+            if (!_plugins.Plugins.Contains(entry) && Items.FirstOrDefault(i => i.Entry?.Info.Id == entry.Info.Id) is { } sibling && !sibling.IsSameAs(_selected))
+                Show(sibling);
+            ShowRemoveProblem(problem);
+        }
+        finally
+        {
+            _isRemoving = false;
+        }
+    }
+
     /// <summary>「重新啟動」：排隊中的安裝要重新啟動才會裝好。目前的插件有還沒存的修改時，先問要不要放棄。</summary>
     public void Restart()
     {

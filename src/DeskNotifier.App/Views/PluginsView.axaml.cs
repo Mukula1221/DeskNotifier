@@ -52,6 +52,26 @@ internal sealed partial class PluginsView : UserControl
         if (owner.FocusManager is { } focus && focus.GetFocusedElement() is null) FocusButton(method, "MoreButton", "InstallButton");
     }
 
+    private async void OnAddConnectionClick(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not PluginsViewModel page) return;
+
+        var method = MethodOf(sender);
+        await page.AddConnectionAsync();
+
+        // 換到新的那一列時，右欄整個換掉，焦點跟著不見
+        if (TopLevel.GetTopLevel(this)?.FocusManager is { } focus && focus.GetFocusedElement() is null) FocusButton(method, "MoreButton");
+    }
+
+    private async void OnRemoveConnectionClick(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not PluginsViewModel page || TopLevel.GetTopLevel(this) is not Window owner) return;
+
+        var method = MethodOf(sender);
+        await page.RemoveConnectionAsync(question => new ConfirmDialog(question, page.Appearance).ShowDialog<bool>(owner));
+        if (owner.FocusManager is { } focus && focus.GetFocusedElement() is null) FocusButton(method, "MoreButton");
+    }
+
     private void OnRestartAppClick(object? sender, RoutedEventArgs e)
     {
         if (DataContext is PluginsViewModel page) page.Restart();

@@ -428,8 +428,8 @@ public sealed partial class PluginsViewTests : IDisposable
 
         var menu = OpenMenu(window, page);
         var items = MenuItems(menu);
-        Assert.Equal(["停用", "重新啟動", "移除…"], items.Select(i => i.Header as string));
-        Assert.All(items, i => Assert.True(i.IsEffectivelyVisible));
+        Assert.Equal(["停用", "重新啟動", "新增一組連線", "移除這組連線…", "移除…"], items.Select(i => i.Header as string));
+        Assert.Equal([true, true, true, false, true], items.Select(i => i.IsEffectivelyVisible));
         Assert.True(items[0].IsEffectivelyEnabled);
         Assert.Null(ToolTip.GetTip(items[0]));
 
@@ -459,13 +459,16 @@ public sealed partial class PluginsViewTests : IDisposable
 
         var menu = OpenMenu(window, page);
         var items = MenuItems(menu);
-        Assert.Equal(["啟用", "重新啟動", "移除…"], items.Select(i => i.Header as string));
+        Assert.Equal(["啟用", "重新啟動", "新增一組連線", "移除這組連線…", "移除…"], items.Select(i => i.Header as string));
+        Assert.Equal([true, true, true, false, true], items.Select(i => i.IsEffectivelyVisible));
         Assert.False(items[0].IsEffectivelyEnabled);
         Assert.Equal("插件沒有載入，不能啟用", ToolTip.GetTip(items[0]));
         Assert.False(items[1].IsEffectivelyEnabled);
         Assert.Equal("插件出錯停止時才能重新啟動", ToolTip.GetTip(items[1]));
-        Assert.True(items[2].IsEffectivelyEnabled);
-        Assert.Null(ToolTip.GetTip(items[2]));
+        Assert.False(items[2].IsEffectivelyEnabled);
+        Assert.Equal("插件沒有載入，不能新增連線", ToolTip.GetTip(items[2]));
+        Assert.True(items[4].IsEffectivelyEnabled);
+        Assert.Null(ToolTip.GetTip(items[4]));
         menu.Hide();
     });
 
@@ -487,6 +490,94 @@ public sealed partial class PluginsViewTests : IDisposable
         Assert.Equal("讀不到已安裝的插件紀錄，重新啟動後再試", ToolTip.GetTip(remove));
         Assert.True(ToolTip.GetShowOnDisabled(remove));
         menu.Hide();
+    });
+
+    [Fact]
+    public Task AddConnection_AddsARow_AndSelectsIt() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync();
+        var window = desk.Window;
+        var page = ShowPage(window);
+        Assert.False(HasMenuItem(window, page, "移除這組連線…"));
+
+        ClickMenuItem(window, page, "新增一組連線");
+
+        await HeadlessApp.Until(
+            () => PluginNames(page).SequenceEqual(["示範插件", "示範插件 2"]) && PluginButton(page, "示範插件 2").IsChecked == true,
+            "按了「新增一組連線」，左欄沒有多一列、也沒有選到新的那一列");
+        Assert.Contains("示範插件 2", Headings(page));
+        Assert.Equal("已停用", StatusOf(page, "示範插件 2"));
+        Assert.Empty(ProblemTexts(page));
+        Assert.Equal(["demo", "示範插件 2"], desk.Services.Settings.Current.Connections.Select(c => c.DisplayName ?? c.ConnectionId));
+        Assert.True(HasMenuItem(window, page, "移除這組連線…"));
+    });
+
+    [Fact]
+    public Task AddConnection_WithUnsavedChanges_AsksBeforeSwitching() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync();
+        var window = desk.Window;
+        var page = ShowPage(window);
+        Replace(window, Input<TextBox>(page, "Server 網址（必填）"), "https://other.example.com");
+
+        ClickMenuItem(window, page, "新增一組連線");
+
+        // 新的那一列已經存好了，問的只是要不要換過去
+        await HeadlessApp.Until(() => PluginNames(page).Count == 2 && Prompt(page).IsEffectivelyVisible, "有還沒存的修改，新增之後沒有問要不要放棄");
+        Assert.Contains(AskToDiscard, Texts(page));
+        Assert.True(PluginButton(page, "示範插件").IsChecked);
+        Assert.Equal("https://other.example.com", Input<TextBox>(page, "Server 網址（必填）").Text);
+
+        Click(window, ButtonWith(Prompt(page), "放棄修改"));
+
+        Assert.True(PluginButton(page, "示範插件 2").IsChecked);
+        Assert.Contains("示範插件 2", Headings(page));
+    });
+
+    [Fact]
+    public Task RemoveConnection_OnlyWithTwoOrMore() => HeadlessApp.RunAsync(async () =>
+    {
+        // 信箱叫「示範」，是「示範插件」的開頭，哪種語系都排在最前面。移除後要選到示範插件剩下的那組，不是左欄第一個
+        var folder = WithDemo();
+        folder.Add("Mail", () => new FakePlugin { Info = Mail with { Name = "示範" } });
+        await using var desk = await OpenAsync(folder, before: async services =>
+        {
+            await SaveDemoAsync(services, "normal");
+            await services.Plugins.SetEnabledAsync("demo", true);
+            await services.Plugins.AddConnectionAsync("demo");
+        });
+        var window = desk.Window;
+        var page = ShowPage(window);
+        await HeadlessApp.Until(() => StatusOf(page, "示範插件") == "正常", "插件沒有連上");
+        Assert.Equal(["示範", "示範插件", "示範插件 2"], PluginNames(page));
+        Assert.False(HasMenuItem(window, page, "移除這組連線…"));
+        Click(window, PluginButton(page, "示範插件 2"));
+
+        ClickMenuItem(window, page, "移除這組連線…");
+        var dialog = await RemoveDialogAsync(window);
+        var shown = Texts(dialog);
+        Assert.Contains("要移除「示範插件 2」這組連線嗎？", shown);
+        Assert.Contains("這組連線的設定、存起來的密碼和收到的通知都會一起刪除，刪除後救不回來。插件和其他連線不受影響。", shown);
+        Click(dialog, ButtonWith(dialog, "取消"));
+
+        await HeadlessApp.Until(() => window.OwnedWindows.Count == 0, "按了「取消」，確認視窗沒有關起來");
+        Assert.Equal(["示範", "示範插件", "示範插件 2"], PluginNames(page));
+        Assert.Equal(2, desk.Services.Settings.Current.Connections.Count);
+
+        ClickMenuItem(window, page, "移除這組連線…");
+        dialog = await RemoveDialogAsync(window);
+        Click(dialog, ButtonWith(dialog, "移除"));
+
+        await HeadlessApp.Until(
+            () => window.OwnedWindows.Count == 0 && !window.ViewModel.Plugins.IsBlocked && PluginNames(page).SequenceEqual(["示範", "示範插件"]),
+            "按了移除，左欄那一列沒有消失");
+        Assert.True(PluginButton(page, "示範插件").IsChecked);
+        Assert.Contains("示範插件", Headings(page));
+        Assert.Empty(ProblemTexts(page));
+        Assert.Equal(["demo"], desk.Services.Settings.Current.Connections.Select(c => c.ConnectionId));
+        Assert.Contains(_secrets.Names, n => n.StartsWith(DemoSecrets, StringComparison.Ordinal));
+        Assert.Equal("正常", StatusOf(page, "示範插件"));
+        Assert.False(HasMenuItem(window, page, "移除這組連線…"));
     });
 
     [Fact]
@@ -563,7 +654,9 @@ public sealed partial class PluginsViewTests : IDisposable
         Assert.False(test.IsEffectivelyEnabled);
         Assert.Equal(busy, ToolTip.GetTip(test));
         Assert.True(ToolTip.GetShowOnDisabled(test));
-        Assert.Equal([busy, busy, busy], ReadMenu(window, page, menu => MenuItems(menu).Select(i => i.IsEffectivelyEnabled ? null : ToolTip.GetTip(i) as string).ToList()));
+        Assert.Equal(
+            [busy, busy, busy, busy],
+            ReadMenu(window, page, menu => MenuItems(menu).Where(i => i.IsEffectivelyVisible).Select(i => i.IsEffectivelyEnabled ? null : ToolTip.GetTip(i) as string).ToList()));
 
         // 離開畫面會取消測試，回來之後又能按
         Click(window, NavRow(window, "所有通知"));
@@ -1567,13 +1660,13 @@ public sealed partial class PluginsViewTests : IDisposable
         Assert.Contains("版本 0.1.0", DetailTexts(page));
         var menu = OpenMenu(window, page);
         var items = MenuItems(menu);
-        Assert.Equal(["啟用", "重新啟動", "移除…"], items.Select(i => i.Header as string));
-        Assert.All(items.Take(2), i =>
+        Assert.Equal(["啟用", "重新啟動", "新增一組連線", "移除這組連線…", "移除…"], items.Select(i => i.Header as string));
+        Assert.All(items.Take(4), i =>
         {
             Assert.False(i.IsEffectivelyEnabled);
             Assert.Equal("重新啟動後才能使用", ToolTip.GetTip(i));
         });
-        Assert.True(items[2].IsEffectivelyEnabled);
+        Assert.True(items[4].IsEffectivelyEnabled);
         menu.Hide();
         Dispatcher.UIThread.RunJobs();
 

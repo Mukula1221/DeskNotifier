@@ -48,6 +48,7 @@ public sealed partial class PluginsViewModel : ObservableObject, IDisposable
     private int _working;
     private bool _isInstalling;
     private bool _isRemoving;
+    private bool _isAddingConnection;
     private string? _installProblem;
     private string? _pendingInstalls;
     private IReadOnlyList<PluginOffer> _offers = [];

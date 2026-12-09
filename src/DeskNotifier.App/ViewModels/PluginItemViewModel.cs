@@ -24,6 +24,8 @@ public sealed class PluginItemViewModel : ObservableObject, IPluginMenu
     private string? _removeProblem;
     private ActionState _toggleState = new(true, null);
     private ActionState _restartState = new(true, null);
+    private ActionState _addConnectionState = new(true, null);
+    private ActionState _removeConnectionState = new(true, null);
     private ActionState _removeState = new(true, null);
     private bool _hasUpdate;
     private string? _updateTip;
@@ -167,6 +169,23 @@ public sealed class PluginItemViewModel : ObservableObject, IPluginMenu
     }
 
     /// <inheritdoc />
+    public ActionState AddConnectionState
+    {
+        get => _addConnectionState;
+        private set => SetProperty(ref _addConnectionState, value);
+    }
+
+    /// <summary>右欄顯示這一個的時候，插件都沒有載入，只會有一組連線。</summary>
+    public bool ShowsRemoveConnection => false;
+
+    /// <inheritdoc />
+    public ActionState RemoveConnectionState
+    {
+        get => _removeConnectionState;
+        private set => SetProperty(ref _removeConnectionState, value);
+    }
+
+    /// <inheritdoc />
     public ActionState RemoveState
     {
         get => _removeState;
@@ -263,6 +282,8 @@ public sealed class PluginItemViewModel : ObservableObject, IPluginMenu
             IsPlugin: RemoveTarget is not null || Removal is not null, IsListReady: _page.IsListReady, IsBusy: false, condition);
         ToggleState = PluginActions.Toggle(context);
         RestartState = PluginActions.Restart(context);
+        AddConnectionState = PluginActions.AddConnection(context);
+        RemoveConnectionState = PluginActions.RemoveConnection(context);
         RemoveState = PluginActions.Remove(context);
     }
 }

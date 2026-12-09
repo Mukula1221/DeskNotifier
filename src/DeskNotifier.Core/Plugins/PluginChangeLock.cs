@@ -1,7 +1,7 @@
 namespace DeskNotifier.Core.Plugins;
 
 /// <summary>
-/// 同一時間只有一件事在改已安裝的插件：從檔案安裝、移除、匯入設定、下載好的插件交給安裝流程。
+/// 同一時間只有一件事在改已安裝的插件：從檔案安裝、移除、新增或移除一組連線、匯入設定、下載好的插件交給安裝流程。
 /// 下載插件在沒有開視窗時也會跑，所以不能只靠「插件」畫面把按鈕擋住。可以從多個執行緒同時呼叫。
 /// </summary>
 public sealed class PluginChangeLock

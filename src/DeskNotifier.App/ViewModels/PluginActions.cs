@@ -23,7 +23,7 @@ public sealed record PluginActionContext(bool IsLoaded, bool IsRemoving, bool Is
 }
 
 /// <summary>
-/// 「插件」畫面右欄「…」選單的三個項目什麼時候能用。不能用的原因有好幾個時，照設計文件的順序取第一個：
+/// 「插件」畫面右欄「…」選單的項目什麼時候能用。不能用的原因有好幾個時，照設計文件的順序取第一個：
 /// 排定移除、還沒裝好、讀不到已安裝的插件紀錄、正在儲存、沒有載入、沒有出錯停止。
 /// </summary>
 public static class PluginActions
@@ -35,19 +35,20 @@ public static class PluginActions
     internal const string SavingAndEnabling = "正在儲存並啟用，完成後才能操作";
     internal const string Enabling = "正在啟用，完成後才能操作";
     private const string NotLoaded = "插件沒有載入，不能啟用";
+    private const string NotLoadedToAdd = "插件沒有載入，不能新增連線";
+    private const string NotLoadedToRemove = "插件沒有載入，不能移除連線";
     private const string NotStopped = "插件出錯停止時才能重新啟動";
 
     private static readonly ActionState Usable = new(true, null);
 
     /// <summary>「啟用」或「停用」。</summary>
-    public static ActionState Toggle(PluginActionContext c)
-    {
-        ArgumentNullException.ThrowIfNull(c);
-        if (c.IsRemoving) return Off(Removing);
-        if (c.IsPendingInstall) return Off(PendingInstall);
-        if (c.IsBusy) return Off(c.BusyReason ?? Busy);
-        return c.IsLoaded ? Usable : Off(NotLoaded);
-    }
+    public static ActionState Toggle(PluginActionContext c) => WhenLoaded(c, NotLoaded);
+
+    /// <summary>「新增一組連線」，原因和「啟用」一樣。</summary>
+    public static ActionState AddConnection(PluginActionContext c) => WhenLoaded(c, NotLoadedToAdd);
+
+    /// <summary>「移除這組連線…」。不會動到 <c>plugins.json</c>，讀不到也能用。</summary>
+    public static ActionState RemoveConnection(PluginActionContext c) => WhenLoaded(c, NotLoadedToRemove);
 
     /// <summary>「重新啟動」，只有出錯停止的插件能用。</summary>
     public static ActionState Restart(PluginActionContext c)
@@ -69,6 +70,15 @@ public static class PluginActions
         return c.IsBusy ? Off(c.BusyReason ?? Busy) : Usable;
     }
 
+    private static ActionState WhenLoaded(PluginActionContext c, string notLoaded)
+    {
+        ArgumentNullException.ThrowIfNull(c);
+        if (c.IsRemoving) return Off(Removing);
+        if (c.IsPendingInstall) return Off(PendingInstall);
+        if (c.IsBusy) return Off(c.BusyReason ?? Busy);
+        return c.IsLoaded ? Usable : Off(notLoaded);
+    }
+
     private static ActionState Off(string reason) => new(false, reason);
 }
 
@@ -85,6 +95,15 @@ public interface IPluginMenu : INotifyPropertyChanged
 
     /// <summary>「重新啟動」能不能用。</summary>
     ActionState RestartState { get; }
+
+    /// <summary>「新增一組連線」能不能用。</summary>
+    ActionState AddConnectionState { get; }
+
+    /// <summary>選單有「移除這組連線…」：同一個插件有兩組以上的連線才有。</summary>
+    bool ShowsRemoveConnection { get; }
+
+    /// <summary>「移除這組連線…」能不能用。</summary>
+    ActionState RemoveConnectionState { get; }
 
     /// <summary>「移除…」能不能用。</summary>
     ActionState RemoveState { get; }

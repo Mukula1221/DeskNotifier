@@ -11,6 +11,7 @@ public sealed class PluginActionsTests
     private const string Busy = "正在儲存，完成後才能操作";
     private const string NotLoaded = "插件沒有載入，不能啟用";
     private const string NotStopped = "插件出錯停止時才能重新啟動";
+    private const string Enabling = "正在啟用，完成後才能操作";
 
     // 出錯停止、什麼都沒在做的插件，三個項目都能用。每個測試從這裡改一個條件
     private static readonly PluginActionContext Stopped = new(
@@ -49,6 +50,29 @@ public sealed class PluginActionsTests
     [InlineData(PluginCondition.Unreachable)]
     [InlineData(PluginCondition.SignInNeeded)]
     public void NotStopped_CannotBeRestarted(PluginCondition condition) => Expect(Stopped with { Condition = condition }, Usable, Off(NotStopped), Usable);
+
+    [Fact]
+    public void AddConnection_HasTheSameReasonsAsToggle()
+    {
+        Assert.Equal(Usable, PluginActions.AddConnection(Stopped));
+        Assert.Equal(Usable, PluginActions.AddConnection(Stopped with { IsListReady = false, Condition = PluginCondition.Disabled }));
+        Assert.Equal(Off(Removing), PluginActions.AddConnection(Stopped with { IsRemoving = true, IsPendingInstall = true, IsBusy = true }));
+        Assert.Equal(Off(PendingInstall), PluginActions.AddConnection(Stopped with { IsLoaded = false, IsPendingInstall = true, IsBusy = true }));
+        Assert.Equal(Off(Busy), PluginActions.AddConnection(Stopped with { IsBusy = true, IsLoaded = false }));
+        Assert.Equal(Off(Enabling), PluginActions.AddConnection(Stopped with { IsBusy = true, BusyReason = Enabling }));
+        Assert.Equal(Off("插件沒有載入，不能新增連線"), PluginActions.AddConnection(Stopped with { IsLoaded = false, IsPlugin = false, Condition = null }));
+    }
+
+    [Fact]
+    public void RemoveConnection_NotWhileRemovingInstallingOrBusy()
+    {
+        // 不會動到 plugins.json，讀不到也能移除一組連線
+        Assert.Equal(Usable, PluginActions.RemoveConnection(Stopped with { IsListReady = false, Condition = PluginCondition.Ok }));
+        Assert.Equal(Off(Removing), PluginActions.RemoveConnection(Stopped with { IsRemoving = true, IsPendingInstall = true, IsBusy = true }));
+        Assert.Equal(Off(PendingInstall), PluginActions.RemoveConnection(Stopped with { IsLoaded = false, IsPendingInstall = true, IsBusy = true }));
+        Assert.Equal(Off(Busy), PluginActions.RemoveConnection(Stopped with { IsBusy = true }));
+        Assert.Equal(Off("插件沒有載入，不能移除連線"), PluginActions.RemoveConnection(Stopped with { IsLoaded = false, Condition = null }));
+    }
 
     private static ActionState Off(string reason) => new(false, reason);
 

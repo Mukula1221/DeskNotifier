@@ -33,6 +33,9 @@ public sealed class PluginDetailViewModel : ObservableObject, IPluginMenu, IDisp
     private bool _isInUse;
     private ActionState _toggleState = new(true, null);
     private ActionState _restartState = new(true, null);
+    private ActionState _addConnectionState = new(true, null);
+    private bool _showsRemoveConnection;
+    private ActionState _removeConnectionState = new(true, null);
     private ActionState _removeState = new(true, null);
     private string? _problem;
     private string? _message;
@@ -137,6 +140,27 @@ public sealed class PluginDetailViewModel : ObservableObject, IPluginMenu, IDisp
     {
         get => _restartState;
         private set => SetProperty(ref _restartState, value);
+    }
+
+    /// <inheritdoc />
+    public ActionState AddConnectionState
+    {
+        get => _addConnectionState;
+        private set => SetProperty(ref _addConnectionState, value);
+    }
+
+    /// <inheritdoc />
+    public bool ShowsRemoveConnection
+    {
+        get => _showsRemoveConnection;
+        private set => SetProperty(ref _showsRemoveConnection, value);
+    }
+
+    /// <inheritdoc />
+    public ActionState RemoveConnectionState
+    {
+        get => _removeConnectionState;
+        private set => SetProperty(ref _removeConnectionState, value);
     }
 
     /// <inheritdoc />
@@ -458,6 +482,9 @@ public sealed class PluginDetailViewModel : ObservableObject, IPluginMenu, IDisp
         };
         ToggleState = PluginActions.Toggle(context);
         RestartState = PluginActions.Restart(context);
+        AddConnectionState = PluginActions.AddConnection(context);
+        ShowsRemoveConnection = _plugins.Plugins.Count(e => e.Info.Id == _entry.Info.Id) > 1;
+        RemoveConnectionState = PluginActions.RemoveConnection(context);
         RemoveState = PluginActions.Remove(context);
     }
 
