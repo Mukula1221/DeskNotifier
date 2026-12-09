@@ -24,20 +24,27 @@ internal sealed class Tray : IDisposable
     private const string UpdateShape = "M12 4v11 M7.5 10.5L12 15l4.5-4.5 M5 19.5h14";
     private const string PowerShape = "M12 3.5v8 M6.7 6.7a7.5 7.5 0 1 0 10.6 0";
 
+    // 鈴鐺加一條斜線。暫停中的那一項是「恢復通知」，用沒有斜線的鈴鐺
+    private const string PauseShape = Bell + " M4 4l16 16";
+
     private readonly TrayIcon _icon;
     private readonly NativeMenu _menu;
     private readonly NativeMenuItem _openItem;
     private readonly NativeMenuItem _updateItem;
     private readonly NativeMenuItem _exitItem;
+    private readonly NativeMenuItem _pauseItem;
     private readonly NativeMenuItemSeparator _separator = new();
     private TrayAppearance? _shown;
     private (Color Text, Color Accent)? _colors;
+    private bool _isPaused;
 
     /// <param name="app">圖示屬於哪個程式。</param>
     /// <param name="open">按左鍵或選「打開」。</param>
     /// <param name="exit">選「結束」。</param>
     /// <param name="update">選「重新啟動並更新到 …」。</param>
-    public Tray(Application app, Action open, Action exit, Action update)
+    /// <param name="pause">選「暫停通知 1 小時」。</param>
+    /// <param name="resume">暫停中選「恢復通知」。</param>
+    public Tray(Application app, Action open, Action exit, Action update, Action? pause = null, Action? resume = null)
     {
         _openItem = new NativeMenuItem("打開");
         _openItem.Click += (_, _) => open();
@@ -45,6 +52,8 @@ internal sealed class Tray : IDisposable
         _exitItem.Click += (_, _) => exit();
         _updateItem = new NativeMenuItem();
         _updateItem.Click += (_, _) => update();
+        _pauseItem = new NativeMenuItem();
+        _pauseItem.Click += (_, _) => (_isPaused ? resume : pause)?.Invoke();
 
         _menu = new NativeMenu();
         _menu.Items.Add(_openItem);
@@ -72,7 +81,7 @@ internal sealed class Tray : IDisposable
         _shown = appearance;
     }
 
-    /// <summary>主程式下載好新版時，在「打開」下面放「重新啟動並更新到 0.5.1」，「結束」和它中間隔一條線。</summary>
+    /// <summary>主程式下載好新版時，在分隔線上面放「重新啟動並更新到 0.5.1」，「結束」和它中間隔一條線。</summary>
     /// <param name="text">那一項的字，null 的話拿掉。</param>
     public void ShowUpdate(string? text)
     {
@@ -87,6 +96,16 @@ internal sealed class Tray : IDisposable
         if (!isShown) _menu.Items.Insert(_menu.Items.IndexOf(_separator), _updateItem);
     }
 
+
+    /// <summary>在「打開」下面放「暫停通知 1 小時」，暫停中換成「恢復通知（暫停到 15:30）」。第一次呼叫才放進選單。</summary>
+    /// <param name="pausedUntil">暫停到什麼時候，換成要顯示的時區。沒有暫停是 null。</param>
+    public void ShowPause(DateTimeOffset? pausedUntil)
+    {
+        _isPaused = pausedUntil is not null;
+        _pauseItem.Header = pausedUntil is { } until ? $"恢復通知（暫停到 {until:HH:mm}）" : "暫停通知 1 小時";
+        if (_colors is { } colors) _pauseItem.Icon = LineIcon(_isPaused ? Bell : PauseShape, colors.Text);
+        if (!_menu.Items.Contains(_pauseItem)) _menu.Items.Insert(_menu.Items.IndexOf(_openItem) + 1, _pauseItem);
+    }
     /// <summary>
     /// 用選單現在的顏色重畫選單項目的圖示。「重新啟動並更新」用主題色，提醒使用者有新版。和現在一樣就不重畫。
     /// </summary>
@@ -100,6 +119,7 @@ internal sealed class Tray : IDisposable
         _openItem.Icon = LineIcon(WindowShape, text);
         _updateItem.Icon = LineIcon(UpdateShape, accent);
         _exitItem.Icon = LineIcon(PowerShape, text);
+        _pauseItem.Icon = LineIcon(_isPaused ? Bell : PauseShape, text);
         _colors = (text, accent);
     }
 

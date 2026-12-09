@@ -75,6 +75,52 @@ public sealed class TrayTests
         return Task.CompletedTask;
     });
 
+    // 通知規則的設計（2026-12-09）：「打開」下面放「暫停通知 1 小時」，暫停中換成「恢復通知（暫停到 15:30）」
+    [Fact]
+    public Task Pause_IsUnderOpen_AndChangesWhilePaused() => HeadlessApp.RunAsync(() =>
+    {
+        var (pauses, resumes) = (0, 0);
+        using var tray = new Tray(Application.Current!, () => { }, () => { }, () => { }, () => pauses++, () => resumes++);
+        var menu = TrayIcon.GetIcons(Application.Current!)![0].Menu!;
+
+        tray.ShowPause(null);
+        Assert.Equal(["打開", "暫停通知 1 小時", "-", "結束"], Headers(menu));
+        ((INativeMenuItemExporterEventsImplBridge)menu.Items[1]).RaiseClicked();
+        Assert.Equal((1, 0), (pauses, resumes));
+
+        tray.ShowPause(new DateTimeOffset(2026, 12, 9, 15, 30, 0, TimeSpan.FromHours(8)));
+        Assert.Equal(["打開", "恢復通知（暫停到 15:30）", "-", "結束"], Headers(menu));
+        ((INativeMenuItemExporterEventsImplBridge)menu.Items[1]).RaiseClicked();
+        Assert.Equal((1, 1), (pauses, resumes));
+
+        tray.ShowPause(null);
+        Assert.Equal(["打開", "暫停通知 1 小時", "-", "結束"], Headers(menu));
+
+        // 有新版時，「重新啟動並更新」放在分隔線上面
+        tray.ShowUpdate("重新啟動並更新到 0.7.1");
+        Assert.Equal(["打開", "暫停通知 1 小時", "重新啟動並更新到 0.7.1", "-", "結束"], Headers(menu));
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task Pause_HasAnIcon_InTheMenuColor() => HeadlessApp.RunAsync(() =>
+    {
+        using var tray = new Tray(Application.Current!, () => { }, () => { }, () => { }, () => { }, () => { });
+        var menu = TrayIcon.GetIcons(Application.Current!)![0].Menu!;
+        tray.ShowPause(null);
+        var text = Color.Parse("#F0F0F0");
+
+        tray.UseColors(text, Color.Parse("#C5A3F5"));
+        var pause = Items(menu).ElementAt(1);
+        Assert.Equal(new PixelSize(32, 32), Assert.IsAssignableFrom<Bitmap>(pause.Icon).PixelSize);
+        Assert.Equal(text, Strongest(pause.Icon!));
+
+        // 換成恢復的圖示，也是選單的文字顏色
+        tray.ShowPause(new DateTimeOffset(2026, 12, 9, 15, 30, 0, TimeSpan.FromHours(8)));
+        Assert.Equal(text, Strongest(Items(menu).ElementAt(1).Icon!));
+        return Task.CompletedTask;
+    });
+
     private static List<string?> Headers(NativeMenu menu) =>
         [.. menu.Items.Select(i => i is NativeMenuItemSeparator ? "-" : ((NativeMenuItem)i).Header)];
 

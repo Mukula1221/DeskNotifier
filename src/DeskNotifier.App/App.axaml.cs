@@ -162,7 +162,7 @@ internal sealed partial class App : Application
         // 通知跳不出來的時候，使用者要從圖示看得出來，不然會以為沒有新訊息
         if (!toasts.IsAvailable) services.ReportToastsUnavailable();
 
-        _tray = new Tray(this, ShowWindow, () => desktop.Shutdown(), RequestUpdate);
+        _tray = new Tray(this, ShowWindow, () => desktop.Shutdown(), RequestUpdate, () => services.Notifications.Pause(TimeSpan.FromHours(1)), services.Notifications.Resume);
 
         // 右鍵選單是 Avalonia 自己開的視窗，要另外跟著設定裡的外觀。選單項目的圖示是點陣圖，外觀或 Windows 的主題色變了要重畫
         _trayLook = TrayMenuLook.Follow(() => services.Settings.Current.Appearance);
@@ -178,6 +178,7 @@ internal sealed partial class App : Application
             if (Choice.TryRestart()) Dispatcher.UIThread.Post(() => desktop.Shutdown());
         };
         services.Notifications.Changed += UpdateTrayLater;
+        services.Notifications.PauseChanged += UpdateTrayLater;
         services.Plugins.Changed += UpdateTrayLater;
         services.ToastProblemChanged += UpdateTrayLater;
         services.HostUpdateRequested += RequestUpdate;
@@ -256,6 +257,7 @@ internal sealed partial class App : Application
         var plugins = services.Plugins.Plugins.Select(p => (p.DisplayName, p.State)).ToList();
         tray.Show(TrayPresenter.Describe(services.Notifications.UnreadCount, plugins, services.ToastProblem));
         tray.ShowUpdate(HostUpdateLook.ForTray(services.HostUpdates?.Status));
+        tray.ShowPause(services.Notifications.PausedUntil?.ToLocalTime());
     }
 
     // 設定可能在背景執行緒上存檔
