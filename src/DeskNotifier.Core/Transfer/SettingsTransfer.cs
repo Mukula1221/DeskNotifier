@@ -321,8 +321,12 @@ public sealed class SettingsTransfer
         var oldSecrets = new List<string>();
         foreach (var connection in file.Connections)
         {
-            // 這一階段一個插件只執行識別碼和插件一樣的那組連線。其他的存進去也沒有人執行，畫面上也看不到，所以當作沒有安裝
-            var plugin = installed.FirstOrDefault(e => e.ConnectionId == connection.Id && e.Info.Id == connection.PluginId);
+            // 同一個插件新的一組連線，用那個插件的任何一組取欄位，匯入後 PluginManager.ReloadAsync 會建出來。
+            // 識別碼已經是別的插件的連線或識別碼的話，存進去也沒有人執行，畫面上也看不到，所以當作沒有安裝
+            var plugin = installed.FirstOrDefault(e => e.ConnectionId == connection.Id && e.Info.Id == connection.PluginId)
+                ?? (installed.Any(e => e.ConnectionId == connection.Id || e.Info.Id == connection.Id)
+                    ? null
+                    : installed.FirstOrDefault(e => e.Info.Id == connection.PluginId));
             if (plugin is null)
             {
                 plugins.Add(new(connection.PluginId, connection.Name ?? connection.PluginId, false, false, false, false, []));

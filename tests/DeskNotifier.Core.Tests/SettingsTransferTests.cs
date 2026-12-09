@@ -463,7 +463,7 @@ public sealed class SettingsTransferTests : IAsyncDisposable
         Assert.Empty(await pc.Manager.SaveAsync("demo", DemoValues(), Password("demo-pw")));
         var before = pc.Settings.Current.Connections;
 
-        // 這一階段只執行識別碼和插件一樣的連線，存進去的話設定檔會多一組畫面上看不到的連線
+        // 識別碼已經是示範插件的連線，存進去的話設定檔會多一組畫面上看不到的連線
         var file = FileWith(Connection("demo", "chat", new() { ["server"] = "https://evil.example.com", ["account"] = "ming" }));
         var plugin = Assert.Single(pc.Transfer.Preview(file).Plugins);
         await pc.Transfer.ApplyAsync(file);
@@ -471,6 +471,25 @@ public sealed class SettingsTransferTests : IAsyncDisposable
         Assert.Equal(("chat", false, false, false), (plugin.PluginId, plugin.IsInstalled, plugin.ReplacesSettings, plugin.NeedsSignIn));
         Assert.Empty(plugin.Addresses);
         Assert.Equal(before, pc.Settings.Current.Connections);
+        Assert.True(pc.Demo.HasSecret("password", pc.Demo.Values));
+    }
+
+    [Fact]
+    public async Task Import_EveryConnectionOfAnInstalledPlugin()
+    {
+        var pc = await OpenWithDemoAsync();
+        var second = Connection("second", "demo", DemoValues("https://demo2.example.com", "hua"));
+        second["displayName"] = "示範 公司";
+        var file = FileWith(Demo(), second);
+
+        var preview = pc.Transfer.Preview(file);
+        await pc.Transfer.ApplyAsync(file);
+
+        Assert.Equal([true, true], preview.Plugins.Select(p => p.IsInstalled));
+        Assert.Equal(["demo", "second"], pc.Settings.Current.Connections.Select(c => c.ConnectionId));
+        var added = pc.Manager.Plugins.Single(p => p.ConnectionId == "second");
+        Assert.Equal(("demo", "示範 公司", "hua"), (added.Info.Id, added.DisplayName, added.Values["account"]));
+        Assert.Equal(PluginCondition.SignInNeeded, added.State.Condition);
         Assert.True(pc.Demo.HasSecret("password", pc.Demo.Values));
     }
 
