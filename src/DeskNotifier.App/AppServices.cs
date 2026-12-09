@@ -192,6 +192,10 @@ public sealed class AppServices : IAsyncDisposable
         Notifications.HideContent = Settings.Current.HideToastContent;
         Settings.Changed += () => Notifications.HideContent = Settings.Current.HideToastContent;
 
+        // 設定檔被改壞的話可能是 null
+        Notifications.Rules = Settings.Current.ToastRules ?? ToastRules.None;
+        Settings.Changed += () => Notifications.Rules = Settings.Current.ToastRules ?? ToastRules.None;
+
         Plugins = new PluginManager(Settings, platform.Secrets, Notifications, Log, folders.Data, time, platform.PluginLauncher);
         Downloader = new Downloader(time, UserAgent, platform.Network);
         var updatesFile = Path.Combine(folders.Data, PluginUpdates.StateFileName);

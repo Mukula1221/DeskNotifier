@@ -1,9 +1,11 @@
+using System.Runtime.CompilerServices;
 using System.Security;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using DeskKit.Core.Look;
 using DeskKit.UI;
 using DeskNotifier.Core;
+using DeskNotifier.Core.Notifications;
 using DeskNotifier.Core.Transfer;
 
 namespace DeskNotifier.App.ViewModels;
@@ -53,11 +55,16 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
     private const string StartupNotRead = "讀不到開機啟動的設定，詳細內容在 log";
     private const string Importing = "匯入中…";
 
+    private static readonly string[] Hours = [.. Enumerable.Range(0, 24).Select(hour => $"{hour:00}:00")];
+
     private readonly AppServices _services;
     private readonly PluginsViewModel _plugins;
     private readonly IFilePicker _files;
     private readonly SettingOption[] _all;
     private bool _startsWithSystem;
+    private string _onlyWithWordsText;
+    private string _mutedWordsText;
+    private string _alwaysFromText;
     private bool _includesMyAccount = true;
     private string? _message;
     private string? _transferMessage;
@@ -94,6 +101,11 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         StartWithSystem = new SettingOption("", "開機時自動啟動", () => _startsWithSystem, SetStartup);
         AlertWhenDisconnected = Toggle("斷線超過 10 分鐘時通知我", s => s.AlertWhenDisconnected, (s, on) => s with { AlertWhenDisconnected = on });
         HideToastContent = Toggle("通知不顯示內容", s => s.HideToastContent, (s, on) => s with { HideToastContent = on });
+        QuietOutsideWorkHours = Toggle("下班時間和週末不跳通知", s => RulesOf(s).QuietOutsideWorkHours, (s, on) => s with { ToastRules = RulesOf(s) with { QuietOutsideWorkHours = on } });
+        var rules = RulesOf(services.Settings.Current);
+        _onlyWithWordsText = Joined(rules.OnlyWithWords);
+        _mutedWordsText = Joined(rules.MutedWords);
+        _alwaysFromText = Joined(rules.AlwaysFrom);
         IncludeMyAccount = new SettingOption("", "包含我的帳號", () => _includesMyAccount, on => _includesMyAccount = on);
         var autoDownload = Toggle("自動下載新版", s => s.AutoDownloadHostUpdates, (s, on) => s with { AutoDownloadHostUpdates = on });
         HostUpdate = new HostUpdateViewModel(services, autoDownload);
@@ -103,7 +115,7 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         {
             if (!on) Save(s => s with { AllowUnsignedPluginFiles = false });
         });
-        _all = [.. Styles, .. Modes, .. Accents, .. Arrangements, StartWithSystem, AlertWhenDisconnected, HideToastContent, autoDownload, AllowPluginFiles];
+        _all = [.. Styles, .. Modes, .. Accents, .. Arrangements, StartWithSystem, AlertWhenDisconnected, HideToastContent, QuietOutsideWorkHours, autoDownload, AllowPluginFiles];
 
         ReadStartup();
         if (services.StartupFailed && !_startsWithSystem) Message = StartupNotSet;
@@ -131,6 +143,47 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
 
     /// <summary>系統通知不顯示內容。</summary>
     public SettingOption HideToastContent { get; }
+
+    /// <summary>下班時間和週末不跳通知。</summary>
+    public SettingOption QuietOutsideWorkHours { get; }
+
+    /// <summary>上班時間的選項：00:00 到 23:00，每小時一個。</summary>
+    public IReadOnlyList<string> WorkHours => Hours;
+
+    /// <summary>上班時間從幾點，改了馬上存。設定檔裡的小時不對的話是 null。</summary>
+    public string? WorkStart
+    {
+        get => HourText(Rules.WorkStartHour);
+        set => SaveHour(value, Rules.WorkStartHour, (rules, hour) => rules with { WorkStartHour = hour });
+    }
+
+    /// <summary>上班時間到幾點，改了馬上存。設定檔裡的小時不對的話是 null。</summary>
+    public string? WorkEnd
+    {
+        get => HourText(Rules.WorkEndHour);
+        set => SaveHour(value, Rules.WorkEndHour, (rules, hour) => rules with { WorkEndHour = hour });
+    }
+
+    /// <summary>「有這些字才跳」輸入框的字，每改一個字就存拆好的詞。</summary>
+    public string OnlyWithWordsText
+    {
+        get => _onlyWithWordsText;
+        set => SaveWords(ref _onlyWithWordsText, value, rules => rules.OnlyWithWords, (rules, words) => rules with { OnlyWithWords = words });
+    }
+
+    /// <summary>「有這些字就不跳」輸入框的字，每改一個字就存拆好的詞。</summary>
+    public string MutedWordsText
+    {
+        get => _mutedWordsText;
+        set => SaveWords(ref _mutedWordsText, value, rules => rules.MutedWords, (rules, words) => rules with { MutedWords = words });
+    }
+
+    /// <summary>「一定要跳的人」輸入框的字，每改一個字就存拆好的詞。</summary>
+    public string AlwaysFromText
+    {
+        get => _alwaysFromText;
+        set => SaveWords(ref _alwaysFromText, value, rules => rules.AlwaysFrom, (rules, words) => rules with { AlwaysFrom = words });
+    }
 
     /// <summary>匯出時包含帳號，預設勾選。要發給同事時取消。不存檔。</summary>
     public SettingOption IncludeMyAccount { get; }
@@ -409,9 +462,53 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         Refresh();
     }
 
+    private ToastRules Rules => RulesOf(_services.Settings.Current);
+
+    // 設定檔被改壞的話可能是 null
+    private static ToastRules RulesOf(AppSettings settings) => settings.ToastRules ?? ToastRules.None;
+
+    private static string Joined(IReadOnlyList<string>? words) => string.Join('、', (words ?? []).OfType<string>());
+
+    private static string? HourText(int hour) => hour is >= 0 and <= 23 ? Hours[hour] : null;
+
+    private void SaveHour(string? text, int current, Func<ToastRules, int, ToastRules> change)
+    {
+        // 下拉選單換清單時會先設成 null，綁定也會把一樣的值寫回來，這兩種都不存
+        var hour = text is null ? -1 : Array.IndexOf(Hours, text);
+        if (hour < 0 || hour == current) return;
+        Save(s => s with { ToastRules = change(RulesOf(s), hour) });
+    }
+
+    // 輸入框裡的字留著不改寫，不然打到一半的頓號會被吃掉。存的是拆好的詞，一樣的話不存
+    private void SaveWords(
+        ref string field, string? text, Func<ToastRules, IReadOnlyList<string>> read, Func<ToastRules, IReadOnlyList<string>, ToastRules> change,
+        [CallerMemberName] string? name = null)
+    {
+        text ??= "";
+        if (field == text) return;
+
+        field = text;
+        var words = ToastRules.Words(text);
+        if (!words.SequenceEqual(read(Rules) ?? [])) Save(s => s with { ToastRules = change(RulesOf(s), words) });
+        OnPropertyChanged(name);
+    }
+
+    // 設定被別的地方改掉時，例如匯入，才換掉輸入框裡的字
+    private void RefreshWords(ref string field, IReadOnlyList<string>? saved, string name)
+    {
+        if (ToastRules.Words(field).SequenceEqual(saved ?? [])) return;
+        field = Joined(saved);
+        OnPropertyChanged(name);
+    }
+
     private void Refresh()
     {
         foreach (var option in _all) option.Refresh();
+        RefreshWords(ref _onlyWithWordsText, Rules.OnlyWithWords, nameof(OnlyWithWordsText));
+        RefreshWords(ref _mutedWordsText, Rules.MutedWords, nameof(MutedWordsText));
+        RefreshWords(ref _alwaysFromText, Rules.AlwaysFrom, nameof(AlwaysFromText));
+        OnPropertyChanged(nameof(WorkStart));
+        OnPropertyChanged(nameof(WorkEnd));
     }
 
     private void ShowTransfer(string? text, bool isProblem)

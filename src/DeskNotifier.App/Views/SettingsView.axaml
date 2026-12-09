@@ -154,6 +154,45 @@
       <TextBlock Classes="problem" Text="{Binding Message}" TextWrapping="Wrap"
                  IsVisible="{Binding Message, Converter={x:Static ObjectConverters.IsNotNull}}" />
 
+      <TextBlock Classes="subheading" Text="通知規則" />
+      <Border Classes="group">
+        <StackPanel>
+          <Border Classes="setting">
+            <ContentControl Content="{Binding QuietOutsideWorkHours}" ContentTemplate="{StaticResource Switch}" />
+          </Border>
+          <Border Classes="setting">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+              <TextBlock Text="上班時間" />
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" IsEnabled="{Binding QuietOutsideWorkHours.IsSelected}">
+                <ComboBox ItemsSource="{Binding WorkHours}" SelectedItem="{Binding WorkStart}" AutomationProperties.Name="上班時間從" />
+                <TextBlock Text="到" VerticalAlignment="Center" />
+                <ComboBox ItemsSource="{Binding WorkHours}" SelectedItem="{Binding WorkEnd}" AutomationProperties.Name="上班時間到" />
+              </StackPanel>
+            </Grid>
+          </Border>
+          <Border Classes="setting">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+              <TextBlock Text="有這些字才跳" />
+              <TextBox Grid.Column="1" Width="260" MaxLength="1000" Text="{Binding OnlyWithWordsText}" PlaceholderText="例如：緊急、當機"
+                       AutomationProperties.Name="有這些字才跳" />
+            </Grid>
+          </Border>
+          <Border Classes="setting">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+              <TextBlock Text="有這些字就不跳" />
+              <TextBox Grid.Column="1" Width="260" MaxLength="1000" Text="{Binding MutedWordsText}" AutomationProperties.Name="有這些字就不跳" />
+            </Grid>
+          </Border>
+          <Border Classes="setting">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+              <TextBlock Text="一定要跳的人" />
+              <TextBox Grid.Column="1" Width="260" MaxLength="1000" Text="{Binding AlwaysFromText}" PlaceholderText="例如：王小明"
+                       AutomationProperties.Name="一定要跳的人" />
+            </Grid>
+          </Border>
+        </StackPanel>
+      </Border>
+
       <TextBlock Classes="subheading" Text="匯出和匯入設定" />
       <Border Classes="group">
         <StackPanel Margin="16,12" Spacing="8">

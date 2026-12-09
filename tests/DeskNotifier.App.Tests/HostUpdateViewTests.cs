@@ -63,7 +63,7 @@ public sealed partial class SettingsViewTests
         var page = ShowPage(desk.Window);
 
         var headings = page.GetVisualDescendants().OfType<TextBlock>().Where(t => t.Classes.Contains("subheading")).Select(t => t.Text).ToList();
-        Assert.Equal(["外觀", "一般", "匯出和匯入設定", "版本", "開發者"], headings);
+        Assert.Equal(["外觀", "一般", "通知規則", "匯出和匯入設定", "版本", "開發者"], headings);
     });
 
     [Fact]
