@@ -83,6 +83,11 @@ public sealed class NotificationCenter : IDisposable
     private List<(string ConnectionId, string ItemId)> _vanished = [];
     private bool _hasChanged;
     private bool _hideContent;
+    private ToastRules _rules = ToastRules.None;
+
+    // 暫停到什麼時候，null 代表沒有暫停。_pauseEnd 是現在算數的那個倒數，舊的倒數到了要認得出來
+    private DateTimeOffset? _pausedUntil;
+    private Countdown? _pauseEnd;
     private volatile bool _isDisposed;
     private readonly ITimer _tidyTimer;
 
@@ -157,6 +162,9 @@ public sealed class NotificationCenter : IDisposable
     /// </remarks>
     public event Action<Exception>? Failed;
 
+    /// <summary>暫停、恢復，或暫停的時間到了。可能在背景執行緒上觸發。</summary>
+    public event Action? PauseChanged;
+
     /// <summary>
     /// 系統通知只寫哪個插件有哪一種新內容，例如「1 封新信」，不寫標題和內文。清單裡還是有。
     /// 改成 true 時，把已經跳出來、有內容的通知收回，不會重新跳。合併的通知和狀態沒有內容，不受影響。
@@ -175,6 +183,62 @@ public sealed class NotificationCenter : IDisposable
         });
     }
 
+
+    /// <summary>
+    /// 決定哪些通知要跳系統通知，見 <see cref="ToastRules"/>。被擋下的照樣進清單，也不算進合併和補漏的則數。
+    /// 改了之後的通知照新的規則，已經跳出來的不收回。狀態通知不受影響。
+    /// </summary>
+    /// <exception cref="ArgumentNullException">設成 null。</exception>
+    public ToastRules Rules
+    {
+        get
+        {
+            lock (_gate) return _rules;
+        }
+        set
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            Decide(() => _rules = value);
+        }
+    }
+
+    /// <summary>暫停到什麼時候，沒有暫停是 null。</summary>
+    public DateTimeOffset? PausedUntil
+    {
+        get
+        {
+            lock (_gate) return _pausedUntil;
+        }
+    }
+
+    /// <summary>
+    /// 暫停跳系統通知，從現在開始算 <paramref name="length"/>。暫停中什麼系統通知都不跳，狀態通知也一樣，通知照樣進清單。
+    /// 已經跳出來的不收回。暫停中再呼叫一次，從現在重新算。
+    /// </summary>
+    /// <param name="length">暫停多久。</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="length"/> 不是正的。</exception>
+    public void Pause(TimeSpan length)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(length, TimeSpan.Zero);
+        Decide(() =>
+        {
+            _pauseEnd?.Stop();
+            _pausedUntil = _time.GetUtcNow() + length;
+            Countdown? end = null;
+            end = Later(length, () =>
+            {
+                if (_pauseEnd == end) EndPause();
+            });
+            _pauseEnd = end;
+            Raise(PauseChanged, handler => handler());
+        });
+    }
+
+    /// <summary>馬上恢復跳系統通知。暫停中收到的不會補跳。沒有暫停的話什麼都不做。</summary>
+    public void Resume() => Decide(() =>
+    {
+        if (_pausedUntil is not null) EndPause();
+    });
     /// <summary>
     /// 收件夾，已讀和未讀都有，新的在前，不含還在等 <see cref="NotificationItem.HoldFor"/> 的。每次讀都是當下的一份，之後不會變。
     /// </summary>
@@ -445,7 +509,10 @@ public sealed class NotificationCenter : IDisposable
         ArgumentNullException.ThrowIfNull(body);
 
         var toast = new Toast(StatusPrefix + id, title, body);
-        Decide(() => _outputs.Add(() => _toasts.Show(toast)));
+        Decide(() =>
+        {
+            if (!IsPaused) _outputs.Add(() => _toasts.Show(toast));
+        });
     }
 
     /// <summary>收回 <see cref="ShowStatus"/> 跳的那則，例如連線恢復了。沒有跳過也可以呼叫。</summary>
@@ -472,6 +539,7 @@ public sealed class NotificationCenter : IDisposable
             _isDisposed = true;
             _outputs.Close();
             _catchUpWait?.Stop();
+            _pauseEnd?.Stop();
             foreach (var entry in _entries.Values) entry.Hold?.Stop();
         }
     }
@@ -743,9 +811,25 @@ public sealed class NotificationCenter : IDisposable
         return true;
     }
 
+    // 倒數可能晚一點才到，所以也看時間
+    private bool IsPaused => _pausedUntil is { } until && _time.GetUtcNow() < until;
+
+    // 看跳出來那一刻的時間，延後出現和補漏的通知可能已經到了下班時間
+    private bool MayShow(Entry entry) => !IsPaused && _rules.Allows(entry.Item.Title, entry.Item.Body, _time.GetLocalNow());
+
+    private void EndPause()
+    {
+        _pauseEnd?.Stop();
+        _pauseEnd = null;
+        _pausedUntil = null;
+        Raise(PauseChanged, handler => handler());
+    }
+
     private void Appear(Entry entry)
     {
         _hasChanged = true;
+        if (!MayShow(entry)) return;
+
         var connection = ConnectionOf(entry.ConnectionId);
         connection.Recent.RemoveAll(r => !IsWithin(r.ShownAt, BurstWindow));
         if (connection.Recent.Count == 0) connection.IsMerging = false;
@@ -770,7 +854,7 @@ public sealed class NotificationCenter : IDisposable
     {
         _catchUpWait?.Stop();
         _catchUpWait = null;
-        List<Entry> missed = [.. _missed];
+        List<Entry> missed = [.. _missed.Where(MayShow)];
         _missed.Clear();
 
         if (missed.Count == 1)
