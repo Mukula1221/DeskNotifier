@@ -8,6 +8,7 @@ using DeskKit.Core.Secrets;
 using DeskKit.Core.Storage;
 using DeskKit.Core.Text;
 using DeskKit.Forms;
+using DeskNotifier.Core.Notifications;
 using DeskNotifier.Core.Plugins;
 
 namespace DeskNotifier.Core.Transfer;
@@ -130,10 +131,24 @@ public sealed class SettingsTransfer
             ["startWithSystem"] = current.StartWithSystem,
             ["alertWhenDisconnected"] = current.AlertWhenDisconnected,
             ["hideToastContent"] = current.HideToastContent,
+            ["toastRules"] = WriteToastRules(current.ToastRules),
             ["connections"] = connections,
         };
         return file.ToJsonString(WriteOptions);
     }
+
+    private static JsonObject WriteToastRules(ToastRules rules) => new()
+    {
+        ["quietOutsideWorkHours"] = rules.QuietOutsideWorkHours,
+        ["workStartHour"] = rules.WorkStartHour,
+        ["workEndHour"] = rules.WorkEndHour,
+        ["onlyWithWords"] = WordList(rules.OnlyWithWords),
+        ["mutedWords"] = WordList(rules.MutedWords),
+        ["alwaysFrom"] = WordList(rules.AlwaysFrom),
+    };
+
+    // 設定檔被改過的話，清單可能是 null 或有 null
+    private static JsonArray WordList(IReadOnlyList<string>? words) => [.. (words ?? []).OfType<string>().Select(w => (JsonNode?)w)];
 
     /// <summary>檢查匯入檔，列出匯入後會怎麼樣。什麼都不改。</summary>
     /// <param name="json">匯入檔的內容。</param>
@@ -171,6 +186,7 @@ public sealed class SettingsTransfer
                 StartWithSystem = plan.Options.StartWithSystem,
                 AlertWhenDisconnected = plan.Options.AlertWhenDisconnected,
                 HideToastContent = plan.Options.HideToastContent,
+                ToastRules = plan.Options.ToastRules,
                 Connections = Merge(s.Connections, plan.Connections),
             });
         }
@@ -388,6 +404,7 @@ public sealed class SettingsTransfer
                     StartWithSystem = Flag(root, "startWithSystem", current.StartWithSystem),
                     AlertWhenDisconnected = Flag(root, "alertWhenDisconnected", current.AlertWhenDisconnected),
                     HideToastContent = Flag(root, "hideToastContent", current.HideToastContent),
+                    ToastRules = root.TryGetProperty("toastRules", out var rules) ? ReadToastRules(rules, current.ToastRules) : current.ToastRules,
                 };
 
                 var connections = new List<FileConnection>();
@@ -479,6 +496,34 @@ public sealed class SettingsTransfer
                 JsonValueKind.False => false,
                 _ => throw Damaged(),
             };
+
+        // 少了的項目留著現在的。詞用畫面上的規則重新整理，設定檔被改過也不會存進超長或重複的詞
+        private static ToastRules ReadToastRules(JsonElement rules, ToastRules current)
+        {
+            if (rules.ValueKind != JsonValueKind.Object) throw Damaged();
+            return new ToastRules
+            {
+                QuietOutsideWorkHours = Flag(rules, "quietOutsideWorkHours", current.QuietOutsideWorkHours),
+                WorkStartHour = Hour(rules, "workStartHour", current.WorkStartHour),
+                WorkEndHour = Hour(rules, "workEndHour", current.WorkEndHour),
+                OnlyWithWords = Words(rules, "onlyWithWords", current.OnlyWithWords),
+                MutedWords = Words(rules, "mutedWords", current.MutedWords),
+                AlwaysFrom = Words(rules, "alwaysFrom", current.AlwaysFrom),
+            };
+        }
+
+        private static int Hour(JsonElement parent, string name, int current)
+        {
+            if (!parent.TryGetProperty(name, out var value)) return current;
+            return value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var hour) && hour is >= 0 and <= 23 ? hour : throw Damaged();
+        }
+
+        private static IReadOnlyList<string> Words(JsonElement parent, string name, IReadOnlyList<string> current)
+        {
+            if (!parent.TryGetProperty(name, out var value)) return current;
+            if (value.ValueKind != JsonValueKind.Array) throw Damaged();
+            return ToastRules.Words(string.Join('\n', value.EnumerateArray().Select(Text)));
+        }
 
         private static JsonElement.ObjectEnumerator Properties(JsonElement element) =>
             element.ValueKind == JsonValueKind.Object ? element.EnumerateObject() : throw Damaged();

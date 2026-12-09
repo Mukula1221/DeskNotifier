@@ -1,6 +1,7 @@
 using DeskKit.Core.Look;
 using DeskKit.Core.Storage;
 using DeskKit.Forms;
+using DeskNotifier.Core.Notifications;
 
 namespace DeskNotifier.Core.Tests;
 
@@ -72,6 +73,38 @@ public sealed class AppSettingsTests : IDisposable
         Assert.True(Open().Current.AllowUnsignedPluginFiles);
     }
 
+
+    [Fact]
+    public void ToastRules_SavedAndLoaded()
+    {
+        var rules = new ToastRules
+        {
+            QuietOutsideWorkHours = true, WorkStartHour = 8, WorkEndHour = 17, OnlyWithWords = ["緊急"], MutedWords = ["電子報", "廣告"], AlwaysFrom = ["王小明"],
+        };
+        Open().Update(s => s with { ToastRules = rules });
+
+        var loaded = Open().Current.ToastRules;
+
+        Assert.Equal((true, 8, 17), (loaded.QuietOutsideWorkHours, loaded.WorkStartHour, loaded.WorkEndHour));
+        Assert.Equal(["緊急"], loaded.OnlyWithWords);
+        Assert.Equal(["電子報", "廣告"], loaded.MutedWords);
+        Assert.Equal(["王小明"], loaded.AlwaysFrom);
+    }
+
+    // 舊的設定檔沒有通知規則，讀出來是什麼規則都沒有，上班時間是預設的 9 點到 18 點
+    [Fact]
+    public void OldFile_HasNoToastRules()
+    {
+        File.WriteAllText(SettingsPath, """{ "StartWithSystem": false, "HasSeenWelcome": true }""");
+
+        var old = Open();
+
+        Assert.False(old.WasBroken);
+        Assert.Equal((false, 9, 18), (old.Current.ToastRules.QuietOutsideWorkHours, old.Current.ToastRules.WorkStartHour, old.Current.ToastRules.WorkEndHour));
+        Assert.Empty(old.Current.ToastRules.MutedWords);
+        Assert.Empty(old.Current.ToastRules.OnlyWithWords);
+        Assert.Empty(old.Current.ToastRules.AlwaysFrom);
+    }
     [Fact]
     public void Settings_SurviveARestart()
     {

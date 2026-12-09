@@ -1,5 +1,6 @@
 using DeskKit.Core.Look;
 using DeskKit.Forms;
+using DeskNotifier.Core.Notifications;
 
 namespace DeskNotifier.Core;
 
@@ -54,6 +55,9 @@ public sealed record AppSettings(
 
     /// <summary>開發者選項「允許從檔案安裝沒有簽章的插件」，預設關。只記在這台電腦，不在設定的匯出匯入裡。</summary>
     public bool AllowUnsignedPluginFiles { get; init; }
+
+    /// <summary>通知規則：哪些通知要跳系統通知。舊的設定檔沒有這一項，用 <see cref="ToastRules.None"/>。跟著設定一起匯出匯入。</summary>
+    public ToastRules ToastRules { get; init; } = ToastRules.None;
 
     /// <summary>只有連線的數量，原因和 <see cref="ConnectionSettings.ToString"/> 一樣。</summary>
     public override string ToString() => $"AppSettings（{Connections.Count} 組連線）";

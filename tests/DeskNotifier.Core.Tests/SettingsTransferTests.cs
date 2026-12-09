@@ -65,6 +65,69 @@ public sealed class SettingsTransferTests : IAsyncDisposable
         Assert.DoesNotContain("AllowUnsignedPluginFiles", pc.Transfer.Export(includeIdentity: true), StringComparison.OrdinalIgnoreCase);
     }
 
+    [Fact]
+    public void Export_HasToastRules()
+    {
+        var pc = Open();
+        pc.Settings.Update(s => s with { ToastRules = new() { QuietOutsideWorkHours = true, WorkStartHour = 8, MutedWords = ["電子報"], AlwaysFrom = ["王小明"] } });
+
+        var rules = JsonNode.Parse(pc.Transfer.Export(includeIdentity: false))!["toastRules"]!;
+
+        Assert.True(rules["quietOutsideWorkHours"]!.GetValue<bool>());
+        Assert.Equal((8, 18), (rules["workStartHour"]!.GetValue<int>(), rules["workEndHour"]!.GetValue<int>()));
+        Assert.Equal(["電子報"], rules["mutedWords"]!.AsArray().Select(w => w!.GetValue<string>()));
+        Assert.Empty(rules["onlyWithWords"]!.AsArray());
+        Assert.Equal(["王小明"], rules["alwaysFrom"]!.AsArray().Select(w => w!.GetValue<string>()));
+    }
+
+    [Fact]
+    public async Task Import_ToastRules_Applied()
+    {
+        var pc = Open();
+        var file = JsonNode.Parse(pc.Transfer.Export(includeIdentity: true))!.AsObject();
+        file["toastRules"] = JsonNode.Parse("""
+            { "quietOutsideWorkHours": true, "workStartHour": 7, "workEndHour": 16, "onlyWithWords": ["緊急", " 緊急 ", ""], "mutedWords": ["廣告"], "alwaysFrom": ["王小明"] }
+            """);
+
+        await pc.Transfer.ApplyAsync(file.ToJsonString());
+
+        var rules = pc.Settings.Current.ToastRules;
+        Assert.Equal((true, 7, 16), (rules.QuietOutsideWorkHours, rules.WorkStartHour, rules.WorkEndHour));
+        Assert.Equal(["緊急"], rules.OnlyWithWords);
+        Assert.Equal(["廣告"], rules.MutedWords);
+        Assert.Equal(["王小明"], rules.AlwaysFrom);
+    }
+
+    // 舊版匯出的檔案沒有通知規則，匯入時不能把這台電腦的規則清掉
+    [Fact]
+    public async Task Import_OldFileWithoutToastRules_KeepsCurrent()
+    {
+        var pc = Open();
+        var file = JsonNode.Parse(pc.Transfer.Export(includeIdentity: true))!.AsObject();
+        file.Remove("toastRules");
+        var mine = new ToastRules { MutedWords = ["電子報"] };
+        pc.Settings.Update(s => s with { ToastRules = mine });
+
+        await pc.Transfer.ApplyAsync(file.ToJsonString());
+
+        Assert.Same(mine, pc.Settings.Current.ToastRules);
+    }
+
+    [Theory]
+    [InlineData("3")]
+    [InlineData("""{ "workStartHour": 24 }""")]
+    [InlineData("""{ "mutedWords": "電子報" }""")]
+    [InlineData("""{ "mutedWords": [3] }""")]
+    [InlineData("""{ "quietOutsideWorkHours": "yes" }""")]
+    public async Task Import_BrokenToastRules_IsDamaged(string rules)
+    {
+        var pc = await OpenWithDemoAsync();
+        var file = JsonNode.Parse(pc.Transfer.Export(includeIdentity: true))!.AsObject();
+        file["toastRules"] = JsonNode.Parse(rules);
+
+        await AssertRejectedAsync(pc, file.ToJsonString());
+    }
+
     // 別人給的設定檔不能替這台電腦打開開發者選項
     [Fact]
     public async Task Import_KeepsAllowUnsignedPluginFiles()
