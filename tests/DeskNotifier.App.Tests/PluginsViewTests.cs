@@ -1447,7 +1447,10 @@ public sealed partial class PluginsViewTests : IDisposable
     {
         await using (var desk = await OpenAsync(new PluginFolder()))
         {
-            ExpectWholeFocusRing(desk.Window, ButtonWith(ShowPage(desk.Window), InstallText));
+            // 一打開這一頁就在背景檢查更新，「檢查中…」消失時，置中的整塊會往下移
+            var page = ShowPage(desk.Window);
+            await HeadlessApp.Until(() => !desk.Services.Updates.IsChecking && !desk.Window.ViewModel.Plugins.IsChecking, "背景檢查更新沒有結束");
+            ExpectWholeFocusRing(desk.Window, ButtonWith(page, InstallText));
             ExpectWholeFocusRing(desk.Window, ButtonWith(ShowSettings(desk.Window), "匯出設定"));
         }
 
@@ -2336,14 +2339,19 @@ public sealed partial class PluginsViewTests : IDisposable
     // 扁平按鈕的焦點外框是按鈕自己的邊框，2 個點粗。被父層切掉的那一邊，有焦點前後的顏色不會變
     private static void ExpectWholeFocusRing(MainWindow window, Button button)
     {
+        // 按鈕在捲動區看不到的地方時，Tab 到它會先捲過去，所以拍第一張之前就捲好
         window.FocusManager!.Focus(null);
+        button.BringIntoView();
         window.UpdateLayout();
         using var before = window.CaptureRenderedFrame()!;
+        var moved = Area(button, window);
         TabTo(window, button);
         window.UpdateLayout();
         using var after = window.CaptureRenderedFrame()!;
 
+        // 兩張畫面比的是同一個位置。按鈕移動過的話，比到的是別的東西，失敗的原因會看錯
         var area = Area(button, window);
+        Assert.True(area == moved, $"「{button.Content}」在量的時候移動了：{moved} 變成 {area}");
         foreach (var clip in button.GetVisualAncestors().Where(v => v.ClipToBounds))
             Assert.True(Area(clip, window).Contains(area), $"「{button.Content}」被 {clip.GetType().Name} 切掉了：{area} 不在 {Area(clip, window)} 裡");
 
