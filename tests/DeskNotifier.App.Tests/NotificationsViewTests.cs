@@ -444,6 +444,37 @@ public sealed partial class NotificationsViewTests : IDisposable
         Assert.Equal("Ctrl+Z", UndoBar(window).ActionTip);
     });
 
+    // 插件可以讓內文分兩行，清單上還是一行
+    [Fact]
+    public Task List_BodyWithALineBreak_StaysOneLine() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open();
+        var window = desk.Window;
+        Publish(desk, Mail, "1", "同事 A", "主旨\n內文開頭", TimeSpan.FromMinutes(1));
+        await HeadlessApp.Until(() => Titles(window).Count == 1, "清單沒有那一則");
+        window.UpdateLayout();
+
+        var item = Item(window, "同事 A");
+        var preview = item.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Classes.Contains("preview"));
+        Assert.Equal("主旨 內文開頭", preview.Text);
+        Assert.Single(preview.TextLayout.TextLines);
+        Assert.DoesNotContain("\n", AutomationProperties.GetName(item));
+    });
+
+    [Fact]
+    public Task Search_MatchesTheBodyAsShown() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open();
+        var window = desk.Window;
+        Publish(desk, Mail, "1", "同事 A", "主旨\n內文開頭", TimeSpan.FromMinutes(2));
+        Publish(desk, Mail, "2", "同事 B", "別的信", TimeSpan.FromMinutes(1));
+        await HeadlessApp.Until(() => Titles(window).Count == 2, "清單沒有兩則");
+
+        Search(window, "主旨 內文");
+
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 A"]), "照畫面上看到的文字搜尋，找不到那一則");
+    });
+
     // 搜尋框自己的 Ctrl+Z 是復原打的字
     [Fact]
     public Task CtrlZ_InTheSearchBox_DoesNotUndoTheDelete() => HeadlessApp.RunAsync(async () =>

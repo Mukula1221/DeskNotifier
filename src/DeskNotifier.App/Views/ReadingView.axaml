@@ -86,7 +86,7 @@
               </Border>
               <TextBlock Classes="title" Text="{Binding Title}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
             </StackPanel>
-            <TextBlock Classes="preview" Text="{Binding Body}" />
+            <TextBlock Classes="preview" Text="{Binding Body}" MaxLines="2" />
             <TextBlock Classes="caption" Text="{Binding TimeText}" />
           </StackPanel>
         </Border>

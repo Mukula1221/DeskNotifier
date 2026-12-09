@@ -691,7 +691,8 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
         (!_onlyUnread || IsTrash || !item.IsRead || _kept.Contains((item.ConnectionId, item.Item.Id)))
         && (_searching.Length == 0
             || item.Item.Title.Contains(_searching, StringComparison.OrdinalIgnoreCase)
-            || item.Item.Body.Contains(_searching, StringComparison.OrdinalIgnoreCase));
+            // 清單上內文的換行顯示成空白，照畫面上看到的文字找
+            || item.Item.Body.Replace('\n', ' ').Contains(_searching, StringComparison.OrdinalIgnoreCase));
 
     private void MarkAllRead()
     {

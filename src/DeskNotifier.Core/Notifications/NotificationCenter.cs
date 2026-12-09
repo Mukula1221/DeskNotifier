@@ -571,7 +571,7 @@ public sealed class NotificationCenter : IDisposable
         if (item is not { Title: not null, Body: not null, Kind: { Unit: not null, Name: not null } }) return item;
 
         var kind = new NotificationKind(CleanOr(item.Kind.Unit, 10, "則"), CleanOr(item.Kind.Name, 30, "通知"));
-        return item with { Title = CleanOr(item.Title, 200, kind.Name), Body = DisplayText.Clean(item.Body, 1000), Kind = kind };
+        return item with { Title = CleanOr(item.Title, 200, kind.Name), Body = DisplayText.Clean(item.Body, 1000, maxLines: 2), Kind = kind };
     }
 
     private static string CleanOr(string text, int maxLength, string fallback) =>

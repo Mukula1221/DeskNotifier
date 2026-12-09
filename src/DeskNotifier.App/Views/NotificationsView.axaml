@@ -259,7 +259,7 @@
                     </StackPanel>
                     <DockPanel Grid.Column="2" VerticalAlignment="Center">
                       <TextBlock Classes="title" Classes.read="{Binding IsRead}" Text="{Binding Title}" />
-                      <TextBlock Classes="preview" Text="{Binding Body}" />
+                      <TextBlock Classes="preview" Text="{Binding BodyLine}" />
                     </DockPanel>
                     <TextBlock Grid.Column="3" Classes="caption" Text="{Binding TimeText}" VerticalAlignment="Center" />
                     <!-- 留位置給疊在上面的圖示按鈕 -->

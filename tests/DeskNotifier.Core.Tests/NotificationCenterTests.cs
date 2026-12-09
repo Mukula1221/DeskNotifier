@@ -143,6 +143,16 @@ public sealed class NotificationCenterTests : IDisposable
         Assert.Equal(new Toast("item|mail|1", "信箱：photogpj.exe 第二行", "ab"), Assert.Single(_toasts.Visible));
     }
 
+    // 插件可以讓內文分兩行，例如 Mail2000 的主旨和信件內文開頭
+    [Fact]
+    public void Body_KeepsTheFirstLineBreak()
+    {
+        _center.Publish("mail", "信箱", Mail(1) with { Body = "主旨\r\n\r\n內文第一行\n內文第二行" });
+
+        Assert.Equal("主旨\n內文第一行 內文第二行", Assert.Single(_center.Inbox).Item.Body);
+        Assert.Equal("主旨\n內文第一行 內文第二行", Assert.Single(_toasts.Visible).Body);
+    }
+
     [Fact]
     public void LongTexts_AreShortened()
     {

@@ -407,6 +407,28 @@ public sealed partial class NotificationsViewTests
         Assert.Contains(visited, f => f is Control c && c.FindAncestorOfType<ReadingView>() == reading);
     });
 
+    // Mail2000 的內文是主旨和信件內文的開頭，標頭各放一行
+    [Fact]
+    public Task Reading_Header_ShowsTwoLines() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open(seenWelcome: true);
+        var window = desk.Window;
+        var subject = string.Concat(Enumerable.Repeat("很長的主旨", 40));
+        Publish(desk, Mail, "1", "同事 A", $"{subject}\n內文開頭", TimeSpan.FromMinutes(2));
+        await HeadlessApp.Until(() => Titles(window).Count == 1, "清單沒有那一則");
+
+        Click(window, Item(window, "同事 A"));
+        await HeadlessApp.Until(() => ListOf(desk).Reading?.Blocks is { Count: > 0 }, "沒有打開閱讀畫面");
+        var reading = ReadingOf(window);
+        reading.UpdateLayout();
+
+        var preview = reading.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Classes.Contains("preview") && t.IsEffectivelyVisible);
+        Assert.Equal($"{subject}\n內文開頭", preview.Text);
+        Assert.Equal(2, preview.TextLayout.TextLines.Count);
+        Assert.True(preview.TextLayout.TextLines[0].HasCollapsed, "第一行太長，應該用「…」截掉");
+        HeadlessApp.SaveLook(window, "reading-two-lines.png");
+    });
+
     [Fact]
     public Task Reading_EveryLook_IsDrawn() => HeadlessApp.RunAsync(async () =>
     {

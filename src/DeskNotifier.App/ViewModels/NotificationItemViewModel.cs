@@ -40,8 +40,11 @@ public sealed class NotificationItemViewModel : ObservableObject
     /// <summary>標題，通知中心整理過。</summary>
     public string Title { get; }
 
-    /// <summary>內文，通知中心整理過。</summary>
+    /// <summary>內文，通知中心整理過，最多 2 行。</summary>
     public string Body { get; }
+
+    /// <summary>清單那一行顯示的內文，換行換成空白。</summary>
+    public string BodyLine => Body.Replace('\n', ' ');
 
     /// <summary>插件說的時間。</summary>
     public DateTimeOffset Time { get; }
@@ -93,7 +96,7 @@ public sealed class NotificationItemViewModel : ObservableObject
     }
 
     /// <summary>螢幕報讀程式念的整則名稱。畫面上靠粗體分已讀未讀，報讀程式看不到，所以未讀的前面加「未讀」。</summary>
-    public string ItemName => string.Join("，", new[] { IsRead ? null : "未讀", Title, Body, TimeText }.Where(s => !string.IsNullOrEmpty(s)));
+    public string ItemName => string.Join("，", new[] { IsRead ? null : "未讀", Title, BodyLine, TimeText }.Where(s => !string.IsNullOrEmpty(s)));
 
     /// <summary>已讀未讀按鈕的名稱，滑鼠移上去和螢幕報讀程式都用這個。</summary>
     public string ReadToggleText => IsRead ? "標成未讀" : "標成已讀";
