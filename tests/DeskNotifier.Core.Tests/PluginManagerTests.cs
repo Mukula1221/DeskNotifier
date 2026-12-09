@@ -1596,6 +1596,53 @@ public sealed class PluginManagerTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task AddConnectionAsync_SettingsCannotBeSaved_ChangesNothing()
+    {
+        var plugin = new FakePlugin { Info = Info("note", "筆記"), Fields = NoteWithPasswordFields };
+        var manager = LoadOne("Note", plugin);
+        var run = await StartWithPasswordAsync(manager, "note", plugin);
+        var file = File.ReadAllText(SettingsPath);
+
+        // 換掉被鎖住的檔案時，Windows 回報的是沒有權限，不是 IOException
+        Exception? error;
+        using (new FileStream(SettingsPath, FileMode.Open, FileAccess.Read, FileShare.None))
+            error = await Record.ExceptionAsync(() => manager.AddConnectionAsync("note"));
+
+        Assert.True(error is IOException or UnauthorizedAccessException, $"例外不對：{error}");
+        Assert.Equal(["note"], manager.Plugins.Select(p => p.ConnectionId));
+        Assert.Equal(file, File.ReadAllText(SettingsPath));
+        Assert.False(run.Token.IsCancellationRequested);
+        await plugin.ExpectNoNewRunAsync();
+    }
+
+    [Fact]
+    public async Task ForgetConnectionAsync_SettingsCannotBeSaved_RunsAgainAndKeepsEverything()
+    {
+        var plugin = new FakePlugin { Info = Info("note", "筆記"), Fields = NoteWithPasswordFields };
+        var manager = LoadOne("Note", plugin);
+        var id = await manager.AddConnectionAsync("note");
+        await StartWithPasswordAsync(manager, "note", plugin);
+        var run = await StartWithPasswordAsync(manager, id, plugin);
+        run.Context.Publish(NewItem("1"));
+        await WaitUntilAsync(() => _center.UnreadCount == 1);
+        var file = File.ReadAllText(SettingsPath);
+
+        Exception? error;
+        using (new FileStream(SettingsPath, FileMode.Open, FileAccess.Read, FileShare.None))
+            error = await Record.ExceptionAsync(() => manager.ForgetConnectionAsync(id));
+
+        // 先停下來才存設定檔，存不進去就照原本的設定再跑一次
+        Assert.True(error is IOException or UnauthorizedAccessException, $"例外不對：{error}");
+        Assert.True(run.Token.IsCancellationRequested);
+        var again = await plugin.NextRunAsync();
+        Assert.Equal($"{id}-pw", again.Context.Values.Secret("password"));
+        Assert.Equal(new[] { "note", id }.Order(StringComparer.Ordinal), manager.Plugins.Select(p => p.ConnectionId).Order(StringComparer.Ordinal));
+        Assert.Equal(file, File.ReadAllText(SettingsPath));
+        Assert.Equal(2, _secrets.Names.Count);
+        Assert.Equal(1, _center.UnreadCount);
+    }
+
+    [Fact]
     public async Task ForgetConnectionAsync_RefusesTheLastConnection()
     {
         var plugin = new FakePlugin { Info = Info("note", "筆記"), Fields = NoteWithPasswordFields };
