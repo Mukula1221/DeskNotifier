@@ -333,6 +333,9 @@ public sealed class SettingsTransfer
                 continue;
             }
 
+            // 密碼存在連線底下，新的一組要用自己的識別碼查，不然查到的是借來取欄位的那一組的密碼
+            if (plugin.ConnectionId != connection.Id) plugin = plugin.WithConnection(connection.Id, null);
+
             var stored = current.Connections.FirstOrDefault(c => c.ConnectionId == connection.Id);
             var isSamePlugin = stored?.PluginId == connection.PluginId;
 

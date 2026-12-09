@@ -475,6 +475,18 @@ public sealed class SettingsTransferTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Preview_NewConnectionWithTheSameAccount_NeedsSignIn()
+    {
+        // 密碼存在連線底下，同一個帳號的第一組有密碼，新的那組還沒有
+        var pc = await OpenWithDemoAsync();
+        var file = FileWith(Demo(), Connection("second", "demo", DemoValues()));
+
+        var preview = pc.Transfer.Preview(file);
+
+        Assert.Equal([false, true], preview.Plugins.Select(p => p.NeedsSignIn));
+    }
+
+    [Fact]
     public async Task Import_EveryConnectionOfAnInstalledPlugin()
     {
         var pc = await OpenWithDemoAsync();
