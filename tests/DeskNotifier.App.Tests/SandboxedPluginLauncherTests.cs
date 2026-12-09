@@ -21,6 +21,10 @@ public sealed class SandboxedPluginLauncherTests : IAsyncDisposable
     // 只有測試失敗時才會等這麼久
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
 
+    // 刪暫存資料夾最多等 5 秒。電腦很忙時防毒軟體掃得比較久
+    private const int DeleteAttempts = 20;
+    private static readonly TimeSpan DeletePause = TimeSpan.FromMilliseconds(250);
+
     // 插件執行程式要的檔案。複製到暫存資料夾再開放給沙箱，測試的輸出資料夾才不會每跑一次就多一筆權限
     private static readonly string[] HostFiles =
     [
@@ -38,7 +42,20 @@ public sealed class SandboxedPluginLauncherTests : IAsyncDisposable
     {
         foreach (var opened in _opened) await opened.DisposeAsync();
         foreach (var launcher in _launchers) launcher.ForgetExcept([]);
-        _root.Delete(recursive: true);
+
+        // 插件執行程式剛結束時，防毒軟體可能還開著它的 exe，等一下再刪
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                _root.Delete(recursive: true);
+                return;
+            }
+            catch (Exception ex) when (attempt < DeleteAttempts && ex is IOException or UnauthorizedAccessException)
+            {
+                await Task.Delay(DeletePause);
+            }
+        }
     }
 
     [Fact]
