@@ -30,6 +30,10 @@ public sealed record RunRequest(
 public sealed record CancelRequest(long Id) : MainMessage;
 
 /// <summary>插件執行程式送給主程式的訊息。</summary>
+/// <remarks>
+/// 插件給的值可以是 null，原樣送到主程式，主程式原本的檢查才會給一樣的狀態文字和 log。
+/// 例如插件 <c>Publish(null)</c>，主程式照舊寫「略過一則通知：插件送了 null」。
+/// </remarks>
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
 [JsonDerivedType(typeof(Loaded), "loaded")]
 [JsonDerivedType(typeof(LoadFailed), "load-failed")]
@@ -45,7 +49,7 @@ public sealed record CancelRequest(long Id) : MainMessage;
 public abstract record HostMessage;
 
 /// <summary>插件載入了，這是它的介紹和設定欄位。連上之後第一則一定是這個、<see cref="LoadFailed"/> 或 <see cref="InfoFailed"/>。</summary>
-public sealed record Loaded(PluginInfo Info, IReadOnlyList<SettingField> Fields) : HostMessage;
+public sealed record Loaded(PluginInfo? Info, IReadOnlyList<SettingField> Fields) : HostMessage;
 
 /// <summary>插件載入不了。</summary>
 public sealed record LoadFailed(LoadError Error) : HostMessage;
@@ -60,22 +64,22 @@ public sealed record InfoFailed(RemoteError Error) : HostMessage;
 public sealed record Done(long RequestId, IReadOnlyList<FieldChoice>? Choices, RemoteError? Error) : HostMessage;
 
 /// <summary>插件在執行 <paramref name="RunId"/> 時呼叫了 <see cref="IPluginContext.SaveCheckpoint"/>。</summary>
-public sealed record CheckpointSaved(long RunId, string Value) : HostMessage;
+public sealed record CheckpointSaved(long RunId, string? Value) : HostMessage;
 
 /// <summary>插件在執行 <paramref name="RunId"/> 時呼叫了 <see cref="IPluginContext.ReportConnected"/>。</summary>
 public sealed record Connected(long RunId) : HostMessage;
 
 /// <summary>插件在執行 <paramref name="RunId"/> 時呼叫了 <see cref="IPluginContext.Publish"/>。內文已經用 <see cref="Protocol.Shortened"/> 截過。</summary>
-public sealed record Published(long RunId, NotificationItem Item) : HostMessage;
+public sealed record Published(long RunId, NotificationItem? Item) : HostMessage;
 
 /// <summary>插件在執行 <paramref name="RunId"/> 時呼叫了 <see cref="IPluginContext.MarkRead"/>。</summary>
-public sealed record MarkedRead(long RunId, string ItemId) : HostMessage;
+public sealed record MarkedRead(long RunId, string? ItemId) : HostMessage;
 
 /// <summary>插件在執行 <paramref name="RunId"/> 時呼叫了 <see cref="IPluginContext.MarkDeleted"/>。</summary>
-public sealed record MarkedDeleted(long RunId, string ItemId) : HostMessage;
+public sealed record MarkedDeleted(long RunId, string? ItemId) : HostMessage;
 
 /// <summary>插件在執行 <paramref name="RunId"/> 時呼叫了 <see cref="IPluginContext.CatchUpFinished"/>。</summary>
 public sealed record CaughtUp(long RunId) : HostMessage;
 
 /// <summary>插件在執行 <paramref name="RunId"/> 時呼叫了 <see cref="IPluginContext.Log"/>。</summary>
-public sealed record Logged(long RunId, string Message) : HostMessage;
+public sealed record Logged(long RunId, string? Message) : HostMessage;

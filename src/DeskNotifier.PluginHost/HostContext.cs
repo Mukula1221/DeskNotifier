@@ -1,0 +1,60 @@
+using System.Threading.Channels;
+using DeskKit.Forms;
+using DeskNotifier.PluginProtocol;
+using DeskNotifier.PluginSdk;
+
+namespace DeskNotifier.PluginHost;
+
+/// <summary>
+/// 一次執行給插件的 <see cref="IPluginContext"/>。每個呼叫都排進佇列就返回，不等主程式。
+/// 執行結束後 <see cref="Close"/>，之後的呼叫什麼都不做。
+/// </summary>
+internal sealed class HostContext(long runId, FieldValues values, string? checkpoint, ChannelWriter<HostMessage> outbox) : IPluginContext
+{
+    private readonly object _gate = new();
+    private string? _checkpoint = checkpoint;
+    private bool _isClosed;
+
+    public FieldValues Values { get; } = values;
+
+    // 一次執行中只有插件自己會改「看到哪裡」，所以手上這份一定是最新的，不用問主程式
+    public string? LoadCheckpoint()
+    {
+        lock (_gate) return _isClosed ? null : _checkpoint;
+    }
+
+    // null 不更新手上這份，但還是告訴主程式，主程式照原本的規則寫 log
+    public void SaveCheckpoint(string value) => Send(() =>
+    {
+        if (value is not null) _checkpoint = value;
+        return new CheckpointSaved(runId, value);
+    });
+
+    public void ReportConnected() => Send(() => new Connected(runId));
+
+    public void Publish(NotificationItem item) => Send(() => new Published(runId, item is null ? null : Protocol.Shortened(item)));
+
+    public void MarkRead(string itemId) => Send(() => new MarkedRead(runId, itemId));
+
+    public void MarkDeleted(string itemId) => Send(() => new MarkedDeleted(runId, itemId));
+
+    public void CatchUpFinished() => Send(() => new CaughtUp(runId));
+
+    public void Log(string message) => Send(() => new Logged(runId, message));
+
+    /// <summary>之後插件呼叫什麼都不做。回傳之後不會再有這次執行的回報排進佇列。</summary>
+    public void Close()
+    {
+        lock (_gate) _isClosed = true;
+    }
+
+    // 在鎖裡排進佇列：Close 回傳之後才排的「完成」一定在所有回報後面
+    private void Send(Func<HostMessage> create)
+    {
+        lock (_gate)
+        {
+            if (_isClosed) return;
+            outbox.TryWrite(create());
+        }
+    }
+}

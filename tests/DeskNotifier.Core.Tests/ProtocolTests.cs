@@ -88,7 +88,8 @@ public class ProtocolTests
     [Fact]
     public void Read_NullWhereNotAllowed_Throws()
     {
-        Assert.Throws<JsonException>(() => Protocol.ReadHost("""{"type":"published","RunId":1,"Item":null}"""u8));
+        Assert.Throws<JsonException>(() => Protocol.ReadMain("""{"type":"run","Id":1,"Values":null,"Secrets":{},"Checkpoint":null}"""u8));
+        Assert.Throws<JsonException>(() => Protocol.ReadHost("""{"type":"loaded","Info":null,"Fields":null}"""u8));
     }
 
     [Fact]
@@ -141,6 +142,46 @@ public class ProtocolTests
         Assert.True(RemoteError.From(new MissingMethodException("新的成員")).UsesNewerContract);
     }
 
+
+    // 插件寫壞時給的 null 要原樣送到主程式，主程式原本的檢查才會給一樣的狀態文字和 log
+    public static TheoryData<HostMessage> MessagesWithNullsFromPlugin() =>
+    [
+        new Loaded(null, []),
+        new Loaded(new PluginInfo("demo", null!, null!, null!, null!, null!, null!), [new SettingField("url", null!, FieldKind.Text) { Default = null!, Choices = null! }]),
+        new Published(3, null),
+        new Published(3, new NotificationItem("mail-1", null!, null!, default, null!, null!, false)),
+        new CheckpointSaved(3, null),
+        new MarkedRead(3, null),
+        new MarkedDeleted(3, null),
+        new Logged(3, null),
+    ];
+
+    [Theory]
+    [MemberData(nameof(MessagesWithNullsFromPlugin))]
+    public void NullsFromPlugin_RoundTrip(HostMessage message)
+    {
+        var bytes = Protocol.Write(message);
+
+        Assert.Equal(Encoding.UTF8.GetString(bytes), Encoding.UTF8.GetString(Protocol.Write(Protocol.ReadHost(bytes))));
+    }
+
+    [Fact]
+    public void RemoteError_From_MessageThrows_StillGivesError()
+    {
+        var error = RemoteError.From(new ThrowingException());
+
+        Assert.Equal(ErrorKind.Other, error.Kind);
+        Assert.Equal(typeof(ThrowingException).FullName, error.TypeName);
+        Assert.NotNull(error.Message);
+        Assert.NotNull(error.Details);
+    }
+
+    private sealed class ThrowingException : Exception
+    {
+        public override string Message => throw new InvalidOperationException("讀訊息也丟例外");
+
+        public override string ToString() => throw new InvalidOperationException("讀內容也丟例外");
+    }
     private static NotificationItem FullItem() =>
         new("mail-1", "王小明", "明天開會", new DateTimeOffset(2026, 12, 9, 10, 30, 0, TimeSpan.FromHours(8)),
             new Uri("https://mail.example.com/read/1"), new NotificationKind("封", "新信"), IsCatchUp: true)

@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>DeskNotifier.PluginHost</AssemblyName>
+    <Description>插件執行程式：一支只載入一個插件，照主程式從 named pipe 送來的要求呼叫它。在 Windows 上由主程式關進沙箱。</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../deskkit/src/DeskKit.Core/DeskKit.Core.csproj" />
+    <ProjectReference Include="../DeskNotifier.PluginProtocol/DeskNotifier.PluginProtocol.csproj" />
+  </ItemGroup>
+</Project>

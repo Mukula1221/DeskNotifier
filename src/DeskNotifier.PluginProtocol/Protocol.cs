@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using DeskNotifier.PluginSdk;
 
 namespace DeskNotifier.PluginProtocol;
@@ -17,6 +18,7 @@ public static class Protocol
     {
         RespectNullableAnnotations = true,
         RespectRequiredConstructorParameters = true,
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { AllowNullsFromPlugin } },
     };
 
     /// <summary>把主程式的訊息轉成 JSON。</summary>
@@ -71,6 +73,18 @@ public static class Protocol
         catch (NotSupportedException e)
         {
             throw new JsonException($"看不懂的訊息：{e.Message}", e);
+        }
+    }
+
+    // 訊息本身的欄位照宣告檢查 null。PluginSdk 和 DeskKit.Forms 的型別是插件給的，寫壞的插件會放 null，
+    // 這些要原樣送到主程式，由主程式原本的檢查處理
+    private static void AllowNullsFromPlugin(JsonTypeInfo type)
+    {
+        if (type.Kind != JsonTypeInfoKind.Object || type.Type.Assembly == typeof(Protocol).Assembly) return;
+        foreach (var property in type.Properties.Where(p => !p.PropertyType.IsValueType))
+        {
+            property.IsGetNullable = true;
+            property.IsSetNullable = true;
         }
     }
 

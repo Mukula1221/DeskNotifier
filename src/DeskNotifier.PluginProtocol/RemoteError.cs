@@ -23,7 +23,7 @@ public enum ErrorKind
 /// <param name="UsesNewerContract">插件用到這一版主程式沒有的型別或成員。</param>
 public sealed record RemoteError(ErrorKind Kind, string Message, string TypeName, string Details, bool UsesNewerContract)
 {
-    /// <summary>把例外換成可以傳的內容。</summary>
+    /// <summary>把例外換成可以傳的內容。讀例外的訊息時又丟例外的話，改用型別名稱，不會丟出去。</summary>
     public static RemoteError From(Exception error)
     {
         ArgumentNullException.ThrowIfNull(error);
@@ -34,7 +34,21 @@ public sealed record RemoteError(ErrorKind Kind, string Message, string TypeName
             PluginSignInException => ErrorKind.SignIn,
             _ => ErrorKind.Other,
         };
-        return new RemoteError(kind, error.Message, error.GetType().FullName ?? error.GetType().Name, error.ToString(), Protocol.UsesNewerContract(error));
+        var typeName = error.GetType().FullName ?? error.GetType().Name;
+        return new RemoteError(kind, TryRead(() => error.Message) ?? typeName, typeName, TryRead(error.ToString) ?? typeName, Protocol.UsesNewerContract(error));
+    }
+
+    // 插件的例外可以覆寫 Message 和 ToString，讀的時候可能又丟例外。插件執行程式要把錯誤送回主程式，不能在這裡停下來
+    private static string? TryRead(Func<string?> read)
+    {
+        try
+        {
+            return read();
+        }
+        catch (Exception)
+        {
+            return null;
+        }
     }
 }
 
