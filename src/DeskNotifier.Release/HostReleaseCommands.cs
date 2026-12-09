@@ -8,6 +8,7 @@ using System.Xml;
 using System.Xml.Linq;
 using DeskKit.Core.Updates;
 using DeskKit.Updates;
+using DeskNotifier.Core.Plugins.Packages;
 using DeskNotifier.Core.Updates;
 
 namespace DeskNotifier.Release;
@@ -507,7 +508,7 @@ internal sealed class HostReleaseCommands(
             File.WriteAllBytes(Path.Combine(temp, HostReleases.SignatureFileName), signature);
             foreach (var path in files.All) File.Copy(path, Path.Combine(temp, Path.GetFileName(path)));
             File.WriteAllText(Path.Combine(temp, ReleaseNotesFileName), notes, Utf8);
-            Directory.Move(temp, folder);
+            FolderMove.Move(temp, folder);
         }
         catch
         {

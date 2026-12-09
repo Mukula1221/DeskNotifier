@@ -1,6 +1,6 @@
 namespace DeskNotifier.Core.Plugins.Packages;
 
-/// <summary>改插件資料夾的名稱。只在同一個 <c>plugins</c> 資料夾裡改，不會跨硬碟。</summary>
+/// <summary>改資料夾的名稱，例如插件資料夾和發布指令寫好的發布資料夾。只在同一個資料夾裡改，不會跨硬碟。</summary>
 internal static class FolderMove
 {
     private const int Attempts = 4;

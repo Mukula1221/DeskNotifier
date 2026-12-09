@@ -327,7 +327,7 @@ internal sealed class ReleaseCommands(
             File.WriteAllBytes(Path.Combine(temp, PluginReleases.SignatureFileName), signature);
             foreach (var (entry, bytes, _) in plugins) File.WriteAllBytes(Path.Combine(temp, entry.File), bytes);
             File.WriteAllText(Path.Combine(temp, ReleaseNotesFileName), ReleaseNotes(tag, plugins), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-            Directory.Move(temp, folder);
+            FolderMove.Move(temp, folder);
             return folder;
         }
         catch
