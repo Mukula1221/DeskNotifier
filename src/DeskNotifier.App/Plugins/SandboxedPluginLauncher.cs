@@ -209,6 +209,9 @@ internal sealed class SandboxedPluginLauncher(string instanceName, string appFol
 
         public async ValueTask DisposeAsync()
         {
+            // 程式還在結束的話，它的檔案還開著，插件資料夾和主程式資料夾都刪不掉
+            if (!process.Exited.IsCompleted) process.Kill();
+            await process.Exited.ConfigureAwait(false);
             await pipe.DisposeAsync().ConfigureAwait(false);
             process.Dispose();
         }
