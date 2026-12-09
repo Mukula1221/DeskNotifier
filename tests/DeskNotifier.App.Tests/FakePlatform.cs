@@ -1,5 +1,6 @@
 using DeskKit.Platform;
 using DeskKit.UI;
+using DeskKit.Updates;
 
 namespace DeskNotifier.App.Tests;
 
@@ -85,7 +86,7 @@ internal sealed class FakeWakeMonitor : IWakeMonitor
 
 /// <summary>假的主程式安裝元件。測試不能真的用 Velopack 換掉這台電腦的程式。</summary>
 /// <remarks>真的那一份由 Velopack 經過 HostUpdateSource 下載，這一份不連網路，準備好就是下載好。</remarks>
-internal sealed class FakeHostInstaller : DeskNotifier.Core.Updates.IHostInstaller
+internal sealed class FakeHostInstaller : IHostInstaller
 {
     public Version? Pending { get; set; }
 

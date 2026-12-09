@@ -10,10 +10,10 @@ using Avalonia.Media;
 using Avalonia.VisualTree;
 using DeskKit.Core.Look;
 using DeskKit.UI.Look;
+using DeskKit.Updates;
 using DeskNotifier.App.Views;
 using DeskNotifier.Core.Plugins;
 using DeskNotifier.Core.Tests;
-using DeskNotifier.Core.Updates;
 
 namespace DeskNotifier.App.Tests;
 

@@ -1,4 +1,4 @@
-using DeskNotifier.Core.Updates;
+using DeskKit.Updates;
 
 namespace DeskNotifier.App.Updates;
 

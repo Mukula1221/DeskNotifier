@@ -10,7 +10,7 @@ public sealed class AppFoldersTests
     [Fact]
     public void HostReleases_DefaultsToTheMainRepository()
     {
-        Assert.Equal(HostReleases.Default, AppFolders.FromArguments([]).HostReleases);
+        Assert.Equal(DeskNotifierReleases.Host, AppFolders.FromArguments([]).HostReleases);
         Assert.Equal("--background", AppFolders.FromArguments([]).StartupArguments);
     }
 

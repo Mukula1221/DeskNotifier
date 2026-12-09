@@ -10,6 +10,7 @@ using DeskKit.Core.Text;
 using DeskKit.Core.Toasts;
 using DeskKit.Core.Updates;
 using DeskKit.Platform;
+using DeskKit.Updates;
 using DeskNotifier.App.Plugins;
 using DeskNotifier.Core;
 using DeskNotifier.Core.Notifications;

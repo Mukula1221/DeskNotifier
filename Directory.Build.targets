@@ -12,6 +12,7 @@
     <NeededDeskKit Include="DeskKit.Forms" />
     <NeededDeskKit Include="DeskKit.Platform" />
     <NeededDeskKit Include="DeskKit.UI" />
+    <NeededDeskKit Include="DeskKit.Updates" />
   </ItemGroup>
 
   <!--

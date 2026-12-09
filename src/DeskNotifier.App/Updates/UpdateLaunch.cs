@@ -1,4 +1,4 @@
-using DeskNotifier.Core.Updates;
+using DeskKit.Updates;
 using Velopack.Logging;
 
 namespace DeskNotifier.App.Updates;

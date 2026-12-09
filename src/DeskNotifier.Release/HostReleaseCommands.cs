@@ -7,6 +7,7 @@ using System.Text.Json.Nodes;
 using System.Xml;
 using System.Xml.Linq;
 using DeskKit.Core.Updates;
+using DeskKit.Updates;
 using DeskNotifier.Core.Updates;
 
 namespace DeskNotifier.Release;
@@ -39,7 +40,7 @@ internal sealed class HostReleaseCommands(
     TimeProvider time)
 {
     // packId 改了，Velopack 會當成另一個程式，裝好的那一份收不到更新，所以寫死、不收參數（設計第 8 節）
-    private const string PackId = "DeskNotifierApp";
+    private const string PackId = DeskNotifierReleases.PackageId;
     private const string SetupFile = PackId + "-win-Setup.exe";
     private const string PortableFile = PackId + "-win-Portable.zip";
     private const string Solution = "DeskNotifier.slnx";
@@ -506,7 +507,7 @@ internal sealed class HostReleaseCommands(
     {
         var repo = OwnerAndName(source);
         string[] upload = [HostReleases.IndexFileName, HostReleases.SignatureFileName, .. files.All.Select(path => Path.GetFileName(path))];
-        var testSource = source == HostReleases.Default ? "" : $" --host-releases {source.AbsoluteUri}";
+        var testSource = source == DeskNotifierReleases.Host ? "" : $" --host-releases {source.AbsoluteUri}";
 
         // 每個檔案都列出來，不用 *：PowerShell 不會幫外部程式展開萬用字元
         output.WriteLine($"{tag} 準備好了：{folder}");

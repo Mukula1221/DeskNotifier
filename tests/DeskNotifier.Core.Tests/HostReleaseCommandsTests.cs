@@ -4,7 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
 using DeskKit.Core.Updates;
-using DeskNotifier.Core.Updates;
+using DeskKit.Updates;
 using DeskNotifier.Release;
 using Microsoft.Extensions.Time.Testing;
 

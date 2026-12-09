@@ -10,6 +10,7 @@ using DeskKit.Core.Storage;
 using DeskKit.Platform;
 using DeskKit.UI;
 using DeskKit.UI.Look;
+using DeskKit.Updates;
 using DeskNotifier.App.Updates;
 using DeskNotifier.App.ViewModels;
 using DeskNotifier.App.Views;

@@ -5,6 +5,7 @@ using Avalonia;
 using Avalonia.Labs.Notifications;
 using DeskKit.Core.Storage;
 using DeskKit.Platform;
+using DeskKit.Updates;
 using DeskNotifier.App.Updates;
 using DeskNotifier.Core;
 using DeskNotifier.Core.Plugins;
@@ -60,7 +61,7 @@ internal static class Program
         if (IsClickBeforeFirstStart(args, folders)) return 0;
 
         // 從 bin 執行的開發版 Velopack 認不得，root 是 null，不檢查位置也不更新
-        var host = VelopackLocator.IsCurrentSet ? new VelopackHost(VelopackLocator.Current) : null;
+        var host = VelopackLocator.IsCurrentSet ? new VelopackHost(VelopackLocator.Current, DeskNotifierReleases.PackageId) : null;
         var root = host is { IsInstalled: true } ? host.RootAppDir : null;
 
         // 要在建立任何資料檔之前擋，不然解除安裝時會連剛建立的資料一起刪掉
@@ -304,7 +305,7 @@ internal static class Program
     {
         try
         {
-            DataBackup.Create(folders.Data, target, log);
+            DataBackup.Create(folders.Data, target, BackedUpData.Files, BackedUpData.Folders, log);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

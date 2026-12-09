@@ -181,7 +181,7 @@ static async Task<int> HostReleaseAsync(string[] rest)
 {
     string? key = null, forbidden = null, output = null;
     var first = false;
-    var source = HostReleases.Default;
+    var source = DeskNotifierReleases.Host;
     for (var i = 0; i < rest.Length; i++)
     {
         switch (rest[i])
@@ -221,7 +221,7 @@ static async Task<int> HostReleaseAsync(string[] rest)
 static async Task<int> CheckPublishedHostAsync(string[] rest)
 {
     string? expect = null;
-    var source = HostReleases.Default;
+    var source = DeskNotifierReleases.Host;
     for (var i = 0; i < rest.Length; i++)
     {
         switch (rest[i])

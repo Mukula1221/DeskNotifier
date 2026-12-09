@@ -1,5 +1,5 @@
+using DeskKit.Updates;
 using DeskNotifier.App.Updates;
-using DeskNotifier.Core.Updates;
 using Microsoft.Extensions.Time.Testing;
 using Velopack.Logging;
 

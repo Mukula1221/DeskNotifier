@@ -6,6 +6,7 @@ using System.Runtime.Versioning;
 using System.Text;
 using DeskKit.Core.Secrets;
 using DeskKit.Core.Storage;
+using DeskKit.Updates;
 using DeskNotifier.Core.Notifications;
 using DeskNotifier.Core.Plugins;
 using DeskNotifier.Core.Plugins.Packages;
@@ -210,7 +211,7 @@ public sealed class AppServicesTests : IAsyncDisposable
 
         _wake.ComeBack();
 
-        await Until(() => network.Requests.Contains(HostReleases.IndexAddress(HostReleases.Default)), "電腦醒來後沒有抓主程式索引");
+        await Until(() => network.Requests.Contains(HostReleases.IndexAddress(DeskNotifierReleases.Host)), "電腦醒來後沒有抓主程式索引");
     }
 
     [Theory]

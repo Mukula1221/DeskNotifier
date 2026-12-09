@@ -60,15 +60,15 @@ public sealed record AppFolders(string Data, string Plugins)
         return new AppFolders(data, plugins ?? Path.Combine(data, "plugins"))
         {
             PluginReleases = releases ?? Core.Updates.PluginReleases.Default,
-            HostReleases = hostReleases ?? Core.Updates.HostReleases.Default,
+            HostReleases = hostReleases ?? Core.Updates.DeskNotifierReleases.Host,
         };
     }
 
     /// <summary>抓插件更新的 Releases，預設是 <see cref="Core.Updates.PluginReleases.Default"/>。</summary>
     public Uri PluginReleases { get; init; } = Core.Updates.PluginReleases.Default;
 
-    /// <summary>抓主程式更新的 Releases，預設是 <see cref="Core.Updates.HostReleases.Default"/>。</summary>
-    public Uri HostReleases { get; init; } = Core.Updates.HostReleases.Default;
+    /// <summary>抓主程式更新的 Releases，預設是 <see cref="Core.Updates.DeskNotifierReleases.Host"/>。</summary>
+    public Uri HostReleases { get; init; } = Core.Updates.DeskNotifierReleases.Host;
 
     /// <summary>用預設的資料資料夾，沒有帶 <c>--data-folder</c>，或帶的就是預設的那一個。</summary>
     public bool IsDefaultData => IsDefault(Data);
@@ -88,7 +88,7 @@ public sealed record AppFolders(string Data, string Plugins)
             if (!IsDefault(Data)) arguments.Append($" {DataArgument} {Quote(Data)}");
             if (Comparable(Plugins) != Comparable(Path.Combine(Data, "plugins"))) arguments.Append($" {PluginsArgument} {Quote(Plugins)}");
             if (PluginReleases != Core.Updates.PluginReleases.Default) arguments.Append($" {ReleasesArgument} \"{PluginReleases.AbsoluteUri}\"");
-            if (HostReleases != Core.Updates.HostReleases.Default) arguments.Append($" {HostReleasesArgument} \"{HostReleases.AbsoluteUri}\"");
+            if (HostReleases != Core.Updates.DeskNotifierReleases.Host) arguments.Append($" {HostReleasesArgument} \"{HostReleases.AbsoluteUri}\"");
             return arguments.ToString();
         }
     }

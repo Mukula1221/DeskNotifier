@@ -7,6 +7,7 @@
     <InternalsVisibleTo Include="DeskNotifier.Core.Tests" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="../../../deskkit/src/DeskKit.Updates/DeskKit.Updates.csproj" />
     <ProjectReference Include="../DeskNotifier.Core/DeskNotifier.Core.csproj" />
     <ProjectReference Include="../DeskNotifier.PluginSdk/DeskNotifier.PluginSdk.csproj" />
   </ItemGroup>
