@@ -1,4 +1,3 @@
-using System.ComponentModel;
 using System.Runtime.ExceptionServices;
 using DeskKit.Core.Plugins;
 using DeskKit.Core.Secrets;
@@ -48,6 +47,7 @@ public sealed class PluginManager : IAsyncDisposable
 
     private readonly JsonStore<AppSettings> _settings;
     private readonly ISecretStore _secrets;
+    private readonly ConnectionSecrets _connectionSecrets;
     private readonly NotificationCenter _center;
     private readonly FileLog _log;
     private readonly string _folder;
@@ -93,6 +93,7 @@ public sealed class PluginManager : IAsyncDisposable
 
         _settings = settings;
         _secrets = secrets;
+        _connectionSecrets = new ConnectionSecrets(secrets, log);
         _center = center;
         _log = log;
         _folder = dataFolder;
@@ -502,20 +503,7 @@ public sealed class PluginManager : IAsyncDisposable
             // 匯出設定時看 Connection，沒有清掉的話會匯出已經刪掉的設定
             foreach (var entry in entries) entry.Apply(null);
 
-            var allDeleted = true;
-            foreach (var connectionId in connectionIds)
-            {
-                try
-                {
-                    _secrets.DeleteStartingWith(SecretPrefix(connectionId));
-                }
-                catch (Exception ex) when (ex is Win32Exception or IOException or UnauthorizedAccessException or ArgumentException)
-                {
-                    // ArgumentException：設定檔被改過的話，識別碼可能有 * 這種密碼庫不收的字元
-                    _log.Write($"插件 {pluginId}", ex);
-                    allDeleted = false;
-                }
-            }
+            var allDeleted = _connectionSecrets.DeleteAll(pluginId, connectionIds);
 
             foreach (var connectionId in connectionIds) _center.ForgetConnection(connectionId);
             notSaved?.Throw();
@@ -666,9 +654,6 @@ public sealed class PluginManager : IAsyncDisposable
 
     private static FieldProblem SaveProblem(string reason) => new("", $"沒有全部存好。{reason}");
 
-    // 和 SecretNames.ForConnection 的格式一樣。結尾的「/」不能少，不然 demo 會刪到 demo2 的密碼
-    private static string SecretPrefix(string connectionId) => $"connection/{connectionId}/";
-
     private PluginEntry Find(string connectionId)
     {
         ArgumentNullException.ThrowIfNull(connectionId);
@@ -684,18 +669,6 @@ public sealed class PluginManager : IAsyncDisposable
     private ConnectionSettings? StoredConnection(string connectionId, string pluginId) =>
         _settings.Current.Connections.FirstOrDefault(c => c.ConnectionId == connectionId && c.PluginId == pluginId);
 
-    // 密碼：這次輸入的優先，沒有的話用存過的。看不到的欄位不給
-    private Dictionary<string, string> ReadSecrets(PluginEntry entry, IReadOnlyDictionary<string, string> values, IReadOnlyDictionary<string, string> typed)
-    {
-        var result = new Dictionary<string, string>();
-        foreach (var field in entry.PluginFields.Where(f => f.Kind == FieldKind.Secret && f.IsVisible(values)))
-        {
-            if ((typed.GetValueOrDefault(field.Key) ?? entry.ReadSecret(field.Key, values)) is { } secret) result[field.Key] = secret;
-        }
-
-        return result;
-    }
-
     private (PluginEntry Entry, FieldValues? Values, string? Problem) PrepareCall(
         string connectionId, IReadOnlyDictionary<string, string> values, IReadOnlyDictionary<string, string> secrets, Func<SettingField, bool> skip)
     {
@@ -704,7 +677,7 @@ public sealed class PluginManager : IAsyncDisposable
 
         var entry = Find(connectionId);
         var complete = Complete(entry.PluginFields, values);
-        var found = ReadSecrets(entry, complete, Typed(entry.PluginFields, complete, secrets));
+        var found = _connectionSecrets.Read(entry, complete, Typed(entry.PluginFields, complete, secrets));
 
         // 不完整的設定不交給插件，插件讀網址時會丟例外，使用者看到的只會是「插件發生錯誤」
         var problem = FormRules.Check(entry.PluginFields, complete, found.ContainsKey)
@@ -737,7 +710,7 @@ public sealed class PluginManager : IAsyncDisposable
         if (names.Values.Any(name => name is null)) return [SaveProblem("看不出密碼是哪一台伺服器的，請檢查網址。")];
 
         // 先存密碼：密碼不能存的話，設定還沒動到，使用者改好再存就好
-        if (WriteSecrets(entry, typed, names!) is { } secretProblem) return [secretProblem];
+        if (_connectionSecrets.Write(entry, typed, names!) is { } secretProblem) return [SaveProblem(secretProblem)];
 
         var oldValues = entry.Values;
         var isAnotherAccount = replacesAnotherPlugin || entry.Binding(oldValues) != entry.Binding(newValues);
@@ -781,7 +754,7 @@ public sealed class PluginManager : IAsyncDisposable
         if (isAnotherAccount) _center.ForgetConnection(entry.ConnectionId);
 
         // 要等設定存好才能刪，不然存不成功的時候，舊的設定會少了密碼
-        DeleteOldSecrets(entry, oldValues, newValues);
+        _connectionSecrets.DeleteOld(entry, oldValues, newValues);
         StartAgain(entry);
         return [];
     }
@@ -802,44 +775,6 @@ public sealed class PluginManager : IAsyncDisposable
         entry.Apply(updated);
         SortAgain();
         return [];
-    }
-
-    private FieldProblem? WriteSecrets(PluginEntry entry, Dictionary<string, string> typed, Dictionary<string, string> names)
-    {
-        try
-        {
-            foreach (var (key, secret) in typed) _secrets.Write(names[key], secret);
-            return null;
-        }
-        catch (ArgumentException)
-        {
-            // 訊息可能有密碼，不顯示也不記
-            return SaveProblem("密碼太長，或有不能存的字元。");
-        }
-        catch (Exception ex) when (ex is Win32Exception or IOException or UnauthorizedAccessException)
-        {
-            _log.Write($"插件 {entry.ConnectionId}", ex);
-            return SaveProblem("密碼存不進去，詳細內容在 log。");
-        }
-    }
-
-    private void DeleteOldSecrets(PluginEntry entry, IReadOnlyDictionary<string, string> oldValues, IReadOnlyDictionary<string, string> newValues)
-    {
-        foreach (var field in entry.PluginFields.Where(f => f.Kind == FieldKind.Secret))
-        {
-            var oldName = entry.SecretName(field.Key, oldValues);
-            if (oldName is null || oldName == entry.SecretName(field.Key, newValues)) continue;
-
-            try
-            {
-                _secrets.Delete(oldName);
-            }
-            catch (Exception ex) when (ex is Win32Exception or IOException or UnauthorizedAccessException)
-            {
-                // 設定已經存好了。舊密碼留在密碼庫，但不會再被拿出來
-                _log.Write($"插件 {entry.ConnectionId}", ex);
-            }
-        }
     }
 
     // 只能在 _busy 裡面呼叫。順序沒變就留著同一份清單，畫面看到同一份才不會重建左欄，鍵盤的焦點才會留著
@@ -895,7 +830,7 @@ public sealed class PluginManager : IAsyncDisposable
     // 每次執行都重新讀密碼，執行期間密碼被刪掉的話，不會把空的密碼交給插件
     private PluginContext CreateContext(PluginEntry entry, IReadOnlyDictionary<string, string> values, IWorkSignal signal)
     {
-        var secrets = ReadSecrets(entry, values, new Dictionary<string, string>());
+        var secrets = _connectionSecrets.Read(entry, values, new Dictionary<string, string>());
         if (FormRules.Check(entry.PluginFields, values, secrets.ContainsKey).Any(p => entry.PluginFields.Any(f => f.Key == p.FieldKey && f.Kind == FieldKind.Secret)))
             throw new PluginSignInException(NoPassword);
 
