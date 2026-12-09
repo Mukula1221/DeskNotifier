@@ -146,7 +146,14 @@ public sealed class PluginManager : IAsyncDisposable
             _isLoaded = true;
 
             var loaded = _loading.Load(candidates, notInstalled);
-            _plugins = Sorted(loaded.Usable.Select((p, i) => new PluginEntry(p.Info.Id, p, StoredConnection(p.Info.Id, p.Info.Id), _secrets, _log, loaded.InstallProblems[i])));
+            var pluginIds = loaded.Usable.Select(p => p.Info.Id).ToHashSet(StringComparer.Ordinal);
+            _plugins = Sorted(loaded.Usable.SelectMany((p, i) =>
+            {
+                var first = new PluginEntry(p.Info.Id, p, StoredConnection(p.Info.Id, p.Info.Id), _secrets, _log, loaded.InstallProblems[i]);
+                return ConnectionsOf(p.Info.Id, pluginIds) is { Count: > 0 } stored
+                    ? stored.Select(c => first.WithConnection(c.ConnectionId, c))
+                    : [first];
+            }));
             _broken = loaded.Broken;
             return loaded.Results;
         }
@@ -390,7 +397,13 @@ public sealed class PluginManager : IAsyncDisposable
                 _center.ForgetConnection(entry.ConnectionId);
             }
 
-            SortAgain();
+            // 匯入的設定檔可能多了同一個插件的連線
+            var pluginIds = _plugins.Select(e => e.Info.Id).ToHashSet(StringComparer.Ordinal);
+            var added = _plugins.Where(e => !IsRemoving(e)).GroupBy(e => e.Info.Id).SelectMany(plugin =>
+                ConnectionsOf(plugin.Key, pluginIds)
+                    .Where(c => !_plugins.Any(e => e.ConnectionId == c.ConnectionId))
+                    .Select(c => plugin.First().WithConnection(c.ConnectionId, c))).ToList();
+            _plugins = Sorted([.. _plugins, .. added]);
             StartAll(_plugins.Where(e => e.Connection?.IsEnabled == true));
         }
         finally
@@ -469,6 +482,107 @@ public sealed class PluginManager : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// 替插件多加一組連線：停用，欄位是預設值，名稱是「插件名稱 2」，已經有同名的就換下一個數字。馬上存進設定檔。
+    /// </summary>
+    /// <param name="pluginId">插件的識別碼。</param>
+    /// <returns>新連線的識別碼。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="pluginId"/> 是 null。</exception>
+    /// <exception cref="ArgumentException"><paramref name="pluginId"/> 是空字串，或沒有載入這個插件。</exception>
+    /// <exception cref="InvalidOperationException">插件已經排定移除。</exception>
+    /// <exception cref="IOException">設定檔存不進去，什麼都沒有變。</exception>
+    /// <exception cref="UnauthorizedAccessException">沒有權限寫設定檔，什麼都沒有變。</exception>
+    /// <exception cref="ObjectDisposedException">已經呼叫過 <see cref="DisposeAsync"/>。</exception>
+    public async Task<string> AddConnectionAsync(string pluginId)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(pluginId);
+
+        await _busy.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            ObjectDisposedException.ThrowIf(_isDisposed, this);
+            var siblings = _plugins.Where(e => e.Info.Id == pluginId).ToList();
+            if (siblings.Count == 0) throw new ArgumentException($"沒有載入插件 {pluginId}。", nameof(pluginId));
+            if (siblings.Any(IsRemoving)) throw new InvalidOperationException(RemovingMessage);
+
+            // 插件和連線的識別碼格式一樣。用插件識別碼加數字的話，可能撞到之後裝的另一個插件，例如 mail-2
+            var id = Guid.NewGuid().ToString("N");
+            var entry = siblings[0].WithConnection(id, null);
+            var connection = NewConnection(entry) with { DisplayName = entry.StoredName(FreeName(entry.Info.Name, siblings)) };
+
+            // 還沒存過的那組也一起存。設定檔裡有這個插件的連線時，載入時只建存起來的那幾組，沒存的會不見
+            var unsaved = siblings.Where(e => e.Connection is null).Select(e => (Entry: e, Connection: NewConnection(e))).ToList();
+            _settings.Update(s => s with { Connections = [.. unsaved.Aggregate(s.Connections, (all, u) => Replace(all, u.Connection)), connection] });
+
+            foreach (var (sibling, saved) in unsaved) sibling.Apply(saved);
+            entry.Apply(connection);
+            _plugins = Sorted([.. _plugins, entry]);
+            return id;
+        }
+        finally
+        {
+            _busy.Release();
+            RaiseChanged();
+        }
+    }
+
+    /// <summary>
+    /// 移除插件的一組連線：停下來，刪掉設定、密碼、「上次看到哪裡」和通知，再從 <see cref="Plugins"/> 拿掉。同一個插件的其他連線不受影響。
+    /// </summary>
+    /// <param name="connectionId">哪一組連線。</param>
+    /// <returns>密碼全部刪掉是 true。有密碼刪不掉的話記到 log，其他照樣刪完，回傳 false。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="connectionId"/> 是 null。</exception>
+    /// <exception cref="ArgumentException">沒有這組連線。</exception>
+    /// <exception cref="InvalidOperationException">這是插件只剩的一組連線，或插件已經排定移除。</exception>
+    /// <exception cref="IOException">設定檔存不進去，什麼都沒有變，連線照原本的設定恢復執行。</exception>
+    /// <exception cref="UnauthorizedAccessException">沒有權限寫設定檔，什麼都沒有變，連線照原本的設定恢復執行。</exception>
+    /// <exception cref="ObjectDisposedException">已經呼叫過 <see cref="DisposeAsync"/>。</exception>
+    public async Task<bool> ForgetConnectionAsync(string connectionId)
+    {
+        await _busy.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            var entry = Find(connectionId);
+            if (_plugins.Count(e => e.Info.Id == entry.Info.Id) < 2)
+                throw new InvalidOperationException("這是插件只剩的一組連線，要移除的話請移除整個插件。");
+
+            // 要等舊的執行真的停下來，不然通知中心忘掉之後，它又送通知進來
+            await StopAsync(entry).ConfigureAwait(false);
+            if (_settings.Current.Connections.Any(c => c.ConnectionId == connectionId))
+            {
+                try
+                {
+                    _settings.Update(s => s with { Connections = [.. s.Connections.Where(c => c.ConnectionId != connectionId)] });
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    StartAgain(entry);
+                    throw;
+                }
+            }
+
+            _plugins = [.. _plugins.Where(e => !ReferenceEquals(e, entry))];
+            var allDeleted = _connectionSecrets.DeleteAll(entry.Info.Id, [connectionId]);
+            try
+            {
+                PluginContext.ForgetCheckpoint(_folder, connectionId);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // 留下的檔案沒有連線會再讀到，不影響別的連線
+                _log.Write($"插件 {connectionId}", ex);
+            }
+
+            _center.ForgetConnection(connectionId);
+            return allDeleted;
+        }
+        finally
+        {
+            _busy.Release();
+            RaiseChanged();
+        }
+    }
+
     /// <summary>停止所有插件，最久等 10 秒。之後不能再呼叫其他方法。可以重複呼叫。</summary>
     /// <returns>停止完成時完成的 task。</returns>
     public async ValueTask DisposeAsync()
@@ -533,6 +647,31 @@ public sealed class PluginManager : IAsyncDisposable
     // 別的插件的連線剛好用了這個識別碼的話，當作還沒設定過
     private ConnectionSettings? StoredConnection(string connectionId, string pluginId) =>
         _settings.Current.Connections.FirstOrDefault(c => c.ConnectionId == connectionId && c.PluginId == pluginId);
+
+    // 設定檔裡這個插件的連線。識別碼和別的插件一樣的不算，那是別的插件預設的那一組，和 StoredConnection 一樣當作還沒設定過。
+    // 設定檔可能被改過，識別碼會變成檔名，所以格式不對的也不算
+    private List<ConnectionSettings> ConnectionsOf(string pluginId, HashSet<string> pluginIds) =>
+    [
+        .. _settings.Current.Connections
+            .Where(c => c.PluginId == pluginId && IdFormat.IsValid(c.ConnectionId) && (c.ConnectionId == pluginId || !pluginIds.Contains(c.ConnectionId)))
+            .DistinctBy(c => c.ConnectionId, StringComparer.Ordinal),
+    ];
+
+    // 從「插件名稱 2」開始，跳過同一個插件已經有的名稱。名稱最長 50 字，太長時截掉插件名稱的尾巴，數字才留得住
+    private static string FreeName(string pluginName, List<PluginEntry> siblings)
+    {
+        for (var number = 2; ; number++)
+        {
+            var suffix = $" {number}";
+            var head = pluginName.Length + suffix.Length <= PluginEntry.MaxDisplayNameLength
+                ? pluginName
+                : pluginName[..(PluginEntry.MaxDisplayNameLength - suffix.Length)];
+            if (head.Length > 0 && char.IsHighSurrogate(head[^1])) head = head[..^1];
+
+            var name = head + suffix;
+            if (siblings.All(s => s.DisplayName != name)) return name;
+        }
+    }
 
     private (PluginEntry Entry, FieldValues? Values, string? Problem) PrepareCall(
         string connectionId, IReadOnlyDictionary<string, string> values, IReadOnlyDictionary<string, string> secrets, Func<SettingField, bool> skip)

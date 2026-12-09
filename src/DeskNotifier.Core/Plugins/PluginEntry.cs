@@ -21,6 +21,7 @@ public sealed class PluginEntry
     private const int MaxLabelLength = 100;
     private const int MaxHelpLength = 500;
 
+    private readonly InspectedPlugin _inspected;
     private readonly ISecretStore _secrets;
     private readonly FileLog _log;
     private volatile Saved _saved = null!;
@@ -36,6 +37,7 @@ public sealed class PluginEntry
         Plugin = plugin.Plugin;
         Info = plugin.Info;
         PluginFields = plugin.Fields;
+        _inspected = plugin;
         _secrets = secrets;
         _log = log;
         Apply(connection);
@@ -139,6 +141,10 @@ public sealed class PluginEntry
             return null;
         }
     }
+
+    /// <summary>同一個插件的另一組連線。</summary>
+    internal PluginEntry WithConnection(string connectionId, ConnectionSettings? connection) =>
+        new(connectionId, _inspected, connection, _secrets, _log, InstallProblem);
 
     /// <summary>
     /// 存進設定檔的顯示名稱：整理過，最長 50 字。null、整理完是空的，或跟插件自己的名稱一樣時是 null，代表用插件自己的名稱。

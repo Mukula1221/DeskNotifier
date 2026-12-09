@@ -1494,6 +1494,181 @@ public sealed class PluginManagerTests : IAsyncDisposable
         await plugin.ExpectNoNewRunAsync();
     }
 
+    [Fact]
+    public async Task AddConnectionAsync_AddsADisabledConnection_NamedAfterThePlugin()
+    {
+        var plugin = new FakePlugin { Info = Info("note", "筆記"), Fields = NoteWithPasswordFields };
+        var manager = LoadOne("Note", plugin);
+
+        var id = await manager.AddConnectionAsync("note");
+
+        Assert.Matches("^[0-9a-f]{32}$", id);
+        Assert.Equal(["note", id], manager.Plugins.Select(p => p.ConnectionId));
+        var added = manager.Plugins.Single(p => p.ConnectionId == id);
+        Assert.Equal("筆記 2", added.DisplayName);
+        Assert.Equal("note", added.Info.Id);
+        Assert.Equal(PluginCondition.Disabled, added.State.Condition);
+        // 還沒存過的第一組也一起存，重新啟動後才不會不見
+        Assert.Equal(
+            [("note", "note", false, null), (id, "note", false, "筆記 2")],
+            _settings.Current.Connections.Select(c => (c.ConnectionId, c.PluginId, c.IsEnabled, c.DisplayName)));
+        await plugin.ExpectNoNewRunAsync();
+    }
+
+    [Fact]
+    public async Task AddConnectionAsync_PicksTheNextFreeName()
+    {
+        var plugin = new FakePlugin { Info = Info("note", "筆記"), Fields = NoteWithPasswordFields };
+        var manager = LoadOne("Note", plugin);
+
+        var second = await manager.AddConnectionAsync("note");
+        await manager.AddConnectionAsync("note");
+        await manager.ForgetConnectionAsync(second);
+        await manager.AddConnectionAsync("note");
+
+        Assert.Equal(["筆記", "筆記 2", "筆記 3"], manager.Plugins.Select(p => p.DisplayName));
+    }
+
+    [Fact]
+    public async Task AddedConnections_RunSeparately_WithTheirOwnPasswords()
+    {
+        var plugin = new FakePlugin { Info = Info("note", "筆記"), Fields = NoteWithPasswordFields };
+        var manager = LoadOne("Note", plugin);
+        var id = await manager.AddConnectionAsync("note");
+
+        var first = await StartWithPasswordAsync(manager, "note", plugin);
+        var second = await StartWithPasswordAsync(manager, id, plugin);
+        first.Context.Publish(NewItem("1"));
+        second.Context.Publish(NewItem("1"));
+        await WaitUntilAsync(() => _center.UnreadCount == 2);
+
+        Assert.Equal("note-pw", first.Context.Values.Secret("password"));
+        Assert.Equal($"{id}-pw", second.Context.Values.Secret("password"));
+        Assert.Equal(new[] { "note", id }.Order(StringComparer.Ordinal), _center.Inbox.Select(i => i.ConnectionId).Order(StringComparer.Ordinal));
+        Assert.False(first.Token.IsCancellationRequested);
+        Assert.Equal(2, _secrets.Names.Count);
+    }
+
+    [Fact]
+    public async Task AddedConnection_IsLoadedAgain_AfterARestart()
+    {
+        var plugin = new FakePlugin { Info = Info("note", "筆記"), Fields = NoteWithPasswordFields };
+        var folder = new PluginFolder();
+        folder.Add("Note", () => plugin);
+        var first = Create();
+        first.LoadAll(PluginFolder.Candidates(folder.Path));
+        var id = await first.AddConnectionAsync("note");
+        await first.DisposeAsync();
+
+        _settings = OpenSettings();
+        var second = Create();
+        second.LoadAll(PluginFolder.Candidates(folder.Path));
+        second.StartEnabled();
+
+        Assert.Equal(["note", id], second.Plugins.Select(p => p.ConnectionId));
+        Assert.Equal("筆記 2", second.Plugins[1].DisplayName);
+        Assert.All(second.Plugins, p => Assert.Equal(PluginCondition.Disabled, p.State.Condition));
+        await plugin.ExpectNoNewRunAsync();
+    }
+
+    [Fact]
+    public async Task ForgetConnectionAsync_DeletesOnlyThatConnection()
+    {
+        var plugin = new FakePlugin { Info = Info("note", "筆記"), Fields = NoteWithPasswordFields };
+        var manager = LoadOne("Note", plugin);
+        var id = await manager.AddConnectionAsync("note");
+        var first = await StartWithPasswordAsync(manager, "note", plugin);
+        var second = await StartWithPasswordAsync(manager, id, plugin);
+        first.Context.Publish(NewItem("1"));
+        second.Context.Publish(NewItem("1"));
+        await WaitUntilAsync(() => _center.UnreadCount == 2);
+
+        Assert.True(await manager.ForgetConnectionAsync(id));
+
+        Assert.True(second.Token.IsCancellationRequested);
+        Assert.False(first.Token.IsCancellationRequested);
+        Assert.Equal("note", Assert.Single(manager.Plugins).ConnectionId);
+        Assert.Equal("note", Assert.Single(_settings.Current.Connections).ConnectionId);
+        Assert.StartsWith("connection/note/", Assert.Single(_secrets.Names));
+        Assert.Equal("note", Assert.Single(_center.Inbox).ConnectionId);
+        Assert.DoesNotContain(_toasts.Visible, t => t.Id.StartsWith($"item|{id}|", StringComparison.Ordinal));
+        await plugin.ExpectNoNewRunAsync();
+    }
+
+    [Fact]
+    public async Task ForgetConnectionAsync_RefusesTheLastConnection()
+    {
+        var plugin = new FakePlugin { Info = Info("note", "筆記"), Fields = NoteWithPasswordFields };
+        var manager = LoadOne("Note", plugin);
+        var run = await StartWithPasswordAsync(manager, "note", plugin);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => manager.ForgetConnectionAsync("note"));
+
+        Assert.False(run.Token.IsCancellationRequested);
+        Assert.Single(_settings.Current.Connections);
+        Assert.Single(_secrets.Names);
+        Assert.Single(manager.Plugins);
+    }
+
+    [Fact]
+    public async Task ForgetConnectionAsync_DefaultConnection_DoesNotComeBack()
+    {
+        var plugin = new FakePlugin { Info = Info("note", "筆記"), Fields = NoteWithPasswordFields };
+        var folder = new PluginFolder();
+        folder.Add("Note", () => plugin);
+        var first = Create();
+        first.LoadAll(PluginFolder.Candidates(folder.Path));
+        await StartWithPasswordAsync(first, "note", plugin);
+        var id = await first.AddConnectionAsync("note");
+
+        await first.ForgetConnectionAsync("note");
+        await first.DisposeAsync();
+        _settings = OpenSettings();
+        var second = Create();
+        second.LoadAll(PluginFolder.Candidates(folder.Path));
+
+        Assert.Equal(id, Assert.Single(second.Plugins).ConnectionId);
+        Assert.Empty(_secrets.Names);
+    }
+
+    [Fact]
+    public void StoredConnectionOfAPluginNotLoaded_IsIgnored()
+    {
+        _settings.Update(s => s with { Connections = [new("other", "missing", true, new Dictionary<string, string>())] });
+        var plugin = new FakePlugin { Info = Info("note", "筆記"), Fields = NoteWithPasswordFields };
+
+        var manager = LoadOne("Note", plugin);
+
+        Assert.Equal("note", Assert.Single(manager.Plugins).ConnectionId);
+    }
+
+    [Fact]
+    public async Task ReloadAsync_AddsConnectionsThatAppearedInTheSettings()
+    {
+        var plugin = new FakePlugin { Info = Info("note", "筆記"), Fields = NoteFields };
+        var manager = LoadOne("Note", plugin);
+        manager.StartEnabled();
+
+        _settings.Update(s => s with { Connections = [new("second", "note", true, new Dictionary<string, string> { ["note"] = "b" })] });
+        await manager.ReloadAsync();
+
+        Assert.Equal(["note", "second"], manager.Plugins.Select(p => p.ConnectionId));
+        Assert.Equal("b", (await plugin.NextRunAsync()).Context.Values.Text("note"));
+    }
+
+    [Fact]
+    public async Task AddConnectionAsync_UnknownOrRemovingPlugin_Throws()
+    {
+        var plugin = new FakePlugin { Info = Info("note", "筆記"), Fields = NoteWithPasswordFields };
+        var manager = LoadOne("Note", plugin);
+
+        await Assert.ThrowsAsync<ArgumentException>(() => manager.AddConnectionAsync("missing"));
+        await manager.ForgetPluginAsync("note");
+        await Assert.ThrowsAsync<InvalidOperationException>(() => manager.AddConnectionAsync("note"));
+        Assert.Single(manager.Plugins);
+        Assert.Empty(_settings.Current.Connections);
+    }
+
     // 每個名稱一個空的插件資料夾，各配一支由測試扮演的插件執行程式
     private static async Task<(string Folder, ScriptedHost[] Hosts)> AddHostsAsync(ScriptedLauncher launcher, params string[] names)
     {

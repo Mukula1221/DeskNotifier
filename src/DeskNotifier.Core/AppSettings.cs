@@ -9,7 +9,7 @@ namespace DeskNotifier.Core;
 /// 存在 <see cref="AppSettings.Connections"/> 清單裡，<c>JsonStore</c> 不會替清單裡的項目補預設值。
 /// 以後要加欄位，一定要像 <see cref="KnownChoices"/> 這樣寫預設值，不然舊的設定檔讀得進來，卻再也存不了。
 /// </remarks>
-/// <param name="ConnectionId">連線的識別碼。密碼、通知和「上次看到哪裡」都用它來分。現在和 <paramref name="PluginId"/> 一樣，以後一個插件可以有好幾組。</param>
+/// <param name="ConnectionId">連線的識別碼。密碼、通知和「上次看到哪裡」都用它來分。插件的第一組和 <paramref name="PluginId"/> 一樣，之後新增的是 32 個小寫十六進位字。</param>
 /// <param name="PluginId">用哪個插件。</param>
 /// <param name="IsEnabled">使用者有沒有啟用。</param>
 /// <param name="Values">欄位 key 對到使用者填的值。不含密碼，密碼在 <c>ISecretStore</c>，名稱看 <see cref="SecretNames"/>。</param>
