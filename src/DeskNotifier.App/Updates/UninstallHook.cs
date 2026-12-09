@@ -67,6 +67,9 @@ internal static class UninstallHook
             name,
             program => program is not null && IsOurs(program, installRoot, log, "點通知要啟動的程式"),
             places.ClassesKey));
+
+        // 插件的 AppContainer 是這個使用者的設定，留著也沒有程式會用
+        Try(log, () => Plugins.SandboxedPluginLauncher.DeleteAll(dataFolder, log));
     }
 
     // 沒有開機啟動時也算：工作管理員的開關少了開機啟動就沒有用，留著只會在清單上多一列

@@ -13,6 +13,9 @@
     <Using Include="Xunit" />
     <ProjectReference Include="../../samples/DemoPlugin/DemoPlugin.csproj" OutputItemType="DemoPluginOutput" />
     <ProjectReference Include="../../src/DeskNotifier.App/DeskNotifier.App.csproj" />
+    <!-- 輸出資料夾要有 DeskNotifier.PluginHost.exe，沙箱的測試才開得起來 -->
+    <ProjectReference Include="../../src/DeskNotifier.PluginHost/DeskNotifier.PluginHost.csproj" />
+    <ProjectReference Include="../../src/DeskNotifier.PluginSdk.Testing/DeskNotifier.PluginSdk.Testing.csproj" />
   </ItemGroup>
   <ItemGroup>
     <!-- 和 Core 的測試用同一份假的系統通知、假插件和拿著資料夾的工具，規則改了只要改一個地方 -->
@@ -20,7 +23,9 @@
     <Compile Include="../DeskNotifier.Core.Tests/FakePlugin.cs" Link="Shared/FakePlugin.cs" />
     <Compile Include="../DeskNotifier.Core.Tests/FakeToastService.cs" Link="Shared/FakeToastService.cs" />
     <Compile Include="../DeskNotifier.Core.Tests/HeldFolder.cs" Link="Shared/HeldFolder.cs" />
+    <Compile Include="../DeskNotifier.Core.Tests/InProcessPluginLauncher.cs" Link="Shared/InProcessPluginLauncher.cs" />
     <Compile Include="../DeskNotifier.Core.Tests/PluginFolder.cs" Link="Shared/PluginFolder.cs" />
+    <Compile Include="../DeskNotifier.Core.Tests/ScriptedLauncher.cs" Link="Shared/ScriptedLauncher.cs" />
     <Compile Include="../DeskNotifier.Core.Tests/TestSecretStore.cs" Link="Shared/TestSecretStore.cs" />
   </ItemGroup>
   <!-- 整個流程要從資料夾載入示範插件，和主程式一樣。從自己的輸出資料夾拿，不用猜 DemoPlugin 輸出到哪裡 -->

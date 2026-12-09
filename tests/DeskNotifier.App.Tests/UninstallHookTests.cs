@@ -1,4 +1,6 @@
 using System.Runtime.Versioning;
+using DeskKit.Platform.Sandbox;
+using DeskNotifier.App.Plugins;
 using DeskNotifier.App.Updates;
 using Microsoft.Extensions.Time.Testing;
 using Microsoft.Win32;
@@ -16,6 +18,7 @@ public sealed class UninstallHookTests : IDisposable
     private readonly string _testKey = $@"Software\DeskKitTests-{Guid.NewGuid():N}";
     private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory("desk-notifier-uninstall-");
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 12, 20, 9, 0, 0, TimeSpan.Zero));
+    private readonly List<string> _containers = [];
 
     private string InstallRoot => Path.Combine(_root.FullName, "DeskNotifierApp");
 
@@ -28,7 +31,23 @@ public sealed class UninstallHookTests : IDisposable
     public void Dispose()
     {
         if (OperatingSystem.IsWindows()) Registry.CurrentUser.DeleteSubKeyTree(_testKey, throwOnMissingSubKey: false);
+        if (OperatingSystem.IsWindows()) foreach (var name in _containers) AppContainerSandbox.Delete(name);
         _root.Delete(recursive: true);
+    }
+
+    [Fact]
+    public void Run_DeletesPluginSandboxes()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "解除安裝只有 Windows 版");
+        var name = SandboxedPluginLauncher.ContainerName($"DeskNotifierTest-{Guid.NewGuid():N}"[..25], "demo");
+        _containers.Add(name);
+        var sid = AppContainerSandbox.CreateOrOpen(name, "測試", []).Sid;
+        Directory.CreateDirectory(DataFolder);
+        new SandboxRecords(DataFolder).Add(name, "demo");
+
+        UninstallHook.Run(InstallRoot, Name, DataFolder, Places, _time);
+
+        Assert.False(SandboxedPluginLauncherTests.IsRegistered(sid));
     }
 
     [Fact]
