@@ -84,6 +84,24 @@
 
 子專案 4 動手前，用一支小程式試 Velopack 的安裝、換版本和解除安裝。在目前登入的 Windows 帳號跑，跑完腳本會清掉留下的東西。步驟在 [docs/stage4-installer-probe.md](../docs/stage4-installer-probe.md)。
 
+## SandboxProbe：插件沙箱實驗
+
+插件改成獨立程序之前，確認 Windows 的沙箱 AppContainer 能不能擋住惡意插件。結果在 [docs/plugin-sandbox-probe.md](../docs/plugin-sandbox-probe.md)。
+
+程式要放在可以改權限的資料夾，實驗會替那個資料夾加上 AppContainer 的讀取權限。所以先打包到暫存區，不要直接在 repo 裡跑。在 `desk-notifier` 資料夾執行：
+
+```powershell
+dotnet publish probe/SandboxProbe -c Release -r win-x64 --self-contained -o $env:TEMP\sandbox-probe\app
+```
+
+```powershell
+& $env:TEMP\sandbox-probe\app\SandboxProbe.exe --plugin ..\desk-notifier-plugins\artifacts\Mail2000-0.3.1.dnplugin --target 主機:port
+```
+
+- `--plugin` 和 `--target` 可以給好幾個，也可以都不給。
+- `--target` 測 TCP 連不連得上，報告只寫「目標 1」，不寫主機名稱。
+- 報告印在畫面上。跑完會刪掉測試用的 AppContainer、測試密碼和測試機碼。`%TEMP%\sandbox-probe` 資料夾要自己刪。
+
 ## 重新打包
 
 在 `desk-notifier` 資料夾執行：
