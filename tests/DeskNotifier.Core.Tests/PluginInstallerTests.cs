@@ -1060,7 +1060,7 @@ public sealed class PluginInstallerTests : IAsyncDisposable
         _centers.Add(center);
 
         var settings = new JsonStore<AppSettings>(Path.Combine(data, "settings.json"), AppSettings.Default);
-        var manager = new PluginManager(settings, new TestSecretStore(), center, _log, data, _time);
+        var manager = new PluginManager(settings, new TestSecretStore(), center, _log, data, _time, new InProcessPluginLauncher());
         _managers.Add(manager);
         manager.LoadAll(PluginFolder.Candidates(pluginsFolder));
         return manager;

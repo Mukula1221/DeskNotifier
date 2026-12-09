@@ -288,7 +288,7 @@ public sealed partial class SettingsViewTests
     {
         var startup = new FakeStartup();
         var files = new FakeFilePicker();
-        var platform = new PlatformServices(_secrets, _toasts, startup, new FakeWakeMonitor())
+        var platform = new PlatformServices(_secrets, _toasts, startup, new FakeWakeMonitor(), new InProcessPluginLauncher())
         {
             OpenBrowser = _openedPages.Add,
             Network = releases,

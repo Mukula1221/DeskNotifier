@@ -10,10 +10,12 @@ using DeskKit.Core.Text;
 using DeskKit.Core.Toasts;
 using DeskKit.Core.Updates;
 using DeskKit.Platform;
+using DeskNotifier.App.Plugins;
 using DeskNotifier.Core;
 using DeskNotifier.Core.Notifications;
 using DeskNotifier.Core.Plugins;
 using DeskNotifier.Core.Plugins.Packages;
+using DeskNotifier.Core.Plugins.Remote;
 using DeskNotifier.Core.Transfer;
 using DeskNotifier.Core.Updates;
 
@@ -24,7 +26,9 @@ namespace DeskNotifier.App;
 /// <param name="Toasts">跳系統通知的地方。</param>
 /// <param name="Startup">開機啟動。</param>
 /// <param name="Wake">電腦醒來或網路恢復時通知。<see cref="AppServices"/> 只訂閱，由建立的人負責 Dispose。</param>
-public sealed record PlatformServices(ISecretStore Secrets, IToastService Toasts, IStartupRegistration Startup, IWakeMonitor Wake)
+/// <param name="PluginLauncher">開插件執行程式。Windows 上把它關進沙箱。插件一定在插件執行程式裡跑，沒有在主程式裡跑的選項。</param>
+public sealed record PlatformServices(
+    ISecretStore Secrets, IToastService Toasts, IStartupRegistration Startup, IWakeMonitor Wake, IPluginProcessLauncher PluginLauncher)
 {
     /// <summary>用預設的瀏覽器打開網址。丟例外的話，<see cref="AppServices"/> 記到 log 並讓使用者看得到。</summary>
     public Action<Uri> OpenBrowser { get; init; } = OpenInDefaultBrowser;
@@ -34,6 +38,9 @@ public sealed record PlatformServices(ISecretStore Secrets, IToastService Toasts
 
     /// <summary>準備主程式新版的元件。null 代表這一份不更新主程式，例如從 <c>bin</c> 執行的開發版或帶 <c>--data-folder</c> 的那一份。</summary>
     public IHostInstaller? HostInstaller { get; init; }
+
+    /// <summary>程式的 log。null 的話 <see cref="AppServices"/> 自己建一份。同一個資料夾有兩個 <see cref="FileLog"/> 同時寫的話，其中一筆會寫不進去，所以系統功能要寫 log 時共用這一份。</summary>
+    public FileLog? Log { get; init; }
 
     /// <summary>Windows 的系統功能。名稱都用 <see cref="AppFolders.InstanceName"/>，開機啟動帶著換過的資料夾。</summary>
     /// <param name="folders">程式的資料夾。</param>
@@ -62,7 +69,9 @@ public sealed record PlatformServices(ISecretStore Secrets, IToastService Toasts
             wakeProblem = ex;
         }
 
-        return new PlatformServices(secrets, toasts, startup, wake);
+        var log = new FileLog(Path.Combine(folders.Data, "logs"), TimeProvider.System);
+        var launcher = new SandboxedPluginLauncher(folders.InstanceName, AppContext.BaseDirectory, folders.Data, log, TimeProvider.System);
+        return new PlatformServices(secrets, toasts, startup, wake, launcher) { Log = log };
     }
 
     private static void OpenInDefaultBrowser(Uri address)
@@ -140,7 +149,7 @@ public sealed class AppServices : IAsyncDisposable
         _folders = folders;
         _platform = platform;
         _time = time;
-        Log = new FileLog(Path.Combine(folders.Data, "logs"), time);
+        Log = platform.Log ?? new FileLog(Path.Combine(folders.Data, "logs"), time);
 
         var settingsFile = SettingsFile(folders);
         _isFirstStart = !File.Exists(settingsFile);
@@ -183,7 +192,7 @@ public sealed class AppServices : IAsyncDisposable
         Notifications.HideContent = Settings.Current.HideToastContent;
         Settings.Changed += () => Notifications.HideContent = Settings.Current.HideToastContent;
 
-        Plugins = new PluginManager(Settings, platform.Secrets, Notifications, Log, folders.Data, time);
+        Plugins = new PluginManager(Settings, platform.Secrets, Notifications, Log, folders.Data, time, platform.PluginLauncher);
         Downloader = new Downloader(time, UserAgent, platform.Network);
         var updatesFile = Path.Combine(folders.Data, PluginUpdates.StateFileName);
         Updates = Open(
@@ -317,7 +326,7 @@ public sealed class AppServices : IAsyncDisposable
     /// <summary>
     /// 整理放插件的資料夾，再載入插件並啟動啟用的連線，開始處理電腦醒來和定時存檔。第一次執行時打開開機啟動。
     /// 有排隊的新版時先試新版，載入失敗時改用舊版，下次啟動不再試。列不出放插件的資料夾時，原因放進插件管理的 <c>Broken</c>。
-    /// 在畫面執行緒呼叫一次，因為插件的建構式可能會建立畫面物件。
+    /// 在畫面執行緒呼叫一次。
     /// </summary>
     /// <exception cref="ObjectDisposedException">已經呼叫過 <see cref="DisposeAsync"/>。</exception>
     public void Start()
@@ -327,6 +336,9 @@ public sealed class AppServices : IAsyncDisposable
         var candidates = Installer.Prepare();
         var results = Plugins.LoadAll(candidates, Installer.PrepareProblems);
         Installer.Commit(results);
+
+        // 移除的插件下次啟動就不在清單上，這時才刪掉它的沙箱
+        _platform.PluginLauncher.ForgetExcept([.. results.Select(r => PluginManager.SandboxKey(r.Candidate))]);
         Updates.RecordLoadResults(results);
         Updates.Start();
         HostUpdates?.Start();

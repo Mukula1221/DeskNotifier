@@ -5,6 +5,8 @@ using DeskKit.Forms;
 using DeskNotifier.Core.Notifications;
 using DeskNotifier.Core.Plugins;
 using DeskNotifier.Core.Plugins.Packages;
+using DeskNotifier.Core.Plugins.Remote;
+using DeskNotifier.PluginProtocol;
 using DeskNotifier.PluginSdk;
 using Microsoft.Extensions.Time.Testing;
 
@@ -66,6 +68,53 @@ public sealed class PluginManagerTests : IAsyncDisposable
             _data.Delete(recursive: true);
             return true;
         });
+    }
+
+    [Fact]
+    public async Task LoadAll_StartsAllHostsBeforeWaiting()
+    {
+        await using var launcher = new ScriptedLauncher();
+        var hosts = await AddHostsAsync(launcher, "First", "Second", "Third");
+        var manager = Create(launcher);
+
+        // 一個一個等介紹的話，第一個沒送介紹之前，第二個不會開起來
+        var loading = Task.Run(() => manager.LoadAll(PluginFolder.Candidates(hosts.Folder)), TestToken);
+        await WaitUntilAsync(() => launcher.Started == 3);
+        for (var i = 0; i < hosts.Hosts.Length; i++) await hosts.Hosts[i].SendAsync(new Loaded(Info($"fake-{i}"), []));
+
+        await loading.WaitAsync(Patience, TestToken);
+        Assert.Equal(3, manager.Plugins.Count);
+        Assert.Empty(manager.Broken);
+    }
+
+    [Fact]
+    public async Task LoadAll_SandboxNotAllowed_IsBroken_WithText()
+    {
+        await using var launcher = new ScriptedLauncher { StartError = new PluginSandboxException(SandboxProblem.NotAllowed) };
+        var folder = new PluginFolder();
+        Directory.CreateDirectory(Path.Combine(folder.Path, "Mail"));
+        var manager = Create(launcher);
+
+        manager.LoadAll(PluginFolder.Candidates(folder.Path));
+
+        Assert.Empty(manager.Plugins);
+        Assert.Equal("這台電腦不允許建立沙箱，插件沒有啟動。", Assert.Single(manager.Broken).Problem);
+    }
+
+    [Fact]
+    public async Task Dispose_ClosesAllHosts()
+    {
+        await using var launcher = new ScriptedLauncher();
+        var hosts = await AddHostsAsync(launcher, "First", "Second");
+        var manager = Create(launcher);
+        var loading = Task.Run(() => manager.LoadAll(PluginFolder.Candidates(hosts.Folder)), TestToken);
+        await WaitUntilAsync(() => launcher.Started == 2);
+        for (var i = 0; i < hosts.Hosts.Length; i++) await hosts.Hosts[i].SendAsync(new Loaded(Info($"fake-{i}"), []));
+        await loading.WaitAsync(Patience, TestToken);
+
+        await manager.DisposeAsync().AsTask().WaitAsync(Patience, TestToken);
+
+        Assert.All(hosts.Hosts, host => Assert.True(host.Exited.IsCompleted));
     }
 
     [Fact]
@@ -1239,12 +1288,14 @@ public sealed class PluginManagerTests : IAsyncDisposable
         await manager.SetEnabledAsync("note", true);
         var context = (await plugin.NextRunAsync()).Context;
         context.Publish(Note("1"));
+        await WaitUntilAsync(() => _toasts.Visible.Any(t => t.Id == "item|note|1"));
         Assert.Equal("筆記：寄件人", _toasts.Visible.Single(t => t.Id == "item|note|1").Title);
 
         // 改名稱不會重新開始，同一次執行送的下一則就要用新的名稱
         Assert.Empty(await manager.SaveAsync("note", values, new Dictionary<string, string>(), "工作筆記"));
         context.Publish(Note("2"));
 
+        await WaitUntilAsync(() => _toasts.Visible.Any(t => t.Id == "item|note|2"));
         Assert.StartsWith("工作筆記：", _toasts.Visible.Single(t => t.Id == "item|note|2").Title);
 
         static NotificationItem Note(string id) => new(
@@ -1443,6 +1494,20 @@ public sealed class PluginManagerTests : IAsyncDisposable
         await plugin.ExpectNoNewRunAsync();
     }
 
+    // 每個名稱一個空的插件資料夾，各配一支由測試扮演的插件執行程式
+    private static async Task<(string Folder, ScriptedHost[] Hosts)> AddHostsAsync(ScriptedLauncher launcher, params string[] names)
+    {
+        var folder = new PluginFolder();
+        var hosts = new List<ScriptedHost>();
+        foreach (var name in names)
+        {
+            Directory.CreateDirectory(Path.Combine(folder.Path, name));
+            hosts.Add(await launcher.AddHostAsync());
+        }
+
+        return (folder.Path, [.. hosts]);
+    }
+
     private static PluginInfo Info(string id, string name = "測試插件") =>
         new(id, name, "測試用", new Version(1, 0), new Version(0, 1), "M4 4h16v12H7l-3 4z", "#7E57C2");
 
@@ -1524,7 +1589,8 @@ public sealed class PluginManagerTests : IAsyncDisposable
     }
 
     // 假插件的下一次執行送一則漏掉的信，然後說補完了
-    private static async Task CatchUpAsync(FakePlugin plugin, string itemId)
+    // 插件的回報經過插件執行程式送到主程式，晚一點才會處理。回報照順序處理，最後送的記號出現在 log，前面的就都處理好了
+    private async Task CatchUpAsync(FakePlugin plugin, string itemId)
     {
         var run = await plugin.NextRunAsync();
         run.Context.ReportConnected();
@@ -1532,6 +1598,9 @@ public sealed class PluginManagerTests : IAsyncDisposable
             itemId, "寄件人", "主旨", new DateTimeOffset(2026, 12, 3, 9, 0, 0, TimeSpan.Zero), new Uri("https://mail.example.com/1"),
             new NotificationKind("封", "新信"), IsCatchUp: true));
         run.Context.CatchUpFinished();
+        var marker = $"補完了 {itemId}";
+        run.Context.Log(marker);
+        await WaitUntilAsync(() => LogText.Contains(marker, StringComparison.Ordinal));
     }
 
     private async Task StartDemoAsync(PluginManager manager, string scenario)
@@ -1556,9 +1625,9 @@ public sealed class PluginManagerTests : IAsyncDisposable
         }
     }
 
-    private PluginManager Create()
+    private PluginManager Create(IPluginProcessLauncher? launcher = null)
     {
-        var manager = new PluginManager(_settings, _secrets, _center, _log, _data.FullName, _time);
+        var manager = new PluginManager(_settings, _secrets, _center, _log, _data.FullName, _time, launcher ?? new InProcessPluginLauncher());
         _managers.Add(manager);
         return manager;
     }

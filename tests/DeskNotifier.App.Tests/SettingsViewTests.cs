@@ -897,7 +897,7 @@ public sealed partial class SettingsViewTests : IDisposable
     {
         startup ??= new FakeStartup();
         var files = new FakeFilePicker();
-        var platform = new PlatformServices(_secrets, _toasts, startup, new FakeWakeMonitor()) { OpenBrowser = _ => { }, Network = new FakeReleases() };
+        var platform = new PlatformServices(_secrets, _toasts, startup, new FakeWakeMonitor(), new InProcessPluginLauncher()) { OpenBrowser = _ => { }, Network = new FakeReleases() };
         var services = new AppServices(new AppFolders(Data, plugins?.Path ?? PluginFolder.WithDemoPlugin), platform, _time);
         services.Start();
         if (!services.Settings.Current.HasSeenWelcome) services.Settings.Update(s => s with { HasSeenWelcome = true });

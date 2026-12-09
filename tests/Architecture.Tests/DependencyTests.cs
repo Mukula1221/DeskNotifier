@@ -17,7 +17,7 @@ public class DependencyTests
         ["DeskNotifier.Core"] = new(["DeskNotifier.PluginSdk", "DeskNotifier.PluginProtocol", "DeskKit.Core"], ["Markdig"]),
         ["DeskNotifier.Release"] = new(["DeskNotifier.Core", "DeskNotifier.PluginSdk", "DeskKit.Core", "DeskKit.Forms"], []),
         ["DeskNotifier.App"] = new(
-            ["DeskNotifier.Core", "DeskNotifier.PluginSdk", "DeskKit.Core", "DeskKit.Forms", "DeskKit.Platform", "DeskKit.UI"],
+            ["DeskNotifier.Core", "DeskNotifier.PluginHost", "DeskNotifier.PluginProtocol", "DeskNotifier.PluginSdk", "DeskKit.Core", "DeskKit.Forms", "DeskKit.Platform", "DeskKit.UI"],
             ["Avalonia.Desktop", "CommunityToolkit.Mvvm", "Velopack"]),
     };
 

@@ -1037,7 +1037,7 @@ public sealed class AppServicesTests : IAsyncDisposable
     private AppServices Create(ISecretStore? secrets = null, string? plugins = null, Action<Uri>? browser = null, FakeReleases? network = null, IHostInstaller? host = null)
     {
         // 測試不能連到真的 GitHub
-        var platform = new PlatformServices(secrets ?? new MemorySecretStore(), _toasts, _startup, _wake)
+        var platform = new PlatformServices(secrets ?? new MemorySecretStore(), _toasts, _startup, _wake, new InProcessPluginLauncher())
         {
             OpenBrowser = browser ?? _opened.Enqueue,
             Network = network ?? new FakeReleases(),

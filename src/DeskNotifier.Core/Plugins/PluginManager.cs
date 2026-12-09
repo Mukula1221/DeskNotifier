@@ -8,6 +8,7 @@ using DeskKit.Core.Work;
 using DeskKit.Forms;
 using DeskNotifier.Core.Notifications;
 using DeskNotifier.Core.Plugins.Packages;
+using DeskNotifier.Core.Plugins.Remote;
 using DeskNotifier.PluginSdk;
 
 namespace DeskNotifier.Core.Plugins;
@@ -52,6 +53,7 @@ public sealed class PluginManager : IAsyncDisposable
     private readonly string _folder;
     private readonly TimeProvider _time;
     private readonly StatusAlerts _alerts;
+    private readonly IPluginProcessLauncher _launcher;
 
     // 改設定、啟動和停止要一個接一個，不然停到一半的插件可能又被別人啟動
     private readonly SemaphoreSlim _busy = new(1, 1);
@@ -76,10 +78,12 @@ public sealed class PluginManager : IAsyncDisposable
     /// <param name="log">記錄插件的錯誤。</param>
     /// <param name="dataFolder">程式的資料夾，checkpoint 放在裡面。</param>
     /// <param name="time">重試、停止和測試連線的時限都用這個時間。</param>
+    /// <param name="launcher">開插件執行程式。每個插件在自己的插件執行程式裡載入和執行。</param>
     /// <exception cref="ArgumentNullException">任何參數是 null。</exception>
     /// <exception cref="ArgumentException"><paramref name="dataFolder"/> 是空字串。</exception>
     public PluginManager(
-        JsonStore<AppSettings> settings, ISecretStore secrets, NotificationCenter center, FileLog log, string dataFolder, TimeProvider time)
+        JsonStore<AppSettings> settings, ISecretStore secrets, NotificationCenter center, FileLog log, string dataFolder, TimeProvider time,
+        IPluginProcessLauncher launcher)
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(secrets);
@@ -87,6 +91,7 @@ public sealed class PluginManager : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(log);
         ArgumentException.ThrowIfNullOrEmpty(dataFolder);
         ArgumentNullException.ThrowIfNull(time);
+        ArgumentNullException.ThrowIfNull(launcher);
 
         _settings = settings;
         _secrets = secrets;
@@ -94,6 +99,7 @@ public sealed class PluginManager : IAsyncDisposable
         _log = log;
         _folder = dataFolder;
         _time = time;
+        _launcher = launcher;
         _alerts = new StatusAlerts(center, () => settings.Current.AlertWhenDisconnected, time);
     }
 
@@ -121,7 +127,7 @@ public sealed class PluginManager : IAsyncDisposable
     /// 從插件檔裝的資料夾，原因裡不寫資料夾名稱。也不寫 .NET 的英文訊息，只寫進 log，插件自己丟的訊息照樣寫。主檔名稱 DeskKit 不收的（例如 macOS 上有「:」）也算載入失敗。
     /// 還不會啟動，要呼叫 <see cref="StartEnabled"/>。
     /// </summary>
-    /// <remarks>會執行插件的建構式，插件會建立畫面物件的話要在畫面執行緒呼叫。</remarks>
+    /// <remarks>每個插件在自己的插件執行程式裡載入，全部一起開，再依序等它們送出介紹。舊版要用到時才開。</remarks>
     /// <param name="candidates">要載入的插件，<see cref="PluginInstaller.Prepare"/> 的結果。識別碼重複的留前面的。</param>
     /// <param name="notInstalled">
     /// 也要放進 <see cref="Broken"/> 的插件，例如 <see cref="PluginInstaller.PrepareProblems"/>。名稱和原因要整理過。
@@ -141,17 +147,17 @@ public sealed class PluginManager : IAsyncDisposable
             if (_isLoaded) throw new InvalidOperationException("LoadAll 只能呼叫一次，載入過的插件不能卸載。");
             _isLoaded = true;
 
-            // 約定是 PluginSdk 加上 DeskKit.Forms 的型別，插件要用主程式的這兩份
-            var loader = new PluginLoader<INotifierPlugin>(typeof(FieldValues).Assembly);
             var usable = new List<InspectedPlugin>();
             var installProblems = new List<string?>();
             var broken = new List<BrokenPlugin>();
             var results = new List<CandidateResult>();
-            foreach (var candidate in candidates)
+            // 每個插件在自己的插件執行程式裡載入，要等它送出介紹。先全部開起來再一個一個等，總共等的時間才不會一個加一個
+            var launches = candidates.Select(c => Start(c, c.First)).ToList();
+            foreach (var (candidate, launch) in candidates.Zip(launches))
             {
                 var name = PluginInspection.ShownFolder(candidate.Name);
                 var firstName = Path.GetFileName(Path.TrimEndingDirectorySeparator(candidate.First.Path));
-                var first = Load(loader, candidate.First, usable);
+                var first = Load(launch, usable);
                 if (first.Plugin is { } loaded)
                 {
                     usable.Add(loaded);
@@ -165,7 +171,7 @@ public sealed class PluginManager : IAsyncDisposable
                 var problem = version is null ? null : NotInstalled(name, version, first.Reason, hasOld, candidate.FallbackVersion);
                 if (candidate.Fallback is { } fallbackFolder)
                 {
-                    var fallback = Load(loader, fallbackFolder, usable);
+                    var fallback = Load(Start(candidate, fallbackFolder), usable);
                     if (fallback.Plugin is { } old)
                     {
                         usable.Add(old);
@@ -197,6 +203,14 @@ public sealed class PluginManager : IAsyncDisposable
             _busy.Release();
             RaiseChanged();
         }
+    }
+
+    /// <summary>插件的沙箱用的名稱：插件的識別碼。手動放的資料夾還不知道識別碼，用資料夾名稱。</summary>
+    /// <param name="candidate">要載入的插件。</param>
+    public static string SandboxKey(PluginCandidate candidate)
+    {
+        ArgumentNullException.ThrowIfNull(candidate);
+        return candidate.Id ?? Path.GetFileName(Path.TrimEndingDirectorySeparator(candidate.First.Path));
     }
 
     /// <summary>
@@ -529,6 +543,9 @@ public sealed class PluginManager : IAsyncDisposable
             // 先關掉提醒，關程式時停下來的插件不用跳通知
             _alerts.Dispose();
             await Task.WhenAll(_plugins.Select(e => e.Runner).OfType<PluginRunner>().Select(r => r.DisposeAsync().AsTask())).ConfigureAwait(false);
+
+            // 插件都停了才關插件執行程式，停止中的插件才收得到取消
+            await Task.WhenAll(_plugins.Select(e => e.Plugin).OfType<IAsyncDisposable>().Select(p => p.DisposeAsync().AsTask())).ConfigureAwait(false);
         }
         finally
         {
@@ -536,10 +553,9 @@ public sealed class PluginManager : IAsyncDisposable
         }
     }
 
-    // 從插件檔裝的插件，資料夾裡有插件檔的說明檔，插件本身的識別碼要和它一樣。讀不了說明檔的當作載入失敗，DLL 也不載入
-    private Attempt Load(PluginLoader<INotifierPlugin> loader, PluginFolder folder, IReadOnlyList<InspectedPlugin> usable)
+    // 從插件檔裝的插件，資料夾裡有插件檔的說明檔，插件本身的識別碼要和它一樣。讀不了說明檔的當作載入失敗，也不開插件執行程式
+    private Launch Start(PluginCandidate candidate, PluginFolder folder)
     {
-        var folderName = Path.GetFileName(Path.TrimEndingDirectorySeparator(folder.Path));
         string? manifestId;
         try
         {
@@ -547,25 +563,41 @@ public sealed class PluginManager : IAsyncDisposable
         }
         catch (Exception ex) when (ex is PluginPackageException or IOException or UnauthorizedAccessException)
         {
-            var error = new InvalidOperationException($"插件資料夾「{PluginInspection.ShownFolder(folderName)}」沒有載入：讀不了說明檔，詳細內容在 log。", ex);
+            return new(folder, null, ex, null);
+        }
+
+        var request = new PluginHostRequest(SandboxKey(candidate), folder.Path, folder.MainName);
+
+        // 在 thread pool 上開。LoadAll 在畫面執行緒同步等結果，啟動器的程式不能等著回到畫面執行緒
+        return new(folder, manifestId, null, Task.Run(() => RemotePlugin.LoadAsync(_launcher, request, _time, CancellationToken.None)));
+    }
+
+    private Attempt Load(Launch launch, IReadOnlyList<InspectedPlugin> usable)
+    {
+        var folderName = Path.GetFileName(Path.TrimEndingDirectorySeparator(launch.Folder.Path));
+        if (launch.ManifestError is { } unreadableManifest)
+        {
+            var error = new InvalidOperationException($"插件資料夾「{PluginInspection.ShownFolder(folderName)}」沒有載入：讀不了說明檔，詳細內容在 log。", unreadableManifest);
             var (_, unreadable) = PluginInspection.InspectOne(new(folderName, null, error), HostVersion, _log, usable, null);
-            return new(null, unreadable!, InstallErrors.Reason(ex));
+            return new(null, unreadable!, InstallErrors.Reason(unreadableManifest));
         }
 
         LoadedPlugin<INotifierPlugin> loaded;
         try
         {
-            loaded = loader.Load(folder.Path, folder.MainName);
+            loaded = launch.Loading!.GetAwaiter().GetResult();
         }
-        catch (ArgumentException ex)
+        catch (Exception ex)
         {
-            // macOS 的資料夾名稱可以有「:」和「\」，DeskKit 不收這種主檔名稱。只算這個插件載入失敗，其他插件照樣載入
-            loaded = new(folderName, null, new InvalidOperationException(
-                $"插件資料夾「{PluginInspection.ShownFolder(folderName)}」沒有載入：主檔名稱只能是檔名，不能有路徑。", ex));
+            // 開插件執行程式時發生沒料到的錯誤。只算這個插件沒有載入，其他插件照樣載入，原因由 InspectOne 寫進 log
+            loaded = new(folderName, null, new PluginSandboxException(SandboxProblem.HostFailed, ex));
         }
 
-        var (inspected, problem) = PluginInspection.InspectOne(loaded, HostVersion, _log, usable, manifestId);
+        var (inspected, problem) = PluginInspection.InspectOne(loaded, HostVersion, _log, usable, launch.ManifestId);
         if (problem is null) return new(inspected, "", null);
+
+        // 不能用的插件之後不會再呼叫，馬上關掉它的插件執行程式。在 thread pool 上等，理由和 Start 一樣
+        if (loaded.Plugin is IAsyncDisposable unusable) Task.Run(() => unusable.DisposeAsync().AsTask()).GetAwaiter().GetResult();
 
         // DeskKit 接在中文原因後面的 .NET 訊息是英文，還有完整路徑，只留在 log。插件自己丟的訊息照樣顯示
         // 手動放的資料夾是開發者在用，原因照舊
@@ -967,4 +999,7 @@ public sealed class PluginManager : IAsyncDisposable
     /// <param name="Problem">載入失敗時給使用者看的原因，整理過。</param>
     /// <param name="Reason">接在「沒有裝上去：」後面的原因，整理過。認不得原因的話是 null，這時候要請使用者看 log。</param>
     private sealed record Attempt(InspectedPlugin? Plugin, string Problem, string? Reason);
+
+    // 開插件執行程式的那一份，或讀不了說明檔的原因
+    private sealed record Launch(PluginFolder Folder, string? ManifestId, Exception? ManifestError, Task<LoadedPlugin<INotifierPlugin>>? Loading);
 }

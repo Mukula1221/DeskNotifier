@@ -2558,7 +2558,7 @@ public sealed partial class NotificationsViewTests : IDisposable
     /// <summary>啟動主程式的零件，打開主視窗。和重新啟動一樣，每次都從資料夾讀設定和通知清單。</summary>
     private Desk Open(PluginFolder? plugins = null, bool seenWelcome = false, FakeStartup? startup = null, bool effects = false)
     {
-        var platform = new PlatformServices(_secrets, _toasts, startup ?? new FakeStartup(), new FakeWakeMonitor()) { OpenBrowser = _opened.Enqueue, Network = new FakeReleases() };
+        var platform = new PlatformServices(_secrets, _toasts, startup ?? new FakeStartup(), new FakeWakeMonitor(), new InProcessPluginLauncher()) { OpenBrowser = _opened.Enqueue, Network = new FakeReleases() };
         var services = new AppServices(new AppFolders(Data, plugins?.Path ?? PluginFolder.WithDemoPlugin), platform, _time);
         services.Start();
         if (seenWelcome) services.Settings.Update(s => s with { HasSeenWelcome = true });

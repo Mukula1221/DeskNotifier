@@ -2628,7 +2628,7 @@ public sealed partial class PluginsViewTests : IDisposable
     /// </summary>
     private async Task<Desk> OpenAsync(PluginFolder? plugins = null, Func<AppServices, Task>? before = null, bool seenWelcome = false)
     {
-        var platform = new PlatformServices(_secrets, _toasts, new FakeStartup(), new FakeWakeMonitor()) { OpenBrowser = _ => { }, Network = _releases, HostInstaller = _host };
+        var platform = new PlatformServices(_secrets, _toasts, new FakeStartup(), new FakeWakeMonitor(), new InProcessPluginLauncher()) { OpenBrowser = _ => { }, Network = _releases, HostInstaller = _host };
         var services = new AppServices(
             new AppFolders(Data, plugins?.Path ?? PluginFolder.WithDemoPlugin) { PluginReleases = FakeReleases.Source }, platform, _time, _releases.Keys);
         services.Start();

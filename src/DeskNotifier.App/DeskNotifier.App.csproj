@@ -16,6 +16,8 @@
     <ProjectReference Include="../../../deskkit/src/DeskKit.Platform/DeskKit.Platform.csproj" />
     <ProjectReference Include="../../../deskkit/src/DeskKit.UI/DeskKit.UI.csproj" />
     <ProjectReference Include="../DeskNotifier.Core/DeskNotifier.Core.csproj" />
+    <!-- 插件執行程式要和主程式放在同一個資料夾，沙箱只開放這個資料夾 -->
+    <ProjectReference Include="../DeskNotifier.PluginHost/DeskNotifier.PluginHost.csproj" />
     <InternalsVisibleTo Include="DeskNotifier.App.Tests" />
   </ItemGroup>
 </Project>

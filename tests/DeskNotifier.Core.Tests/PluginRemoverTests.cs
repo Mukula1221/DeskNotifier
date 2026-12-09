@@ -272,7 +272,7 @@ public sealed class PluginRemoverTests : IAsyncDisposable
     public void Constructor_NullArgument_Throws()
     {
         var installer = new PluginInstaller(_data.FullName, Path.Combine(_data.FullName, "plugins"), _log);
-        var manager = new PluginManager(_settings, _secrets, _center, _log, _data.FullName, _time);
+        var manager = new PluginManager(_settings, _secrets, _center, _log, _data.FullName, _time, new InProcessPluginLauncher());
         _managers.Add(manager);
 
         Assert.Throws<ArgumentNullException>(() => new PluginRemover(null!, manager, _log));
@@ -307,7 +307,7 @@ public sealed class PluginRemoverTests : IAsyncDisposable
     private (PluginInstaller Installer, PluginManager Manager) Start(string pluginsFolder)
     {
         var installer = new PluginInstaller(_data.FullName, pluginsFolder, _log);
-        var manager = new PluginManager(_settings, _secrets, _center, _log, _data.FullName, _time);
+        var manager = new PluginManager(_settings, _secrets, _center, _log, _data.FullName, _time, new InProcessPluginLauncher());
         _managers.Add(manager);
         installer.Commit(manager.LoadAll(installer.Prepare(), installer.PrepareProblems));
         return (installer, manager);
