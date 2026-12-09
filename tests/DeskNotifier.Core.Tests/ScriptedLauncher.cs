@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.IO.Pipes;
 using DeskKit.Core.Messaging;
@@ -91,6 +92,18 @@ internal sealed class ScriptedHost : IPluginProcess
     public async Task SendRawAsync(byte[] bytes)
     {
         await _host.WriteAsync(bytes, Ct);
+    }
+
+    /// <summary>送主程式讀到就會結束插件執行程式的訊息：加上長度，用 <see cref="SendRawAsync"/> 一次寫完。</summary>
+    public Task SendLastAsync(HostMessage message) => SendLastAsync(Protocol.Write(message));
+
+    /// <inheritdoc cref="SendLastAsync(HostMessage)"/>
+    public Task SendLastAsync(byte[] message)
+    {
+        var framed = new byte[4 + message.Length];
+        BinaryPrimitives.WriteInt32LittleEndian(framed, message.Length);
+        message.CopyTo(framed, 4);
+        return SendRawAsync(framed);
     }
 
     public async Task<T> NextAsync<T>() where T : MainMessage

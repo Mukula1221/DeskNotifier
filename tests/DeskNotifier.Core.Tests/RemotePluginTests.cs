@@ -234,12 +234,7 @@ public sealed class RemotePluginTests : IAsyncDisposable
         var testing = plugin.TestConnectionAsync(Values(), Ct);
         await host.NextAsync<TestRequest>();
 
-        // 主程式讀到就會結束插件執行程式，用 SendRawAsync 一次寫完
-        var garbage = "這不是 JSON"u8.ToArray();
-        var framed = new byte[4 + garbage.Length];
-        BinaryPrimitives.WriteInt32LittleEndian(framed, garbage.Length);
-        garbage.CopyTo(framed, 4);
-        await host.SendRawAsync(framed);
+        await host.SendLastAsync("這不是 JSON"u8.ToArray());
 
         await Assert.ThrowsAsync<RemotePluginException>(() => testing.WaitAsync(Patience, Ct));
         Assert.Equal(1, host.Kills);
@@ -310,7 +305,7 @@ public sealed class RemotePluginTests : IAsyncDisposable
         var second = await _scripted.AddHostAsync();
 
         var again = plugin.TestConnectionAsync(Values(), Ct);
-        await second.SendAsync(new Loaded(Info with { Id = "other" }, []));
+        await second.SendLastAsync(new Loaded(Info with { Id = "other" }, []));
 
         await Assert.ThrowsAsync<RemotePluginException>(() => again.WaitAsync(Patience, Ct));
         Assert.Equal(1, second.Kills);
