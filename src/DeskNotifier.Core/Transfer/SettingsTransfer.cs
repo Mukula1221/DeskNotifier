@@ -359,6 +359,14 @@ public sealed class SettingsTransfer
             plugins.Add(new(connection.PluginId, plugin.StoredName(displayName) ?? plugin.Info.Name, true, stored is not null, needsSignIn, changesAddress, addresses));
         }
 
+        // 插件多了新的一組連線時，那個插件還沒存過的連線也一起存，和「新增一組連線」一樣。
+        // 設定檔裡有插件的連線時，載入只建存起來的那幾組，沒存的重新啟動後會不見
+        var gaining = connections.Where(c => !installed.Any(e => e.ConnectionId == c.ConnectionId)).Select(c => c.PluginId).ToHashSet(StringComparer.Ordinal);
+        connections.AddRange(installed
+            .Where(e => gaining.Contains(e.Info.Id) && e.Connection is null && e.State.Condition != PluginCondition.Removing
+                && !current.Connections.Any(c => c.ConnectionId == e.ConnectionId) && !connections.Any(c => c.ConnectionId == e.ConnectionId))
+            .Select(PluginManager.NewConnection));
+
         return new(file.Options, connections, oldSecrets, plugins);
     }
 

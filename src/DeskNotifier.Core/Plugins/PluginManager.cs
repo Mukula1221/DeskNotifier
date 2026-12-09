@@ -611,7 +611,8 @@ public sealed class PluginManager : IAsyncDisposable
             ? [.. connections.Select(c => c.ConnectionId == updated.ConnectionId ? updated : c)]
             : [.. connections, updated];
 
-    private static ConnectionSettings NewConnection(PluginEntry entry) => new(entry.ConnectionId, entry.Info.Id, false, entry.Values);
+    /// <summary>還沒存過的連線第一次存進設定檔的樣子：停用，欄位是現在的值。</summary>
+    internal static ConnectionSettings NewConnection(PluginEntry entry) => new(entry.ConnectionId, entry.Info.Id, false, entry.Values);
 
     private static List<PluginEntry> Sorted(IEnumerable<PluginEntry> entries) =>
         [.. entries.OrderBy(e => e.DisplayName, StringComparer.CurrentCulture).ThenBy(e => e.ConnectionId, StringComparer.Ordinal)];

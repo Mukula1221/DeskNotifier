@@ -475,6 +475,30 @@ public sealed class SettingsTransferTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Import_OnlyANewConnection_AlsoSavesTheUnsavedFirstOne()
+    {
+        // 設定檔裡有插件的連線時，載入只建存起來的那幾組。示範插件那組沒存的話，重新啟動後左欄那一列就不見了
+        var pc = Open();
+        await pc.Transfer.ApplyAsync(FileWith(Connection("second", "demo", DemoValues("https://demo2.example.com", "hua"))));
+
+        Assert.Equal(["demo", "second"], pc.Settings.Current.Connections.Select(c => c.ConnectionId).Order(StringComparer.Ordinal));
+        var first = pc.Settings.Current.Connections.Single(c => c.ConnectionId == "demo");
+        Assert.Equal(("demo", false, null), (first.PluginId, first.IsEnabled, first.DisplayName));
+        Assert.Equal(["demo", "second"], pc.Manager.Plugins.Select(p => p.ConnectionId).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task Import_NewConnectionOfARemovingPlugin_DoesNotSaveItsFirstOne()
+    {
+        var pc = Open();
+        await pc.Manager.ForgetPluginAsync("demo");
+
+        await pc.Transfer.ApplyAsync(FileWith(Connection("second", "demo", DemoValues())));
+
+        Assert.DoesNotContain(pc.Settings.Current.Connections, c => c.ConnectionId == "demo");
+    }
+
+    [Fact]
     public async Task Preview_NewConnectionWithTheSameAccount_NeedsSignIn()
     {
         // 密碼存在連線底下，同一個帳號的第一組有密碼，新的那組還沒有
