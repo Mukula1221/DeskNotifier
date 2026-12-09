@@ -9,5 +9,6 @@
     <PackageReference Include="Markdig" />
     <InternalsVisibleTo Include="DeskNotifier.Release" />
     <InternalsVisibleTo Include="DeskNotifier.Core.Tests" />
+    <InternalsVisibleTo Include="DeskNotifier.App.Tests" />
   </ItemGroup>
 </Project>

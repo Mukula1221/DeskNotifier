@@ -126,7 +126,13 @@ internal static class PluginInspection
     /// 插件用到這一版主程式沒有的型別或成員。插件在建構式、<see cref="INotifierPlugin.Info"/> 或 <see cref="INotifierPlugin.Fields"/>
     /// 就用到新版約定的話，只能從這種例外看出來。
     /// </summary>
-    public static bool UsesNewerContract(Exception? error) => Protocol.UsesNewerContract(error);
+    public static bool UsesNewerContract(Exception? error) => error switch
+    {
+        null => false,
+        // 插件在插件執行程式裡丟的例外，只帶著判斷好的結果過來
+        Remote.RemotePluginException remote => remote.UsesNewerContract,
+        _ => Protocol.UsesNewerContract(error) || UsesNewerContract(error.InnerException),
+    };
 
     private static string Problem(string text) => DisplayText.Clean(text, MaxProblemLength);
 
