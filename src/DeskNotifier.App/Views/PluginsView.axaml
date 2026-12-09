@@ -32,6 +32,7 @@
       <StackPanel Spacing="4">
         <!-- 有插件時按鈕在清單下面，不移的話字剛好和清單的圖示對齊 -->
         <Button x:Name="InstallButton" Classes="flat accent" Classes.flush="{Binding !HasPlugins}" Content="從檔案安裝…" Click="OnInstallClick"
+                IsVisible="{Binding CanInstallFromFile}"
                 ToolTip.Tip="{Binding InstallTip}" ToolTip.ShowOnDisabled="True" />
         <TextBlock Classes="problem" Text="{Binding InstallProblem}" TextWrapping="Wrap"
                    IsVisible="{Binding InstallProblem, Converter={x:Static ObjectConverters.IsNotNull}}" />

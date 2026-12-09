@@ -1,6 +1,6 @@
 namespace DeskNotifier.App.ViewModels;
 
-/// <summary>做了就救不回來的動作，按下去之前的確認，例如移除插件或永久刪除通知。</summary>
+/// <summary>做了就救不回來或有風險的動作，按下去之前的確認，例如移除插件、永久刪除通知、允許安裝沒有簽章的插件。</summary>
 public sealed class ConfirmViewModel
 {
     /// <param name="title">問題，例如「要永久刪除這則通知嗎？」。</param>
@@ -42,4 +42,10 @@ public sealed class ConfirmViewModel
                 : "設定、存起來的密碼和收到的通知都會一起刪除，刪除後救不回來。插件的檔案在重新啟動後刪除。",
             "移除");
     }
+
+    /// <summary>打開開發者選項「允許從檔案安裝沒有簽章的插件」之前的確認。</summary>
+    public static ConfirmViewModel ForAllowingPluginFiles() => new(
+        "要允許從檔案安裝沒有簽章的插件嗎？",
+        "沒有簽章的插件沒辦法確認是誰做的。它會在沙箱裡執行，但還是拿得到你在那個插件填的帳號密碼。只在測試自己寫的插件時打開。",
+        "允許");
 }

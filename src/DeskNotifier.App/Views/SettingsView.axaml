@@ -194,6 +194,20 @@
           </StackPanel>
         </Border>
       </StackPanel>
+
+      <TextBlock Classes="subheading" Text="開發者" />
+      <Border Classes="group">
+        <StackPanel>
+          <Border Classes="setting">
+            <!-- 打開前要先問，所以不像其他開關一樣按了就存：單向綁定，按下去由 OnAllowPluginFilesClick 處理 -->
+            <Grid DataContext="{Binding AllowPluginFiles}" x:DataType="vm:SettingOption" ColumnDefinitions="*,Auto" ColumnSpacing="16">
+              <TextBlock Text="{Binding Text}" TextWrapping="Wrap" VerticalAlignment="Center" />
+              <ToggleSwitch Grid.Column="1" IsChecked="{Binding IsSelected, Mode=OneWay}" OnContent="開" OffContent="關"
+                            AutomationProperties.Name="{Binding Text}" Click="OnAllowPluginFilesClick" />
+            </Grid>
+          </Border>
+        </StackPanel>
+      </Border>
     </StackPanel>
   </ScrollViewer>
 </UserControl>

@@ -334,6 +334,7 @@ public sealed partial class PluginsViewModel : ObservableObject, IDisposable
         _plugins.Changed += OnPluginsChanged;
         services.Installer.Changed += OnInstallsChanged;
         _updates.Changed += OnUpdatesChanged;
+        _settings.Changed += OnSettingsChanged;
         Refresh();
         _pendingInstalls = DescribePending();
     }
@@ -412,6 +413,9 @@ public sealed partial class PluginsViewModel : ObservableObject, IDisposable
 
     /// <summary>「從檔案安裝…」不能按的原因，能按時是 null。安裝和匯入設定時整頁擋住，按鈕跟著不能按。</summary>
     public string? InstallTip => _isBlocked ? "正在安裝，完成後才能操作" : null;
+
+    /// <summary>看得到「從檔案安裝…」：要在「設定」打開開發者選項「允許從檔案安裝沒有簽章的插件」。</summary>
+    public bool CanInstallFromFile => _settings.Current.AllowUnsignedPluginFiles;
 
     /// <summary>
     /// 排隊中的安裝和移除，例如「重新啟動後才會裝好：A 0.1.0。重新啟動後才會移除：示範插件」。只有一種時只寫那一句。沒有的話是 null。
@@ -493,6 +497,7 @@ public sealed partial class PluginsViewModel : ObservableObject, IDisposable
         _plugins.Changed -= OnPluginsChanged;
         _services.Installer.Changed -= OnInstallsChanged;
         _updates.Changed -= OnUpdatesChanged;
+        _settings.Changed -= OnSettingsChanged;
         Detail?.Dispose();
     }
 
@@ -517,12 +522,13 @@ public sealed partial class PluginsViewModel : ObservableObject, IDisposable
     /// 「從檔案安裝…」：請使用者選插件檔，檢查過再用 <paramref name="confirm"/> 問，按了「安裝」才排進去，重新啟動後裝好。
     /// 不能裝的原因放在 <see cref="InstallProblem"/>。和匯入設定一樣，先等存檔做完，讀檔、檢查和排隊的時候再整頁擋住，
     /// 這段時間也算在 <see cref="IsBusy"/> 裡，匯入設定會等它裝好。
+    /// 沒打開開發者選項（<see cref="CanInstallFromFile"/> 是 false）時什麼都不做。
     /// </summary>
     /// <param name="confirm">顯示確認視窗，使用者按「安裝」時回傳 true。</param>
     public async Task InstallAsync(Func<InstallViewModel, Task<bool>> confirm)
     {
         ArgumentNullException.ThrowIfNull(confirm);
-        if (_isInstalling || _isBlocked) return;
+        if (_isInstalling || _isBlocked || !CanInstallFromFile) return;
 
         _isInstalling = true;
         InstallProblem = null;
@@ -941,6 +947,12 @@ public sealed partial class PluginsViewModel : ObservableObject, IDisposable
 
     // 檢查和下載在背景執行緒上做，事件也在那裡觸發
     private void OnUpdatesChanged() => Dispatcher.UIThread.Post(Refresh);
+
+    // 匯入設定時在背景執行緒上觸發
+    private void OnSettingsChanged() => Dispatcher.UIThread.Post(() =>
+    {
+        if (!_isDisposed) OnPropertyChanged(nameof(CanInstallFromFile));
+    });
 
     // 從檔案安裝和移除做完時也直接呼叫一次，不等事件排進畫面執行緒：回到畫面時清單已經換好，焦點才找得到還在的按鈕。
     // 排進安裝或移除時會把 plugins.json 重建好，「移除…」可能從不能用變成能用，所以每一列都要重算

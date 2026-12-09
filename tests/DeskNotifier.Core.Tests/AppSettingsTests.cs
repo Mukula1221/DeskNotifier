@@ -56,6 +56,22 @@ public sealed class AppSettingsTests : IDisposable
         Assert.False(Open().Current.AutoDownloadHostUpdates);
     }
 
+    // 開發者選項預設關。舊的設定檔沒有這個欄位，讀出來也要是關的
+    [Fact]
+    public void AllowUnsignedPluginFiles_IsOff_ByDefaultAndForOldFiles()
+    {
+        Assert.False(AppSettings.Default.AllowUnsignedPluginFiles);
+
+        File.WriteAllText(SettingsPath, """{ "StartWithSystem": false, "HasSeenWelcome": true }""");
+        var old = Open();
+
+        Assert.False(old.WasBroken);
+        Assert.False(old.Current.AllowUnsignedPluginFiles);
+
+        old.Update(s => s with { AllowUnsignedPluginFiles = true });
+        Assert.True(Open().Current.AllowUnsignedPluginFiles);
+    }
+
     [Fact]
     public void Settings_SurviveARestart()
     {

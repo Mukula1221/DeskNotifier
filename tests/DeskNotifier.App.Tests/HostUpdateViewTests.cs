@@ -39,7 +39,7 @@ public sealed partial class SettingsViewTests
         var page = ShowPage(desk.Window);
 
         var texts = Texts(page);
-        Assert.Equal(["版本", $"目前版本 {Current}", NotInstalled], texts.SkipWhile(t => t != "版本"));
+        Assert.Equal(["版本", $"目前版本 {Current}", NotInstalled], texts.SkipWhile(t => t != "版本").TakeWhile(t => t != "開發者"));
         Assert.False(HasButton(page, "檢查更新"));
         Assert.DoesNotContain(page.GetVisualDescendants().OfType<ToggleSwitch>(), s => s.IsEffectivelyVisible && AutomationProperties.GetName(s) == AutoDownload);
         Assert.False(Banner(desk.Window).IsEffectivelyVisible);
@@ -55,15 +55,15 @@ public sealed partial class SettingsViewTests
         }
     });
 
-    // 放在最下面，「匯出和匯入設定」後面
+    // 放在「匯出和匯入設定」後面。最下面是「開發者」，插件沙箱的設計（2026-12-09）這樣排
     [Fact]
-    public Task Version_IsTheLastSection() => HeadlessApp.RunAsync(async () =>
+    public Task Version_ComesBeforeDeveloper() => HeadlessApp.RunAsync(async () =>
     {
         await using var desk = await OpenAsync();
         var page = ShowPage(desk.Window);
 
         var headings = page.GetVisualDescendants().OfType<TextBlock>().Where(t => t.Classes.Contains("subheading")).Select(t => t.Text).ToList();
-        Assert.Equal(["外觀", "一般", "匯出和匯入設定", "版本"], headings);
+        Assert.Equal(["外觀", "一般", "匯出和匯入設定", "版本", "開發者"], headings);
     });
 
     [Fact]

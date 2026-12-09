@@ -34,8 +34,10 @@ public sealed class InstallViewModel
     /// <summary>版本的說明，例如「版本 0.1.0」「目前是 0.1.0」。換版本但不知道目前是哪一版時是 null。</summary>
     public string? Details { get; }
 
-    /// <summary>沒有簽章的警告，每次都要顯示。</summary>
-    public string Warning => "這個插件沒有簽章，沒辦法確認是誰做的。插件讀得到你在 Desk Notifier 存的密碼，只安裝你信得過的人給的檔案。";
+    /// <summary>沒有簽章的警告，每次都要顯示。Windows 上插件關在沙箱裡，讀不到其他插件的密碼，只拿得到自己的。</summary>
+    public string Warning => OperatingSystem.IsWindows()
+        ? "這個插件沒有簽章，沒辦法確認是誰做的。它會在沙箱裡執行，但還是拿得到你在這個插件填的帳號密碼。只安裝你信得過的人給的檔案。"
+        : "這個插件沒有簽章，沒辦法確認是誰做的。插件讀得到你在 Desk Notifier 存的密碼，只安裝你信得過的人給的檔案。";
 
     /// <summary>使用者按了「安裝」就排進去的插件檔。</summary>
     internal PluginPackage Package { get; }

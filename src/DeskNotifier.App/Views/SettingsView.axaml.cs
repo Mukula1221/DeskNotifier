@@ -39,6 +39,12 @@ internal sealed partial class SettingsView : UserControl
         await page.ImportAsync(preview => new ImportDialog(preview, page.Appearance).ShowDialog<bool>(owner));
     }
 
+    private async void OnAllowPluginFilesClick(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not SettingsViewModel page || sender is not ToggleSwitch toggle || TopLevel.GetTopLevel(this) is not Window owner) return;
+        await page.SetAllowPluginFilesAsync(toggle.IsChecked == true, question => new ConfirmDialog(question, page.Appearance).ShowDialog<bool>(owner));
+    }
+
     // 存不進去時 SettingOption 維持存好的值，但是選項已經自己勾起來了。綁定不會把同樣的值再送一次，所以要在這裡改回去。
     // 等勾選全部改完再改，不然同一組的其他選項會又被取消
     private void OnOptionChanged(object? sender, RoutedEventArgs e) => Dispatcher.UIThread.Post(() =>

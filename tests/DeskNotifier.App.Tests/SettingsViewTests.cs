@@ -27,6 +27,8 @@ public sealed partial class SettingsViewTests : IDisposable
     private const string AlertWhenDisconnected = "斷線超過 10 分鐘時通知我";
     private const string HideToastContent = "通知不顯示內容";
     private const string IncludeMyAccount = "包含我的帳號";
+    private const string AllowPluginFiles = "允許從檔案安裝沒有簽章的插件";
+    private const string AllowPluginFilesWarning = "沒有簽章的插件沒辦法確認是誰做的。它會在沙箱裡執行，但還是拿得到你在那個插件填的帳號密碼。只在測試自己寫的插件時打開。";
     private const string CannotSave = "設定檔存不進去，可能有別的程式正開著，請再試一次。";
     private const string StartupFailed = "開機啟動沒有設定成功，詳細內容在 log";
 
@@ -405,6 +407,54 @@ public sealed partial class SettingsViewTests : IDisposable
 
         Assert.True(desk.Services.Settings.Current.HideToastContent);
         Assert.DoesNotContain(CannotSave, Texts(page));
+    });
+
+    [Fact]
+    public Task DeveloperSwitch_TurnOn_AsksFirst() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync();
+        var window = desk.Window;
+        var page = ShowPage(window);
+        Assert.Contains("開發者", Texts(page));
+        var option = Option(page, AllowPluginFiles);
+        Assert.False(option.IsChecked);
+
+        Click(window, option);
+        var dialog = await ConfirmDialogAsync(window);
+        Assert.Contains("要允許從檔案安裝沒有簽章的插件嗎？", Texts(dialog));
+        Assert.Contains(AllowPluginFilesWarning, Texts(dialog));
+        HeadlessApp.SaveLook(dialog, "settings-allow-plugin-files.png");
+        Click(dialog, ButtonWith(dialog, "取消"));
+
+        await HeadlessApp.Until(() => window.OwnedWindows.Count == 0 && option.IsChecked == false, "按了取消，開關沒有回到關");
+        Assert.False(desk.Services.Settings.Current.AllowUnsignedPluginFiles);
+
+        Click(window, option);
+        dialog = await ConfirmDialogAsync(window);
+        Click(dialog, ButtonWith(dialog, "允許"));
+
+        await HeadlessApp.Until(() => window.OwnedWindows.Count == 0 && option.IsChecked == true, "按了允許，開關沒有打開");
+        HeadlessApp.SaveLook(window, "settings-developer.png");
+        Assert.True(desk.Services.Settings.Current.AllowUnsignedPluginFiles);
+    });
+
+    [Fact]
+    public Task DeveloperSwitch_TurnOff_DoesNotAsk() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync(before: services =>
+        {
+            services.Settings.Update(s => s with { AllowUnsignedPluginFiles = true });
+            return Task.CompletedTask;
+        });
+        var window = desk.Window;
+        var option = Option(ShowPage(window), AllowPluginFiles);
+        Assert.True(option.IsChecked);
+
+        Click(window, option);
+
+        await HeadlessApp.Until(() => option.IsChecked == false, "開關沒有關掉");
+        Assert.Empty(window.OwnedWindows);
+        Assert.False(desk.Services.Settings.Current.AllowUnsignedPluginFiles);
     });
 
     [Fact]
@@ -806,6 +856,14 @@ public sealed partial class SettingsViewTests : IDisposable
     {
         await HeadlessApp.Until(() => window.OwnedWindows.Count == 1, "沒有打開匯入的預覽");
         var dialog = Assert.IsType<ImportDialog>(window.OwnedWindows[0]);
+        dialog.UpdateLayout();
+        return dialog;
+    }
+
+    private static async Task<ConfirmDialog> ConfirmDialogAsync(MainWindow window)
+    {
+        await HeadlessApp.Until(() => window.OwnedWindows.Count == 1, "沒有打開確認視窗");
+        var dialog = Assert.IsType<ConfirmDialog>(window.OwnedWindows[0]);
         dialog.UpdateLayout();
         return dialog;
     }

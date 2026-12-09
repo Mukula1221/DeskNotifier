@@ -52,6 +52,9 @@ public sealed record AppSettings(
     /// <summary>「自動下載新版」：有主程式的新版就在背景下載，預設打開。只記在這台電腦，不在設定的匯出匯入裡。</summary>
     public bool AutoDownloadHostUpdates { get; init; } = true;
 
+    /// <summary>開發者選項「允許從檔案安裝沒有簽章的插件」，預設關。只記在這台電腦，不在設定的匯出匯入裡。</summary>
+    public bool AllowUnsignedPluginFiles { get; init; }
+
     /// <summary>只有連線的數量，原因和 <see cref="ConnectionSettings.ToString"/> 一樣。</summary>
     public override string ToString() => $"AppSettings（{Connections.Count} 組連線）";
 }

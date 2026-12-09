@@ -55,6 +55,30 @@ public sealed class SettingsTransferTests : IAsyncDisposable
         Assert.DoesNotContain("AutoDownloadHostUpdates", pc.Transfer.Export(includeIdentity: true), StringComparison.OrdinalIgnoreCase);
     }
 
+    // 開發者選項只管這台電腦，和「自動下載新版」一樣不帶到別台
+    [Fact]
+    public void Export_LeavesOutAllowUnsignedPluginFiles()
+    {
+        var pc = Open();
+        pc.Settings.Update(s => s with { AllowUnsignedPluginFiles = true });
+
+        Assert.DoesNotContain("AllowUnsignedPluginFiles", pc.Transfer.Export(includeIdentity: true), StringComparison.OrdinalIgnoreCase);
+    }
+
+    // 別人給的設定檔不能替這台電腦打開開發者選項
+    [Fact]
+    public async Task Import_KeepsAllowUnsignedPluginFiles()
+    {
+        var pc = Open();
+        var file = JsonNode.Parse(pc.Transfer.Export(includeIdentity: true))!.AsObject();
+        file["allowUnsignedPluginFiles"] = true;
+        file["AllowUnsignedPluginFiles"] = true;
+
+        await pc.Transfer.ApplyAsync(file.ToJsonString());
+
+        Assert.False(pc.Settings.Current.AllowUnsignedPluginFiles);
+    }
+
     [Fact]
     public async Task Export_WithoutIdentity_LeavesOutTheAccount()
     {

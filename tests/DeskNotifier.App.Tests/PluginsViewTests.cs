@@ -34,7 +34,7 @@ public sealed partial class PluginsViewTests : IDisposable
     private const string AskToDiscard = "設定還沒儲存，要放棄修改嗎？";
     private const string InstallText = "從檔案安裝…";
     private const string NotAPlugin = "這不是 Desk Notifier 的插件檔";
-    private const string Warning = "這個插件沒有簽章，沒辦法確認是誰做的。插件讀得到你在 Desk Notifier 存的密碼，只安裝你信得過的人給的檔案。";
+    private const string Warning = "這個插件沒有簽章，沒辦法確認是誰做的。它會在沙箱裡執行，但還是拿得到你在這個插件填的帳號密碼。只安裝你信得過的人給的檔案。";
 
     // 測試用的假密碼，不是任何真的帳號
     private const string FakePassword = "not-a-real-password";
@@ -970,6 +970,32 @@ public sealed partial class PluginsViewTests : IDisposable
                 Assert.True(text.TextLayout.TextLines.All(l => !l.HasCollapsed), $"{look}：「{text.Text}」放不下，被截斷了。");
             }
         }
+    });
+
+    [Fact]
+    public Task InstallButton_HiddenUntilAllowed() => HeadlessApp.RunAsync(async () =>
+    {
+        var folder = new PluginFolder();
+        await using var desk = await OpenAsync(folder, allowPluginFiles: false);
+        var page = ShowPage(desk.Window);
+        Assert.False(HasButton(page, InstallText));
+
+        desk.Services.Settings.Update(s => s with { AllowUnsignedPluginFiles = true });
+        await HeadlessApp.Until(() => HasButton(page, InstallText), "打開開發者選項之後，看不到「從檔案安裝…」");
+
+        desk.Services.Settings.Update(s => s with { AllowUnsignedPluginFiles = false });
+        await HeadlessApp.Until(() => !HasButton(page, InstallText), "關掉開發者選項之後，「從檔案安裝…」還在");
+
+        // 按鈕藏起來時，直接呼叫安裝也不會讀檔案、不會問
+        desk.Files.ToReadBytes = PluginFile("0.1.0");
+        var asked = false;
+        await desk.Window.ViewModel.Plugins.InstallAsync(_ =>
+        {
+            asked = true;
+            return Task.FromResult(true);
+        });
+        Assert.False(asked);
+        Assert.Empty(Directory.GetFileSystemEntries(folder.Path));
     });
 
     [Fact]
@@ -2626,13 +2652,16 @@ public sealed partial class PluginsViewTests : IDisposable
     /// 啟動主程式的零件，打開主視窗。和重新啟動一樣，每次都從資料夾讀設定。
     /// <paramref name="before"/> 在打開視窗之前執行，表單打開時讀到的才是準備好的設定。
     /// </summary>
-    private async Task<Desk> OpenAsync(PluginFolder? plugins = null, Func<AppServices, Task>? before = null, bool seenWelcome = false)
+    private async Task<Desk> OpenAsync(PluginFolder? plugins = null, Func<AppServices, Task>? before = null, bool seenWelcome = false, bool allowPluginFiles = true)
     {
         var platform = new PlatformServices(_secrets, _toasts, new FakeStartup(), new FakeWakeMonitor(), new InProcessPluginLauncher()) { OpenBrowser = _ => { }, Network = _releases, HostInstaller = _host };
         var services = new AppServices(
             new AppFolders(Data, plugins?.Path ?? PluginFolder.WithDemoPlugin) { PluginReleases = FakeReleases.Source }, platform, _time, _releases.Keys);
         services.Start();
         if (seenWelcome) services.Settings.Update(s => s with { HasSeenWelcome = true });
+
+        // 「從檔案安裝…」要打開開發者選項才看得到，這一頁的測試大多會用到
+        services.Settings.Update(s => s with { AllowUnsignedPluginFiles = allowPluginFiles });
         if (before is not null) await before(services);
 
         var files = new FakeFilePicker();

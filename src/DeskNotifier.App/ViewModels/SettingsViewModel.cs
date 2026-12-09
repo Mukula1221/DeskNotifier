@@ -43,7 +43,7 @@ public sealed class SettingOption : ObservableObject
 }
 
 /// <summary>
-/// 「設定」畫面：外觀、開機啟動、斷線提醒、通知不顯示內容、匯出和匯入設定，以及主程式的版本和更新。只能在畫面執行緒上使用。
+/// 「設定」畫面：外觀、開機啟動、斷線提醒、通知不顯示內容、匯出和匯入設定、主程式的版本和更新，以及開發者選項。只能在畫面執行緒上使用。
 /// </summary>
 public sealed class SettingsViewModel : ObservableObject, IDisposable
 {
@@ -97,7 +97,13 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         IncludeMyAccount = new SettingOption("", "包含我的帳號", () => _includesMyAccount, on => _includesMyAccount = on);
         var autoDownload = Toggle("自動下載新版", s => s.AutoDownloadHostUpdates, (s, on) => s with { AutoDownloadHostUpdates = on });
         HostUpdate = new HostUpdateViewModel(services, autoDownload);
-        _all = [.. Styles, .. Modes, .. Accents, .. Arrangements, StartWithSystem, AlertWhenDisconnected, HideToastContent, autoDownload];
+
+        // 打開要先問過，只能經過 SetAllowPluginFilesAsync。開關是單向綁定，這裡只處理關掉
+        AllowPluginFiles = new SettingOption("", "允許從檔案安裝沒有簽章的插件", () => _services.Settings.Current.AllowUnsignedPluginFiles, on =>
+        {
+            if (!on) Save(s => s with { AllowUnsignedPluginFiles = false });
+        });
+        _all = [.. Styles, .. Modes, .. Accents, .. Arrangements, StartWithSystem, AlertWhenDisconnected, HideToastContent, autoDownload, AllowPluginFiles];
 
         ReadStartup();
         if (services.StartupFailed && !_startsWithSystem) Message = StartupNotSet;
@@ -131,6 +137,9 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
 
     /// <summary>最下面的「版本」區塊。</summary>
     public HostUpdateViewModel HostUpdate { get; }
+
+    /// <summary>最下面「開發者」區塊的「允許從檔案安裝沒有簽章的插件」。打開要用 <see cref="SetAllowPluginFilesAsync"/>。</summary>
+    public SettingOption AllowPluginFiles { get; }
 
     /// <summary>現在的外觀，打開匯入的預覽時用。</summary>
     public Appearance Appearance => _services.Settings.Current.Appearance;
@@ -185,6 +194,21 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         {
             _isTransferring = false;
         }
+    }
+
+    /// <summary>開關「允許從檔案安裝沒有簽章的插件」。打開前先用 <paramref name="confirm"/> 問，不同意就維持關。關掉不用問。</summary>
+    /// <param name="on">使用者要打開還是關掉。</param>
+    /// <param name="confirm">顯示確認視窗，使用者按「允許」時回傳 true。</param>
+    public async Task SetAllowPluginFilesAsync(bool on, Func<ConfirmViewModel, Task<bool>> confirm)
+    {
+        ArgumentNullException.ThrowIfNull(confirm);
+        if (on == _services.Settings.Current.AllowUnsignedPluginFiles || (on && !await confirm(ConfirmViewModel.ForAllowingPluginFiles())))
+        {
+            AllowPluginFiles.Refresh();
+            return;
+        }
+
+        Save(s => s with { AllowUnsignedPluginFiles = on });
     }
 
     /// <summary>
