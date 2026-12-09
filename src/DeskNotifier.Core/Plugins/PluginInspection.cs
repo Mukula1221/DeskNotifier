@@ -1,8 +1,8 @@
-using System.Reflection;
 using DeskKit.Core.Plugins;
 using DeskKit.Core.Storage;
 using DeskKit.Core.Text;
 using DeskKit.Forms;
+using DeskNotifier.PluginProtocol;
 using DeskNotifier.PluginSdk;
 
 namespace DeskNotifier.Core.Plugins;
@@ -126,15 +126,7 @@ internal static class PluginInspection
     /// 插件用到這一版主程式沒有的型別或成員。插件在建構式、<see cref="INotifierPlugin.Info"/> 或 <see cref="INotifierPlugin.Fields"/>
     /// 就用到新版約定的話，只能從這種例外看出來。
     /// </summary>
-    public static bool UsesNewerContract(Exception? error) => error switch
-    {
-        null => false,
-        ReflectionTypeLoadException types => types.LoaderExceptions.Any(UsesNewerContract),
-        // 這兩種是原生 DLL 的問題，和主程式的版本無關
-        DllNotFoundException or EntryPointNotFoundException => false,
-        MissingMemberException or TypeLoadException => true,
-        _ => UsesNewerContract(error.InnerException),
-    };
+    public static bool UsesNewerContract(Exception? error) => Protocol.UsesNewerContract(error);
 
     private static string Problem(string text) => DisplayText.Clean(text, MaxProblemLength);
 

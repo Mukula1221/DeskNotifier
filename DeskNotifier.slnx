@@ -24,6 +24,7 @@
     <Project Path="src/DeskNotifier.Release/DeskNotifier.Release.csproj" />
     <Project Path="src/DeskNotifier.PluginSdk/DeskNotifier.PluginSdk.csproj" />
     <Project Path="src/DeskNotifier.PluginSdk.Testing/DeskNotifier.PluginSdk.Testing.csproj" />
+    <Project Path="src/DeskNotifier.PluginProtocol/DeskNotifier.PluginProtocol.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Architecture.Tests/Architecture.Tests.csproj" />

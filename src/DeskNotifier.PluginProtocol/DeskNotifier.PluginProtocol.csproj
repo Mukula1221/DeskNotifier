@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>主程式和插件執行程式之間用 named pipe 傳的訊息。兩邊都引用這裡，格式才不會對不上。</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../DeskNotifier.PluginSdk/DeskNotifier.PluginSdk.csproj" />
+  </ItemGroup>
+</Project>

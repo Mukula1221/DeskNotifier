@@ -5,6 +5,7 @@
   <ItemGroup>
     <ProjectReference Include="../../../deskkit/src/DeskKit.Core/DeskKit.Core.csproj" />
     <ProjectReference Include="../DeskNotifier.PluginSdk/DeskNotifier.PluginSdk.csproj" />
+    <ProjectReference Include="../DeskNotifier.PluginProtocol/DeskNotifier.PluginProtocol.csproj" />
     <PackageReference Include="Markdig" />
     <InternalsVisibleTo Include="DeskNotifier.Release" />
     <InternalsVisibleTo Include="DeskNotifier.Core.Tests" />

@@ -12,7 +12,9 @@ public class DependencyTests
     {
         ["DeskNotifier.PluginSdk"] = new(["DeskKit.Forms"], []),
         ["DeskNotifier.PluginSdk.Testing"] = new(["DeskNotifier.PluginSdk"], []),
-        ["DeskNotifier.Core"] = new(["DeskNotifier.PluginSdk", "DeskKit.Core"], ["Markdig"]),
+        ["DeskNotifier.PluginProtocol"] = new(["DeskNotifier.PluginSdk", "DeskKit.Forms"], []),
+        ["DeskNotifier.PluginHost"] = new(["DeskNotifier.PluginProtocol", "DeskNotifier.PluginSdk", "DeskKit.Core", "DeskKit.Forms"], []),
+        ["DeskNotifier.Core"] = new(["DeskNotifier.PluginSdk", "DeskNotifier.PluginProtocol", "DeskKit.Core"], ["Markdig"]),
         ["DeskNotifier.Release"] = new(["DeskNotifier.Core", "DeskNotifier.PluginSdk", "DeskKit.Core", "DeskKit.Forms"], []),
         ["DeskNotifier.App"] = new(
             ["DeskNotifier.Core", "DeskNotifier.PluginSdk", "DeskKit.Core", "DeskKit.Forms", "DeskKit.Platform", "DeskKit.UI"],
