@@ -394,6 +394,8 @@ public sealed partial class NotificationsViewTests
         Press(window, PhysicalKey.Enter);
         await HeadlessApp.Until(() => Focused(window) is Border { Name: "Header" }, "焦點沒有放在標頭");
 
+        // 內文在背景讀，還沒出來的話 Tab 走不到內文裡的連結
+        await HeadlessApp.Until(() => ListOf(desk).Reading?.Blocks is { Count: 2 }, "內文沒有讀出來");
         var reading = ReadingOf(window);
         var visited = new List<IInputElement?>();
         for (var i = 0; i < 12; i++)
