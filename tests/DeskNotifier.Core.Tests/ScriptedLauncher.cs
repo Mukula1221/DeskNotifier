@@ -87,9 +87,7 @@ internal sealed class ScriptedHost : IPluginProcess
 
     public Task SendAsync(HostMessage message) => _channel.SendAsync(Protocol.Write(message), Ct);
 
-    public Task SendBytesAsync(byte[] message) => _channel.SendAsync(message, Ct);
-
-    /// <summary>不經過 <see cref="MessageChannel"/>，直接寫進資料流。用來送長度不對的訊息。</summary>
+    /// <summary>不經過 <see cref="MessageChannel"/>，直接寫進資料流，不 flush。用來送主程式讀到就會結束插件執行程式的訊息，flush 時資料流可能已經關了。</summary>
     public async Task SendRawAsync(byte[] bytes)
     {
         await _host.WriteAsync(bytes, Ct);
