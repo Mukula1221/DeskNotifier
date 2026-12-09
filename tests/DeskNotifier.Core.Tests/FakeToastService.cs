@@ -12,6 +12,8 @@ internal sealed class FakeToastService : IToastService
 
     public event Action<string>? Clicked;
 
+    public event Action<string, string>? ButtonClicked;
+
     /// <summary>目前畫面上的通知，最近跳的在最後。</summary>
     public IReadOnlyList<Toast> Visible
     {
@@ -76,5 +78,12 @@ internal sealed class FakeToastService : IToastService
     {
         lock (_gate) _visible.RemoveAll(t => t.Id == id);
         Clicked?.Invoke(id);
+    }
+
+    /// <summary>使用者按了一則通知上的按鈕，可以是這次沒有跳過的通知或按鈕。</summary>
+    public void ClickButton(string id, string button)
+    {
+        lock (_gate) _visible.RemoveAll(t => t.Id == id);
+        ButtonClicked?.Invoke(id, button);
     }
 }

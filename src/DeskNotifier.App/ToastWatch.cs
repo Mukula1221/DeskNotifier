@@ -36,6 +36,12 @@ internal sealed class ToastWatch(IToastService inner, bool isAvailable, Action<A
         remove => inner.Clicked -= value;
     }
 
+    public event Action<string, string>? ButtonClicked
+    {
+        add => inner.ButtonClicked += value;
+        remove => inner.ButtonClicked -= value;
+    }
+
     public void Show(Toast toast) => Run(ToastCall.Show, () => inner.Show(toast));
 
     public void Withdraw(string id) => Run(ToastCall.Withdraw, () => inner.Withdraw(id));

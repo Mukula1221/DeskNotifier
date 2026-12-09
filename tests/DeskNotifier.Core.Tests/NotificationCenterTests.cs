@@ -105,12 +105,18 @@ public sealed partial class NotificationCenterTests : IDisposable
 
     private IEnumerable<string> UnseenIds => _center.Inbox.Where(i => !i.IsRead).Select(i => $"{i.ConnectionId} {i.Item.Id}");
 
+    private static readonly ToastButton OpenButton = new("open", "在瀏覽器打開");
+    private static readonly ToastButton ReadButton = new("read", "標成已讀");
+
+    // 單則的通知都有這兩個按鈕，網址不能安全打開的除外
+    private static Toast ItemToast(string id, string title, string body) => new(id, title, body) { Buttons = [OpenButton, ReadButton] };
+
     [Fact]
     public void LiveItem_ShowsAtOnce()
     {
         PublishMail(1);
 
-        Assert.Equal(new Toast("item|mail|1", "信箱：寄件人 1", "主旨 1"), Assert.Single(_toasts.Visible));
+        Assert.Equal(ItemToast("item|mail|1", "信箱：寄件人 1", "主旨 1"), Assert.Single(_toasts.Visible));
         Assert.Equal(new StoredItem("mail", Mail(1), Start, false, Start, null), Assert.Single(_center.Inbox));
         Assert.Equal(1, _changes);
     }
@@ -140,7 +146,7 @@ public sealed partial class NotificationCenterTests : IDisposable
 
         var item = Assert.Single(_center.Inbox).Item;
         Assert.Equal(("photogpj.exe 第二行", "ab", new NotificationKind("封", "新信")), (item.Title, item.Body, item.Kind));
-        Assert.Equal(new Toast("item|mail|1", "信箱：photogpj.exe 第二行", "ab"), Assert.Single(_toasts.Visible));
+        Assert.Equal(ItemToast("item|mail|1", "信箱：photogpj.exe 第二行", "ab"), Assert.Single(_toasts.Visible));
     }
 
     // 插件可以讓內文分兩行，例如 Mail2000 的主旨和信件內文開頭
@@ -184,7 +190,7 @@ public sealed partial class NotificationCenterTests : IDisposable
         _center.Publish("mail", "\u202E", Mail(2));
 
         Assert.Equal(["show item|mail|1", "withdraw item|mail|1", "show item|mail|2"], _toasts.Calls);
-        Assert.Equal(new Toast("item|mail|2", "Desk Notifier", "1 封新信"), Assert.Single(_toasts.Visible));
+        Assert.Equal(ItemToast("item|mail|2", "Desk Notifier", "1 封新信"), Assert.Single(_toasts.Visible));
     }
 
     [Fact]
@@ -350,7 +356,7 @@ public sealed partial class NotificationCenterTests : IDisposable
         // 已經看得到的不會再跳一次。插件還沒送過東西，所以不知道名稱
         Advance(1);
         Assert.Equal(["chat 4", "chat 2", "mail 1"], UnseenIds);
-        Assert.Equal([new Toast("item|chat|2", "同事 2", "訊息 2"), new Toast("item|chat|4", "同事 4", "訊息 4")], _toasts.Visible.OrderBy(t => t.Id));
+        Assert.Equal([ItemToast("item|chat|2", "同事 2", "訊息 2"), ItemToast("item|chat|4", "同事 4", "訊息 4")], _toasts.Visible.OrderBy(t => t.Id));
         _time.Advance(TimeSpan.FromHours(1));
         Assert.Equal(2, _toasts.ShownCount);
     }
@@ -368,7 +374,7 @@ public sealed partial class NotificationCenterTests : IDisposable
         Assert.Empty(_toasts.Calls);
         Advance(30);
 
-        Assert.Equal(new Toast("item|chat|1", title, body), Assert.Single(_toasts.Visible));
+        Assert.Equal(ItemToast("item|chat|1", title, body), Assert.Single(_toasts.Visible));
     }
 
     // 關掉程式之後過了很久，或關掉的時候已經看得到，都不用再跳
@@ -800,7 +806,7 @@ public sealed partial class NotificationCenterTests : IDisposable
         Assert.Empty(_toasts.Visible);
         _center.CatchUpFinished("mail");
 
-        Assert.Equal(new Toast("item|mail|1", "信箱：寄件人 1", "主旨 1"), Assert.Single(_toasts.Visible));
+        Assert.Equal(ItemToast("item|mail|1", "信箱：寄件人 1", "主旨 1"), Assert.Single(_toasts.Visible));
         _toasts.Click("item|mail|1");
         Assert.Equal(["mail 1"], _read);
     }
@@ -909,6 +915,111 @@ public sealed partial class NotificationCenterTests : IDisposable
         Assert.Equal(["item|mail|2"], VisibleIds);
         Assert.Equal(0, _listRequests);
         Assert.Equal(3, _changes);
+    }
+
+    [Fact]
+    public void ItemToast_HasButtons_ToOpenAndMarkRead()
+    {
+        PublishMail(1);
+
+        Assert.Equal([OpenButton, ReadButton], Assert.Single(_toasts.Visible).Buttons);
+    }
+
+    [Fact]
+    public void ItemWithAnUnsafeAddress_HasOnlyTheMarkReadButton()
+    {
+        _center.Publish("mail", MailPlugin.Name, Mail(1) with { OpenUri = new Uri("http://mail.example.com/1") });
+
+        Assert.Equal([ReadButton], Assert.Single(_toasts.Visible).Buttons);
+    }
+
+    [Fact]
+    public void MergedCatchUpAndStatusToasts_HaveNoButtons()
+    {
+        StartCatchUp(ChatPlugin);
+        Publish(MailPlugin, count: 4, isCatchUp: false);
+        Publish(ChatPlugin, count: 2, isCatchUp: true);
+        _center.CatchUpFinished("chat");
+        _center.ShowStatus("mail", "信箱 需要重新登入", "帳號或密碼錯誤");
+
+        Assert.Equal(["burst|mail", "catch-up", "status|mail"], VisibleIds);
+        Assert.All(_toasts.Visible, t => Assert.Empty(t.Buttons));
+    }
+
+    [Fact]
+    public void OpenButton_OpensTheItemInTheBrowser()
+    {
+        PublishMail(1, 2);
+
+        _toasts.ClickButton("item|mail|1", "open");
+
+        Assert.Equal(["https://mail.example.com/1"], _opened);
+        Assert.Empty(_read);
+        Assert.Equal(["mail 2"], UnseenIds);
+        Assert.Equal(["item|mail|2"], VisibleIds);
+        Assert.Equal(0, _listRequests);
+    }
+
+    [Fact]
+    public void ReadButton_MarksItRead_WithoutOpeningAnything()
+    {
+        PublishMail(1, 2);
+
+        _toasts.ClickButton("item|mail|1", "read");
+
+        Assert.Equal(["mail 2"], UnseenIds);
+        Assert.Equal(2, _center.Inbox.Count);
+        Assert.Equal(["item|mail|2"], VisibleIds);
+        Assert.Empty(_opened);
+        Assert.Empty(_read);
+        Assert.Equal(0, _listRequests);
+    }
+
+    [Fact]
+    public void ButtonsOnAGoneItem_OrUnknownButtons()
+    {
+        PublishMail(1);
+
+        // 那一則已經不在清單裡，「標成已讀」沒有東西可以標，不用打開清單
+        _toasts.ClickButton("item|mail|gone", "read");
+        Assert.Equal(0, _listRequests);
+        _toasts.ClickButton("item|mail|gone", "open");
+        Assert.Equal(1, _listRequests);
+        _toasts.ClickButton("item|mail|1", "later");
+        _toasts.ClickButton("status|mail", "read");
+
+        Assert.Equal(1, _listRequests);
+        Assert.Equal(["mail 1"], UnseenIds);
+        Assert.Empty(_opened);
+        Assert.Empty(_read);
+        Assert.Empty(_statusRequests);
+    }
+
+    [Fact]
+    public void ButtonOnAToastFromThePreviousRun_StillWorks()
+    {
+        PublishMail(1);
+        Restart();
+
+        _toasts.ClickButton("item|mail|1", "read");
+
+        Assert.Empty(UnseenIds);
+        Assert.Single(_center.Inbox);
+    }
+
+    [Fact]
+    public void AfterDispose_ButtonsDoNothing()
+    {
+        PublishMail(1, 2);
+        _center.Dispose();
+
+        _toasts.ClickButton("item|mail|1", "open");
+        _toasts.ClickButton("item|mail|2", "read");
+        _toasts.ClickButton("item|mail|gone", "open");
+
+        Assert.Empty(_opened);
+        Assert.Equal(0, _listRequests);
+        Assert.All(_store.Items, i => Assert.False(i.IsRead));
     }
 
     [Fact]
@@ -1041,7 +1152,7 @@ public sealed partial class NotificationCenterTests : IDisposable
         _center.HideContent = true;
         PublishMail(1);
 
-        Assert.Equal(new Toast("item|mail|1", "信箱", "1 封新信"), Assert.Single(_toasts.Visible));
+        Assert.Equal(ItemToast("item|mail|1", "信箱", "1 封新信"), Assert.Single(_toasts.Visible));
         Assert.Equal(("寄件人 1", "主旨 1"), (_center.Inbox[0].Item.Title, _center.Inbox[0].Item.Body));
 
         _toasts.Click("item|mail|1");
@@ -1057,7 +1168,7 @@ public sealed partial class NotificationCenterTests : IDisposable
         _center.CatchUpFinished("mail");
         Advance(3);
 
-        Assert.Equal([new("item|mail|2", "信箱", "1 封新信"), new("item|chat|1", "聊天室", "1 則私訊")], _toasts.Visible);
+        Assert.Equal([ItemToast("item|mail|2", "信箱", "1 封新信"), ItemToast("item|chat|1", "聊天室", "1 則私訊")], _toasts.Visible);
     }
 
     [Fact]
@@ -1174,7 +1285,7 @@ public sealed partial class NotificationCenterTests : IDisposable
 
         // 新帳號可能有一樣的 Id，而且和舊帳號的不是同一陣，所以單獨跳
         PublishMail(1);
-        Assert.Equal([new Toast("item|mail|1", "信箱：寄件人 1", "主旨 1")], _toasts.Visible);
+        Assert.Equal([ItemToast("item|mail|1", "信箱：寄件人 1", "主旨 1")], _toasts.Visible);
         Assert.Equal(["mail 1"], UnseenIds);
     }
 

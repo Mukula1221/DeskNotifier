@@ -67,4 +67,19 @@ public sealed class ToastWatchTests
 
         Assert.Equal([Toast.Id], clicked);
     }
+
+    [Fact]
+    public void ButtonClicks_AreForwarded()
+    {
+        var watch = Watch();
+        var pressed = new List<(string, string)>();
+        Action<string, string> handler = (id, button) => pressed.Add((id, button));
+        watch.ButtonClicked += handler;
+
+        _toasts.ClickButton(Toast.Id, "read");
+        watch.ButtonClicked -= handler;
+        _toasts.ClickButton(Toast.Id, "open");
+
+        Assert.Equal([(Toast.Id, "read")], pressed);
+    }
 }

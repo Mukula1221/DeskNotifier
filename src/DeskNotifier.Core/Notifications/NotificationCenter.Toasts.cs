@@ -257,7 +257,10 @@ public sealed partial class NotificationCenter
         var toast = _hideContent
             ? new Toast(id, connection.Title, Count(1, item.Kind))
             : new Toast(id, connection.Name.Length > 0 ? $"{connection.Name}：{item.Title}" : item.Title, item.Body);
-        Show(toast, hasContent: !_hideContent, [entry]);
+
+        // 網址不能安全打開的話，按了也只會打開清單，所以不放這個按鈕
+        ToastButton[] buttons = SafeAddress(item.OpenUri) is null ? [ReadButton] : [OpenButton, ReadButton];
+        Show(toast with { Buttons = buttons }, hasContent: !_hideContent, [entry]);
     }
 
     private void Show(Toast toast, bool hasContent, HashSet<Entry> entries)

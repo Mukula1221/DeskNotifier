@@ -41,6 +41,11 @@ public sealed partial class NotificationCenter : IDisposable
     private const string StatusPrefix = "status|";
     private const int MaxToastIdLength = 200;
     private const int MaxSeparateToasts = 3;
+    private const string OpenButtonId = "open";
+    private const string ReadButtonId = "read";
+
+    private static readonly ToastButton OpenButton = new(OpenButtonId, "在瀏覽器打開");
+    private static readonly ToastButton ReadButton = new(ReadButtonId, "標成已讀");
 
     private static readonly TimeSpan BurstWindow = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan CatchUpWait = TimeSpan.FromSeconds(30);
@@ -126,6 +131,7 @@ public sealed partial class NotificationCenter : IDisposable
         // 程式開著沒有新通知的時候，30 天到期的通知也要移走
         _tidyTimer = time.CreateTimer(_ => Tidy(), null, TidyEvery, TidyEvery);
         toasts.Clicked += OnClicked;
+        toasts.ButtonClicked += OnButtonClicked;
         contents?.CleanUpLater();
     }
 
@@ -398,6 +404,7 @@ public sealed partial class NotificationCenter : IDisposable
     public void Dispose()
     {
         _toasts.Clicked -= OnClicked;
+        _toasts.ButtonClicked -= OnButtonClicked;
         _tidyTimer.Dispose();
         lock (_gate)
         {
@@ -420,8 +427,26 @@ public sealed partial class NotificationCenter : IDisposable
             return;
         }
 
-        Read(_store.Items.FirstOrDefault(i => ItemToastId(i.ConnectionId, i.Item.Id) == toastId));
+        Read(ItemOfToast(toastId));
     }
+
+    private void OnButtonClicked(string toastId, string button)
+    {
+        var item = ItemOfToast(toastId);
+        switch (button)
+        {
+            case OpenButtonId:
+                Open(item);
+                break;
+
+            // 那一則已經不在清單裡的話，沒有東西可以標，也不用打開清單
+            case ReadButtonId when item is not null && !_isDisposed:
+                MarkRead(item.ConnectionId, item.Item.Id);
+                break;
+        }
+    }
+
+    private StoredItem? ItemOfToast(string toastId) => _store.Items.FirstOrDefault(i => ItemToastId(i.ConnectionId, i.Item.Id) == toastId);
 
     private void Read(StoredItem? item)
     {
