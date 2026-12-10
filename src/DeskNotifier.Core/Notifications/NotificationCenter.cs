@@ -86,6 +86,7 @@ public sealed partial class NotificationCenter : IDisposable
     private bool _hasChanged;
     private bool _hideContent;
     private ToastRules _rules = ToastRules.None;
+    private HashSet<string> _muted = [];
 
     // 暫停到什麼時候，null 代表沒有暫停。_pauseEnd 是現在算數的那個倒數，舊的倒數到了要認得出來
     private DateTimeOffset? _pausedUntil;
@@ -202,6 +203,25 @@ public sealed partial class NotificationCenter : IDisposable
         {
             ArgumentNullException.ThrowIfNull(value);
             Decide(() => _rules = value);
+        }
+    }
+
+    /// <summary>
+    /// 不跳系統通知的連線。這些連線的通知照樣進清單，也不算進合併和補漏的則數。比 <see cref="Rules"/> 先看，標題有「一定要跳」的名字也不跳。
+    /// 改了之後的通知照新的設定，已經跳出來的不收回。狀態通知不受影響。每次讀都是當下的一份。
+    /// </summary>
+    /// <exception cref="ArgumentNullException">設成 null。</exception>
+    public IReadOnlyCollection<string> MutedConnections
+    {
+        get
+        {
+            lock (_gate) return [.. _muted];
+        }
+        set
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            HashSet<string> muted = [.. value];
+            Decide(() => _muted = muted);
         }
     }
 

@@ -115,6 +115,73 @@ public sealed partial class NotificationCenterTests
     }
 
     [Fact]
+    public void MutedConnection_StaysInInboxWithoutToast_OthersStillShow()
+    {
+        _center.MutedConnections = ["mail"];
+
+        PublishMail(1);
+        _center.Publish("chat", ChatPlugin.Name, Chat(1));
+
+        Assert.Equal(["item|chat|1"], VisibleIds);
+        Assert.Equal(2, _center.UnreadCount);
+        Assert.Equal(["mail"], _center.MutedConnections);
+    }
+
+    // 使用者自己把這一組關掉的，「一定要跳的人」也不跳
+    [Fact]
+    public void MutedConnection_BeatsAlwaysFrom()
+    {
+        _center.Rules = new ToastRules { AlwaysFrom = ["寄件人"] };
+        _center.MutedConnections = ["mail"];
+
+        PublishMail(1);
+
+        Assert.Equal(0, _toasts.ShownCount);
+    }
+
+    [Fact]
+    public void MutedConnection_CatchUp_CountsOnlyTheOthers()
+    {
+        _center.MutedConnections = ["mail"];
+        StartCatchUp(MailPlugin);
+        StartCatchUp(ChatPlugin);
+
+        _center.Publish("mail", MailPlugin.Name, Mail(1) with { IsCatchUp = true });
+        _center.Publish("chat", ChatPlugin.Name, Chat(1) with { IsCatchUp = true });
+        _center.CatchUpFinished("mail");
+        _center.CatchUpFinished("chat");
+
+        Assert.Equal(["item|chat|1"], VisibleIds);
+    }
+
+    // 斷線、需要登入和內容無關，使用者還是要知道
+    [Fact]
+    public void MutedConnection_StatusStillShows()
+    {
+        _center.MutedConnections = ["mail"];
+
+        _center.ShowStatus("mail", "信箱 需要重新登入", "帳號或密碼錯誤");
+
+        Assert.Equal(1, _toasts.ShownCount);
+    }
+
+    [Fact]
+    public void MutedConnection_Changed_AppliesToTheNextOne_AndKeepsShown()
+    {
+        PublishMail(1);
+        _center.MutedConnections = ["mail"];
+        PublishMail(2);
+        Assert.Equal(["item|mail|1"], VisibleIds);
+
+        _center.MutedConnections = [];
+        PublishMail(3);
+        Assert.Equal(["item|mail|1", "item|mail|3"], VisibleIds);
+    }
+
+    [Fact]
+    public void MutedConnections_Null_Throws() => Assert.Throws<ArgumentNullException>(() => _center.MutedConnections = null!);
+
+    [Fact]
     public void Pause_BlocksItemsAndStatus()
     {
         _center.Pause(TimeSpan.FromHours(1));

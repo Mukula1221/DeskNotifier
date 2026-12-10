@@ -194,7 +194,7 @@ public sealed partial class NotificationCenter
     private bool IsPaused => _pausedUntil is { } until && _time.GetUtcNow() < until;
 
     // 看跳出來那一刻的時間，延後出現和補漏的通知可能已經到了下班時間
-    private bool MayShow(Entry entry) => !IsPaused && _rules.Allows(entry.Item.Title, entry.Item.Body, _time.GetLocalNow());
+    private bool MayShow(Entry entry) => !IsPaused && !_muted.Contains(entry.ConnectionId) && _rules.Allows(entry.Item.Title, entry.Item.Body, _time.GetLocalNow());
 
     private void EndPause()
     {
