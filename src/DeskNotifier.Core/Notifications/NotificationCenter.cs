@@ -47,7 +47,7 @@ public sealed partial class NotificationCenter : IDisposable
     private const string SnoozeButtonId = "snooze";
     private const string RemindToastId = "remind";
 
-    private static readonly ToastButton OpenButton = new(OpenButtonId, "在瀏覽器打開");
+    private static readonly ToastButton OpenButton = new(OpenButtonId, "打開網頁");
     private static readonly ToastButton ReadButton = new(ReadButtonId, "標成已讀");
     private static readonly ToastButton SnoozeButton = new(SnoozeButtonId, "1 小時後提醒");
     private static readonly TimeSpan SnoozeButtonLength = TimeSpan.FromHours(1);

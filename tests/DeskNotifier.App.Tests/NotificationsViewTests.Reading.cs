@@ -43,7 +43,7 @@ public sealed partial class NotificationsViewTests
         Assert.Equal("附件", AutomationProperties.GetName(reading.FindControl<StackPanel>("Attachments")!));
         Assert.DoesNotContain("內容太長，只顯示開頭", Texts(reading));
         Assert.DoesNotContain("只列出前 50 個附件", Texts(reading));
-        Assert.True(HasButton(reading, "在瀏覽器打開"));
+        Assert.True(HasButton(reading, "打開網頁"));
     });
 
     // 舊的通知、外掛沒給內文的通知，用清單上的那段文字當內文
@@ -96,7 +96,7 @@ public sealed partial class NotificationsViewTests
         Click(window, Item(window, "同事 A"));
         await HeadlessApp.Until(() => ListOf(desk).Reading is not null, "沒有打開閱讀畫面");
 
-        Assert.False(HasButton(ReadingOf(window), "在瀏覽器打開"));
+        Assert.False(HasButton(ReadingOf(window), "打開網頁"));
     });
 
     [Fact]
@@ -109,7 +109,7 @@ public sealed partial class NotificationsViewTests
         Click(window, Item(window, "同事 A"));
         await HeadlessApp.Until(() => ListOf(desk).Reading is not null, "沒有打開閱讀畫面");
 
-        Click(window, ButtonWith(ReadingOf(window), "在瀏覽器打開"));
+        Click(window, ButtonWith(ReadingOf(window), "打開網頁"));
 
         await HeadlessApp.Until(() => !_opened.IsEmpty, "沒有打開瀏覽器");
         Assert.Equal([new Uri("https://demo.example.com/messages/1")], _opened);

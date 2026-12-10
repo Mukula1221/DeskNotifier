@@ -562,7 +562,7 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
         StopSearchTimer();
     }
 
-    // 清單點一則：標成已讀，打開閱讀畫面。「在瀏覽器打開」在閱讀畫面上
+    // 清單點一則：標成已讀，打開閱讀畫面。「打開網頁」在閱讀畫面上
     // 等稍後提醒的不標，標了就等於取消提醒
     internal void Open(NotificationItemViewModel item)
     {

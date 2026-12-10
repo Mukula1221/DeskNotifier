@@ -39,7 +39,7 @@ public sealed record MessageContent(string Text, ContentFormat Format)
 
     /// <summary>
     /// 插件只抓了開頭，原文比 <see cref="Text"/> 長。只管文字，和附件無關。預設是 false。
-    /// 是 true 時，閱讀畫面在內文最後寫「內容太長，只顯示開頭」，旁邊放「在瀏覽器打開」。
+    /// 是 true 時，閱讀畫面在內文最後寫「內容太長，只顯示開頭」，旁邊放「打開網頁」。
     /// </summary>
     public bool IsTruncated { get; init; }
 

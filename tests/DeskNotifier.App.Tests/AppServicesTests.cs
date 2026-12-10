@@ -73,9 +73,9 @@ public sealed class AppServicesTests : IAsyncDisposable
         Assert.Equal(4, services.Notifications.UnreadCount);
         Assert.Empty(_opened);
 
-        // 閱讀畫面的「在瀏覽器打開」
+        // 閱讀畫面的「打開網頁」
         services.Notifications.Open("demo", "demo-1");
-        await Until(() => !_opened.IsEmpty, "在瀏覽器打開沒有打開瀏覽器");
+        await Until(() => !_opened.IsEmpty, "打開網頁沒有打開瀏覽器");
         Assert.Equal([new Uri("https://demo.example.com/messages/1")], _opened);
     }
 

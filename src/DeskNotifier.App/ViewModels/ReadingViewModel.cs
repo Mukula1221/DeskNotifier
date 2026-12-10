@@ -79,7 +79,7 @@ public sealed class ReadingViewModel : ObservableObject
     /// <summary>圖示的顏色，和清單那一列一樣。</summary>
     public IBrush? IconBrush { get; }
 
-    /// <summary>通知的網址可以用瀏覽器打開。打不開的話不顯示「在瀏覽器打開」。</summary>
+    /// <summary>通知的網址可以用瀏覽器打開。打不開的話不顯示「打開網頁」。</summary>
     public bool CanOpenInBrowser { get; }
 
     /// <summary>已讀。</summary>
@@ -163,7 +163,7 @@ public sealed class ReadingViewModel : ObservableObject
     /// <summary>「← 返回」、Esc、Alt+←、滑鼠側鍵「上一頁」。</summary>
     public IRelayCommand BackCommand { get; }
 
-    /// <summary>「在瀏覽器打開」。</summary>
+    /// <summary>「打開網頁」。</summary>
     public IRelayCommand OpenInBrowserCommand { get; }
 
     /// <summary>「標成已讀」「標成未讀」，留在閱讀畫面。</summary>

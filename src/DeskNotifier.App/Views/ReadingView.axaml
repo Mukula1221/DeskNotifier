@@ -39,7 +39,7 @@
   <DockPanel>
     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
       <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-        <Button Classes="flat accent" Content="在瀏覽器打開" Command="{Binding OpenInBrowserCommand}" IsVisible="{Binding CanOpenInBrowser}" />
+        <Button Classes="flat accent" Content="打開網頁" Command="{Binding OpenInBrowserCommand}" IsVisible="{Binding CanOpenInBrowser}" />
         <Button Classes="flat icon" Command="{Binding ToggleReadCommand}" IsVisible="{Binding ShowsReadToggle}"
                 ToolTip.Tip="{Binding ReadToggleText}" AutomationProperties.Name="{Binding ReadToggleText}">
           <Viewbox>
@@ -108,7 +108,7 @@
 
         <WrapPanel IsVisible="{Binding IsTruncated}" Margin="0,12,0,0" ItemSpacing="8">
           <TextBlock Classes="caption" Text="內容太長，只顯示開頭" VerticalAlignment="Center" />
-          <Button Classes="flat accent" Content="在瀏覽器打開" Command="{Binding OpenInBrowserCommand}" IsVisible="{Binding CanOpenInBrowser}" />
+          <Button Classes="flat accent" Content="打開網頁" Command="{Binding OpenInBrowserCommand}" IsVisible="{Binding CanOpenInBrowser}" />
         </WrapPanel>
 
         <StackPanel IsVisible="{Binding HasAttachments}">

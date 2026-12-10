@@ -105,11 +105,11 @@ public sealed partial class NotificationCenterTests : IDisposable
 
     private IEnumerable<string> UnseenIds => _center.Inbox.Where(i => !i.IsRead).Select(i => $"{i.ConnectionId} {i.Item.Id}");
 
-    private static readonly ToastButton OpenButton = new("open", "在瀏覽器打開");
+    private static readonly ToastButton OpenButton = new("open", "打開網頁");
     private static readonly ToastButton ReadButton = new("read", "標成已讀");
     private static readonly ToastButton SnoozeButton = new("snooze", "1 小時後提醒");
 
-    // 單則的通知都有這三個按鈕，網址不能安全打開的沒有「在瀏覽器打開」
+    // 單則的通知都有這三個按鈕，網址不能安全打開的沒有「打開網頁」
     private static Toast ItemToast(string id, string title, string body) => new(id, title, body) { Buttons = [OpenButton, ReadButton, SnoozeButton] };
 
     [Fact]
@@ -1113,7 +1113,7 @@ public sealed partial class NotificationCenterTests : IDisposable
     {
         _center.Publish("mail", MailPlugin.Name, Mail(1) with { OpenUri = new Uri(address, kind) });
 
-        // 系統通知打開的是閱讀畫面，那裡不顯示「在瀏覽器打開」
+        // 系統通知打開的是閱讀畫面，那裡不顯示「打開網頁」
         _toasts.Click("item|mail|1");
         Assert.Equal(["mail 1"], _read);
         _center.Open("mail", "1");
