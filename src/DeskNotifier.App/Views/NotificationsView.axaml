@@ -119,23 +119,26 @@
       <Setter Property="Background" Value="{DynamicResource DeskKitCardBrush}" />
     </Style>
 
-    <!-- 有勾選時，選取列放在標題那一行的位置，清單才不會往下跳。標題那一行留著撐住高度，看不到也按不到 -->
-    <Style Selector="DockPanel#Header.away">
+    <!-- 標題下面那一排。有勾選時選取列疊在同一個位置，清單才不會往下跳。原本那一排留著撐住高度，看不到也按不到 -->
+    <Style Selector="Border#Toolbar.away">
       <Setter Property="Opacity" Value="0" />
       <Setter Property="IsHitTestVisible" Value="False" />
       <Setter Property="IsEnabled" Value="False" />
     </Style>
-    <Style Selector="Border#SelectionBar">
-      <Setter Property="Background" Value="{DynamicResource DeskKitAccentBackgroundBrush}" />
+    <Style Selector="Border.bar">
+      <Setter Property="MinHeight" Value="36" />
       <Setter Property="CornerRadius" Value="{DynamicResource DeskKitCardCornerRadius}" />
       <Setter Property="Padding" Value="17,0,4,0" />
     </Style>
     <!-- 「全選」和每一則的勾選框對齊 -->
-    <Style Selector=":is(Window).lines Border#SelectionBar">
+    <Style Selector=":is(Window).lines Border.bar">
       <Setter Property="Padding" Value="4,0,4,0" />
     </Style>
-    <Style Selector=":is(Window).compact Border#SelectionBar">
+    <Style Selector=":is(Window).compact Border.bar">
       <Setter Property="Padding" Value="5,0,4,0" />
+    </Style>
+    <Style Selector="Border#SelectionBar">
+      <Setter Property="Background" Value="{DynamicResource DeskKitAccentBackgroundBrush}" />
     </Style>
     <Style Selector="CheckBox.all">
       <Setter Property="MinWidth" Value="0" />
@@ -176,26 +179,38 @@
   <!-- 由上到下照順序放，用 Tab 走的順序才會和看到的一樣。訊息列疊在清單上面，但宣告在清單後面，Tab 才會先走清單 -->
   <Grid>
     <!-- 閱讀畫面開著時清單只藏起來，不拿掉，捲動位置和每一列的畫面物件都留著 -->
-    <Grid x:Name="ListArea" RowDefinitions="Auto,Auto,*" IsVisible="{Binding !IsReading}">
-      <Panel Margin="0,0,0,6">
-        <DockPanel x:Name="Header" Classes.away="{Binding HasSelection}">
-          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-            <ToggleButton Classes="chip" Content="只看未讀" IsChecked="{Binding OnlyUnread}" IsVisible="{Binding !IsTrash}" />
-            <TextBox x:Name="Search" Classes="clearButton" Width="180" PlaceholderText="搜尋" AutomationProperties.Name="搜尋"
-                     Text="{Binding SearchText}" KeyDown="OnSearchKeyDown" />
-            <Button Classes="flat" Content="全部標成已讀" Command="{Binding MarkAllReadCommand}" Click="OnMarkAllReadClick" IsVisible="{Binding CanMarkAllRead}" />
-          </StackPanel>
-          <Border x:Name="HeadingFrame" Focusable="{Binding !HasItems}" HorizontalAlignment="Left" VerticalAlignment="Center">
-            <!-- 插件的顯示名稱會當成標題，太長時標題截掉，旁邊的未讀數留著。橫的 StackPanel 不限寬度，標題截不掉 -->
-            <Grid ColumnDefinitions="*,Auto">
-              <TextBlock Classes="heading" Text="{Binding Heading}" />
-              <TextBlock Grid.Column="1" Classes="caption" Margin="10,0,0,0" Text="{Binding Summary}" VerticalAlignment="Center"
-                         IsVisible="{Binding Summary, Converter={x:Static ObjectConverters.IsNotNull}}" />
-            </Grid>
-          </Border>
-        </DockPanel>
+    <Grid x:Name="ListArea" RowDefinitions="Auto,Auto,Auto,*" IsVisible="{Binding !IsReading}">
+      <!-- 有勾選時不能搜尋，不然清單換了，會刪到看不到的那幾則 -->
+      <DockPanel x:Name="Header" Margin="0,0,0,8">
+        <TextBox x:Name="Search" DockPanel.Dock="Right" Classes="clearButton" Width="180" VerticalAlignment="Center"
+                 PlaceholderText="搜尋" AutomationProperties.Name="搜尋" IsEnabled="{Binding !HasSelection}"
+                 Text="{Binding SearchText}" KeyDown="OnSearchKeyDown" />
+        <Border x:Name="HeadingFrame" Focusable="{Binding !HasItems}" HorizontalAlignment="Left" VerticalAlignment="Center">
+          <TextBlock Classes="heading" Text="{Binding Heading}" />
+        </Border>
+      </DockPanel>
+
+      <Panel Grid.Row="1" Margin="0,0,0,6" IsVisible="{Binding ShowsToolbar}">
+        <Border x:Name="Toolbar" Classes="bar" Classes.away="{Binding HasSelection}">
+          <!-- 照看到的順序寫，用 Tab 走的順序才會一樣 -->
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Orientation="Horizontal" Spacing="12">
+              <CheckBox x:Name="ListSelectAll" Classes="all" IsVisible="{Binding HasItems}"
+                        IsChecked="{Binding AllSelected, Mode=OneWay}" Click="OnSelectAllClick"
+                        ToolTip.Tip="全選" AutomationProperties.Name="全選" />
+              <!-- 和「設定」的「通知的排列」一樣是幾個選一個的 chip -->
+              <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" IsVisible="{Binding !IsTrash}">
+                <RadioButton x:Name="FilterAll" Classes="chip" Content="全部" IsChecked="{Binding ShowsAll}" />
+                <RadioButton x:Name="FilterUnread" Classes="chip" Content="{Binding UnreadText}" IsChecked="{Binding ShowsUnread}" />
+                <RadioButton x:Name="FilterRead" Classes="chip" Content="已讀" IsChecked="{Binding ShowsRead}" />
+              </StackPanel>
+            </StackPanel>
+            <Button Grid.Column="1" Classes="flat" Content="全部標成已讀" VerticalAlignment="Center"
+                    Command="{Binding MarkAllReadCommand}" Click="OnMarkAllReadClick" IsVisible="{Binding CanMarkAllRead}" />
+          </Grid>
+        </Border>
         <!-- 左邊的「全選」寫在前面，用 Tab 走的順序才會和看到的一樣 -->
-        <Border x:Name="SelectionBar" IsVisible="{Binding HasSelection}" KeyDown="OnListKeyDown">
+        <Border x:Name="SelectionBar" Classes="bar" IsVisible="{Binding HasSelection}" KeyDown="OnListKeyDown">
           <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
             <CheckBox x:Name="SelectAll" Classes="all" IsChecked="{Binding AllSelected, Mode=OneWay}" Click="OnSelectAllClick"
                       ToolTip.Tip="全選" AutomationProperties.Name="全選" />
@@ -210,7 +225,7 @@
         </Border>
       </Panel>
 
-      <StackPanel Grid.Row="1">
+      <StackPanel Grid.Row="2">
         <Border Classes="notice" IsVisible="{Binding ShowsTrashNotice}">
           <DockPanel>
             <Button DockPanel.Dock="Right" Classes="flat accent" Content="清空回收桶" Click="OnEmptyTrashClick" />
@@ -219,10 +234,10 @@
         </Border>
       </StackPanel>
 
-      <TextBlock x:Name="Empty" Grid.Row="2" Text="{Binding EmptyText}"
+      <TextBlock x:Name="Empty" Grid.Row="3" Text="{Binding EmptyText}"
                  IsVisible="{Binding EmptyText, Converter={x:Static ObjectConverters.IsNotNull}}" />
 
-      <ScrollViewer x:Name="ListScroll" Grid.Row="2">
+      <ScrollViewer x:Name="ListScroll" Grid.Row="3">
         <!-- 下面多留訊息列的高度，最後一則才捲得到訊息列上面 -->
         <ItemsControl x:Name="List" ItemsSource="{Binding Rows}" Margin="0,0,0,72" Classes.selecting="{Binding HasSelection}" KeyDown="OnListKeyDown">
           <!-- 只建看得到的列。收件夾平常就有上千則，全部建出來換一次地方要好幾秒 -->

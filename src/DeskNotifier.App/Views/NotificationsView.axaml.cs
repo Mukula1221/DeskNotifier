@@ -226,6 +226,9 @@ internal sealed partial class NotificationsView : UserControl
         if (list.AllSelected == true) ClearSelectionFromBar(MethodOf(box));
         else list.SelectAll();
         box.SetCurrentValue(ToggleButton.IsCheckedProperty, list.AllSelected);
+
+        // 有勾選時這一排藏起來，焦點接到選取列同一個位置的「全選」
+        if (ReferenceEquals(box, ListSelectAll) && list.HasSelection) SelectAll.Focus(MethodOf(box));
     }
 
     private void OnDeleteSelectedClick(object? sender, RoutedEventArgs e)

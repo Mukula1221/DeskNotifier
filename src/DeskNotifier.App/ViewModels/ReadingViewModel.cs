@@ -206,13 +206,8 @@ public sealed class ReadingViewModel : ObservableObject
 
     private void ToggleRead()
     {
-        if (IsRead)
-        {
-            _center.MarkUnread(ConnectionId, ItemId);
-            return;
-        }
-
         _list.KeepShown(ConnectionId, ItemId);
-        _center.MarkRead(ConnectionId, ItemId);
+        if (IsRead) _center.MarkUnread(ConnectionId, ItemId);
+        else _center.MarkRead(ConnectionId, ItemId);
     }
 }

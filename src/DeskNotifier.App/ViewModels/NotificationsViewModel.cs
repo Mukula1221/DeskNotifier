@@ -40,7 +40,7 @@ public sealed class NotificationGroup : ObservableObject
 }
 
 /// <summary>
-/// 「通知」畫面：一個地方（所有通知、一個插件或回收桶）的通知，依時間或依來源分段，新的在上面。可以只看未讀和搜尋。
+/// 「通知」畫面：一個地方（所有通知、一個插件或回收桶）的通知，依時間或依來源分段，新的在上面。可以只看未讀或已讀，也可以搜尋。
 /// 通知中心變了就跟著變，「5 分鐘前」這類文字在畫面看得到時每分鐘更新。只能在畫面執行緒上使用。
 /// </summary>
 public sealed class NotificationsViewModel : ObservableObject, IDisposable
@@ -55,7 +55,7 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
     private readonly Action<Uri> _openLink;
     private readonly Dictionary<PluginEntry, PluginLook> _looks = new(ReferenceEqualityComparer.Instance);
 
-    // 「只看未讀」打開後，使用者在這個畫面自己標成已讀的。先留在清單上，不然按下去那一則馬上不見，鍵盤的焦點也跟著跳走
+    // 選了「未讀」或「已讀」後，使用者在這個畫面自己改了已讀未讀的。先留在清單上，不然按下去那一則馬上不見，鍵盤的焦點也跟著跳走
     private readonly HashSet<(string ConnectionId, string ItemId)> _kept = [];
 
     // 勾選的，一定是清單上看得到的。看不到的在 Refresh 拿掉，才不會刪到使用者沒看到的
@@ -68,7 +68,7 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
     private IReadOnlyList<StoredItem> _shown = [];
     private int _countHere;
     private int _unreadHere;
-    private bool _onlyUnread;
+    private ReadFilter _filter;
     private string _searchText = "";
 
     // 停止打字 0.2 秒後才拿來找，打字的時候清單不會一直跳
@@ -145,8 +145,11 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
     /// <summary>清單的標題，就是 <see cref="Place"/> 的標題。</summary>
     public string Heading => _place.Title;
 
-    /// <summary>標題旁邊的「3 則未讀」，沒有未讀是「都看完了」，回收桶是 null。算的是這個地方全部的未讀，不管篩選。</summary>
-    public string? Summary => _place.Kind == ListKind.Trash ? null : _unreadHere > 0 ? $"{_unreadHere} 則未讀" : "都看完了";
+    /// <summary>「未讀」選項上的字，後面接這個地方全部的未讀數，例如「未讀 3」，不管篩選和搜尋。沒有未讀是「未讀」。</summary>
+    public string UnreadText => _unreadHere > 0 ? $"未讀 {_unreadHere}" : "未讀";
+
+    /// <summary>標題下面那一排：「全選」、「全部／未讀／已讀」、「全部標成已讀」。回收桶沒有篩選，空的時候整排不顯示。</summary>
+    public bool ShowsToolbar => !IsTrash || HasItems;
 
     /// <summary>篩選之後清單上還有通知。</summary>
     public bool HasItems => _shown.Count > 0;
@@ -158,7 +161,7 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
         : _place.Kind == ListKind.Trash ? "回收桶是空的"
         : "還沒有通知";
 
-    /// <summary>在回收桶。回收桶沒有「只看未讀」和「全部標成已讀」。</summary>
+    /// <summary>在回收桶。回收桶沒有「全部／未讀／已讀」和「全部標成已讀」。</summary>
     public bool IsTrash => _place.Kind == ListKind.Trash;
 
     /// <summary>在回收桶，而且回收桶不是空的，搜尋找不到的時候也算。清單上方要說超過 30 天會自動刪除，旁邊是「清空回收桶」。</summary>
@@ -182,7 +185,7 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
 
     /// <summary>
     /// 打開一則的閱讀畫面，例如點了那一則的系統通知（通知中心已經標成已讀）。那一則在目前的清單上看不到的話，
-    /// 先呼叫 <paramref name="showAll"/> 換到「所有通知」。打開「只看未讀」時那一則留在清單上，回來時看得到。清單裡沒有這一則就什麼都不做。
+    /// 先呼叫 <paramref name="showAll"/> 換到「所有通知」。選了「未讀」時那一則留在清單上，回來時看得到。清單裡沒有這一則就什麼都不做。
     /// </summary>
     /// <param name="connectionId">哪一組連線的。</param>
     /// <param name="itemId">通知的 Id。</param>
@@ -220,18 +223,42 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
     public IRelayCommand MarkAllReadCommand { get; }
 
     /// <summary>
-    /// 「只看未讀」。換地方時不變，重開程式後是關的。打開之後在這個畫面自己標成已讀的先留著，關掉或換地方之後才拿掉。
-    /// 插件說在別的地方讀過的不留。回收桶不管這個，一律全部列出來。
+    /// 「全部／未讀／已讀」。換地方時不變，重開程式後是「全部」。選了「未讀」或「已讀」之後，在這個畫面自己改了已讀未讀的先留著，
+    /// 換選項或換地方之後才拿掉，不然按下去那一則馬上不見。插件說在別的地方讀過的不留。回收桶不管這個，一律全部列出來。
     /// </summary>
-    public bool OnlyUnread
+    public ReadFilter Filter
     {
-        get => _onlyUnread;
+        get => _filter;
         set
         {
-            if (!SetProperty(ref _onlyUnread, value)) return;
+            if (!SetProperty(ref _filter, value)) return;
             _kept.Clear();
+            OnPropertyChanged(nameof(ShowsAll));
+            OnPropertyChanged(nameof(ShowsUnread));
+            OnPropertyChanged(nameof(ShowsRead));
             Refresh();
         }
+    }
+
+    /// <summary>選了「全部」。給選項綁定用，設成 false 不做事，由另一個選項設成 true。</summary>
+    public bool ShowsAll
+    {
+        get => _filter == ReadFilter.All;
+        set { if (value) Filter = ReadFilter.All; }
+    }
+
+    /// <summary>選了「未讀」。</summary>
+    public bool ShowsUnread
+    {
+        get => _filter == ReadFilter.Unread;
+        set { if (value) Filter = ReadFilter.Unread; }
+    }
+
+    /// <summary>選了「已讀」。</summary>
+    public bool ShowsRead
+    {
+        get => _filter == ReadFilter.Read;
+        set { if (value) Filter = ReadFilter.Read; }
     }
 
     /// <summary>搜尋框的字。停止打字 0.2 秒後，找標題或內文有這段字的，不分大小寫，前後的空白不算。</summary>
@@ -309,7 +336,7 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
         ShowSelection();
     }
 
-    /// <summary>勾起清單上看得到的每一則，搜尋和「只看未讀」之後的。</summary>
+    /// <summary>勾起清單上看得到的每一則，搜尋和「未讀」「已讀」篩過之後的。</summary>
     public void SelectAll()
     {
         foreach (var item in _shown) _selected.Add((item.ConnectionId, item.Item.Id));
@@ -531,14 +558,9 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
 
     internal void ToggleRead(NotificationItemViewModel item)
     {
-        if (item.IsRead)
-        {
-            _center.MarkUnread(item.ConnectionId, item.ItemId);
-            return;
-        }
-
         Keep(item.ConnectionId, item.ItemId);
-        _center.MarkRead(item.ConnectionId, item.ItemId);
+        if (item.IsRead) _center.MarkUnread(item.ConnectionId, item.ItemId);
+        else _center.MarkRead(item.ConnectionId, item.ItemId);
     }
 
     internal void Delete(NotificationItemViewModel item)
@@ -660,7 +682,7 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
         Sync(Groups, groups);
         SyncRows([.. groups.SelectMany(g => g.Items.Prepend<object>(g))]);
 
-        // 搜尋、只看未讀改了，或在來源被刪掉，看不到的就不算勾選
+        // 搜尋、篩選改了，或在來源被刪掉，看不到的就不算勾選
         var shownKeys = _shown.Select(i => (i.ConnectionId, i.Item.Id)).ToHashSet();
         _selected.IntersectWith(shownKeys);
         if (_anchor is { } anchor && !shownKeys.Contains(anchor)) _anchor = null;
@@ -673,8 +695,9 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
             else CloseReading();
         }
 
-        OnPropertyChanged(nameof(Summary));
+        OnPropertyChanged(nameof(UnreadText));
         OnPropertyChanged(nameof(HasItems));
+        OnPropertyChanged(nameof(ShowsToolbar));
         OnPropertyChanged(nameof(EmptyText));
         OnPropertyChanged(nameof(CanMarkAllRead));
         OnPropertyChanged(nameof(ShowsTrashNotice));
@@ -689,7 +712,12 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
     };
 
     private bool IsWanted(StoredItem item) =>
-        (!_onlyUnread || IsTrash || !item.IsRead || _kept.Contains((item.ConnectionId, item.Item.Id)))
+        (IsTrash || _kept.Contains((item.ConnectionId, item.Item.Id)) || _filter switch
+        {
+            ReadFilter.Unread => !item.IsRead,
+            ReadFilter.Read => item.IsRead,
+            _ => true,
+        })
         && (_searching.Length == 0
             || item.Item.Title.Contains(_searching, StringComparison.OrdinalIgnoreCase)
             // 清單上內文的換行顯示成空白，照畫面上看到的文字找
@@ -719,7 +747,7 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
 
     private void Keep(string connectionId, string itemId)
     {
-        if (_onlyUnread) _kept.Add((connectionId, itemId));
+        if (_filter != ReadFilter.All) _kept.Add((connectionId, itemId));
     }
 
     private void ApplySearch()

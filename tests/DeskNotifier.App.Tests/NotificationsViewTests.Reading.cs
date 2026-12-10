@@ -336,14 +336,14 @@ public sealed partial class NotificationsViewTests
 
     // 點系統通知打開的那一則不在目前的清單上，換到「所有通知」
     [Fact]
-    public Task ShowItem_FromAnotherPlace_SwitchesToAll_AndKeepsItWhenOnlyUnread() => HeadlessApp.RunAsync(async () =>
+    public Task ShowItem_FromAnotherPlace_SwitchesToAll_AndKeepsItWhenShowingUnread() => HeadlessApp.RunAsync(async () =>
     {
         await using var desk = Open(TwoPlugins());
         var window = desk.Window;
         Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(2));
         Publish(desk, Mail, "2", "信件 B", "明天會議改到下午三點", TimeSpan.FromMinutes(1));
         Click(window, NavRow(window, "信箱"));
-        ListOf(desk).OnlyUnread = true;
+        ListOf(desk).Filter = ReadFilter.Unread;
         await HeadlessApp.Until(() => Titles(window).SequenceEqual(["信件 B"]), "插件的清單沒有準備好");
 
         // 通知中心已經先標成已讀

@@ -100,7 +100,7 @@ public sealed partial class NotificationsViewTests : IDisposable
         Assert.Equal(["所有通知", "示範插件", "信箱", "回收桶", "插件", "設定"], NavTexts(window));
         Assert.Equal("所有通知", window.ViewModel.SelectedNav?.Text);
         Assert.Equal(Page.Notifications, window.ViewModel.CurrentPage);
-        Assert.Contains("都看完了", Texts(window));
+        Assert.Contains("未讀", Texts(window));
 
         // 最上層的列都有圖示，沒有圖示的話文字會和別列對不齊
         Assert.All(window.ViewModel.Nav, item => Assert.NotNull(item.Icon));
@@ -121,7 +121,7 @@ public sealed partial class NotificationsViewTests : IDisposable
         Click(window, NavRow(window, "所有通知"));
         Assert.Equal(Page.Notifications, window.ViewModel.CurrentPage);
         Assert.Equal(ListPlace.All, ListOf(desk).Place);
-        Assert.Contains("都看完了", Texts(window));
+        Assert.Contains("未讀", Texts(window));
 
         // 插件的狀態只看「插件」畫面左欄，主視窗左側不再列
         Assert.Null(window.FindControl<Control>("StatusList"));
@@ -148,7 +148,7 @@ public sealed partial class NotificationsViewTests : IDisposable
         Assert.Equal(["今天", "昨天"], Groups(window));
         Assert.Equal(["同事 A", "同事 B", "同事 C 在「專案公告」提到你", "人事公告"], Titles(window));
         Assert.Equal(["2 分鐘前", "15 分鐘前", "1 小時前", "昨天 17:20"], Times(window));
-        Assert.Contains("4 則未讀", Texts(window));
+        Assert.Contains("未讀 4", Texts(window));
 
         // 在設定畫面改了要馬上變。來源依最新的一則排
         desk.Services.Settings.Update(s => s with { GroupBySource = true });
@@ -183,13 +183,13 @@ public sealed partial class NotificationsViewTests : IDisposable
     {
         await using var desk = Open();
         var window = desk.Window;
-        Assert.Contains("都看完了", Texts(window));
+        Assert.Contains("未讀", Texts(window));
 
         // 插件在自己的執行緒上送通知
         await Task.Run(() => Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.Zero), TestContext.Current.CancellationToken);
 
         await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 A"]), "新的通知沒有出現在打開的視窗裡");
-        Assert.Contains("1 則未讀", Texts(window));
+        Assert.Contains("未讀 1", Texts(window));
         Assert.Equal(["剛剛"], Times(window));
 
         // 時間每分鐘更新一次
@@ -207,13 +207,13 @@ public sealed partial class NotificationsViewTests : IDisposable
         await HeadlessApp.Until(() => Titles(window).Count == 2, "清單沒有兩則");
 
         Assert.Contains("所有通知", Texts(window));
-        Assert.Contains("2 則未讀", Texts(window));
+        Assert.Contains("未讀 2", Texts(window));
 
         desk.Services.Notifications.MarkAllRead(desk.Services.Notifications.Inbox);
 
-        await HeadlessApp.Until(() => Texts(window).Contains("都看完了"), "全部讀完了，沒有說「都看完了」");
+        await HeadlessApp.Until(() => Texts(window).Contains("未讀"), "全部讀完了，「未讀」上還有數字");
         Assert.Contains("所有通知", Texts(window));
-        Assert.DoesNotContain("2 則未讀", Texts(window));
+        Assert.DoesNotContain("未讀 2", Texts(window));
         Assert.Equal(2, Titles(window).Count);
     });
 
@@ -552,11 +552,11 @@ public sealed partial class NotificationsViewTests : IDisposable
         Publish(desk, Demo, "2", "同事 B", "明天會議改到下午三點", TimeSpan.FromMinutes(2));
         Publish(desk, Demo, "3", "同事 C", "這版的驗收清單麻煩看一下", TimeSpan.FromMinutes(1));
         await HeadlessApp.Until(() => Titles(window).Count == 3, "清單沒有三則");
-        Assert.DoesNotContain("都看完了", Texts(window));
+        Assert.DoesNotContain("未讀", Texts(window));
 
         Click(window, ButtonWith(window, "全部標成已讀"));
 
-        await HeadlessApp.Until(() => Texts(window).Contains("都看完了"), "全部標成已讀，沒有說「都看完了」");
+        await HeadlessApp.Until(() => Texts(window).Contains("未讀"), "全部標成已讀，「未讀」上還有數字");
         Assert.Equal(["同事 C", "同事 B", "同事 A"], Titles(window));
         Assert.All(["同事 A", "同事 B", "同事 C"], title => Assert.True(IsRead(window, title)));
         Assert.Equal(0, desk.Services.Notifications.UnreadCount);
@@ -578,7 +578,7 @@ public sealed partial class NotificationsViewTests : IDisposable
         ButtonWith(window, "全部標成已讀").Focus(NavigationMethod.Tab);
         Press(window, PhysicalKey.Enter);
 
-        await HeadlessApp.Until(() => Texts(window).Contains("都看完了"), "全部標成已讀，沒有說「都看完了」");
+        await HeadlessApp.Until(() => Texts(window).Contains("未讀"), "全部標成已讀，「未讀」上還有數字");
         await HeadlessApp.Until(() => IsItem(Focused(window), "3"), "按了「全部標成已讀」，焦點沒有移到第一則");
         Assert.Contains(":focus-visible", Item(window, "同事 C").Classes);
         Assert.False(HasButton(window, "全部標成已讀"));
@@ -654,8 +654,8 @@ public sealed partial class NotificationsViewTests : IDisposable
         center.MarkRead("demo", "4");
         await HeadlessApp.Until(() => Titles(window).Count == 4 && IsRead(window, "同事 D"), "清單沒有準備好");
 
-        Click(window, ButtonWith(window, "只看未讀"));
-        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 C", "同事 B", "同事 A"]), "打開「只看未讀」，已讀的還在");
+        Click(window, FilterChip(window, ReadFilter.Unread));
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 C", "同事 B", "同事 A"]), "選了「未讀」，已讀的還在");
 
         // 自己標成已讀和點開的先留著，不然按下去那一則馬上不見
         Click(window, ActionButton(window, "同事 C", "標成已讀"));
@@ -679,10 +679,96 @@ public sealed partial class NotificationsViewTests : IDisposable
         Click(window, ActionButton(window, "同事 D", "標成已讀"));
         await HeadlessApp.Until(() => IsRead(window, "同事 D"), "沒有變成已讀");
         Assert.Equal(["同事 D"], Titles(window));
-        Click(window, ButtonWith(window, "只看未讀"));
-        await HeadlessApp.Until(() => Titles(window).Count == 4, "關掉「只看未讀」，已讀的沒有出現");
-        Click(window, ButtonWith(window, "只看未讀"));
-        await HeadlessApp.Until(() => Titles(window).Count == 0, "關掉再打開，剛讀過的還在");
+        Click(window, FilterChip(window, ReadFilter.All));
+        await HeadlessApp.Until(() => Titles(window).Count == 4, "換回「全部」，已讀的沒有出現");
+        Click(window, FilterChip(window, ReadFilter.Unread));
+        await HeadlessApp.Until(() => Titles(window).Count == 0, "換回「全部」再選「未讀」，剛讀過的還在");
+    });
+
+    // 「已讀」只列已讀的。在這裡標成未讀的先留著，換選項才拿掉，不然按下去那一則馬上不見
+    [Fact]
+    public Task ReadFilter_ShowsOnlyRead_AndKeepsWhatYouMarkUnread() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open();
+        var window = desk.Window;
+        var center = desk.Services.Notifications;
+        Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(3));
+        Publish(desk, Demo, "2", "同事 B", "明天會議改到下午三點", TimeSpan.FromMinutes(2));
+        Publish(desk, Demo, "3", "同事 C", "這版的驗收清單麻煩看一下", TimeSpan.FromMinutes(1));
+        center.MarkRead("demo", "1");
+        center.MarkRead("demo", "2");
+        await HeadlessApp.Until(() => Titles(window).Count == 3 && IsRead(window, "同事 B"), "清單沒有準備好");
+        Assert.True(FilterChip(window, ReadFilter.All).IsChecked);
+
+        Click(window, FilterChip(window, ReadFilter.Read));
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 B", "同事 A"]), "選了「已讀」，未讀的還在");
+        Assert.Equal(ReadFilter.Read, ListOf(desk).Filter);
+        Assert.False(FilterChip(window, ReadFilter.All).IsChecked);
+        Assert.False(HasButton(window, "全部標成已讀"));
+
+        Click(window, ActionButton(window, "同事 B", "標成未讀"));
+        await HeadlessApp.Until(() => !IsRead(window, "同事 B"), "沒有變成未讀");
+        Assert.Equal(["同事 B", "同事 A"], Titles(window));
+
+        Click(window, FilterChip(window, ReadFilter.All));
+        await HeadlessApp.Until(() => Titles(window).Count == 3, "換回「全部」，沒有全部列出來");
+        Click(window, FilterChip(window, ReadFilter.Read));
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 A"]), "換回「全部」再選「已讀」，剛標成未讀的還在");
+    });
+
+    // 和「設定」的 chip 一樣，三個選項 Tab 都會停
+    [Fact]
+    public Task Toolbar_TabOrder_FollowsWhatYouSee() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open(seenWelcome: true);
+        var window = desk.Window;
+        Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(2));
+        Publish(desk, Demo, "2", "同事 B", "明天會議改到下午三點", TimeSpan.FromMinutes(1));
+        await HeadlessApp.Until(() => Titles(window).Count == 2, "清單沒有兩則");
+        var selectAll = window.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Name == "ListSelectAll");
+
+        SearchBox(window).Focus(NavigationMethod.Tab);
+        Press(window, PhysicalKey.Tab);
+        Assert.Same(selectAll, Focused(window));
+        foreach (var filter in Enum.GetValues<ReadFilter>())
+        {
+            Press(window, PhysicalKey.Tab);
+            Assert.Same(FilterChip(window, filter), Focused(window));
+        }
+
+        Press(window, PhysicalKey.Tab);
+        Assert.Same(ButtonWith(window, "全部標成已讀"), Focused(window));
+        Press(window, PhysicalKey.Tab);
+        Assert.Same(Item(window, "同事 B"), Focused(window));
+
+        FilterChip(window, ReadFilter.Unread).Focus(NavigationMethod.Tab);
+        Press(window, PhysicalKey.Space);
+        Assert.True(FilterChip(window, ReadFilter.Unread).IsChecked);
+        Assert.Equal(ReadFilter.Unread, ListOf(desk).Filter);
+    });
+
+    // 「未讀」上是這個地方全部的未讀數，不管搜尋，沒有未讀就只寫「未讀」
+    [Fact]
+    public Task UnreadChip_CountsTheUnreadHere() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open(TwoPlugins());
+        var window = desk.Window;
+        Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(3));
+        Publish(desk, Demo, "2", "同事 B", "明天會議改到下午三點", TimeSpan.FromMinutes(2));
+        Publish(desk, Mail, "3", "人事公告", "年底特休結算說明", TimeSpan.FromMinutes(1));
+        await HeadlessApp.Until(() => Titles(window).Count == 3, "清單沒有三則");
+        Assert.Equal("未讀 3", FilterChip(window, ReadFilter.Unread).Content);
+
+        Search(window, "會議");
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 B"]), "搜尋之後不是只有一則");
+        Assert.Equal("未讀 3", FilterChip(window, ReadFilter.Unread).Content);
+
+        ListOf(desk).Show(ListPlace.Plugin("mail", "信箱"));
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["人事公告"]), "信箱沒有那一則");
+        Assert.Equal("未讀 1", FilterChip(window, ReadFilter.Unread).Content);
+
+        Click(window, ButtonWith(window, "全部標成已讀"));
+        await HeadlessApp.Until(() => Equals(FilterChip(window, ReadFilter.Unread).Content, "未讀"), "全部讀完了，「未讀」上還有數字");
     });
 
     [Fact]
@@ -693,7 +779,7 @@ public sealed partial class NotificationsViewTests : IDisposable
         Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(2));
         Publish(desk, Demo, "2", "同事 B", "明天會議改到下午三點", TimeSpan.FromMinutes(1));
         await HeadlessApp.Until(() => Titles(window).Count == 2, "清單沒有兩則");
-        Click(window, ButtonWith(window, "只看未讀"));
+        Click(window, FilterChip(window, ReadFilter.Unread));
 
         Click(window, ButtonWith(window, "全部標成已讀"));
 
@@ -715,14 +801,14 @@ public sealed partial class NotificationsViewTests : IDisposable
         center.MarkRead("demo", "2");
         center.MarkRead("mail", "4");
         await HeadlessApp.Until(() => Titles(window).Count == 4, "清單沒有四則");
-        Click(window, ButtonWith(window, "只看未讀"));
-        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["人事公告", "同事 A"]), "打開「只看未讀」，已讀的還在");
+        Click(window, FilterChip(window, ReadFilter.Unread));
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["人事公告", "同事 A"]), "選了「未讀」，已讀的還在");
 
         ListOf(desk).Show(ListPlace.Plugin("mail", "信箱"));
 
         await HeadlessApp.Until(() => Titles(window).SequenceEqual(["人事公告"]), "換到信箱之後，已讀的出現了");
-        Assert.True(ListOf(desk).OnlyUnread);
-        Assert.True(((ToggleButton)ButtonWith(window, "只看未讀")).IsChecked);
+        Assert.Equal(ReadFilter.Unread, ListOf(desk).Filter);
+        Assert.True(FilterChip(window, ReadFilter.Unread).IsChecked);
 
         ListOf(desk).Show(ListPlace.All);
         await HeadlessApp.Until(() => Titles(window).SequenceEqual(["人事公告", "同事 A"]), "換回所有通知之後，已讀的出現了");
@@ -874,7 +960,7 @@ public sealed partial class NotificationsViewTests : IDisposable
         await HeadlessApp.Until(() => Groups(window).SequenceEqual(["今天", "昨天"]), "單一插件沒有依時間分段");
         Assert.Equal(["同事 A", "同事 C 在「專案公告」提到你", "週報"], Titles(window));
         Assert.Equal(["示範插件"], TextsWithClass(window, "heading"));
-        Assert.Contains("2 則未讀", Texts(window));
+        Assert.Contains("未讀 2", Texts(window));
     });
 
     [Fact]
@@ -908,7 +994,7 @@ public sealed partial class NotificationsViewTests : IDisposable
         var center = desk.Services.Notifications;
         Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(5));
         await HeadlessApp.Until(() => Titles(window).Count == 1, "清單沒有那一則");
-        Click(window, ButtonWith(window, "只看未讀"));
+        Click(window, FilterChip(window, ReadFilter.Unread));
         Search(window, "測試");
         await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 A"]), "符合的那一則不見了");
 
@@ -938,7 +1024,7 @@ public sealed partial class NotificationsViewTests : IDisposable
         await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 B", "同事 A"]), "沒有插件的通知沒有出現");
         Assert.Equal(Geometry.Parse(Tray.Bell).Bounds, IconOf(window, "同事 A").Data!.Bounds);
         Assert.Equal(Geometry.Parse(Demo.Icon).Bounds, IconOf(window, "同事 B").Data!.Bounds);
-        Assert.Contains("2 則未讀", Texts(window));
+        Assert.Contains("未讀 2", Texts(window));
     });
 
     [Fact]
@@ -970,7 +1056,7 @@ public sealed partial class NotificationsViewTests : IDisposable
         var refreshes = 0;
         list.PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName == nameof(NotificationsViewModel.Summary)) refreshes++;
+            if (e.PropertyName == nameof(NotificationsViewModel.UnreadText)) refreshes++;
         };
 
         for (var i = 1; i <= 20; i++) Publish(desk, Demo, $"{i}", $"同事 {i}", "明天會議改到下午三點", TimeSpan.FromMinutes(30 - i));
@@ -982,7 +1068,7 @@ public sealed partial class NotificationsViewTests : IDisposable
         Assert.Equal(
             [.. Enumerable.Range(0, 21).Reverse().Where(i => i != 5).Select(i => $"同事 {i}")],
             list.Rows.OfType<NotificationItemViewModel>().Select(i => i.Title).ToList());
-        Assert.Equal("19 則未讀", list.Summary);
+        Assert.Equal("未讀 19", list.UnreadText);
         Assert.True(list.Rows.OfType<NotificationItemViewModel>().Single(i => i.ItemId == "0").IsRead);
     });
 
@@ -1456,7 +1542,7 @@ public sealed partial class NotificationsViewTests : IDisposable
 
         await HeadlessApp.Until(() => Titles(window).SequenceEqual(["人事公告", "同事 A"]), "回收桶沒有兩個插件刪掉的通知");
         Assert.Contains("回收桶", Texts(window));
-        Assert.DoesNotContain(Texts(window), t => t.EndsWith(" 則未讀", StringComparison.Ordinal) || t == "都看完了");
+        Assert.False(FilterChip(window, ReadFilter.Unread).IsEffectivelyVisible);
 
         // 圓點和粗體和收件夾一樣
         Assert.Equal(FontWeight.SemiBold, TitleOf(window, "人事公告").FontWeight);
@@ -1516,20 +1602,20 @@ public sealed partial class NotificationsViewTests : IDisposable
         center.MoveToTrash("demo", "1");
         center.MoveToTrash("demo", "2");
         await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 C"]), "清單沒有準備好");
-        Click(window, ButtonWith(window, "只看未讀"));
+        Click(window, FilterChip(window, ReadFilter.Unread));
 
         ListOf(desk).Show(ListPlace.Trash);
 
-        // 「只看未讀」在收件夾打開了，回收桶還是全部列出來
+        // 收件夾選了「未讀」，回收桶還是全部列出來
         await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 B", "同事 A"]), "回收桶裡已讀的沒有出現");
-        Assert.False(HasButton(window, "只看未讀"));
+        Assert.False(FilterChip(window, ReadFilter.Unread).IsEffectivelyVisible);
         Assert.False(HasButton(window, "全部標成已讀"));
         Assert.True(SearchBox(window).IsEffectivelyVisible);
 
         ListOf(desk).Show(ListPlace.All);
         await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 C"]), "換回所有通知，清單不對");
-        Assert.True(ListOf(desk).OnlyUnread);
-        Assert.True(HasButton(window, "只看未讀"));
+        Assert.Equal(ReadFilter.Unread, ListOf(desk).Filter);
+        Assert.True(FilterChip(window, ReadFilter.Unread).IsEffectivelyVisible);
         Assert.True(HasButton(window, "全部標成已讀"));
     });
 
@@ -2016,7 +2102,7 @@ public sealed partial class NotificationsViewTests : IDisposable
         await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 B"]), "選了信箱，清單還有別的插件的通知");
         Assert.Equal(ListPlace.Plugin("mail", "信箱"), ListOf(desk).Place);
         Assert.Contains("信箱", TextsWithClass(window, "heading"));
-        Assert.Contains("1 則未讀", Texts(window));
+        Assert.Contains("未讀 1", Texts(window));
 
         Click(window, NavRow(window, "所有通知"));
         await HeadlessApp.Until(() => Titles(window).Count == 2, "回到所有通知，清單沒有兩則");
@@ -2072,7 +2158,7 @@ public sealed partial class NotificationsViewTests : IDisposable
         Assert.True(window.ViewModel.ShowsNotifications);
     });
 
-    // 插件的顯示名稱最長 50 字，當成標題時不能蓋到右邊的搜尋框和「只看未讀」
+    // 插件的顯示名稱最長 50 字，當成標題時不能蓋到右邊的搜尋框
     [Fact]
     public Task LongPluginName_IsTrimmedInTheHeading() => HeadlessApp.RunAsync(async () =>
     {
@@ -2090,12 +2176,8 @@ public sealed partial class NotificationsViewTests : IDisposable
         Assert.Equal(name, heading.Text);
         Assert.True(heading.TextLayout.TextLines.Any(l => l.HasCollapsed), "標題太長沒有用 … 截掉");
         var headingRight = heading.TranslatePoint(new Point(heading.Bounds.Width, 0), window)!.Value.X;
-        var summary = window.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "都看完了");
-        var summaryRight = summary.TranslatePoint(new Point(summary.Bounds.Width, 0), window)!.Value.X;
-        var onlyUnread = window.GetVisualDescendants().OfType<ToggleButton>().Single(b => b.Content as string == "只看未讀");
-        var controlsLeft = onlyUnread.TranslatePoint(default, window)!.Value.X;
-        Assert.True(headingRight <= summary.TranslatePoint(default, window)!.Value.X, $"標題的右邊 {headingRight} 蓋到「都看完了」");
-        Assert.True(summaryRight <= controlsLeft, $"「都看完了」的右邊 {summaryRight} 蓋到「只看未讀」的左邊 {controlsLeft}");
+        var searchLeft = SearchBox(window).TranslatePoint(default, window)!.Value.X;
+        Assert.True(headingRight <= searchLeft, $"標題的右邊 {headingRight} 蓋到搜尋框的左邊 {searchLeft}");
     });
 
     // 設計 §7：選單的寬度是插件那一列放得下圖示、「Mattermost」和兩位數未讀數的最小寬度，取 4 的倍數。每一種外觀都要放得下
@@ -2161,23 +2243,24 @@ public sealed partial class NotificationsViewTests : IDisposable
             window.UpdateLayout();
 
             var view = window.GetVisualDescendants().OfType<NotificationsView>().Single();
-            Control[] inOrder =
+            Control[][] rows =
             [
-                view.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "HeadingFrame"),
-                view.GetVisualDescendants().OfType<ToggleButton>().Single(b => b.Content as string == "只看未讀"),
-                SearchBox(window),
-                ButtonWith(view, "全部標成已讀"),
+                [view.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "HeadingFrame"), SearchBox(window)],
+                [FilterChip(window, ReadFilter.All), FilterChip(window, ReadFilter.Unread), FilterChip(window, ReadFilter.Read), ButtonWith(view, "全部標成已讀")],
             ];
-            for (var i = 1; i < inOrder.Length; i++)
+            foreach (var inOrder in rows)
             {
-                var right = inOrder[i - 1].TranslatePoint(new Point(inOrder[i - 1].Bounds.Width, 0), window)!.Value.X;
-                var left = inOrder[i].TranslatePoint(default, window)!.Value.X;
-                Assert.True(right <= left, $"{look}：{inOrder[i - 1]} 的右邊 {right} 蓋到 {inOrder[i]} 的左邊 {left}");
-            }
+                for (var i = 1; i < inOrder.Length; i++)
+                {
+                    var right = inOrder[i - 1].TranslatePoint(new Point(inOrder[i - 1].Bounds.Width, 0), window)!.Value.X;
+                    var left = inOrder[i].TranslatePoint(default, window)!.Value.X;
+                    Assert.True(right <= left, $"{look}：{inOrder[i - 1]} 的右邊 {right} 蓋到 {inOrder[i]} 的左邊 {left}");
+                }
 
-            var last = inOrder[^1];
-            var lastRight = last.TranslatePoint(new Point(last.Bounds.Width, 0), view)!.Value.X;
-            Assert.True(lastRight <= view.Bounds.Width + 0.5, $"{look}：「全部標成已讀」超出畫面 {lastRight - view.Bounds.Width}");
+                var last = inOrder[^1];
+                var lastRight = last.TranslatePoint(new Point(last.Bounds.Width, 0), view)!.Value.X;
+                Assert.True(lastRight <= view.Bounds.Width + 0.5, $"{look}：{last} 超出畫面 {lastRight - view.Bounds.Width}");
+            }
             Assert.Contains("所有通知", TextsWithClass(view, "heading"));
             Assert.True(TitleText(view).TextLayout.TextLines.All(l => !l.HasCollapsed), $"{look}：視窗最小時「所有通知」被截掉");
         }
@@ -2446,6 +2529,10 @@ public sealed partial class NotificationsViewTests : IDisposable
 
     private static Button ButtonWith(Visual root, string text) =>
         root.GetVisualDescendants().OfType<Button>().Single(b => b.IsEffectivelyVisible && b.Content as string == text);
+
+    // 清單上方的「全部／未讀／已讀」。「未讀」上的字跟著未讀數變，用名稱找
+    private static RadioButton FilterChip(MainWindow window, ReadFilter filter) =>
+        window.GetVisualDescendants().OfType<RadioButton>().Single(r => r.Name == $"Filter{filter}");
 
     private static bool HasButton(Visual root, string text) =>
         root.GetVisualDescendants().OfType<Button>().Any(b => b.IsEffectivelyVisible && b.Content as string == text);

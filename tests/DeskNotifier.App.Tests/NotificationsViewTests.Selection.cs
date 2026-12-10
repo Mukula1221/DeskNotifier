@@ -75,6 +75,71 @@ public sealed partial class NotificationsViewTests
         Assert.False(SelectionBar(window).IsVisible);
     });
 
+    // 還沒勾任何一則，清單上方就有「全選」，位置和每一則的勾選框、選取列的「全選」一樣
+    [Fact]
+    public Task SelectAll_ShownBeforeAnythingIsSelected() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        var window = desk.Window;
+        var header = ListSelectAll(window);
+
+        Assert.True(header.IsEffectivelyVisible);
+        Assert.False(header.IsChecked);
+        Assert.Equal("全選", AutomationProperties.GetName(header));
+        Assert.Equal("全選", ToolTip.GetTip(header));
+        foreach (var style in Enum.GetValues<LookStyle>())
+        {
+            desk.Services.Settings.Update(s => s with { Appearance = new Appearance(style, ColorMode.Light, AccentColor.Teal) });
+            await HeadlessApp.Until(() => window.Classes.Contains(style.ToString().ToLowerInvariant()), $"{style} 沒有套用");
+            window.UpdateLayout();
+            Assert.Equal(SelectBox(window, "同事 A").TranslatePoint(default, window)!.Value.X, header.TranslatePoint(default, window)!.Value.X, 0.5);
+            Assert.Equal(header.Bounds.Width, header.Bounds.Height, 0.5);
+        }
+
+        Click(window, header);
+
+        Assert.Equal(Three, Selected(desk));
+        Assert.True(SelectionBar(window).IsEffectivelyVisible);
+        Assert.True(SelectAllBox(window).IsChecked);
+        Assert.Contains("已選 3 則", Texts(SelectionBar(window)));
+        window.UpdateLayout();
+        Assert.Equal(header.TranslatePoint(default, window)!.Value.X, SelectAllBox(window).TranslatePoint(default, window)!.Value.X, 0.5);
+        var count = SelectionBar(window).GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "已選 3 則");
+        Assert.Equal(FilterChip(window, ReadFilter.All).TranslatePoint(default, window)!.Value.X, count.TranslatePoint(default, window)!.Value.X, 0.5);
+
+        Click(window, SelectAllBox(window));
+        Assert.Empty(Selected(desk));
+        Assert.True(header.IsEffectivelyVisible);
+        Assert.False(header.IsChecked);
+    });
+
+    // 勾了之後「全選」那一排藏起來，用鍵盤的人焦點要接到選取列的「全選」
+    [Fact]
+    public Task SelectAll_FromTheKeyboard_MovesFocusToTheBar() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        var window = desk.Window;
+
+        TabTo(window, ListSelectAll(window));
+        Press(window, PhysicalKey.Space);
+
+        Assert.Equal(Three, Selected(desk));
+        await HeadlessApp.Until(() => Focused(window) == SelectAllBox(window), "焦點沒有移到選取列的「全選」");
+    });
+
+    [Fact]
+    public Task SelectAll_HiddenWhenTheListIsEmpty() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open(seenWelcome: true);
+        var window = desk.Window;
+        window.UpdateLayout();
+
+        Assert.False(ListSelectAll(window).IsEffectivelyVisible);
+
+        Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(1));
+        await HeadlessApp.Until(() => ListSelectAll(window).IsEffectivelyVisible, "有通知之後「全選」沒有出現");
+    });
+
     [Fact]
     public Task ShiftClick_SelectsTheRange() => HeadlessApp.RunAsync(async () =>
     {
@@ -436,7 +501,10 @@ public sealed partial class NotificationsViewTests
 
     private static Border SelectionBar(MainWindow window) => window.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "SelectionBar");
 
-    // 「全選」在選取列上，有勾選才看得到。viaFirstCheckbox 先勾第一則把選取列叫出來
+    private static CheckBox ListSelectAll(MainWindow window) =>
+        window.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Name == "ListSelectAll");
+
+    // 選取列上的「全選」，有勾選才看得到。viaFirstCheckbox 先勾第一則把選取列叫出來
     private static CheckBox SelectAllBox(MainWindow window, bool viaFirstCheckbox = false)
     {
         if (viaFirstCheckbox) Click(window, SelectBox(window, Titles(window)[0]));
