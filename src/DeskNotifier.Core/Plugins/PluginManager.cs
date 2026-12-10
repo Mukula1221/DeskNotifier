@@ -234,6 +234,34 @@ public sealed class PluginManager : IAsyncDisposable
         }
     }
 
+    /// <summary>設定一組連線跳不跳系統通知，存進設定檔，馬上生效。插件不用重新開始。</summary>
+    /// <param name="connectionId">哪一組連線。</param>
+    /// <param name="isMuted">true 是不跳。</param>
+    /// <exception cref="ArgumentException">沒有這組連線。</exception>
+    /// <exception cref="InvalidOperationException">插件已經排定移除。</exception>
+    /// <exception cref="IOException">設定檔存不進去，什麼都沒有變。</exception>
+    /// <exception cref="UnauthorizedAccessException">沒有權限寫設定檔，什麼都沒有變。</exception>
+    /// <exception cref="ObjectDisposedException">已經呼叫過 <see cref="DisposeAsync"/>。</exception>
+    public async Task SetToastsMutedAsync(string connectionId, bool isMuted)
+    {
+        ArgumentNullException.ThrowIfNull(connectionId);
+
+        // 和儲存表單排隊，不然儲存拿到的是改之前的那一份，存回去就蓋掉了
+        await _busy.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            var entry = Find(connectionId);
+            var updated = (entry.Connection ?? NewConnection(entry)) with { MuteToasts = isMuted };
+            _settings.Update(s => s with { Connections = Replace(s.Connections, updated) });
+            entry.Apply(updated);
+        }
+        finally
+        {
+            _busy.Release();
+            RaiseChanged();
+        }
+    }
+
     /// <summary>
     /// 檢查並存好一組連線的設定。先存密碼，再存設定，最後刪掉舊伺服器或舊帳號的密碼。
     /// 正在執行的會用新的設定重新開始。換了伺服器或帳號的話，從現在開始算：忘掉 checkpoint 和收過的通知。

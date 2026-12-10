@@ -85,6 +85,9 @@ public sealed class PluginEntry
     /// </summary>
     public string DisplayName => _saved.DisplayName;
 
+    /// <summary>使用者設定這組連線不跳系統通知，看 <see cref="ConnectionSettings.MuteToasts"/>。</summary>
+    public bool MutesToasts => _saved.Connection?.MuteToasts == true;
+
     /// <summary>插件給的欄位，沒有整理過。算密碼的名稱和檢查表單都用這一份。</summary>
     internal IReadOnlyList<SettingField> PluginFields { get; }
 

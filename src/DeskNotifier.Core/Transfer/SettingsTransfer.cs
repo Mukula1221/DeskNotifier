@@ -113,6 +113,7 @@ public sealed class SettingsTransfer
                 // 沒改過名稱也寫，寫 null。匯入時才分得出「用插件自己的名稱」和「舊版的檔案沒有這一項」
                 ["displayName"] = entry.StoredName(connection.DisplayName),
                 ["isEnabled"] = connection.IsEnabled,
+                ["muteToasts"] = connection.MuteToasts,
                 ["values"] = values,
                 ["choices"] = choices,
             });
@@ -347,6 +348,7 @@ public sealed class SettingsTransfer
             {
                 KnownChoices = Choices(plugin.PluginFields, connection.Choices, values),
                 DisplayName = displayName,
+                MuteToasts = connection.MuteToasts ?? (isSamePlugin && stored!.MuteToasts),
             });
 
             if (stored is not null) oldSecrets.AddRange(OldSecrets(stored, installed, connection.PluginId, values));
@@ -376,10 +378,10 @@ public sealed class SettingsTransfer
     /// <summary>
     /// 匯入檔的一組連線，識別碼檢查過格式，名稱整理過。值和選項還沒有照插件的欄位挑過。
     /// 顯示名稱是檔案裡的原文，要跟插件自己的名稱比，所以等找到插件再用 <see cref="PluginEntry.StoredName"/> 整理。
-    /// <see cref="HasDisplayName"/> 是 false 代表檔案裡沒有這一項。
+    /// <see cref="HasDisplayName"/> 是 false、<see cref="MuteToasts"/> 是 null，代表檔案裡沒有這一項。
     /// </summary>
     private sealed record FileConnection(
-        string Id, string PluginId, string? Name, bool HasDisplayName, string? DisplayName, bool IsEnabled,
+        string Id, string PluginId, string? Name, bool HasDisplayName, string? DisplayName, bool IsEnabled, bool? MuteToasts,
         IReadOnlyDictionary<string, string> Values, IReadOnlyDictionary<string, IReadOnlyList<FieldChoice>> Choices);
 
     /// <summary>讀匯入檔。型別不對、重複的欄位或連線都算壞掉，不認得的欄位略過。</summary>
@@ -467,7 +469,7 @@ public sealed class SettingsTransfer
                 foreach (var property in Properties(choicesObject)) choices[property.Name] = ReadChoices(property.Value);
             }
 
-            return new(id, pluginId, name.Length > 0 ? name : null, hasDisplayName, displayName, Flag(item, "isEnabled", false), values, choices);
+            return new(id, pluginId, name.Length > 0 ? name : null, hasDisplayName, displayName, Flag(item, "isEnabled", false), MuteToasts(item), values, choices);
         }
 
         private static List<FieldChoice> ReadChoices(JsonElement list)
@@ -503,6 +505,9 @@ public sealed class SettingsTransfer
             var text = Text(value);
             return Enum.GetNames<T>().Contains(text, StringComparer.Ordinal) ? Enum.Parse<T>(text) : throw Damaged();
         }
+
+        // 舊版匯出的檔案沒有這一項，是 null，由呼叫的人沿用現在的
+        private static bool? MuteToasts(JsonElement item) => item.TryGetProperty("muteToasts", out _) ? Flag(item, "muteToasts", false) : null;
 
         private static bool Flag(JsonElement parent, string name, bool current) =>
             !parent.TryGetProperty(name, out var value) ? current : value.ValueKind switch

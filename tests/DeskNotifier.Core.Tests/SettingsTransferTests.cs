@@ -256,6 +256,33 @@ public sealed class SettingsTransferTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task ExportThenImport_KeepsMuteToasts()
+    {
+        var first = Open();
+        Assert.Empty(await first.Manager.SaveAsync("demo", DemoValues(), Password("s3cret")));
+        await first.Manager.SetToastsMutedAsync("demo", true);
+        var exported = first.Transfer.Export(includeIdentity: false);
+
+        var second = Open();
+        await second.Transfer.ApplyAsync(exported);
+        Assert.True(second.Settings.Current.Connections.Single().MuteToasts);
+        Assert.True(second.Demo.MutesToasts);
+
+        // 舊版匯出的檔案沒有這一項，沿用現在的
+        await second.Transfer.ApplyAsync(FileWith(Demo()));
+        Assert.True(second.Settings.Current.Connections.Single().MuteToasts);
+
+        var showing = Demo();
+        showing["muteToasts"] = false;
+        await second.Transfer.ApplyAsync(FileWith(showing));
+        Assert.False(second.Settings.Current.Connections.Single().MuteToasts);
+
+        var broken = Demo();
+        broken["muteToasts"] = "yes";
+        await Assert.ThrowsAsync<ImportException>(() => second.Transfer.ApplyAsync(FileWith(broken)));
+    }
+
+    [Fact]
     public void Preview_ShowsEveryAddress()
     {
         var pc = Open();

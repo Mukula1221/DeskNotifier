@@ -1158,6 +1158,46 @@ public sealed class PluginManagerTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task SetToastsMutedAsync_SavesIt_WithoutRestarting_AndSavingTheFormKeepsIt()
+    {
+        var manager = LoadDemo();
+        manager.StartEnabled();
+        await StartDemoAsync(manager, "catch-up");
+        await WaitUntilAsync(() => manager.Plugins.Single().State.Condition == PluginCondition.Ok);
+        var state = manager.Plugins.Single().State;
+        var changed = 0;
+        manager.Changed += () => changed++;
+
+        await manager.SetToastsMutedAsync("demo", true);
+
+        Assert.True(_settings.Current.Connections.Single().MuteToasts);
+        Assert.True(manager.Plugins.Single().MutesToasts);
+        Assert.Equal(state, manager.Plugins.Single().State);
+        Assert.Equal(1, changed);
+
+        Assert.Empty(await manager.SaveAsync("demo", DemoValues(account: "hua", scenario: "catch-up"), Password("s3cret-pw")));
+        Assert.True(_settings.Current.Connections.Single().MuteToasts);
+
+        await manager.SetToastsMutedAsync("demo", false);
+        await manager.DisposeAsync();
+        _settings = OpenSettings();
+        Assert.False(_settings.Current.Connections.Single().MuteToasts);
+    }
+
+    // 還沒存過的連線也能先關掉，存起來的是停用的一組
+    [Fact]
+    public async Task SetToastsMutedAsync_NeverSaved_SavesADisabledConnection()
+    {
+        var manager = LoadDemo();
+
+        await manager.SetToastsMutedAsync("demo", true);
+
+        var connection = Assert.Single(_settings.Current.Connections);
+        Assert.Equal(("demo", false, true), (connection.ConnectionId, connection.IsEnabled, connection.MuteToasts));
+        await Assert.ThrowsAsync<ArgumentException>(() => manager.SetToastsMutedAsync("nobody", true));
+    }
+
+    [Fact]
     public async Task SettingsOfAMissingPlugin_AreKept()
     {
         var mail = new ConnectionSettings("mail", "mail", true, new Dictionary<string, string> { ["server"] = "https://mail.example.com" });

@@ -26,6 +26,9 @@ public sealed record ConnectionSettings(string ConnectionId, string PluginId, bo
     /// </summary>
     public string? DisplayName { get; init; }
 
+    /// <summary>這組連線的通知不跳系統通知，照樣進清單。舊的設定檔沒有這個欄位，讀出來是 false。跟著設定一起匯出匯入。</summary>
+    public bool MuteToasts { get; init; }
+
     /// <summary>刻意不列出填的值，不小心寫進 log 才不會洩漏網址和帳號。</summary>
     public override string ToString() => $"ConnectionSettings（{ConnectionId}，{Values.Count} 個欄位）";
 }
