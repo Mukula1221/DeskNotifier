@@ -127,18 +127,71 @@ public sealed partial class NotificationsViewTests
         await HeadlessApp.Until(() => Focused(window) == SelectAllBox(window), "焦點沒有移到選取列的「全選」");
     });
 
+    // 「全選」看不到時位置還留著，「全部／未讀／已讀」才不會跟著有沒有通知左右移動
     [Fact]
-    public Task SelectAll_HiddenWhenTheListIsEmpty() => HeadlessApp.RunAsync(async () =>
+    public Task SelectAll_HiddenWhenTheListIsEmpty_ButKeepsItsPlace() => HeadlessApp.RunAsync(async () =>
     {
         await using var desk = Open(seenWelcome: true);
         var window = desk.Window;
         window.UpdateLayout();
+        var all = ChipX(window, ReadFilter.All);
 
-        Assert.False(ListSelectAll(window).IsEffectivelyVisible);
+        Assert.Equal(0, ListSelectAll(window).Opacity);
+        Assert.False(ListSelectAll(window).IsEffectivelyEnabled);
 
         Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(1));
-        await HeadlessApp.Until(() => ListSelectAll(window).IsEffectivelyVisible, "有通知之後「全選」沒有出現");
+        await HeadlessApp.Until(() => ListSelectAll(window).IsEffectivelyEnabled, "有通知之後「全選」不能按");
+        window.UpdateLayout();
+        Assert.Equal(1, ListSelectAll(window).Opacity);
+        Assert.Equal(all, ChipX(window, ReadFilter.All));
     });
+
+    [Fact]
+    public Task Filters_StayPut_WhenTheirListIsEmpty() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        var window = desk.Window;
+        var before = Enum.GetValues<ReadFilter>().Select(f => ChipX(window, f)).ToList();
+
+        Click(window, FilterChip(window, ReadFilter.Read));
+        await HeadlessApp.Until(() => Titles(window).Count == 0, "「已讀」還有通知");
+        window.UpdateLayout();
+
+        Assert.Equal(before, Enum.GetValues<ReadFilter>().Select(f => ChipX(window, f)).ToList());
+        HeadlessApp.SaveLook(window, "filters-empty.png");
+    });
+
+    [Fact]
+    public Task Filters_SlideTheListInFromTheChosenSide() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        var window = desk.Window;
+        window.Classes.Add("motion");
+        var scroll = window.GetVisualDescendants().OfType<ScrollViewer>().Single(s => s.Name == "ListScroll");
+        var empty = window.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "Empty");
+        var list = window.GetVisualDescendants().OfType<ItemsControl>().Single(i => i.Name == "List");
+
+        // 往右邊的選項換：從右邊滑進來
+        Click(window, FilterChip(window, ReadFilter.Read));
+        HeadlessApp.PlayOneFrame();
+        Assert.True(ShiftOf(scroll) > 0, $"清單沒有從右邊滑進來：{ShiftOf(scroll)}");
+        Assert.True(ShiftOf(empty) > 0, $"「沒有已讀的通知」沒有從右邊滑進來：{ShiftOf(empty)}");
+        HeadlessApp.PlayAnimationsUntil(() => scroll.Opacity == 1 && ShiftOf(scroll) == 0 && empty.Opacity == 1 && ShiftOf(empty) == 0);
+
+        // 往左邊的選項換：從左邊滑進來
+        Click(window, FilterChip(window, ReadFilter.All));
+        HeadlessApp.PlayOneFrame();
+        Assert.True(ShiftOf(scroll) < 0, $"清單沒有從左邊滑進來：{ShiftOf(scroll)}");
+        HeadlessApp.PlayAnimationsUntil(() => scroll.Opacity == 1 && ShiftOf(scroll) == 0);
+        await HeadlessApp.Until(() => Titles(window).Count == 3, "回到「全部」沒有三則");
+
+        // 整份清單換掉時原本的淡入不再疊上去
+        Assert.Null(list.RenderTransform);
+    });
+
+    private static double ChipX(MainWindow window, ReadFilter filter) => FilterChip(window, filter).TranslatePoint(default, window)!.Value.X;
+
+    private static double ShiftOf(Visual visual) => (visual.RenderTransform as TranslateTransform)?.X ?? 0;
 
     [Fact]
     public Task ShiftClick_SelectsTheRange() => HeadlessApp.RunAsync(async () =>

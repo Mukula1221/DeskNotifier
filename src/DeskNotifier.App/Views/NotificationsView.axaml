@@ -137,6 +137,10 @@
     <Style Selector=":is(Window).compact Border.bar">
       <Setter Property="Padding" Value="5,0,4,0" />
     </Style>
+    <!-- 清單是空的時候「全選」看不到也按不到，但位置留著，「全部／未讀／已讀」才不會左右移動 -->
+    <Style Selector="CheckBox#ListSelectAll:disabled">
+      <Setter Property="Opacity" Value="0" />
+    </Style>
     <Style Selector="Border#SelectionBar">
       <Setter Property="Background" Value="{DynamicResource DeskKitAccentBackgroundBrush}" />
     </Style>
@@ -195,7 +199,7 @@
           <!-- 照看到的順序寫，用 Tab 走的順序才會一樣 -->
           <Grid ColumnDefinitions="*,Auto">
             <StackPanel Orientation="Horizontal" Spacing="12">
-              <CheckBox x:Name="ListSelectAll" Classes="all" IsVisible="{Binding HasItems}"
+              <CheckBox x:Name="ListSelectAll" Classes="all" IsEnabled="{Binding HasItems}"
                         IsChecked="{Binding AllSelected, Mode=OneWay}" Click="OnSelectAllClick"
                         ToolTip.Tip="全選" AutomationProperties.Name="全選" />
               <!-- 和「設定」的「通知的排列」一樣是幾個選一個的 chip -->

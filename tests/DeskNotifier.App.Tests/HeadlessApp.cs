@@ -43,6 +43,27 @@ internal static class HeadlessApp
         Assert.True(isDone(), because);
     }
 
+    /// <summary>一格一格往前跑動畫，直到 <paramref name="isDone"/>。照 DeskKit.UI.Tests 的同名方法。</summary>
+    public static void PlayAnimationsUntil(Func<bool> isDone)
+    {
+        var watch = Stopwatch.StartNew();
+        while (!isDone() && watch.Elapsed < TimeSpan.FromSeconds(5))
+        {
+            Thread.Sleep(20);
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Dispatcher.UIThread.RunJobs();
+        }
+
+        Assert.True(isDone(), "動畫 5 秒還沒跑完。");
+    }
+
+    /// <summary>動畫往前跑一格。</summary>
+    public static void PlayOneFrame()
+    {
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        Dispatcher.UIThread.RunJobs();
+    }
+
     /// <summary>把視窗畫出來，存成 artifacts/looks/ 底下的檔案，給人打開來看。</summary>
     public static void SaveLook(Window window, string file)
     {

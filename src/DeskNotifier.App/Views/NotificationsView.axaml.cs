@@ -31,6 +31,12 @@ internal sealed partial class NotificationsView : UserControl
     // 打開閱讀畫面時從哪一則、清單的第幾列、用什麼打開，以及清單捲到哪裡。回到清單時照這個放回去
     private (NotificationItemViewModel? Item, int Row, NavigationMethod Method, Vector Offset)? _readingFrom;
 
+    // 上一次的「全部／未讀／已讀」，換的時候看往哪一邊
+    private ReadFilter _filter;
+
+    // 正在換「全部／未讀／已讀」。整個清單區已經在滑進來，清單整份換掉時不用再淡入一次
+    private bool _switchingFilter;
+
     // 清單整份換掉之前焦點在哪一則的第幾個按鈕
     private (NotificationItemViewModel Item, int Stop, NavigationMethod Method)? _focusBeforeReplace;
 
@@ -82,6 +88,7 @@ internal sealed partial class NotificationsView : UserControl
         _list = DataContext as NotificationsViewModel;
         if (_list is not null)
         {
+            _filter = _list.Filter;
             _list.MovedToTrash += OnMovedToTrash;
             _list.Snoozed += OnSnoozed;
             _list.RowsReplacing += OnRowsReplacing;
@@ -94,6 +101,12 @@ internal sealed partial class NotificationsView : UserControl
 
     private void OnListPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(NotificationsViewModel.Filter) && _list is not null)
+        {
+            SlideInFilter(_list.Filter);
+            return;
+        }
+
         if (e.PropertyName != nameof(NotificationsViewModel.Reading) || _list is null) return;
 
         if (_list.Reading is { } reading)
@@ -132,10 +145,21 @@ internal sealed partial class NotificationsView : UserControl
     }
 
     // 那一則還在清單裡才放回去，已經不在的話焦點就跟著那一則不見，和一列一列拿掉時一樣
+    // 「全部／未讀／已讀」換到右邊的，清單從右邊滑進來，換到左邊的從左邊。Filter 改了之後清單才重排，所以這時先開始動
+    private void SlideInFilter(ReadFilter filter)
+    {
+        var kind = filter > _filter ? EntranceKind.FromRight : EntranceKind.FromLeft;
+        _filter = filter;
+        _switchingFilter = true;
+        Dispatcher.UIThread.Post(() => _switchingFilter = false);
+        Entrance.Play(ListScroll, kind);
+        Entrance.Play(Empty, kind);
+    }
+
     private void OnRowsReplaced()
     {
         // 「所有通知」、單一插件、回收桶之間切換時，整份清單換掉，淡入才看得出換了
-        Entrance.Play(List, EntranceKind.Fade);
+        if (!_switchingFilter) Entrance.Play(List, EntranceKind.Fade);
 
         if (_focusBeforeReplace is not { } before || _list is null) return;
         _focusBeforeReplace = null;
