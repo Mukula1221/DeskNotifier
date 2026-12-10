@@ -35,6 +35,9 @@ public sealed record StoredItem(
 
     /// <summary>正在等稍後提醒就是 true。等待中的一律存成未讀，<see cref="WasRead"/> 才是原本的狀態。</summary>
     public bool IsSnoozed => RemindAt is not null;
+
+    /// <summary>使用者加了星號。移進回收桶也留著，移回收件夾後還在。</summary>
+    public bool IsStarred { get; init; }
 }
 
 /// <summary>
@@ -480,6 +483,36 @@ public sealed class NotificationStore
     }
 
     /// <summary>
+    /// 加星號或移除星號。有星號的不會因為超過 30 天或收件夾超過上限被移進回收桶。
+    /// 移除星號時，收件夾的 30 天從現在重新算，不然收到超過 30 天的，一移除就被整理進回收桶。
+    /// </summary>
+    /// <param name="items">要改的。只看 <see cref="StoredItem.ConnectionId"/> 和 <see cref="NotificationItem.Id"/>，在回收桶或不在清單裡的會略過。</param>
+    /// <param name="starred">true 是加星號，false 是移除星號。</param>
+    /// <returns>有任何一則改變就是 true。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="items"/> 是 null。</exception>
+    public bool SetStarred(IReadOnlyCollection<StoredItem> items, bool starred)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+
+        var keys = KeysOf(items);
+        return Change(() =>
+        {
+            var now = _time.GetUtcNow();
+            var changed = false;
+            for (var i = 0; i < _entries.Count; i++)
+            {
+                var entry = _entries[i];
+                if (entry.TrashedAt is not null || entry.IsStarred == starred || !keys.Contains((entry.ConnectionId, entry.Item.Id))) continue;
+
+                _entries[i] = starred ? entry with { IsStarred = true } : entry with { IsStarred = false, InboxSince = now };
+                changed = true;
+            }
+
+            return changed;
+        });
+    }
+
+    /// <summary>
     /// 稍後提醒到時間的回到收件夾，變成未讀，<see cref="StoredItem.RemindedAt"/> 和 <see cref="StoredItem.InboxSince"/> 都是現在。
     /// 在收件夾的 30 天從提醒的時間重新算，不然等超過 30 天的，一回來就被整理進回收桶。
     /// </summary>
@@ -677,6 +710,7 @@ public sealed class NotificationStore
         RemindAt = e.RemindAt,
         WasRead = e.WasRead,
         RemindedAt = e.RemindedAt,
+        IsStarred = e.IsStarred,
     };
 
     private static Entry Unsnoozed(Entry entry) => entry.RemindAt is null ? entry : entry with { IsRead = entry.WasRead ?? entry.IsRead, RemindAt = null, WasRead = null };
@@ -746,7 +780,7 @@ public sealed class NotificationStore
             if (tidy.InboxSince > now) tidy = tidy with { InboxSince = now };
             if (tidy.TrashedAt > now) tidy = tidy with { TrashedAt = now };
             if (tidy.RemindedAt > now) tidy = tidy with { RemindedAt = now };
-            if (tidy.TrashedAt is null && tidy.RemindAt is null && tidy.InboxSince < cutoff) tidy = tidy with { TrashedAt = now };
+            if (tidy.TrashedAt is null && tidy.RemindAt is null && !tidy.IsStarred && tidy.InboxSince < cutoff) tidy = tidy with { TrashedAt = now };
             if (ReferenceEquals(tidy, entry)) continue;
 
             _entries[i] = tidy;
@@ -755,8 +789,8 @@ public sealed class NotificationStore
 
         // 這一步要在刪除之前，收件夾超量移進去的才會算進回收桶的上限
         // 同一個時間的，先收到的（在清單後面）先處理
-        // 等稍後提醒的是使用者特地留著的，不算在收件夾的上限裡
-        var inbox = IndexesWhere(e => e.TrashedAt is null && e.RemindAt is null);
+        // 等稍後提醒的和有星號的是使用者特地留著的，不算在收件夾的上限裡
+        var inbox = IndexesWhere(e => e.TrashedAt is null && e.RemindAt is null && !e.IsStarred);
         if (inbox.Count > MaxInbox)
         {
             foreach (var i in inbox.Where(i => !IsKept(i)).OrderBy(i => _entries[i].InboxSince).ThenByDescending(i => i).Take(inbox.Count - MaxInbox))
@@ -893,7 +927,7 @@ public sealed class NotificationStore
     // 稍後提醒的三個欄位要有預設值，沒有這三個欄位的舊檔才讀得進來
     private sealed record Entry(
         string ConnectionId, NotificationItem Item, DateTimeOffset ReceivedAt, bool IsRead, DateTimeOffset InboxSince, DateTimeOffset? TrashedAt,
-        DateTimeOffset? RemindAt = null, bool? WasRead = null, DateTimeOffset? RemindedAt = null);
+        DateTimeOffset? RemindAt = null, bool? WasRead = null, DateTimeOffset? RemindedAt = null, bool IsStarred = false);
 
     private sealed record ContentV1(List<EntryV1> Items, Dictionary<string, List<string>> Received);
 

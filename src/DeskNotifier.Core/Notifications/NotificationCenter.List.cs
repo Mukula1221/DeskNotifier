@@ -102,6 +102,17 @@ public sealed partial class NotificationCenter
         ChangeList(() => _store.CancelSnooze(items));
     }
 
+    /// <summary>加星號或移除星號。有星號的不會自動移進回收桶，移除時收件夾的 30 天重新算。在回收桶的略過。</summary>
+    /// <param name="items">要改的。只看 <see cref="StoredItem.ConnectionId"/> 和 <see cref="NotificationItem.Id"/>。</param>
+    /// <param name="starred">true 是加星號，false 是移除星號。</param>
+    /// <exception cref="ArgumentNullException"><paramref name="items"/> 是 null。</exception>
+    public void SetStarred(IReadOnlyCollection<StoredItem> items, bool starred)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+
+        ChangeList(() => _store.SetStarred(items, starred));
+    }
+
     /// <summary>
     /// 開始處理稍後提醒：已經到時間的馬上提醒，之後時間到就提醒。在這之前到時間的不會提醒，
     /// 所以要等 <see cref="HideContent"/> 這些設定好再呼叫，不然啟動時跳的提醒用的是預設的設定。

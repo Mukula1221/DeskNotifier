@@ -2133,6 +2133,99 @@ public sealed class NotificationStoreTests : IDisposable
         Assert.Equal(new StoredItem("mail", Mail("1"), Start, IsRead: true, InboxSince: Start, TrashedAt: null), item);
     }
 
+    [Fact]
+    public void Star_StoresIt_AndSurvivesReopen()
+    {
+        var store = Open();
+        store.Add("mail", Mail("1"));
+        store.Add("mail", Mail("2"));
+
+        Assert.True(store.SetStarred([Find(store, "1")], true));
+
+        Assert.True(Find(store, "1").IsStarred);
+        Assert.False(Find(store, "2").IsStarred);
+        _background.Run();
+        Assert.Equal(store.Items, Open().Items);
+    }
+
+    [Fact]
+    public void Star_Same_IsNoChange()
+    {
+        var store = Open();
+        store.Add("mail", Mail("1"));
+        store.SetStarred([Find(store, "1")], true);
+
+        Assert.False(store.SetStarred([Find(store, "1")], true));
+    }
+
+    [Fact]
+    public void Star_TrashIsIgnored()
+    {
+        var store = Open();
+        store.Add("mail", Mail("1"));
+        store.MoveToTrash("mail", "1");
+
+        Assert.False(store.SetStarred([Find(store, "1")], true));
+        Assert.False(Find(store, "1").IsStarred);
+    }
+
+    [Fact]
+    public void Star_KeptThroughTrashAndRestore()
+    {
+        var store = Open();
+        store.Add("mail", Mail("1"));
+        store.SetStarred([Find(store, "1")], true);
+
+        store.MoveToTrash("mail", "1");
+        Assert.True(Find(store, "1") is { IsInTrash: true, IsStarred: true });
+
+        store.Restore("mail", "1");
+        Assert.True(Find(store, "1") is { IsInTrash: false, IsStarred: true });
+    }
+
+    [Fact]
+    public void Tidy_KeepsStarred_PastThirtyDays()
+    {
+        var store = Open();
+        store.Add("mail", Mail("1"));
+        store.SetStarred([Find(store, "1")], true);
+
+        _time.Advance(TimeSpan.FromDays(31));
+
+        Assert.False(store.Tidy());
+        Assert.True(Find(store, "1") is { IsStarred: true, IsInTrash: false });
+    }
+
+    // 收到超過 30 天的，移除星號時不重新算的話，下一次整理就被移進回收桶
+    [Fact]
+    public void Unstar_RestartsThe30Days()
+    {
+        var store = Open();
+        store.Add("mail", Mail("1"));
+        store.SetStarred([Find(store, "1")], true);
+        _time.Advance(TimeSpan.FromDays(40));
+
+        Assert.True(store.SetStarred([Find(store, "1")], false));
+
+        Assert.Equal(Start.AddDays(40), Find(store, "1").InboxSince);
+        Assert.False(store.Tidy());
+        Assert.True(Find(store, "1") is { IsStarred: false, IsInTrash: false });
+    }
+
+    [Fact]
+    public void Tidy_InboxOverTheLimit_KeepsStarred()
+    {
+        WriteItems(NotificationStore.MaxInbox);
+        var store = Open();
+        Assert.True(store.SetStarred([Find(store, "1")], true));
+
+        Assert.True(store.Add("chat", Mail("new 1")));
+        Assert.True(store.Add("chat", Mail("new 2")));
+
+        Assert.Equal(["2"], store.Items.Where(i => i.IsInTrash).Select(i => i.Item.Id));
+        Assert.True(Find(store, "1") is { IsStarred: true, IsInTrash: false });
+    }
+
     [Fact(Explicit = true)]
     public void MarkRead_With4000LongItems_TakesUnder100ms()
     {
