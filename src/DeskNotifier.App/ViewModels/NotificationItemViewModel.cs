@@ -14,6 +14,7 @@ public sealed class NotificationItemViewModel : ObservableObject
     private bool _isRead;
     private bool _isInTrash;
     private bool _isSnoozed;
+    private bool _isStarred;
     private bool _isSelected;
 
     internal NotificationItemViewModel(StoredItem stored, PluginLook look, NotificationsViewModel list, DateTimeOffset now)
@@ -26,6 +27,7 @@ public sealed class NotificationItemViewModel : ObservableObject
         Update(stored, now);
         OpenCommand = new RelayCommand(() => list.Open(this));
         ToggleReadCommand = new RelayCommand(() => list.ToggleRead(this));
+        ToggleStarCommand = new RelayCommand(() => list.ToggleStar(this));
         DeleteCommand = new RelayCommand(() => list.Delete(this));
         RestoreCommand = new RelayCommand(() => list.Restore(this));
         CancelSnoozeCommand = new RelayCommand(() => list.CancelSnooze(this));
@@ -91,7 +93,9 @@ public sealed class NotificationItemViewModel : ObservableObject
         get => _isInTrash;
         private set
         {
-            if (SetProperty(ref _isInTrash, value)) OnPropertyChanged(nameof(ShowsReadToggle));
+            if (!SetProperty(ref _isInTrash, value)) return;
+            OnPropertyChanged(nameof(ShowsReadToggle));
+            OnPropertyChanged(nameof(ShowsStar));
         }
     }
 
@@ -107,6 +111,22 @@ public sealed class NotificationItemViewModel : ObservableObject
 
     /// <summary>有已讀未讀按鈕。回收桶和稍後提醒的沒有。</summary>
     public bool ShowsReadToggle => !IsInTrash && !IsSnoozed;
+
+    /// <summary>有星號。</summary>
+    public bool IsStarred
+    {
+        get => _isStarred;
+        private set
+        {
+            if (SetProperty(ref _isStarred, value)) OnPropertyChanged(nameof(StarText));
+        }
+    }
+
+    /// <summary>星號按鈕的提示和螢幕報讀：「加星號」或「移除星號」。</summary>
+    public string StarText => IsStarred ? "移除星號" : "加星號";
+
+    /// <summary>有星號按鈕。回收桶的沒有。</summary>
+    public bool ShowsStar => !IsInTrash;
 
     /// <summary>勾選了。由 <see cref="NotificationsViewModel"/> 決定，勾選框按下去要交給 <see cref="NotificationsViewModel.Select"/>。</summary>
     public bool IsSelected
@@ -127,6 +147,9 @@ public sealed class NotificationItemViewModel : ObservableObject
     /// <summary>標成已讀或標成未讀。</summary>
     public IRelayCommand ToggleReadCommand { get; }
 
+    /// <summary>加星號或移除星號。</summary>
+    public IRelayCommand ToggleStarCommand { get; }
+
     /// <summary>收件夾：移到回收桶。</summary>
     public IRelayCommand DeleteCommand { get; }
 
@@ -143,6 +166,7 @@ public sealed class NotificationItemViewModel : ObservableObject
         IsRead = stored.WasRead ?? stored.IsRead;
         IsInTrash = stored.IsInTrash;
         IsSnoozed = stored.IsSnoozed;
+        IsStarred = stored.IsStarred;
         Time = TimeOf(stored);
         TimeText = stored.IsSnoozed ? SnoozeTimes.ListText(Time, now) : RelativeTime.Describe(Time, now);
     }

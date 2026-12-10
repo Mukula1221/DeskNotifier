@@ -1597,7 +1597,7 @@ public sealed partial class NotificationsViewTests : IDisposable
 
         ListOf(desk).Show(ListPlace.All);
         await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 C"]), "收件夾出現了回收桶的通知");
-        Assert.Equal(["標成已讀", "刪除"], RowButtons(window, "同事 C"));
+        Assert.Equal(["加星號", "標成已讀", "刪除"], RowButtons(window, "同事 C"));
     });
 
     [Fact]

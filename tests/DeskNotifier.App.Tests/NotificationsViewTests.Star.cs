@@ -1,3 +1,4 @@
+using Avalonia.Controls;
 using DeskNotifier.App.ViewModels;
 
 namespace DeskNotifier.App.Tests;
@@ -65,5 +66,128 @@ public sealed partial class NotificationsViewTests
         await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 A"]), "已加星號沒有列出同事 A");
 
         Assert.True(FilterChip(window, ReadFilter.Unread).IsEffectivelyVisible);
+    });
+
+    private static bool IsStarred(Desk desk, string id) => desk.Services.Notifications.Inbox.Single(i => i.Item.Id == id).IsStarred;
+
+    [Fact]
+    public Task Row_Star_TogglesAndSaysWhatItDoes() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        var window = desk.Window;
+
+        Assert.Equal(["加星號", "標成已讀", "刪除"], RowButtons(window, "同事 A"));
+        Assert.Equal("加星號", ToolTip.GetTip(ActionButton(window, "同事 A", "加星號")));
+        Click(window, ActionButton(window, "同事 A", "加星號"));
+
+        await HeadlessApp.Until(() => RowButtons(window, "同事 A").Contains("移除星號"), "按了加星號沒有變成移除星號");
+        Assert.True(IsStarred(desk, "1"));
+        Assert.Equal("移除星號", ToolTip.GetTip(ActionButton(window, "同事 A", "移除星號")));
+
+        await WaitOutDoubleClick();
+        Click(window, ActionButton(window, "同事 A", "移除星號"));
+
+        await HeadlessApp.Until(() => RowButtons(window, "同事 A").Contains("加星號"), "按了移除星號沒有變回加星號");
+        Assert.False(IsStarred(desk, "1"));
+    });
+
+    // 連點兩下的第二下被擋掉，星號不會加了又馬上拿掉
+    [Fact]
+    public Task DoubleClickStar_LeavesItStarred() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        var window = desk.Window;
+
+        DoubleClick(window, ActionButton(window, "同事 A", "加星號"));
+
+        await HeadlessApp.Until(() => RowButtons(window, "同事 A").Contains("移除星號"), "連點兩下加星號之後沒有星號");
+        Assert.True(IsStarred(desk, "1"));
+    });
+
+    [Fact]
+    public Task Row_Starred_ShowsTheStarWithoutHover() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        var window = desk.Window;
+
+        Star(desk, "2");
+
+        await HeadlessApp.Until(() => RowButtons(window, "同事 B").Contains("移除星號"), "加了星號那一列沒有移除星號");
+        Assert.Equal(1, ActionButton(window, "同事 B", "移除星號").Opacity);
+        Assert.Equal(0, ActionButton(window, "同事 B", "標成已讀").Opacity);
+        Assert.Equal(0, ActionButton(window, "同事 C", "加星號").Opacity);
+    });
+
+    [Fact]
+    public Task Reading_Star_Toggles() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        var window = desk.Window;
+        await OpenReadingAsync(desk, "同事 B");
+
+        Assert.Equal(["打開網頁", "加星號", "標成未讀", "稍後提醒", "刪除", "返回"], ReadingButtonNames(window));
+        Click(window, ReadingButtonOrNull(window, "加星號")!);
+
+        await HeadlessApp.Until(() => ReadingButtonNames(window).Contains("移除星號"), "閱讀畫面按了加星號沒有變成移除星號");
+        Assert.True(IsStarred(desk, "2"));
+    });
+
+    [Fact]
+    public Task Starred_Unstar_StaysUntilLeaving() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        var window = desk.Window;
+        Star(desk, "1");
+        Star(desk, "2");
+        Click(window, NavRow(window, "已加星號"));
+        await HeadlessApp.Until(() => Titles(window).Order().SequenceEqual(["同事 A", "同事 B"]), "已加星號沒有列出兩則");
+
+        Click(window, ActionButton(window, "同事 A", "移除星號"));
+
+        await HeadlessApp.Until(() => RowButtons(window, "同事 A").Contains("加星號"), "移除星號後那一則沒有留著");
+        Assert.False(IsStarred(desk, "1"));
+        Click(window, NavRow(window, "所有通知"));
+        await HeadlessApp.Until(() => Titles(window).Count == 3, "所有通知沒有三則");
+        Click(window, NavRow(window, "已加星號"));
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 B"]), "離開再回來，移除星號的那一則還在");
+    });
+
+    [Fact]
+    public Task Trash_HasNoStar() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        var window = desk.Window;
+        Star(desk, "1");
+        var notifications = desk.Services.Notifications;
+        notifications.MoveToTrash(notifications.Inbox.Single(i => i.Item.Id == "1").ConnectionId, "1");
+
+        Click(window, NavRow(window, "回收桶"));
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 A"]), "回收桶沒有同事 A");
+
+        Assert.Equal(["移回收件夾", "永久刪除"], RowButtons(window, "同事 A"));
+        await OpenReadingAsync(desk, "同事 A");
+        Assert.DoesNotContain("加星號", ReadingButtonNames(window));
+        Assert.DoesNotContain("移除星號", ReadingButtonNames(window));
+    });
+
+    [Fact]
+    public Task Star_EveryLook_IsDrawn() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        var window = desk.Window;
+        Star(desk, "2");
+        await HeadlessApp.Until(() => RowButtons(window, "同事 B").Contains("移除星號"), "加了星號那一列沒有移除星號");
+        foreach (var look in Looks())
+        {
+            await UseLookAsync(desk, look);
+            HeadlessApp.SaveLook(window, $"star-row-{look.Style}-{look.Mode}.png".ToLowerInvariant());
+        }
+
+        await OpenReadingAsync(desk, "同事 B");
+        foreach (var look in Looks())
+        {
+            await UseLookAsync(desk, look);
+            HeadlessApp.SaveLook(window, $"star-reading-{look.Style}-{look.Mode}.png".ToLowerInvariant());
+        }
     });
 }

@@ -40,6 +40,14 @@
     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
       <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
         <Button Classes="flat accent" Content="打開網頁" Command="{Binding OpenInBrowserCommand}" IsVisible="{Binding CanOpenInBrowser}" />
+        <Button Classes="flat icon" Command="{Binding ToggleStarCommand}" IsVisible="{Binding ShowsStar}"
+                ToolTip.Tip="{Binding StarText}" AutomationProperties.Name="{Binding StarText}">
+          <Viewbox>
+            <Canvas Width="24" Height="24">
+              <Path Data="{StaticResource StarIcon}" Classes.filled="{Binding IsStarred}" />
+            </Canvas>
+          </Viewbox>
+        </Button>
         <Button Classes="flat icon" Command="{Binding ToggleReadCommand}" IsVisible="{Binding ShowsReadToggle}"
                 ToolTip.Tip="{Binding ReadToggleText}" AutomationProperties.Name="{Binding ReadToggleText}">
           <Viewbox>

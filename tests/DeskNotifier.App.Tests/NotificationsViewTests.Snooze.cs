@@ -103,7 +103,7 @@ public sealed partial class NotificationsViewTests
         Click(window, NavRow(window, "稍後提醒"));
         await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 A", "同事 B"]), "稍後提醒沒有兩則");
 
-        Assert.Equal(["取消提醒", "刪除"], RowButtons(window, "同事 A"));
+        Assert.Equal(["取消提醒", "加星號", "刪除"], RowButtons(window, "同事 A"));
         Assert.False(IsRead(window, "同事 A"));
         Assert.True(IsRead(window, "同事 B"));
 
@@ -432,7 +432,7 @@ public sealed partial class NotificationsViewTests
 
         var button = ReadingButton(window, "稍後提醒");
         Assert.Equal("稍後提醒", ToolTip.GetTip(button));
-        Assert.Equal(["打開網頁", "標成未讀", "稍後提醒", "刪除", "返回"], ReadingButtonNames(window));
+        Assert.Equal(["打開網頁", "加星號", "標成未讀", "稍後提醒", "刪除", "返回"], ReadingButtonNames(window));
         var menu = OpenSnoozeMenu(window);
         Assert.Equal(["30 分鐘後 10:30", "1 小時後 11:00", "今天下班前 18:00", "明天上班時 週五 09:00", "下週一上班時 12/7 09:00", "自訂…"], MenuTexts(menu));
         var custom = SnoozeMenuItem(menu, "自訂…");
@@ -486,7 +486,7 @@ public sealed partial class NotificationsViewTests
         var notifications = desk.Services.Notifications;
         await OpenReadingAsync(desk, "同事 A");
 
-        Assert.Equal(["打開網頁", "稍後提醒", "刪除", "返回"], ReadingButtonNames(window));
+        Assert.Equal(["打開網頁", "加星號", "稍後提醒", "刪除", "返回"], ReadingButtonNames(window));
         var menu = OpenSnoozeMenu(window);
         Assert.Equal(["自訂…", "取消提醒"], MenuTexts(menu)[^2..]);
 

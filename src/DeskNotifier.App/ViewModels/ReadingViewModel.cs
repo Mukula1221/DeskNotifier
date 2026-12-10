@@ -25,6 +25,7 @@ public sealed class ReadingViewModel : ObservableObject
     private bool _isRead;
     private bool _isInTrash;
     private bool _isSnoozed;
+    private bool _isStarred;
     private IReadOnlyList<RichBlock>? _blocks;
     private IReadOnlyList<AttachmentRow> _attachments = [];
     private bool _attachmentsTruncated;
@@ -50,6 +51,7 @@ public sealed class ReadingViewModel : ObservableObject
         BackCommand = new RelayCommand(list.CloseReading);
         OpenInBrowserCommand = new RelayCommand(() => center.Open(ConnectionId, ItemId));
         ToggleReadCommand = new RelayCommand(ToggleRead);
+        ToggleStarCommand = new RelayCommand(() => _list.SetStarred(ConnectionId, ItemId, !IsStarred));
         DeleteCommand = new RelayCommand(() => list.DeleteReading(this));
         RestoreCommand = new RelayCommand(() =>
         {
@@ -101,6 +103,7 @@ public sealed class ReadingViewModel : ObservableObject
             if (!SetProperty(ref _isInTrash, value)) return;
             OnPropertyChanged(nameof(ShowsReadToggle));
             OnPropertyChanged(nameof(ShowsSnooze));
+            OnPropertyChanged(nameof(ShowsStar));
         }
     }
 
@@ -116,6 +119,22 @@ public sealed class ReadingViewModel : ObservableObject
 
     /// <summary>有已讀未讀按鈕。回收桶和稍後提醒的沒有。</summary>
     public bool ShowsReadToggle => !IsInTrash && !IsSnoozed;
+
+    /// <summary>有星號。</summary>
+    public bool IsStarred
+    {
+        get => _isStarred;
+        private set
+        {
+            if (SetProperty(ref _isStarred, value)) OnPropertyChanged(nameof(StarText));
+        }
+    }
+
+    /// <summary>星號按鈕的提示和螢幕報讀：「加星號」或「移除星號」。</summary>
+    public string StarText => IsStarred ? "移除星號" : "加星號";
+
+    /// <summary>有星號按鈕。回收桶的沒有。</summary>
+    public bool ShowsStar => !IsInTrash;
 
     /// <summary>有「稍後提醒」按鈕。回收桶的沒有。</summary>
     public bool ShowsSnooze => !IsInTrash;
@@ -168,6 +187,9 @@ public sealed class ReadingViewModel : ObservableObject
 
     /// <summary>「標成已讀」「標成未讀」，留在閱讀畫面。</summary>
     public IRelayCommand ToggleReadCommand { get; }
+
+    /// <summary>加星號或移除星號。</summary>
+    public IRelayCommand ToggleStarCommand { get; }
 
     /// <summary>「刪除」：移到回收桶，回到清單。</summary>
     public IRelayCommand DeleteCommand { get; }
@@ -247,6 +269,7 @@ public sealed class ReadingViewModel : ObservableObject
         IsRead = stored.IsRead;
         IsInTrash = stored.IsInTrash;
         IsSnoozed = stored.IsSnoozed;
+        IsStarred = stored.IsStarred;
     }
 
     private void ToggleRead()

@@ -611,8 +611,20 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
     }
 
     // 收件夾和稍後提醒裡的那一則
-    private StoredItem? FindNotInTrash(ReadingViewModel reading) =>
-        _center.Inbox.Concat(_center.Snoozed).FirstOrDefault(i => i.ConnectionId == reading.ConnectionId && i.Item.Id == reading.ItemId);
+    private StoredItem? FindNotInTrash(ReadingViewModel reading) => FindNotInTrash(reading.ConnectionId, reading.ItemId);
+
+    private StoredItem? FindNotInTrash(string connectionId, string itemId) =>
+        _center.Inbox.Concat(_center.Snoozed).FirstOrDefault(i => i.ConnectionId == connectionId && i.Item.Id == itemId);
+
+    /// <summary>清單和閱讀畫面的星號按鈕。在回收桶的不改。</summary>
+    internal void SetStarred(string connectionId, string itemId, bool starred)
+    {
+        // 在「已加星號」移除的先留在清單上，離開再回來才不見，清單才不會在滑鼠底下少一則
+        if (_place.Kind == ListKind.Starred) _kept.Add((connectionId, itemId));
+        if (FindNotInTrash(connectionId, itemId) is { } stored) _center.SetStarred([stored], starred);
+    }
+
+    internal void ToggleStar(NotificationItemViewModel item) => SetStarred(item.ConnectionId, item.ItemId, !item.IsStarred);
 
     internal void CancelSnoozeReading(ReadingViewModel reading)
     {
