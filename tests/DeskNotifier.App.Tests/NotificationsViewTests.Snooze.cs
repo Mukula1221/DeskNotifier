@@ -111,7 +111,7 @@ public sealed partial class NotificationsViewTests
         await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 A"]), "取消提醒之後還在稍後提醒");
         Assert.True(notifications.Inbox.Single(i => i.Item.Id == "2") is { IsRead: true, IsSnoozed: false });
 
-        Click(window, RowButtonControls(window, "同事 A")[1]);
+        Click(window, ActionButton(window, "同事 A", "刪除"));
         await HeadlessApp.Until(() => Texts(window).Contains("沒有稍後提醒的通知"), "刪除之後還在稍後提醒");
         Assert.True(Assert.Single(notifications.Trash) is { IsRead: false, IsSnoozed: false });
         Assert.True(UndoBar(window).IsOpen);
