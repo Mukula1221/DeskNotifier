@@ -64,6 +64,17 @@ public sealed class PluginActionsTests
     }
 
     [Fact]
+    public void MuteToasts_HasTheSameReasonsAsToggle()
+    {
+        Assert.Equal(Usable, PluginActions.MuteToasts(Stopped));
+        Assert.Equal(Usable, PluginActions.MuteToasts(Stopped with { IsListReady = false, Condition = PluginCondition.Disabled }));
+        Assert.Equal(Off(Removing), PluginActions.MuteToasts(Stopped with { IsRemoving = true, IsPendingInstall = true, IsBusy = true }));
+        Assert.Equal(Off(PendingInstall), PluginActions.MuteToasts(Stopped with { IsLoaded = false, IsPendingInstall = true, IsBusy = true }));
+        Assert.Equal(Off(Busy), PluginActions.MuteToasts(Stopped with { IsBusy = true, IsLoaded = false }));
+        Assert.Equal(Off("插件沒有載入，不能設定通知"), PluginActions.MuteToasts(Stopped with { IsLoaded = false, IsPlugin = false, Condition = null }));
+    }
+
+    [Fact]
     public void RemoveConnection_NotWhileRemovingInstallingOrBusy()
     {
         // 不會動到 plugins.json，讀不到也能移除一組連線

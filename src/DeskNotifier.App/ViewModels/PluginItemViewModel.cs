@@ -25,6 +25,7 @@ public sealed class PluginItemViewModel : ObservableObject, IPluginMenu
     private ActionState _toggleState = new(true, null);
     private ActionState _restartState = new(true, null);
     private ActionState _addConnectionState = new(true, null);
+    private ActionState _muteState = new(true, null);
     private ActionState _removeConnectionState = new(true, null);
     private ActionState _removeState = new(true, null);
     private bool _hasUpdate;
@@ -38,7 +39,7 @@ public sealed class PluginItemViewModel : ObservableObject, IPluginMenu
         _name = entry.DisplayName;
         Icon = PluginLook.Of(entry.Info.Icon, entry.Info.AccentColor).Icon;
         _statusKind = StatusKinds.Of(entry.State);
-        _statusText = entry.State.Text;
+        _statusText = StatusKinds.TextOf(entry);
         RefreshActions();
     }
 
@@ -179,6 +180,19 @@ public sealed class PluginItemViewModel : ObservableObject, IPluginMenu
     public bool ShowsRemoveConnection => false;
 
     /// <inheritdoc />
+    public string MuteText => "不跳 Windows 通知";
+
+    /// <summary>載入好的插件右欄顯示的是 <see cref="PluginDetailViewModel"/>，這裡沒有這一項。</summary>
+    public bool ShowsMute => false;
+
+    /// <summary>藏起來的項目也照其他項目算，選單的每一項才有一樣的原因。</summary>
+    public ActionState MuteState
+    {
+        get => _muteState;
+        private set => SetProperty(ref _muteState, value);
+    }
+
+    /// <inheritdoc />
     public ActionState RemoveConnectionState
     {
         get => _removeConnectionState;
@@ -268,7 +282,7 @@ public sealed class PluginItemViewModel : ObservableObject, IPluginMenu
         var state = Entry.State;
         Name = Entry.DisplayName;
         StatusKind = StatusKinds.Of(state);
-        StatusText = state.Text;
+        StatusText = StatusKinds.TextOf(Entry);
     }
 
     internal void ShowSelection() => OnPropertyChanged(nameof(IsSelected));
@@ -283,6 +297,7 @@ public sealed class PluginItemViewModel : ObservableObject, IPluginMenu
         ToggleState = PluginActions.Toggle(context);
         RestartState = PluginActions.Restart(context);
         AddConnectionState = PluginActions.AddConnection(context);
+        MuteState = PluginActions.MuteToasts(context);
         RemoveConnectionState = PluginActions.RemoveConnection(context);
         RemoveState = PluginActions.Remove(context);
     }

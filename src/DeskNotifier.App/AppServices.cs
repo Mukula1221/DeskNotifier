@@ -196,6 +196,8 @@ public sealed class AppServices : IAsyncDisposable
         // 設定檔被改壞的話可能是 null
         Notifications.Rules = Settings.Current.ToastRules ?? ToastRules.None;
         Settings.Changed += () => Notifications.Rules = Settings.Current.ToastRules ?? ToastRules.None;
+        Notifications.MutedConnections = MutedConnections(Settings.Current);
+        Settings.Changed += () => Notifications.MutedConnections = MutedConnections(Settings.Current);
 
         Plugins = new PluginManager(Settings, platform.Secrets, Notifications, Log, folders.Data, time, platform.PluginLauncher);
         Downloader = new Downloader(time, UserAgent, platform.Network);
@@ -471,6 +473,9 @@ public sealed class AppServices : IAsyncDisposable
 
     /// <summary>設定檔的位置。沒有這個檔案代表這個資料夾從來沒有啟動過。</summary>
     internal static string SettingsFile(AppFolders folders) => Path.Combine(folders.Data, "settings.json");
+
+    private static IReadOnlyCollection<string> MutedConnections(AppSettings settings) =>
+        [.. settings.Connections.Where(c => c.MuteToasts).Select(c => c.ConnectionId)];
 
     private static T Open<T>(Func<T> open, Func<string, string> explain)
     {

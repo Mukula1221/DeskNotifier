@@ -24,6 +24,8 @@ internal sealed partial class PluginsView : UserControl
 
     private async void OnRestartClick(object? sender, RoutedEventArgs e) => await RunAsync(sender, "MoreButton", detail => detail.RestartAsync());
 
+    private async void OnMuteClick(object? sender, RoutedEventArgs e) => await RunAsync(sender, "MoreButton", detail => detail.ToggleMuteAsync());
+
     private async void OnDiscardClick(object? sender, RoutedEventArgs e) => await RunAsync(sender, "TestButton", detail =>
     {
         detail.Discard();

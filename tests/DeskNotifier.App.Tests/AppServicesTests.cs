@@ -80,6 +80,22 @@ public sealed class AppServicesTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task MutedConnection_StaysInTheList_WithoutToasts()
+    {
+        var services = Create();
+        services.Start();
+        await services.Plugins.SetToastsMutedAsync("demo", true);
+        Assert.Equal(["demo"], services.Notifications.MutedConnections);
+
+        await EnableDemoAsync(services, "burst");
+        await Until(() => services.Notifications.UnreadCount == 5, "示範插件的 5 則沒有進清單");
+        Assert.DoesNotContain(_toasts.Calls, call => call.StartsWith("show ", StringComparison.Ordinal));
+
+        await services.Plugins.SetToastsMutedAsync("demo", false);
+        Assert.Empty(services.Notifications.MutedConnections);
+    }
+
+    [Fact]
     public async Task ComingBack_ReconnectsAllPlugins()
     {
         var services = Create();

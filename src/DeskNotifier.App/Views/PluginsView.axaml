@@ -74,6 +74,8 @@
                       ToolTip.Tip="{Binding ToggleState.Reason}" ToolTip.ShowOnDisabled="True" />
             <MenuItem Header="重新啟動" Click="OnRestartClick" IsEnabled="{Binding RestartState.IsEnabled}"
                       ToolTip.Tip="{Binding RestartState.Reason}" ToolTip.ShowOnDisabled="True" />
+            <MenuItem Header="{Binding MuteText}" Click="OnMuteClick" IsVisible="{Binding ShowsMute}" IsEnabled="{Binding MuteState.IsEnabled}"
+                      ToolTip.Tip="{Binding MuteState.Reason}" ToolTip.ShowOnDisabled="True" />
             <MenuItem Header="新增一組連線" Click="OnAddConnectionClick" IsEnabled="{Binding AddConnectionState.IsEnabled}"
                       ToolTip.Tip="{Binding AddConnectionState.Reason}" ToolTip.ShowOnDisabled="True" />
             <MenuItem Header="移除這組連線…" Click="OnRemoveConnectionClick" IsVisible="{Binding ShowsRemoveConnection}"

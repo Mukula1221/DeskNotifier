@@ -34,4 +34,11 @@ public static class StatusKinds
         if (state.Condition == PluginCondition.Removing) return StatusKind.NotLoaded;
         return state.Condition == PluginCondition.Ok ? StatusKind.Ok : state.NeedsAttention ? StatusKind.Attention : StatusKind.Idle;
     }
+
+    /// <summary>狀態文字，例如「正常」。這組連線設定成不跳 Windows 通知的話，後面加「，不跳通知」。</summary>
+    public static string TextOf(PluginEntry entry)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        return entry.MutesToasts ? $"{entry.State.Text}，不跳通知" : entry.State.Text;
+    }
 }

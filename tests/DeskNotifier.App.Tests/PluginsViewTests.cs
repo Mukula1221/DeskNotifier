@@ -428,8 +428,8 @@ public sealed partial class PluginsViewTests : IDisposable
 
         var menu = OpenMenu(window, page);
         var items = MenuItems(menu);
-        Assert.Equal(["停用", "重新啟動", "新增一組連線", "移除這組連線…", "移除…"], items.Select(i => i.Header as string));
-        Assert.Equal([true, true, true, false, true], items.Select(i => i.IsEffectivelyVisible));
+        Assert.Equal(["停用", "重新啟動", "不跳 Windows 通知", "新增一組連線", "移除這組連線…", "移除…"], items.Select(i => i.Header as string));
+        Assert.Equal([true, true, true, true, false, true], items.Select(i => i.IsEffectivelyVisible));
         Assert.True(items[0].IsEffectivelyEnabled);
         Assert.Null(ToolTip.GetTip(items[0]));
 
@@ -443,6 +443,38 @@ public sealed partial class PluginsViewTests : IDisposable
         root.MouseMove(restart.TranslatePoint(new Point(restart.Bounds.Width / 2, restart.Bounds.Height / 2), root)!.Value);
         await HeadlessApp.Until(() => ToolTip.GetIsOpen(restart), "滑鼠移到反灰的「重新啟動」上，沒有跳出說明");
         menu.Hide();
+    });
+
+    // 馬上生效，不用按儲存，也不用重新連線
+    [Fact]
+    public Task MoreMenu_MuteToasts_TakesEffectAtOnce_AndShowsInTheStatus() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync(before: async services =>
+        {
+            await SaveDemoAsync(services, "normal");
+            await services.Plugins.SetEnabledAsync("demo", true);
+        });
+        var window = desk.Window;
+        var page = ShowPage(window);
+        await HeadlessApp.Until(() => StatusOf(page, "示範插件") == "正常", "插件沒有連上");
+
+        ClickMenuItem(window, page, "不跳 Windows 通知");
+
+        await HeadlessApp.Until(
+            () => StatusOf(page, "示範插件") == "正常，不跳通知" && DetailTexts(page).Contains("正常，不跳通知") && HasMenuItem(window, page, "恢復跳 Windows 通知"),
+            "按了「不跳 Windows 通知」，狀態沒有寫「不跳通知」");
+        Assert.Equal(["demo"], desk.Services.Notifications.MutedConnections);
+        Assert.True(desk.Services.Settings.Current.Connections.Single().MuteToasts);
+        Assert.Equal(PluginCondition.Ok, DemoOf(desk).State.Condition);
+        var menu = OpenMenu(window, page);
+        HeadlessApp.SaveLook(window, "plugins-muted.png");
+        menu.Hide();
+
+        ClickMenuItem(window, page, "恢復跳 Windows 通知");
+
+        await HeadlessApp.Until(
+            () => StatusOf(page, "示範插件") == "正常" && HasMenuItem(window, page, "不跳 Windows 通知"), "按了「恢復跳 Windows 通知」，狀態沒有變回來");
+        Assert.Empty(desk.Services.Notifications.MutedConnections);
     });
 
     [Fact]
@@ -459,16 +491,16 @@ public sealed partial class PluginsViewTests : IDisposable
 
         var menu = OpenMenu(window, page);
         var items = MenuItems(menu);
-        Assert.Equal(["啟用", "重新啟動", "新增一組連線", "移除這組連線…", "移除…"], items.Select(i => i.Header as string));
-        Assert.Equal([true, true, true, false, true], items.Select(i => i.IsEffectivelyVisible));
+        Assert.Equal(["啟用", "重新啟動", "不跳 Windows 通知", "新增一組連線", "移除這組連線…", "移除…"], items.Select(i => i.Header as string));
+        Assert.Equal([true, true, false, true, false, true], items.Select(i => i.IsEffectivelyVisible));
         Assert.False(items[0].IsEffectivelyEnabled);
         Assert.Equal("插件沒有載入，不能啟用", ToolTip.GetTip(items[0]));
         Assert.False(items[1].IsEffectivelyEnabled);
         Assert.Equal("插件出錯停止時才能重新啟動", ToolTip.GetTip(items[1]));
-        Assert.False(items[2].IsEffectivelyEnabled);
-        Assert.Equal("插件沒有載入，不能新增連線", ToolTip.GetTip(items[2]));
-        Assert.True(items[4].IsEffectivelyEnabled);
-        Assert.Null(ToolTip.GetTip(items[4]));
+        Assert.False(items[3].IsEffectivelyEnabled);
+        Assert.Equal("插件沒有載入，不能新增連線", ToolTip.GetTip(items[3]));
+        Assert.True(items[5].IsEffectivelyEnabled);
+        Assert.Null(ToolTip.GetTip(items[5]));
         menu.Hide();
     });
 
@@ -655,7 +687,7 @@ public sealed partial class PluginsViewTests : IDisposable
         Assert.Equal(busy, ToolTip.GetTip(test));
         Assert.True(ToolTip.GetShowOnDisabled(test));
         Assert.Equal(
-            [busy, busy, busy, busy],
+            [busy, busy, busy, busy, busy],
             ReadMenu(window, page, menu => MenuItems(menu).Where(i => i.IsEffectivelyVisible).Select(i => i.IsEffectivelyEnabled ? null : ToolTip.GetTip(i) as string).ToList()));
 
         // 離開畫面會取消測試，回來之後又能按
@@ -1660,13 +1692,13 @@ public sealed partial class PluginsViewTests : IDisposable
         Assert.Contains("版本 0.1.0", DetailTexts(page));
         var menu = OpenMenu(window, page);
         var items = MenuItems(menu);
-        Assert.Equal(["啟用", "重新啟動", "新增一組連線", "移除這組連線…", "移除…"], items.Select(i => i.Header as string));
-        Assert.All(items.Take(4), i =>
+        Assert.Equal(["啟用", "重新啟動", "不跳 Windows 通知", "新增一組連線", "移除這組連線…", "移除…"], items.Select(i => i.Header as string));
+        Assert.All(items.Take(5), i =>
         {
             Assert.False(i.IsEffectivelyEnabled);
             Assert.Equal("重新啟動後才能使用", ToolTip.GetTip(i));
         });
-        Assert.True(items[4].IsEffectivelyEnabled);
+        Assert.True(items[5].IsEffectivelyEnabled);
         menu.Hide();
         Dispatcher.UIThread.RunJobs();
 

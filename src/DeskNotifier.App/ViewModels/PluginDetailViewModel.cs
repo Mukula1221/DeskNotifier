@@ -35,6 +35,8 @@ public sealed class PluginDetailViewModel : ObservableObject, IPluginMenu, IDisp
     private ActionState _restartState = new(true, null);
     private ActionState _addConnectionState = new(true, null);
     private bool _showsRemoveConnection;
+    private bool _mutesToasts;
+    private ActionState _muteState = new(true, null);
     private ActionState _removeConnectionState = new(true, null);
     private ActionState _removeState = new(true, null);
     private string? _problem;
@@ -147,6 +149,29 @@ public sealed class PluginDetailViewModel : ObservableObject, IPluginMenu, IDisp
     {
         get => _addConnectionState;
         private set => SetProperty(ref _addConnectionState, value);
+    }
+
+    /// <summary>使用者設定這組連線不跳 Windows 通知。</summary>
+    public bool MutesToasts
+    {
+        get => _mutesToasts;
+        private set
+        {
+            if (SetProperty(ref _mutesToasts, value)) OnPropertyChanged(nameof(MuteText));
+        }
+    }
+
+    /// <inheritdoc />
+    public string MuteText => MutesToasts ? "恢復跳 Windows 通知" : "不跳 Windows 通知";
+
+    /// <inheritdoc />
+    public bool ShowsMute => true;
+
+    /// <inheritdoc />
+    public ActionState MuteState
+    {
+        get => _muteState;
+        private set => SetProperty(ref _muteState, value);
     }
 
     /// <inheritdoc />
@@ -406,6 +431,30 @@ public sealed class PluginDetailViewModel : ObservableObject, IPluginMenu, IDisp
     /// <summary>出錯已停止之後重新啟動。<see cref="RestartState"/> 不能用時什麼都不做。</summary>
     public Task RestartAsync() => RestartState.IsEnabled ? SetEnabledAsync(true) : Task.CompletedTask;
 
+    /// <summary>「不跳 Windows 通知」或「恢復跳 Windows 通知」，馬上存進設定檔。存不進去時 <see cref="Problem"/> 寫原因。</summary>
+    public async Task ToggleMuteAsync()
+    {
+        if (!MuteState.IsEnabled || _page.IsBlocked) return;
+
+        Problem = null;
+        _page.WorkStarted();
+        try
+        {
+            await _plugins.SetToastsMutedAsync(_entry.ConnectionId, !MutesToasts);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _log.Write(LogSource, ex);
+            Problem = SettingsMessages.NotSaved;
+        }
+        finally
+        {
+            _page.WorkEnded();
+        }
+
+        Refresh();
+    }
+
     /// <summary>「放棄修改」：清掉輸入過的密碼，換回存好的設定。</summary>
     public void Discard()
     {
@@ -456,7 +505,8 @@ public sealed class PluginDetailViewModel : ObservableObject, IPluginMenu, IDisp
     {
         var state = _entry.State;
         Name = _entry.DisplayName;
-        Status = state.Text;
+        Status = StatusKinds.TextOf(_entry);
+        MutesToasts = _entry.MutesToasts;
         IsInUse = _settings.Current.Connections.Any(c => c.ConnectionId == _entry.ConnectionId && c.PluginId == _entry.Info.Id && c.IsEnabled);
         if (_isRemoving != (state.Condition == PluginCondition.Removing))
         {
@@ -483,6 +533,7 @@ public sealed class PluginDetailViewModel : ObservableObject, IPluginMenu, IDisp
         ToggleState = PluginActions.Toggle(context);
         RestartState = PluginActions.Restart(context);
         AddConnectionState = PluginActions.AddConnection(context);
+        MuteState = PluginActions.MuteToasts(context);
         ShowsRemoveConnection = _plugins.Plugins.Count(e => e.Info.Id == _entry.Info.Id) > 1;
         RemoveConnectionState = PluginActions.RemoveConnection(context);
         RemoveState = PluginActions.Remove(context);
