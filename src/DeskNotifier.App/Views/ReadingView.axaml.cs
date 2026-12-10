@@ -12,10 +12,12 @@ namespace DeskNotifier.App.Views;
 /// <summary>閱讀畫面，<c>DataContext</c> 是 <see cref="ReadingViewModel"/>。放在 <see cref="NotificationsView"/> 裡，和清單疊在同一個位置。</summary>
 internal sealed partial class ReadingView : UserControl
 {
-    // SnoozeTimes.Choices 最多四項
-    private const int SnoozeSlots = 4;
+    // SnoozeTimes.Choices 最多五項
+    private const int SnoozeSlots = 5;
 
     private readonly List<MenuItem> _snoozeItems = [];
+    private readonly Separator _customSnoozeLine = new();
+    private readonly MenuItem _customSnoozeItem = new() { Header = "自訂…" };
     private readonly Separator _cancelSnoozeLine = new();
     private readonly MenuItem _cancelSnoozeItem = new() { Header = "取消提醒" };
 
@@ -35,6 +37,8 @@ internal sealed partial class ReadingView : UserControl
             _snoozeItems.Add(item);
             menu.Items.Add(item);
         }
+        menu.Items.Add(_customSnoozeLine);
+        menu.Items.Add(_customSnoozeItem);
         _cancelSnoozeItem.Click += OnCancelSnoozeClick;
         menu.Items.Add(_cancelSnoozeLine);
         menu.Items.Add(_cancelSnoozeItem);

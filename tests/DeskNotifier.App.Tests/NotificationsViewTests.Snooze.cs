@@ -256,14 +256,16 @@ public sealed partial class NotificationsViewTests
         Assert.Equal("稍後提醒", ToolTip.GetTip(button));
         Assert.Equal(["在瀏覽器打開", "標成未讀", "稍後提醒", "刪除", "返回"], ReadingButtonNames(window));
         var menu = OpenSnoozeMenu(window);
-        Assert.Equal(["1 小時後 11:00", "今天下班前 18:00", "明天上班時 週五 09:00", "下週一上班時 12/7 09:00"], MenuTexts(menu));
+        Assert.Equal(["30 分鐘後 10:30", "1 小時後 11:00", "今天下班前 18:00", "明天上班時 週五 09:00", "下週一上班時 12/7 09:00", "自訂…"], MenuTexts(menu));
+        var custom = SnoozeMenuItem(menu, "自訂…");
+        Assert.IsType<Separator>(menu.Items[menu.Items.IndexOf(custom) - 1]);
         HeadlessApp.SaveLook(window, "reading-snooze-menu.png");
         menu.Hide();
 
         // 上下班的整點照「通知規則」
         desk.Services.Settings.Update(s => s with { ToastRules = new() { WorkStartHour = 8, WorkEndHour = 17 } });
         menu = OpenSnoozeMenu(window);
-        Assert.Equal(["1 小時後 11:00", "今天下班前 17:00", "明天上班時 週五 08:00", "下週一上班時 12/7 08:00"], MenuTexts(menu));
+        Assert.Equal(["30 分鐘後 10:30", "1 小時後 11:00", "今天下班前 17:00", "明天上班時 週五 08:00", "下週一上班時 12/7 08:00", "自訂…"], MenuTexts(menu));
         menu.Hide();
     });
 
@@ -308,7 +310,7 @@ public sealed partial class NotificationsViewTests
 
         Assert.Equal(["在瀏覽器打開", "稍後提醒", "刪除", "返回"], ReadingButtonNames(window));
         var menu = OpenSnoozeMenu(window);
-        Assert.Equal("取消提醒", MenuTexts(menu)[^1]);
+        Assert.Equal(["自訂…", "取消提醒"], MenuTexts(menu)[^2..]);
 
         // 換一個時間，「復原」回到原本的時間
         Click(window, SnoozeMenuItem(menu, "下週一上班時"));
