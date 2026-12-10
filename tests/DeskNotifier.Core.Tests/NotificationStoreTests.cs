@@ -1978,6 +1978,161 @@ public sealed class NotificationStoreTests : IDisposable
         Assert.True(Assert.Single(store.Items).IsInTrash);
     }
 
+    [Fact]
+    public void Snooze_StoresUnread_RemembersWasRead_AndSurvivesReopen()
+    {
+        var store = Open();
+        store.Add("mail", Mail("1"));
+        store.MarkRead("mail", "1");
+        var until = Start.AddHours(1);
+
+        Assert.True(store.Snooze([Find(store, "1")], until));
+
+        var item = Find(store, "1");
+        Assert.Equal(new StoredItem("mail", Mail("1"), Start, IsRead: false, InboxSince: Start, TrashedAt: null) { RemindAt = until, WasRead = true }, item);
+        Assert.True(item.IsSnoozed);
+        _background.Run();
+        Assert.Equal(store.Items, Open().Items);
+    }
+
+    [Fact]
+    public void Snooze_Again_OnlyChangesTheTime()
+    {
+        var store = Open();
+        store.Add("mail", Mail("1"));
+        store.MarkRead("mail", "1");
+        store.Snooze([Find(store, "1")], Start.AddHours(1));
+
+        Assert.True(store.Snooze([Find(store, "1")], Start.AddHours(2)));
+
+        Assert.Equal((true, Start.AddHours(2)), (Find(store, "1").WasRead, Find(store, "1").RemindAt));
+        Assert.False(store.Snooze([Find(store, "1")], Start.AddHours(2)));
+    }
+
+    [Fact]
+    public void Snooze_TrashOrHeld_IsIgnored()
+    {
+        var store = Open();
+        store.Add("mail", Mail("1"));
+        store.Add("mail", Mail("2", holdFor: TimeSpan.FromSeconds(30)));
+        store.MoveToTrash("mail", "1");
+
+        Assert.False(store.Snooze([.. store.Items], Start.AddHours(1)));
+        Assert.All(store.Items, i => Assert.Null(i.RemindAt));
+    }
+
+    [Fact]
+    public void CancelSnooze_RestoresRead()
+    {
+        var store = Open();
+        store.Add("mail", Mail("1"));
+        store.Add("mail", Mail("2"));
+        store.MarkRead("mail", "1");
+        store.Snooze([.. store.Items], Start.AddHours(1));
+
+        Assert.True(store.CancelSnooze([.. store.Items]));
+
+        Assert.Equal(new StoredItem("mail", Mail("1"), Start, IsRead: true, InboxSince: Start, TrashedAt: null), Find(store, "1"));
+        Assert.Equal(new StoredItem("mail", Mail("2"), Start, IsRead: false, InboxSince: Start, TrashedAt: null), Find(store, "2"));
+        Assert.False(store.CancelSnooze([.. store.Items]));
+    }
+
+    [Fact]
+    public void RemindDue_OnlyDueOnes_BecomeUnread_WithRemindedAt()
+    {
+        var store = Open();
+        store.Add("mail", Mail("1"));
+        store.Add("mail", Mail("2"));
+        store.MarkRead("mail", "1");
+        store.Snooze([Find(store, "1")], Start.AddHours(1));
+        store.Snooze([Find(store, "2")], Start.AddHours(2));
+
+        Assert.Empty(store.RemindDue());
+        _time.Advance(TimeSpan.FromHours(1));
+        var reminded = Assert.Single(store.RemindDue());
+
+        Assert.Equal(new StoredItem("mail", Mail("1"), Start, IsRead: false, InboxSince: Start.AddHours(1), TrashedAt: null) { RemindedAt = Start.AddHours(1) }, reminded);
+        Assert.Equal(reminded, Find(store, "1"));
+        Assert.True(Find(store, "2").IsSnoozed);
+        Assert.Empty(store.RemindDue());
+    }
+
+    [Fact]
+    public void MarkRead_WhileSnoozed_CancelsIt()
+    {
+        var store = Open();
+        store.Add("mail", Mail("1"));
+        store.Add("mail", Mail("2"));
+        store.Snooze([.. store.Items], Start.AddHours(1));
+
+        Assert.True(store.MarkRead("mail", "1"));
+        Assert.True(store.MarkRead([Find(store, "2")]));
+
+        Assert.All(store.Items, i => Assert.Equal(new StoredItem("mail", i.Item, Start, IsRead: true, InboxSince: Start, TrashedAt: null), i));
+    }
+
+    [Fact]
+    public void MoveToTrash_WhileSnoozed_CancelsIt_AndKeepsWasRead()
+    {
+        var store = Open();
+        store.Add("mail", Mail("1"));
+        store.Add("mail", Mail("2"));
+        store.MarkRead("mail", "1");
+        store.Snooze([.. store.Items], Start.AddHours(1));
+
+        Assert.True(store.MoveToTrash("mail", "1"));
+        Assert.Single(store.MoveToTrash([Find(store, "2")]));
+
+        Assert.Equal(new StoredItem("mail", Mail("1"), Start, IsRead: true, InboxSince: Start, TrashedAt: Start), Find(store, "1"));
+        Assert.Equal(new StoredItem("mail", Mail("2"), Start, IsRead: false, InboxSince: Start, TrashedAt: Start), Find(store, "2"));
+    }
+
+    [Fact]
+    public void Tidy_KeepsSnoozed_PastThirtyDays()
+    {
+        var store = Open();
+        store.Add("mail", Mail("1"));
+        store.Snooze([Find(store, "1")], Start.AddDays(40));
+
+        _time.Advance(TimeSpan.FromDays(31));
+
+        Assert.False(store.Tidy());
+        Assert.True(Find(store, "1") is { IsSnoozed: true, IsInTrash: false });
+    }
+
+    [Fact]
+    public void Tidy_InboxOverTheLimit_KeepsSnoozed()
+    {
+        WriteItems(NotificationStore.MaxInbox);
+        var store = Open();
+        Assert.True(store.Snooze([Find(store, "1")], Start.AddDays(1)));
+
+        Assert.True(store.Add("chat", Mail("new 1")));
+        Assert.True(store.Add("chat", Mail("new 2")));
+
+        Assert.Equal(["2"], store.Items.Where(i => i.IsInTrash).Select(i => i.Item.Id));
+        Assert.True(Find(store, "1") is { IsSnoozed: true, IsInTrash: false });
+    }
+
+    [Fact]
+    public void OldFile_WithoutTheNewFields_StillLoads()
+    {
+        WriteEncrypted("""
+            { "Version": 2, "Items": [{
+              "ConnectionId": "mail",
+              "Item": {
+                "Id": "1", "Title": "寄件人 1", "Body": "主旨 1", "Time": "2026-12-03T10:00:00+00:00",
+                "OpenUri": "https://mail.example.com/?id=1", "Kind": { "Unit": "封", "Name": "新信" }, "IsCatchUp": false
+              },
+              "ReceivedAt": "2026-12-03T10:00:00+00:00", "IsRead": true, "InboxSince": "2026-12-03T10:00:00+00:00", "TrashedAt": null
+            }], "Received": { "mail": ["1"] } }
+            """);
+
+        var item = Assert.Single(Open().Items);
+
+        Assert.Equal(new StoredItem("mail", Mail("1"), Start, IsRead: true, InboxSince: Start, TrashedAt: null), item);
+    }
+
     [Fact(Explicit = true)]
     public void MarkRead_With4000LongItems_TakesUnder100ms()
     {

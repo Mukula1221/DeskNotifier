@@ -23,6 +23,18 @@ public sealed record StoredItem(
 {
     /// <summary>在回收桶裡就是 true。</summary>
     public bool IsInTrash => TrashedAt is not null;
+
+    /// <summary>稍後提醒的時間。沒有設定稍後提醒就是 null。</summary>
+    public DateTimeOffset? RemindAt { get; init; }
+
+    /// <summary>設定稍後提醒之前是不是已讀，取消提醒時照這個還原。沒有設定稍後提醒就是 null。</summary>
+    public bool? WasRead { get; init; }
+
+    /// <summary>上一次稍後提醒到時間的時間，清單照這個時間排。沒提醒過就是 null。</summary>
+    public DateTimeOffset? RemindedAt { get; init; }
+
+    /// <summary>正在等稍後提醒就是 true。等待中的一律存成未讀，<see cref="WasRead"/> 才是原本的狀態。</summary>
+    public bool IsSnoozed => RemindAt is not null;
 }
 
 /// <summary>
@@ -340,7 +352,7 @@ public sealed class NotificationStore
         });
     }
 
-    /// <summary>從收件夾移進回收桶，已讀或未讀的狀態不變。回收桶滿了的話，最舊的會永久刪除。</summary>
+    /// <summary>從收件夾移進回收桶，已讀或未讀的狀態不變。在等稍後提醒的會取消提醒，已讀狀態照設定提醒之前的。回收桶滿了的話，最舊的會永久刪除。</summary>
     /// <param name="connectionId">哪一組連線的。</param>
     /// <param name="itemId"><see cref="NotificationItem.Id"/>。</param>
     /// <returns>有改變就是 true。找不到，或已經在回收桶，就是 false。</returns>
@@ -356,7 +368,7 @@ public sealed class NotificationStore
             if (index < 0 || _entries[index].TrashedAt is not null) return false;
 
             var now = _time.GetUtcNow();
-            _entries[index] = _entries[index] with { TrashedAt = now };
+            _entries[index] = ToTrash(_entries[index], now);
             TidyAt(now, new HashSet<(string, string)> { (connectionId, itemId) });
             return true;
         });
@@ -395,7 +407,7 @@ public sealed class NotificationStore
     {
         ArgumentNullException.ThrowIfNull(items);
 
-        return MoveMany(KeysOf(items), e => e.TrashedAt is null, (e, now) => e with { TrashedAt = now });
+        return MoveMany(KeysOf(items), e => e.TrashedAt is null, ToTrash);
     }
 
     /// <summary>
@@ -410,6 +422,88 @@ public sealed class NotificationStore
         ArgumentNullException.ThrowIfNull(items);
 
         return MoveMany(KeysOf(items), e => e.TrashedAt is not null, (e, now) => e with { TrashedAt = null, InboxSince = now }).Count;
+    }
+
+    /// <summary>
+    /// 設定稍後提醒，到 <paramref name="until"/> 之前不算在收件夾裡，存成未讀。已經在等的只改時間，原本的已讀狀態還是第一次設定時的。
+    /// 只對收件夾裡、已經看得到的有效。
+    /// </summary>
+    /// <param name="items">要設定的。只看 <see cref="StoredItem.ConnectionId"/> 和 <see cref="NotificationItem.Id"/>，不在收件夾或不在清單裡的會略過。</param>
+    /// <param name="until">提醒的時間。</param>
+    /// <returns>有任何一則改變就是 true。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="items"/> 是 null。</exception>
+    public bool Snooze(IReadOnlyCollection<StoredItem> items, DateTimeOffset until)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+
+        var keys = KeysOf(items);
+        return Change(() =>
+        {
+            var now = _time.GetUtcNow();
+            var changed = false;
+            for (var i = 0; i < _entries.Count; i++)
+            {
+                var entry = _entries[i];
+                if (entry.TrashedAt is not null || VisibleAt(entry) > now || entry.RemindAt == until || !keys.Contains((entry.ConnectionId, entry.Item.Id))) continue;
+
+                _entries[i] = entry with { RemindAt = until, WasRead = entry.RemindAt is null ? entry.IsRead : entry.WasRead, IsRead = false };
+                changed = true;
+            }
+
+            return changed;
+        });
+    }
+
+    /// <summary>取消稍後提醒，回到收件夾，已讀狀態照設定提醒之前的。</summary>
+    /// <param name="items">要取消的。只看 <see cref="StoredItem.ConnectionId"/> 和 <see cref="NotificationItem.Id"/>，沒在等的會略過。</param>
+    /// <returns>有任何一則改變就是 true。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="items"/> 是 null。</exception>
+    public bool CancelSnooze(IReadOnlyCollection<StoredItem> items)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+
+        var keys = KeysOf(items);
+        return Change(() =>
+        {
+            var changed = false;
+            for (var i = 0; i < _entries.Count; i++)
+            {
+                var entry = _entries[i];
+                if (entry.RemindAt is null || !keys.Contains((entry.ConnectionId, entry.Item.Id))) continue;
+
+                _entries[i] = Unsnoozed(entry);
+                changed = true;
+            }
+
+            return changed;
+        });
+    }
+
+    /// <summary>
+    /// 稍後提醒到時間的回到收件夾，變成未讀，<see cref="StoredItem.RemindedAt"/> 和 <see cref="StoredItem.InboxSince"/> 都是現在。
+    /// 在收件夾的 30 天從提醒的時間重新算，不然等超過 30 天的，一回來就被整理進回收桶。
+    /// </summary>
+    /// <returns>這次到時間的，改好之後的樣子。</returns>
+    public IReadOnlyList<StoredItem> RemindDue()
+    {
+        IReadOnlyList<StoredItem> due = [];
+        Change(() =>
+        {
+            var now = _time.GetUtcNow();
+            List<StoredItem> reminded = [];
+            for (var i = 0; i < _entries.Count; i++)
+            {
+                var entry = _entries[i];
+                if (entry.RemindAt is not { } at || at > now) continue;
+
+                _entries[i] = entry with { IsRead = false, RemindAt = null, WasRead = null, RemindedAt = now, InboxSince = now };
+                reminded.Add(Stored(_entries[i]));
+            }
+
+            due = reminded;
+            return reminded.Count > 0;
+        });
+        return due;
     }
 
     /// <summary>永久刪除回收桶裡全部的通知。收件夾的不動，之後再收到也不會加入。</summary>
@@ -578,7 +672,16 @@ public sealed class NotificationStore
 
     private IReadOnlyList<StoredItem> Snapshot() => [.. _entries.Select(Stored)];
 
-    private static StoredItem Stored(Entry e) => new(e.ConnectionId, e.Item, VisibleAt(e), e.IsRead, e.InboxSince, e.TrashedAt);
+    private static StoredItem Stored(Entry e) => new(e.ConnectionId, e.Item, VisibleAt(e), e.IsRead, e.InboxSince, e.TrashedAt)
+    {
+        RemindAt = e.RemindAt,
+        WasRead = e.WasRead,
+        RemindedAt = e.RemindedAt,
+    };
+
+    private static Entry Unsnoozed(Entry entry) => entry.RemindAt is null ? entry : entry with { IsRead = entry.WasRead ?? entry.IsRead, RemindAt = null, WasRead = null };
+
+    private static Entry ToTrash(Entry entry, DateTimeOffset now) => Unsnoozed(entry) with { TrashedAt = now };
 
     // 一次移動好幾則：只看 keys 裡、符合 canMove 的，移完整理時保留這一批。回傳移動後的樣子
     private IReadOnlyList<StoredItem> MoveMany(HashSet<(string, string)> keys, Func<Entry, bool> canMove, Func<Entry, DateTimeOffset, Entry> move)
@@ -622,7 +725,7 @@ public sealed class NotificationStore
         if (entry.TrashedAt is null && VisibleAt(entry) > now)
             _entries.RemoveAt(index);
         else
-            _entries[index] = entry with { IsRead = true };
+            _entries[index] = entry with { IsRead = true, RemindAt = null, WasRead = null };
         return true;
     }
 
@@ -642,7 +745,8 @@ public sealed class NotificationStore
             if (tidy.ReceivedAt > now) tidy = tidy with { ReceivedAt = now };
             if (tidy.InboxSince > now) tidy = tidy with { InboxSince = now };
             if (tidy.TrashedAt > now) tidy = tidy with { TrashedAt = now };
-            if (tidy.TrashedAt is null && tidy.InboxSince < cutoff) tidy = tidy with { TrashedAt = now };
+            if (tidy.RemindedAt > now) tidy = tidy with { RemindedAt = now };
+            if (tidy.TrashedAt is null && tidy.RemindAt is null && tidy.InboxSince < cutoff) tidy = tidy with { TrashedAt = now };
             if (ReferenceEquals(tidy, entry)) continue;
 
             _entries[i] = tidy;
@@ -651,7 +755,8 @@ public sealed class NotificationStore
 
         // 這一步要在刪除之前，收件夾超量移進去的才會算進回收桶的上限
         // 同一個時間的，先收到的（在清單後面）先處理
-        var inbox = IndexesWhere(e => e.TrashedAt is null);
+        // 等稍後提醒的是使用者特地留著的，不算在收件夾的上限裡
+        var inbox = IndexesWhere(e => e.TrashedAt is null && e.RemindAt is null);
         if (inbox.Count > MaxInbox)
         {
             foreach (var i in inbox.Where(i => !IsKept(i)).OrderBy(i => _entries[i].InboxSince).ThenByDescending(i => i).Take(inbox.Count - MaxInbox))
@@ -785,7 +890,10 @@ public sealed class NotificationStore
     // 檔案的內容，版本由 EncryptedJsonFile 記。以後加欄位一定要有預設值，舊的檔案才讀得進來。舊版會讀錯的改變，要調高 FormatVersion
     private sealed record Content(List<Entry> Items, Dictionary<string, List<string>> Received);
 
-    private sealed record Entry(string ConnectionId, NotificationItem Item, DateTimeOffset ReceivedAt, bool IsRead, DateTimeOffset InboxSince, DateTimeOffset? TrashedAt);
+    // 稍後提醒的三個欄位要有預設值，沒有這三個欄位的舊檔才讀得進來
+    private sealed record Entry(
+        string ConnectionId, NotificationItem Item, DateTimeOffset ReceivedAt, bool IsRead, DateTimeOffset InboxSince, DateTimeOffset? TrashedAt,
+        DateTimeOffset? RemindAt = null, bool? WasRead = null, DateTimeOffset? RemindedAt = null);
 
     private sealed record ContentV1(List<EntryV1> Items, Dictionary<string, List<string>> Received);
 
