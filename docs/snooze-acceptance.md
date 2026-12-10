@@ -24,7 +24,7 @@ dotnet vpk pack --packId DeskNotifierApp --packVersion 0.12.0 --packDir artifact
 
 換版的方法和 `docs/plugin-sandbox-acceptance.md` 的「打包和啟動」一樣。換好後到「設定」最下面的「版本」，確認寫「目前版本 0.12.0」。
 
-這一版也包含 0.11.0 的「不跳 Windows 通知」。`docs/quiet-connection-acceptance.md` 可以用這一版測，確認版本那一步看到 0.12.0 就算通過。
+這一版也包含 0.11.0 的「不跳通知」。`docs/quiet-connection-acceptance.md` 可以用這一版測，確認版本那一步看到 0.12.0 就算通過。
 
 ## 事前準備
 

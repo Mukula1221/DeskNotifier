@@ -25,6 +25,8 @@ dotnet vpk pack --packId DeskNotifierApp --packVersion 0.12.1 --packDir artifact
 
 這一版也包含 0.12.0 的稍後提醒。`docs/snooze-acceptance.md` 可以用這一版測，確認版本那一步看到 0.12.1 就算通過。
 
+0.12.2 只把「插件」畫面的「不跳 Windows 通知」改叫「不跳通知」。這份可以用 0.12.2 測，確認版本那一步看到 0.12.2 就算通過。改名的部分照 `docs/quiet-connection-acceptance.md` 的第 1、2 項看。
+
 ## 事前準備
 
 - 「所有通知」裡至少有一則未讀。
