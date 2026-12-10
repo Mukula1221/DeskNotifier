@@ -2,6 +2,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.VisualTree;
+using DeskKit.Core.Look;
 using DeskKit.UI;
 using DeskNotifier.App.ViewModels;
 using DeskNotifier.App.Views;
@@ -114,6 +115,7 @@ public sealed partial class NotificationsViewTests
         Assert.True(UndoBar(window).IsOpen);
     });
 
+
     [Fact]
     public Task SnoozedPlace_SelectionBar_CancelsOrDeletes() => HeadlessApp.RunAsync(async () =>
     {
@@ -192,6 +194,40 @@ public sealed partial class NotificationsViewTests
     {
         Click(desk.Window, Item(desk.Window, title));
         await HeadlessApp.Until(() => ListOf(desk).Reading?.Title == title, $"沒有打開「{title}」的閱讀畫面");
+    }
+
+    [Fact]
+    public Task Snoozed_EveryLook_IsDrawn() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenSnoozedWithThreeAsync();
+        var window = desk.Window;
+        foreach (var look in Looks())
+        {
+            await UseLookAsync(desk, look);
+            HeadlessApp.SaveLook(window, $"snoozed-{look.Style}-{look.Mode}.png".ToLowerInvariant());
+            ExpectTextIsWhole(window, look);
+        }
+
+        await OpenReadingAsync(desk, "同事 A");
+        foreach (var look in Looks())
+        {
+            await UseLookAsync(desk, look);
+            var menu = OpenSnoozeMenu(window);
+            HeadlessApp.SaveLook(window, $"reading-snooze-menu-{look.Style}-{look.Mode}.png".ToLowerInvariant());
+            menu.Hide();
+        }
+    });
+
+    private static IEnumerable<Appearance> Looks() =>
+        from style in Enum.GetValues<LookStyle>()
+        from mode in new[] { ColorMode.Light, ColorMode.Dark }
+        select new Appearance(style, mode, AccentColor.Teal);
+
+    private static async Task UseLookAsync(Desk desk, Appearance look)
+    {
+        desk.Services.Settings.Update(s => s with { Appearance = look });
+        await HeadlessApp.Until(() => desk.Window.Classes.Contains(look.Style.ToString().ToLowerInvariant()), $"{look} 沒有套用");
+        desk.Window.UpdateLayout();
     }
 
     [Fact]
