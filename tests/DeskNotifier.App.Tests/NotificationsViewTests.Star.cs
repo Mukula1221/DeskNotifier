@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using DeskNotifier.App.ViewModels;
 
@@ -189,5 +190,68 @@ public sealed partial class NotificationsViewTests
             await UseLookAsync(desk, look);
             HeadlessApp.SaveLook(window, $"star-reading-{look.Style}-{look.Mode}.png".ToLowerInvariant());
         }
+    });
+
+    // 勾選後一次加星號：勾的有一則沒星號是「加星號」，全都有才是「移除星號」。勾選留著，和「標成已讀」一樣
+    [Fact]
+    public Task StarSelected_ThenUnstar_KeepsTheSelection() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        var window = desk.Window;
+        Star(desk, "1");
+
+        Click(window, SelectBox(window, "同事 A"));
+        Click(window, SelectBox(window, "同事 C"));
+        var star = ButtonWith(SelectionBar(window), "加星號");
+        Assert.True(star.TranslatePoint(default, window)!.Value.X < ButtonWith(SelectionBar(window), "標成已讀").TranslatePoint(default, window)!.Value.X);
+
+        Click(window, star);
+
+        await HeadlessApp.Until(() => IsStarred(desk, "3"), "勾的那幾則沒有加星號");
+        Assert.True(IsStarred(desk, "1"));
+        Assert.False(IsStarred(desk, "2"));
+        Assert.Equal(["同事 A", "同事 C"], Selected(desk));
+        Assert.False(HasButton(SelectionBar(window), "加星號"));
+
+        Click(window, ButtonWith(SelectionBar(window), "移除星號"));
+
+        await HeadlessApp.Until(() => !IsStarred(desk, "1") && !IsStarred(desk, "3"), "勾的那幾則沒有移除星號");
+        Assert.Equal(["同事 A", "同事 C"], Selected(desk));
+        Assert.True(HasButton(SelectionBar(window), "加星號"));
+    });
+
+    // 在「已加星號」一次移除，那幾則先留著，離開再回來才不見
+    [Fact]
+    public Task Starred_UnstarSelected_StaysUntilLeaving() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        var window = desk.Window;
+        Star(desk, "1");
+        Star(desk, "2");
+        Click(window, NavRow(window, "已加星號"));
+        await HeadlessApp.Until(() => Titles(window).Count == 2, "已加星號沒有列出兩則");
+
+        Click(window, SelectAllBox(window, viaFirstCheckbox: true));
+        Click(window, ButtonWith(SelectionBar(window), "移除星號"));
+
+        await HeadlessApp.Until(() => !IsStarred(desk, "1") && !IsStarred(desk, "2"), "勾的那幾則沒有移除星號");
+        Assert.Equal(2, Titles(window).Count);
+        Click(window, NavRow(window, "所有通知"));
+        await HeadlessApp.Until(() => Titles(window).Count == 3, "所有通知沒有三則");
+        Click(window, NavRow(window, "已加星號"));
+        await HeadlessApp.Until(() => Texts(window).Contains("沒有加星號的通知"), "離開再回來，移除星號的還在");
+    });
+
+    [Fact]
+    public Task Trash_SelectionBar_HasNoStar() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenTrashWithThreeAsync();
+        var window = desk.Window;
+
+        Click(window, SelectBox(window, "同事 A"));
+
+        Assert.True(HasButton(SelectionBar(window), "移回收件夾"));
+        Assert.False(HasButton(SelectionBar(window), "加星號"));
+        Assert.False(HasButton(SelectionBar(window), "移除星號"));
     });
 }

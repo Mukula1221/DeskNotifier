@@ -259,6 +259,8 @@ internal sealed partial class NotificationsView : UserControl
         if (ReferenceEquals(box, ListSelectAll) && list.HasSelection) SelectAll.Focus(MethodOf(box));
     }
 
+    private void OnStarSelectedClick(object? sender, RoutedEventArgs e) => _list?.StarSelected();
+
     private void OnMarkSelectedClick(object? sender, RoutedEventArgs e) => _list?.MarkSelectedReadOrUnread();
 
     private void OnDeleteSelectedClick(object? sender, RoutedEventArgs e)

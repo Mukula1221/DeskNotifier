@@ -229,8 +229,10 @@
                       ToolTip.Tip="全選" AutomationProperties.Name="全選" />
             <TextBlock Grid.Column="1" Text="{Binding SelectionText}" VerticalAlignment="Center" />
             <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-              <Button Classes="flat accent" Content="{Binding MarkSelectedText}" Click="OnMarkSelectedClick" IsVisible="{Binding IsInbox}" />
+              <!-- 順序和每一則右邊的按鈕一樣 -->
               <Button Classes="flat accent" Content="取消提醒" Click="OnCancelSnoozeSelectedClick" IsVisible="{Binding IsSnoozed}" />
+              <Button Classes="flat accent" Content="{Binding StarSelectedText}" Click="OnStarSelectedClick" IsVisible="{Binding !IsTrash}" />
+              <Button Classes="flat accent" Content="{Binding MarkSelectedText}" Click="OnMarkSelectedClick" IsVisible="{Binding IsInbox}" />
               <Button Classes="flat accent" Content="刪除" Click="OnDeleteSelectedClick" IsVisible="{Binding !IsTrash}" />
               <Button Classes="flat accent" Content="移回收件夾" Click="OnRestoreSelectedClick" IsVisible="{Binding IsTrash}" />
               <Button Classes="flat accent" Content="永久刪除" Click="OnDeleteSelectedForeverClick" IsVisible="{Binding IsTrash}" />

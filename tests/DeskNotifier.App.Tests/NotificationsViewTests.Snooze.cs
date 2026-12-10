@@ -141,7 +141,7 @@ public sealed partial class NotificationsViewTests
 
         Click(window, SelectBox(window, "同事 A"));
 
-        Assert.Equal(["取消提醒", "刪除", "取消選取"], SelectionButtons(window));
+        Assert.Equal(["取消提醒", "加星號", "刪除", "取消選取"], SelectionButtons(window));
         Click(window, ButtonWith(SelectionBar(window), "取消提醒"));
         await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 B", "同事 C"]), "取消提醒之後還在稍後提醒");
         Assert.False(notifications.Inbox.Single(i => i.Item.Id == "1").IsSnoozed);

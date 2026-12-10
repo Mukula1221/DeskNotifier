@@ -331,6 +331,9 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
     /// <summary>收件夾選取列上的按鈕：勾的裡面有未讀的是「標成已讀」，全是已讀是「標成未讀」。</summary>
     public string MarkSelectedText => SelectedStored().Any(i => !i.IsRead) ? "標成已讀" : "標成未讀";
 
+    /// <summary>選取列的「加星號」或「移除星號」：勾的有一則沒有星號就是「加星號」。</summary>
+    public string StarSelectedText => SelectedStored().Any(i => !i.IsStarred) ? "加星號" : "移除星號";
+
     /// <summary>「全選」勾選框：清單上看得到的全部勾了是 true，一則都沒勾是 false，勾了一部分是 null。</summary>
     public bool? AllSelected => _selected.Count == 0 ? false : _selected.Count == _shown.Count ? true : null;
 
@@ -405,6 +408,19 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
         foreach (var item in stored) Keep(item.ConnectionId, item.Item.Id);
         if (stored.Any(i => !i.IsRead)) _center.MarkAllRead(stored);
         else _center.MarkUnread(stored);
+    }
+
+    /// <summary>
+    /// 選取列的「加星號」或「移除星號」，看 <see cref="StarSelectedText"/>。只寫一次檔案，勾選留著。
+    /// 在「已加星號」移除的那幾則先留在清單上，離開再回來才不見，和一則一則按的一樣。
+    /// </summary>
+    public void StarSelected()
+    {
+        var stored = SelectedStored();
+        if (IsTrash || stored.Count == 0) return;
+
+        if (_place.Kind == ListKind.Starred) foreach (var item in stored) _kept.Add((item.ConnectionId, item.Item.Id));
+        _center.SetStarred(stored, stored.Any(i => !i.IsStarred));
     }
 
     /// <summary>稍後提醒的「取消提醒」：勾選的一次回到收件夾，已讀或未讀照設定提醒之前的，然後清掉勾選。</summary>
@@ -701,6 +717,7 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(SelectionText));
         OnPropertyChanged(nameof(AllSelected));
         OnPropertyChanged(nameof(MarkSelectedText));
+        OnPropertyChanged(nameof(StarSelectedText));
     }
 
     internal void Restore(NotificationItemViewModel item) => _center.Restore(item.ConnectionId, item.ItemId);
