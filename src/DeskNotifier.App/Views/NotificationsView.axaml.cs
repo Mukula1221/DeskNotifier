@@ -25,8 +25,8 @@ internal sealed partial class NotificationsView : UserControl
 
     private TopLevel? _window;
 
-    // 訊息列開著時，Ctrl+Z 要復原的那幾則
-    private (NotificationsViewModel? List, IReadOnlyList<NotificationItemViewModel> Items)? _undoable;
+    // 訊息列開著時，Ctrl+Z 要復原的事，以及復原之後焦點要放的那一則
+    private (Action Undo, NotificationItemViewModel Back)? _undoable;
 
     // 打開閱讀畫面時從哪一則、清單的第幾列、用什麼打開，以及清單捲到哪裡。回到清單時照這個放回去
     private (NotificationItemViewModel? Item, int Row, NavigationMethod Method, Vector Offset)? _readingFrom;
@@ -73,6 +73,7 @@ internal sealed partial class NotificationsView : UserControl
         if (_list is not null)
         {
             _list.MovedToTrash -= OnMovedToTrash;
+            _list.Snoozed -= OnSnoozed;
             _list.RowsReplacing -= OnRowsReplacing;
             _list.RowsReplaced -= OnRowsReplaced;
             _list.PropertyChanged -= OnListPropertyChanged;
@@ -82,6 +83,7 @@ internal sealed partial class NotificationsView : UserControl
         if (_list is not null)
         {
             _list.MovedToTrash += OnMovedToTrash;
+            _list.Snoozed += OnSnoozed;
             _list.RowsReplacing += OnRowsReplacing;
             _list.RowsReplaced += OnRowsReplaced;
             _list.PropertyChanged += OnListPropertyChanged;
@@ -393,17 +395,28 @@ internal sealed partial class NotificationsView : UserControl
     private void OnMovedToTrash(IReadOnlyList<NotificationItemViewModel> items)
     {
         var list = _list;
-        _undoable = (list, items);
         var text = items.Count == 1 ? "已移到回收桶" : $"已將 {items.Count} 則移到回收桶";
-        UndoBar.Show(text, "復原", () => Undo(list, items, _usedKeyboard ? NavigationMethod.Tab : NavigationMethod.Pointer));
+        OfferUndo(text, () => list?.Undo(items), items[0]);
     }
 
-    private void Undo(NotificationsViewModel? list, IReadOnlyList<NotificationItemViewModel> items, NavigationMethod method)
+    private void OnSnoozed(NotificationItemViewModel item, DateTimeOffset at)
     {
-        list?.Undo(items);
+        if (_list is not { } list) return;
+        OfferUndo(list.RemindText(at), () => list.UndoSnooze(item), item);
+    }
+
+    private void OfferUndo(string text, Action undo, NotificationItemViewModel back)
+    {
+        _undoable = (undo, back);
+        UndoBar.Show(text, "復原", () => Undo(undo, back, _usedKeyboard ? NavigationMethod.Tab : NavigationMethod.Pointer));
+    }
+
+    private void Undo(Action undo, NotificationItemViewModel back, NavigationMethod method)
+    {
+        undo();
 
         // 清單要等通知中心通知之後才有移回來的那幾則，所以排在比較後面
-        Dispatcher.UIThread.Post(() => FocusOn(FindShown(items[0]), method), DispatcherPriority.Background);
+        Dispatcher.UIThread.Post(() => FocusOn(FindShown(back), method), DispatcherPriority.Background);
     }
 
     // 清單一長，用 Tab 走到清單下面的「復原」要按上百下，5 秒內走不到，所以訊息列開著時 Ctrl+Z 等於按「復原」
@@ -411,14 +424,14 @@ internal sealed partial class NotificationsView : UserControl
     private void OnUndoKeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Key != Key.Z || e.KeyModifiers != KeyModifiers.Control || !UndoBar.IsOpen || !IsEffectivelyVisible
-            || _undoable is not (var list, var items)) return;
+            || _undoable is not (var undo, var back)) return;
 
         // 搜尋框自己的 Ctrl+Z 是復原打的字
         var focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Visual;
         if (focused?.FindAncestorOfType<TextBox>(includeSelf: true) is not null) return;
 
         UndoBar.Close();
-        Undo(list, items, NavigationMethod.Tab);
+        Undo(undo, back, NavigationMethod.Tab);
         e.Handled = true;
     }
 

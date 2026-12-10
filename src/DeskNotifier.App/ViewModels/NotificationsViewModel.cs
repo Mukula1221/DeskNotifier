@@ -77,6 +77,9 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
     private int _searchRound;
 
     private IReadOnlyList<(PluginEntry Entry, string Name)> _knownPlugins = [];
+
+    // 閱讀畫面設定稍後提醒之前的提醒時間，「復原」用。原本不在等的是 null
+    private readonly Dictionary<(string, string), DateTimeOffset?> _snoozedBefore = [];
     private PaletteColors _palette = DeskKit.UI.Look.Palette.Get(dark: false, DeskKit.Core.Look.AccentColor.Teal);
     private PluginLook? _unknownPlugin;
     private bool _groupBySource;
@@ -119,6 +122,9 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
 
     /// <summary>按了「刪除」，那幾則已經移到回收桶，照清單上的順序。畫面要顯示「復原」。</summary>
     public event Action<IReadOnlyList<NotificationItemViewModel>>? MovedToTrash;
+
+    /// <summary>閱讀畫面設定了稍後提醒，已經回到清單。參數是那一則和提醒的時間，畫面要顯示「會在 … 提醒」和「復原」。</summary>
+    public event Action<NotificationItemViewModel, DateTimeOffset>? Snoozed;
 
     /// <summary><see cref="Rows"/> 要整份換掉之前觸發。換掉時畫面上每一列都重建，焦點會不見。</summary>
     public event Action? RowsReplacing;
@@ -463,6 +469,26 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
         if (trashed.Count > 0) _center.Restore(trashed);
     }
 
+    /// <summary>稍後提醒的「復原」：回到設定之前的樣子。原本就在等的回到原本的提醒時間，原本不在等的取消提醒。已經不在等的略過。</summary>
+    /// <param name="item"><see cref="Snoozed"/> 給的那一則。</param>
+    /// <exception cref="ArgumentNullException"><paramref name="item"/> 是 null。</exception>
+    public void UndoSnooze(NotificationItemViewModel item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+
+        var key = KeyOf(item);
+        _snoozedBefore.Remove(key, out var before);
+        if (_center.Snoozed.FirstOrDefault(i => (i.ConnectionId, i.Item.Id) == key) is not { } stored) return;
+
+        if (before is { } at) _center.Snooze([stored], at);
+        else _center.CancelSnooze([stored]);
+    }
+
+    /// <summary>「會在 明天 09:00 提醒」，<see cref="Snoozed"/> 之後的訊息列用。</summary>
+    /// <param name="at">提醒的時間。</param>
+    /// <returns>訊息列的文字。</returns>
+    public string RemindText(DateTimeOffset at) => $"會在 {SnoozeTimes.ListText(at, _time.GetLocalNow())} 提醒";
+
     /// <summary>「永久刪除」：用 <paramref name="confirm"/> 問過，按了「刪除」才永久刪除那一則。確認視窗已經開著的話什麼都不做。</summary>
     /// <param name="item">回收桶裡的一則。</param>
     /// <param name="confirm">顯示確認視窗，使用者按「刪除」時回傳 true。</param>
@@ -549,7 +575,7 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
 
     internal void DeleteReading(ReadingViewModel reading)
     {
-        var stored = _center.Inbox.FirstOrDefault(i => i.ConnectionId == reading.ConnectionId && i.Item.Id == reading.ItemId);
+        var stored = FindNotInTrash(reading);
         if (stored is null || !_center.MoveToTrash(reading.ConnectionId, reading.ItemId)) return;
 
         // 「復原」只看連線和 Id。那一則不在目前的清單上時（例如從系統通知打開），也要能復原
@@ -557,6 +583,39 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
             ?? new NotificationItemViewModel(stored, _unknownPlugin ??= PluginLook.Of(null, null), this, _time.GetLocalNow());
         CloseReading();
         MovedToTrash?.Invoke([item]);
+    }
+
+    internal IReadOnlyList<SnoozeChoice> SnoozeChoices()
+    {
+        var rules = _settings.Current.ToastRules ?? ToastRules.None;
+        return SnoozeTimes.Choices(_time.GetLocalNow(), rules.WorkStartHour, rules.WorkEndHour);
+    }
+
+    internal void SnoozeReading(ReadingViewModel reading, DateTimeOffset at)
+    {
+        var stored = FindNotInTrash(reading);
+        if (stored is null) return;
+
+        // 「復原」要回到原本的提醒時間，所以先記下來
+        _snoozedBefore[(stored.ConnectionId, stored.Item.Id)] = stored.RemindAt;
+        _center.Snooze([stored], at);
+
+        // 「復原」只看連線和 Id。那一則不在目前的清單上時（例如從系統通知打開），也要能復原
+        var item = FindShown(reading.ConnectionId, reading.ItemId) ?? reading.OpenedFrom
+            ?? new NotificationItemViewModel(stored, _unknownPlugin ??= PluginLook.Of(null, null), this, _time.GetLocalNow());
+        CloseReading();
+        Snoozed?.Invoke(item, at);
+    }
+
+    // 收件夾和稍後提醒裡的那一則
+    private StoredItem? FindNotInTrash(ReadingViewModel reading) =>
+        _center.Inbox.Concat(_center.Snoozed).FirstOrDefault(i => i.ConnectionId == reading.ConnectionId && i.Item.Id == reading.ItemId);
+
+    internal void CancelSnoozeReading(ReadingViewModel reading)
+    {
+        if (_center.Snoozed.FirstOrDefault(i => i.ConnectionId == reading.ConnectionId && i.Item.Id == reading.ItemId) is { } stored)
+            _center.CancelSnooze([stored]);
+        if (ReferenceEquals(Reading, reading)) CloseReading();
     }
 
     internal async Task<bool> DeleteReadingForeverAsync(ReadingViewModel reading, Func<ConfirmViewModel, Task<bool>> confirm)

@@ -40,12 +40,23 @@
     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
       <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
         <Button Classes="flat accent" Content="在瀏覽器打開" Command="{Binding OpenInBrowserCommand}" IsVisible="{Binding CanOpenInBrowser}" />
-        <Button Classes="flat icon" Command="{Binding ToggleReadCommand}" IsVisible="{Binding !IsInTrash}"
+        <Button Classes="flat icon" Command="{Binding ToggleReadCommand}" IsVisible="{Binding ShowsReadToggle}"
                 ToolTip.Tip="{Binding ReadToggleText}" AutomationProperties.Name="{Binding ReadToggleText}">
           <Viewbox>
             <Canvas Width="24" Height="24">
               <Path Data="{StaticResource MarkReadIcon}" IsVisible="{Binding !IsRead}" />
               <Path Data="{StaticResource MarkUnreadIcon}" IsVisible="{Binding IsRead}" />
+            </Canvas>
+          </Viewbox>
+        </Button>
+        <!-- 選項的時間跟著現在的時間變，所以選單每次打開時才建 -->
+        <Button x:Name="SnoozeButton" Classes="flat icon" IsVisible="{Binding ShowsSnooze}" ToolTip.Tip="稍後提醒" AutomationProperties.Name="稍後提醒">
+          <Button.Flyout>
+            <MenuFlyout Placement="BottomEdgeAlignedRight" />
+          </Button.Flyout>
+          <Viewbox>
+            <Canvas Width="24" Height="24">
+              <Path Data="{StaticResource ClockIcon}" />
             </Canvas>
           </Viewbox>
         </Button>

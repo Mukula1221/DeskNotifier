@@ -24,6 +24,7 @@ public sealed class ReadingViewModel : ObservableObject
     private readonly NotificationsViewModel _list;
     private bool _isRead;
     private bool _isInTrash;
+    private bool _isSnoozed;
     private IReadOnlyList<RichBlock>? _blocks;
     private IReadOnlyList<AttachmentRow> _attachments = [];
     private bool _attachmentsTruncated;
@@ -44,6 +45,7 @@ public sealed class ReadingViewModel : ObservableObject
         CanOpenInBrowser = NotificationCenter.SafeAddress(stored.Item.OpenUri) is not null;
         _isRead = stored.IsRead;
         _isInTrash = stored.IsInTrash;
+        _isSnoozed = stored.IsSnoozed;
 
         BackCommand = new RelayCommand(list.CloseReading);
         OpenInBrowserCommand = new RelayCommand(() => center.Open(ConnectionId, ItemId));
@@ -94,8 +96,29 @@ public sealed class ReadingViewModel : ObservableObject
     public bool IsInTrash
     {
         get => _isInTrash;
-        private set => SetProperty(ref _isInTrash, value);
+        private set
+        {
+            if (!SetProperty(ref _isInTrash, value)) return;
+            OnPropertyChanged(nameof(ShowsReadToggle));
+            OnPropertyChanged(nameof(ShowsSnooze));
+        }
     }
+
+    /// <summary>在等稍後提醒。「稍後提醒」的選單多一項「取消提醒」，沒有已讀未讀按鈕。</summary>
+    public bool IsSnoozed
+    {
+        get => _isSnoozed;
+        private set
+        {
+            if (SetProperty(ref _isSnoozed, value)) OnPropertyChanged(nameof(ShowsReadToggle));
+        }
+    }
+
+    /// <summary>有已讀未讀按鈕。回收桶和稍後提醒的沒有。</summary>
+    public bool ShowsReadToggle => !IsInTrash && !IsSnoozed;
+
+    /// <summary>有「稍後提醒」按鈕。回收桶的沒有。</summary>
+    public bool ShowsSnooze => !IsInTrash;
 
     /// <summary>現在的外觀，打開確認視窗時用。</summary>
     public DeskKit.Core.Look.Appearance Appearance => _list.Appearance;
@@ -160,6 +183,21 @@ public sealed class ReadingViewModel : ObservableObject
     /// <returns>刪了就是 true。</returns>
     public Task<bool> DeleteForeverAsync(Func<ConfirmViewModel, Task<bool>> confirm) => _list.DeleteReadingForeverAsync(this, confirm);
 
+    /// <summary>「稍後提醒」選單的選項，照現在的時間和「通知規則」的上下班時間算。</summary>
+    public IReadOnlyList<SnoozeChoice> SnoozeChoices() => _list.SnoozeChoices();
+
+    /// <summary>選了「稍後提醒」的一項：設定提醒，回到清單，顯示「復原」。</summary>
+    /// <param name="choice">選的那一項。</param>
+    public void Snooze(SnoozeChoice choice)
+    {
+        ArgumentNullException.ThrowIfNull(choice);
+
+        _list.SnoozeReading(this, choice.At);
+    }
+
+    /// <summary>「取消提醒」：回到收件夾，已讀或未讀照設定提醒之前的，回到清單。</summary>
+    public void CancelSnooze() => _list.CancelSnoozeReading(this);
+
     /// <summary>按了內文的連結：要先問的用 <paramref name="confirm"/> 問，按了「打開」才開。不是 http 或 https 的不開。</summary>
     /// <param name="link">按的連結。</param>
     /// <param name="confirm">顯示確認視窗，使用者按「打開」時回傳 true。</param>
@@ -202,6 +240,7 @@ public sealed class ReadingViewModel : ObservableObject
     {
         IsRead = stored.IsRead;
         IsInTrash = stored.IsInTrash;
+        IsSnoozed = stored.IsSnoozed;
     }
 
     private void ToggleRead()

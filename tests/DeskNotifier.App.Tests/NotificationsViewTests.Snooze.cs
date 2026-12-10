@@ -1,4 +1,6 @@
+using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.VisualTree;
 using DeskKit.UI;
 using DeskNotifier.App.ViewModels;
@@ -159,5 +161,178 @@ public sealed partial class NotificationsViewTests
         await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 C", "同事 A", "同事 B"]), "提醒的那一則沒有排到最上面");
         Assert.Equal(["剛剛", "1 小時前", "1 小時前"], Times(window));
         Assert.Equal(3, NavItem(window, "所有通知").Count);
+    });
+
+    private static MenuFlyout OpenSnoozeMenu(MainWindow window)
+    {
+        var button = ReadingButton(window, "稍後提醒");
+        Click(window, button);
+        var menu = Assert.IsType<MenuFlyout>(button.Flyout);
+        Assert.True(menu.IsOpen, "按了「稍後提醒」沒有打開選單");
+
+        // 選單的項目要排版過才在畫面上，才點得到
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+        return menu;
+    }
+
+    // 選項左邊是名稱，右邊是時間
+    private static string MenuText(MenuItem item) =>
+        item.Header as string ?? string.Join(" ", ((Panel)item.Header!).Children.OfType<TextBlock>().Select(t => t.Text));
+
+    private static List<string> MenuTexts(MenuFlyout menu) => [.. menu.Items.OfType<MenuItem>().Where(i => i.IsVisible).Select(MenuText)];
+
+    private static MenuItem SnoozeMenuItem(MenuFlyout menu, string name) =>
+        menu.Items.OfType<MenuItem>().Where(i => i.IsVisible).Single(i => MenuText(i) == name || MenuText(i).StartsWith($"{name} ", StringComparison.Ordinal));
+
+    private static List<string?> ReadingButtonNames(MainWindow window) =>
+        [.. ReadingOf(window).GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible).Select(b => AutomationProperties.GetName(b) ?? b.Content as string)];
+
+    private static async Task OpenReadingAsync(Desk desk, string title)
+    {
+        Click(desk.Window, Item(desk.Window, title));
+        await HeadlessApp.Until(() => ListOf(desk).Reading?.Title == title, $"沒有打開「{title}」的閱讀畫面");
+    }
+
+    [Fact]
+    public Task Reading_SnoozeMenu_ListsTheChoicesWithTheirTimes() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        var window = desk.Window;
+        await OpenReadingAsync(desk, "同事 A");
+
+        var button = ReadingButton(window, "稍後提醒");
+        Assert.Equal("稍後提醒", ToolTip.GetTip(button));
+        Assert.Equal(["在瀏覽器打開", "標成未讀", "稍後提醒", "刪除", "返回"], ReadingButtonNames(window));
+        var menu = OpenSnoozeMenu(window);
+        Assert.Equal(["1 小時後 11:00", "今天下班前 18:00", "明天上班時 週五 09:00", "下週一上班時 12/7 09:00"], MenuTexts(menu));
+        HeadlessApp.SaveLook(window, "reading-snooze-menu.png");
+        menu.Hide();
+
+        // 上下班的整點照「通知規則」
+        desk.Services.Settings.Update(s => s with { ToastRules = new() { WorkStartHour = 8, WorkEndHour = 17 } });
+        menu = OpenSnoozeMenu(window);
+        Assert.Equal(["1 小時後 11:00", "今天下班前 17:00", "明天上班時 週五 08:00", "下週一上班時 12/7 08:00"], MenuTexts(menu));
+        menu.Hide();
+    });
+
+    [Fact]
+    public Task Reading_Snooze_GoesBack_AndUndoBringsItBack() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        var window = desk.Window;
+        var notifications = desk.Services.Notifications;
+        await OpenReadingAsync(desk, "同事 B");
+
+        Click(window, SnoozeMenuItem(OpenSnoozeMenu(window), "1 小時後"));
+
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 A", "同事 C"]), "那一則沒有離開清單");
+        Assert.Null(ListOf(desk).Reading);
+        Assert.Equal(_time.GetUtcNow() + Hour, Assert.Single(notifications.Snoozed).RemindAt);
+        Assert.True(UndoBar(window).IsOpen);
+        Assert.Contains("會在 今天 11:00 提醒", Texts(UndoBar(window)));
+
+        Click(window, ButtonWith(UndoBar(window), "復原"));
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(Three), "復原沒有放回來");
+        Assert.Empty(notifications.Snoozed);
+        Assert.True(notifications.Inbox.Single(i => i.Item.Id == "2").IsRead);
+
+        // Ctrl+Z 和按「復原」一樣
+        await OpenReadingAsync(desk, "同事 C");
+        Click(window, SnoozeMenuItem(OpenSnoozeMenu(window), "明天上班時"));
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 A", "同事 B"]), "那一則沒有離開清單");
+        Assert.Contains("會在 明天 09:00 提醒", Texts(UndoBar(window)));
+        Press(window, PhysicalKey.Z, RawInputModifiers.Control);
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(Three), "Ctrl+Z 沒有放回來");
+        Assert.Empty(notifications.Snoozed);
+    });
+
+    [Fact]
+    public Task Reading_FromSnoozed_HasCancel_AndNoReadToggle() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenSnoozedWithThreeAsync();
+        var window = desk.Window;
+        var notifications = desk.Services.Notifications;
+        await OpenReadingAsync(desk, "同事 A");
+
+        Assert.Equal(["在瀏覽器打開", "稍後提醒", "刪除", "返回"], ReadingButtonNames(window));
+        var menu = OpenSnoozeMenu(window);
+        Assert.Equal("取消提醒", MenuTexts(menu)[^1]);
+
+        // 換一個時間，「復原」回到原本的時間
+        Click(window, SnoozeMenuItem(menu, "下週一上班時"));
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 B", "同事 C", "同事 A"]), "換了時間沒有重排");
+        Click(window, ButtonWith(UndoBar(window), "復原"));
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(Three), "復原沒有回到原本的時間");
+        Assert.Equal(_time.GetUtcNow() + Hour, notifications.Snoozed[0].RemindAt);
+
+        await OpenReadingAsync(desk, "同事 A");
+        Click(window, SnoozeMenuItem(OpenSnoozeMenu(window), "取消提醒"));
+
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 B", "同事 C"]), "取消提醒之後還在稍後提醒");
+        Assert.Null(ListOf(desk).Reading);
+        Assert.True(notifications.Inbox.Single(i => i.Item.Id == "1") is { IsRead: false, IsSnoozed: false });
+    });
+
+    [Fact]
+    public Task Reading_FromSnoozed_Delete_MovesToTrash() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenSnoozedWithThreeAsync();
+        var window = desk.Window;
+        var notifications = desk.Services.Notifications;
+        await OpenReadingAsync(desk, "同事 A");
+
+        Click(window, ReadingButton(window, "刪除"));
+
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 B", "同事 C"]), "那一則沒有從稍後提醒拿掉");
+        Assert.Null(ListOf(desk).Reading);
+        Assert.Equal("1", Assert.Single(notifications.Trash).Item.Id);
+        Assert.True(UndoBar(window).IsOpen);
+
+        // 復原回到「所有通知」，沒有提醒
+        Click(window, ButtonWith(UndoBar(window), "復原"));
+        await HeadlessApp.Until(() => notifications.Trash.Count == 0, "復原沒有放回來");
+        Assert.False(notifications.Inbox.Single(i => i.Item.Id == "1").IsSnoozed);
+        Assert.Equal(2, notifications.Snoozed.Count);
+    });
+
+    [Fact]
+    public Task Reading_OpenInBrowser_WhileSnoozed_CancelsIt() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenSnoozedWithThreeAsync();
+        var window = desk.Window;
+        await OpenReadingAsync(desk, "同事 A");
+
+        Click(window, ButtonWith(ReadingOf(window), "在瀏覽器打開"));
+
+        await HeadlessApp.Until(() => !_opened.IsEmpty, "沒有打開瀏覽器");
+        Assert.True(desk.Services.Notifications.Inbox.Single(i => i.Item.Id == "1") is { IsRead: true, IsSnoozed: false });
+    });
+
+    [Fact]
+    public Task Reading_InTrash_HasNoClock() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenTrashWithThreeAsync();
+        var window = desk.Window;
+
+        await OpenReadingAsync(desk, "同事 A");
+
+        Assert.Null(ReadingButtonOrNull(window, "稍後提醒"));
+    });
+
+    [Fact]
+    public Task Reading_DueWhileOpen_StaysOpen_WithTheUsualButtons() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenSnoozedWithThreeAsync();
+        var window = desk.Window;
+        await OpenReadingAsync(desk, "同事 A");
+
+        _time.Advance(Hour);
+
+        await HeadlessApp.Until(() => ReadingButtonOrNull(window, "標成已讀") is not null, "到時間之後閱讀畫面沒有換成一般的按鈕");
+        Assert.Equal("同事 A", ListOf(desk).Reading?.Title);
+        var menu = OpenSnoozeMenu(window);
+        Assert.DoesNotContain("取消提醒", MenuTexts(menu));
+        menu.Hide();
     });
 }
