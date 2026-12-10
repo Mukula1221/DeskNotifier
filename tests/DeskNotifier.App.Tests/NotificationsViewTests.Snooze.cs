@@ -1,5 +1,6 @@
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.VisualTree;
 using DeskKit.Core.Look;
@@ -115,6 +116,20 @@ public sealed partial class NotificationsViewTests
         Assert.True(UndoBar(window).IsOpen);
     });
 
+    [Fact]
+    public Task SnoozedPlace_RowButtons_ShowOnHover() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenSnoozedWithThreeAsync();
+        var window = desk.Window;
+        Assert.All(RowButtonControls(window, "同事 A"), button => Assert.Equal(0, button.Opacity));
+
+        var item = Item(window, "同事 A");
+        window.MouseMove(Avalonia.VisualExtensions.TranslatePoint(item, new Avalonia.Point(item.Bounds.Width / 2, item.Bounds.Height / 2), window)!.Value);
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+
+        Assert.All(RowButtonControls(window, "同事 A"), button => Assert.Equal(1, button.Opacity));
+        Assert.All(RowButtonControls(window, "同事 B"), button => Assert.Equal(0, button.Opacity));
+    });
 
     [Fact]
     public Task SnoozedPlace_SelectionBar_CancelsOrDeletes() => HeadlessApp.RunAsync(async () =>

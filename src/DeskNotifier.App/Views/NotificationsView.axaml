@@ -72,13 +72,13 @@
       <Setter Property="Margin" Value="0,4,0,4" />
     </Style>
     <!--
-      收件夾的兩個圖示按鈕平常藏起來，滑鼠移到那一則或鍵盤停在裡面才出現，清單看起來才不像表格。
+      收件夾的兩個圖示按鈕和稍後提醒的「取消提醒」平常藏起來，滑鼠移到那一則或鍵盤停在裡面才出現，清單看起來才不像表格。
       用 Opacity 不用 IsVisible：按鈕要留在 Tab 順序和螢幕報讀裡，Tab 的處理也靠按鈕的可見性
     -->
-    <Style Selector="Grid.row StackPanel.actions Button.icon">
+    <Style Selector="Grid.row StackPanel.actions Button.icon, Grid.row StackPanel.actions Button.hoverOnly">
       <Setter Property="Opacity" Value="0" />
     </Style>
-    <Style Selector="Grid.row:pointerover StackPanel.actions Button.icon, Grid.row:focus-within StackPanel.actions Button.icon">
+    <Style Selector="Grid.row:pointerover StackPanel.actions Button.icon, Grid.row:focus-within StackPanel.actions Button.icon, Grid.row:pointerover StackPanel.actions Button.hoverOnly, Grid.row:focus-within StackPanel.actions Button.hoverOnly">
       <Setter Property="Opacity" Value="1" />
     </Style>
     <!-- 勾選框疊在整則的左邊，和右邊的圖示按鈕一樣對齊整則的框線和內距，平常也一樣藏起來。有任何一則勾了就全部出現 -->
@@ -287,7 +287,7 @@
                 <CheckBox x:Name="SelectBox" Classes="select" IsChecked="{Binding IsSelected, Mode=OneWay}" Click="OnSelectClick"
                           ToolTip.Tip="選取" AutomationProperties.Name="選取" />
                 <StackPanel x:Name="Actions" Classes="actions">
-                  <Button Classes="flat" Content="取消提醒" Command="{Binding CancelSnoozeCommand}" Click="OnLeaveClick" IsVisible="{Binding IsSnoozed}" />
+                  <Button Classes="flat hoverOnly" Content="取消提醒" Command="{Binding CancelSnoozeCommand}" Click="OnLeaveClick" IsVisible="{Binding IsSnoozed}" />
                   <Button Classes="flat icon" Command="{Binding ToggleReadCommand}" IsVisible="{Binding ShowsReadToggle}"
                           ToolTip.Tip="{Binding ReadToggleText}" AutomationProperties.Name="{Binding ReadToggleText}">
                     <Viewbox>
