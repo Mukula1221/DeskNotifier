@@ -16,8 +16,11 @@ public static class SnoozeTimes
 
     private static readonly string[] WeekDays = ["日", "一", "二", "三", "四", "五", "六"];
 
+    /// <summary>自訂的提醒時間最多比現在晚多久。</summary>
+    public static readonly TimeSpan MaxAhead = TimeSpan.FromDays(365);
+
     /// <summary>
-    /// 照順序是「1 小時後」「今天下班前」「明天上班時」「下週一上班時」。現在已經過了下班整點，或上班和下班是同一個整點，沒有「今天下班前」。
+    /// 照順序是「30 分鐘後」「1 小時後」「今天下班前」「明天上班時」「下週一上班時」。現在已經過了下班整點，或上班和下班是同一個整點，沒有「今天下班前」。
     /// 「明天上班時」照字面算，週末也算。「下週一上班時」是下一個星期一，今天是星期一也算下週。
     /// </summary>
     /// <param name="localNow">這台電腦的現在時間。</param>
@@ -29,7 +32,11 @@ public static class SnoozeTimes
         var end = IsHour(workEndHour) ? workEndHour : DefaultEndHour;
         var today = new DateTimeOffset(localNow.Date, localNow.Offset);
 
-        List<SnoozeChoice> choices = [Choice("1 小時後", localNow + TimeSpan.FromHours(1), localNow)];
+        List<SnoozeChoice> choices =
+        [
+            Choice("30 分鐘後", localNow + TimeSpan.FromMinutes(30), localNow),
+            Choice("1 小時後", localNow + TimeSpan.FromHours(1), localNow),
+        ];
         var workEnd = today.AddHours(end);
         if (start != end && localNow < workEnd) choices.Add(Choice("今天下班前", workEnd, localNow));
         choices.Add(Choice("明天上班時", today.AddDays(1).AddHours(start), localNow));
@@ -38,6 +45,22 @@ public static class SnoozeTimes
         choices.Add(Choice("下週一上班時", today.AddDays(toMonday == 0 ? 7 : toMonday).AddHours(start), localNow));
         return choices;
     }
+
+    /// <summary>「自訂」的「多久之後」：現在加上幾天、幾小時、幾分鐘。</summary>
+    public static DateTimeOffset After(DateTimeOffset localNow, int days, int hours, int minutes) =>
+        localNow + new TimeSpan(days, hours, minutes, 0);
+
+    /// <summary>「自訂」的「指定時間」：那一天的幾點幾分，秒是 0。時區和 <paramref name="localNow"/> 一樣。</summary>
+    /// <param name="localNow">這台電腦的現在時間。</param>
+    /// <param name="date">選的那一天，只看日期。</param>
+    /// <param name="hour">0～23。</param>
+    /// <param name="minute">0～59。</param>
+    public static DateTimeOffset On(DateTimeOffset localNow, DateTime date, int hour, int minute) =>
+        new(date.Date.AddHours(hour).AddMinutes(minute), localNow.Offset);
+
+    /// <summary>自訂的時間設不了的原因：不比現在晚是「這個時間已經過了」，比現在晚超過 <see cref="MaxAhead"/> 是「最多一年內」。設得了是 null。</summary>
+    public static string? Problem(DateTimeOffset at, DateTimeOffset localNow) =>
+        at <= localNow ? "這個時間已經過了" : at - localNow > MaxAhead ? "最多一年內" : null;
 
     /// <summary>清單上寫的提醒時間：「今天 18:00」「明天 09:00」「12/14 09:00」。</summary>
     public static string ListText(DateTimeOffset at, DateTimeOffset localNow) => $"{Day(at, localNow)} {Clock(at, localNow)}";

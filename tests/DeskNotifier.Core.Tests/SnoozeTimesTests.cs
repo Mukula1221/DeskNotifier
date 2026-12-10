@@ -10,13 +10,13 @@ public sealed class SnoozeTimesTests
     private static DateTimeOffset At(int day, int hour, int minute = 0) => new(2026, 12, day, hour, minute, 0, Taipei);
 
     [Fact]
-    public void Thursday_AllFour()
+    public void Thursday_AllFive()
     {
         var choices = SnoozeTimes.Choices(At(10, 14, 20), 9, 18);
 
-        Assert.Equal(["1 小時後", "今天下班前", "明天上班時", "下週一上班時"], choices.Select(c => c.Name));
-        Assert.Equal([At(10, 15, 20), At(10, 18), At(11, 9), At(14, 9)], choices.Select(c => c.At));
-        Assert.Equal(["15:20", "18:00", "週五 09:00", "12/14 09:00"], choices.Select(c => c.TimeText));
+        Assert.Equal(["30 分鐘後", "1 小時後", "今天下班前", "明天上班時", "下週一上班時"], choices.Select(c => c.Name));
+        Assert.Equal([At(10, 14, 50), At(10, 15, 20), At(10, 18), At(11, 9), At(14, 9)], choices.Select(c => c.At));
+        Assert.Equal(["14:50", "15:20", "18:00", "週五 09:00", "12/14 09:00"], choices.Select(c => c.TimeText));
     }
 
     [Theory]
@@ -26,7 +26,7 @@ public sealed class SnoozeTimesTests
     {
         var choices = SnoozeTimes.Choices(At(10, hour, minute), 9, 18);
 
-        Assert.Equal(["1 小時後", "明天上班時", "下週一上班時"], choices.Select(c => c.Name));
+        Assert.Equal(["30 分鐘後", "1 小時後", "明天上班時", "下週一上班時"], choices.Select(c => c.Name));
     }
 
     [Fact]
@@ -69,7 +69,7 @@ public sealed class SnoozeTimesTests
     {
         var choices = SnoozeTimes.Choices(At(10, 14, 20), 8, 17);
 
-        Assert.Equal([At(10, 15, 20), At(10, 17), At(11, 8), At(14, 8)], choices.Select(c => c.At));
+        Assert.Equal([At(10, 14, 50), At(10, 15, 20), At(10, 17), At(11, 8), At(14, 8)], choices.Select(c => c.At));
     }
 
     [Fact]
@@ -80,6 +80,27 @@ public sealed class SnoozeTimesTests
         Assert.Equal(("今天 18:00", "今天"), (SnoozeTimes.ListText(At(10, 18), now), SnoozeTimes.Day(At(10, 18), now)));
         Assert.Equal(("明天 09:00", "明天"), (SnoozeTimes.ListText(At(11, 9), now), SnoozeTimes.Day(At(11, 9), now)));
         Assert.Equal(("12/14 09:00", "12/14"), (SnoozeTimes.ListText(At(14, 9), now), SnoozeTimes.Day(At(14, 9), now)));
+    }
+
+    [Fact]
+    public void After_AddsDaysHoursMinutes() =>
+        Assert.Equal(At(11, 16, 23), SnoozeTimes.After(At(10, 14, 20), 1, 2, 3));
+
+    [Fact]
+    public void On_UsesTheDayAndClock_InTheSameOffset() =>
+        Assert.Equal(At(12, 14, 37), SnoozeTimes.On(At(10, 14, 20), new DateTime(2026, 12, 12, 23, 59, 0), 14, 37));
+
+    [Fact]
+    public void Problem_Past_Now_TooFar()
+    {
+        var now = At(10, 14, 20);
+
+        Assert.Equal("這個時間已經過了", SnoozeTimes.Problem(At(10, 14, 19), now));
+        Assert.Equal("這個時間已經過了", SnoozeTimes.Problem(now, now));
+        Assert.Equal("最多一年內", SnoozeTimes.Problem(now + SnoozeTimes.MaxAhead + TimeSpan.FromMinutes(1), now));
+        Assert.Null(SnoozeTimes.Problem(now + SnoozeTimes.MaxAhead, now));
+        Assert.Null(SnoozeTimes.Problem(At(10, 14, 21), now));
+        Assert.Equal(TimeSpan.FromDays(365), SnoozeTimes.MaxAhead);
     }
 
     // 通知檔存的時間可能是別的時區，畫面要照這台電腦的時間寫
