@@ -15,6 +15,8 @@
     <Style Selector="NumericUpDown">
       <Setter Property="Width" Value="64" />
       <Setter Property="ShowButtonSpinner" Value="False" />
+      <!-- 預設什麼數字都收，1.5 會照 FormatString 顯示成 2，算的時候卻是 1 -->
+      <Setter Property="ParsingNumberStyle" Value="Integer" />
     </Style>
   </Window.Styles>
 

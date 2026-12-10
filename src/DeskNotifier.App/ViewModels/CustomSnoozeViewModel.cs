@@ -60,21 +60,21 @@ public sealed class CustomSnoozeViewModel : ObservableObject
     public decimal? Days
     {
         get => _days;
-        set => SetAndRefresh(ref _days, value);
+        set => SetWhole(ref _days, value);
     }
 
     /// <summary>多久之後的小時。</summary>
     public decimal? Hours
     {
         get => _hours;
-        set => SetAndRefresh(ref _hours, value);
+        set => SetWhole(ref _hours, value);
     }
 
     /// <summary>多久之後的分鐘。</summary>
     public decimal? Minutes
     {
         get => _minutes;
-        set => SetAndRefresh(ref _minutes, value);
+        set => SetWhole(ref _minutes, value);
     }
 
     /// <summary>指定時間的日期。日曆清掉時是 null。</summary>
@@ -133,6 +133,9 @@ public sealed class CustomSnoozeViewModel : ObservableObject
 
     /// <summary>按了「設定提醒」：用按下去這一刻的時間重算。設得了回傳提醒時間，設不了更新原因、回傳 null。</summary>
     public DateTimeOffset? Confirm() => Refresh();
+
+    private void SetWhole(ref decimal? field, decimal? value, [CallerMemberName] string? propertyName = null) =>
+        SetAndRefresh(ref field, value is { } typed ? decimal.Truncate(typed) : null, propertyName);
 
     private void SetAndRefresh<T>(ref T field, T value, [CallerMemberName] string? propertyName = null)
     {

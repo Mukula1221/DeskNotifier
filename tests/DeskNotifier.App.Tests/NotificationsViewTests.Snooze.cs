@@ -284,6 +284,32 @@ public sealed partial class NotificationsViewTests
     });
 
     [Fact]
+    public Task Reading_CustomSnooze_TypedDecimal_ShowsWhatIsUsed() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        var window = desk.Window;
+        await OpenReadingAsync(desk, "同事 B");
+        var dialog = await OpenCustomSnoozeAsync(window);
+        var box = Named<NumericUpDown>(dialog, "分鐘").GetVisualDescendants().OfType<TextBox>().Single();
+
+        box.Focus();
+        box.SelectAll();
+        foreach (var key in "1.5") dialog.KeyTextInput(key.ToString());
+        Press(dialog, PhysicalKey.Tab);
+
+        Assert.Equal("1", box.Text);
+        Assert.Contains("會在 今天 10:01 提醒", Texts(dialog));
+
+        // 已經是 1 再打 1.5，一樣是 1
+        box.Focus();
+        box.SelectAll();
+        foreach (var key in "1.5") dialog.KeyTextInput(key.ToString());
+        Press(dialog, PhysicalKey.Tab);
+
+        Assert.Equal("1", box.Text);
+    });
+
+    [Fact]
     public Task Reading_CustomSnooze_OtherRowIsLocked() => HeadlessApp.RunAsync(async () =>
     {
         await using var desk = await OpenWithThreeAsync();

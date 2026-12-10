@@ -62,6 +62,20 @@ public sealed class CustomSnoozeViewModelTests
         Assert.Equal(At(10, 16, 20), choice.Confirm());
     }
 
+    // 數字框照 FormatString 把 1.5 顯示成 2，存的值要先去掉小數，畫面和算出來的時間才一樣
+    [Fact]
+    public void Duration_Decimals_AreDropped()
+    {
+        var choice = Open();
+
+        choice.Days = 1.5m;
+        choice.Hours = 2.9m;
+        choice.Minutes = 1.5m;
+
+        Assert.Equal([1m, 2m, 1m], [choice.Days, choice.Hours, choice.Minutes]);
+        Assert.Equal(At(11, 16, 21), choice.Confirm());
+    }
+
     [Fact]
     public void Duration_DaysHoursMinutes()
     {
