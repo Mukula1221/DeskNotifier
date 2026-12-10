@@ -62,6 +62,9 @@ public static class SnoozeTimes
     public static string? Problem(DateTimeOffset at, DateTimeOffset localNow) =>
         at <= localNow ? "這個時間已經過了" : at - localNow > MaxAhead ? "最多一年內" : null;
 
+    /// <summary>設好稍後提醒之後清單上方那一行，也是「自訂」小視窗的預覽：「會在 明天 09:00 提醒」。</summary>
+    public static string RemindText(DateTimeOffset at, DateTimeOffset localNow) => $"會在 {ListText(at, localNow)} 提醒";
+
     /// <summary>清單上寫的提醒時間：「今天 18:00」「明天 09:00」「12/14 09:00」。</summary>
     public static string ListText(DateTimeOffset at, DateTimeOffset localNow) => $"{Day(at, localNow)} {Clock(at, localNow)}";
 

@@ -1,0 +1,58 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:DeskNotifier.App.ViewModels"
+        x:Class="DeskNotifier.App.Views.SnoozeDialog"
+        x:ClassModifier="internal"
+        x:DataType="vm:CustomSnoozeViewModel"
+        Title="稍後提醒" Width="480" SizeToContent="Height"
+        CanResize="False" ShowInTaskbar="False" WindowStartupLocation="CenterOwner">
+
+  <Window.Styles>
+    <Style Selector="TextBlock.problem">
+      <Setter Property="Foreground" Value="{DynamicResource DeskKitProblemBrush}" />
+    </Style>
+    <!-- 上下的按鈕比數字還寬，三格放不下，拿掉。鍵盤的上下鍵還是能加減 -->
+    <Style Selector="NumericUpDown">
+      <Setter Property="Width" Value="64" />
+      <Setter Property="ShowButtonSpinner" Value="False" />
+    </Style>
+  </Window.Styles>
+
+  <DockPanel>
+    <Border DockPanel.Dock="Bottom" Classes="dialogfooter">
+      <!-- UniformGrid 讓兩格一樣寬。間距用兩邊各 4 的 Margin，按鈕才會一樣寬 -->
+      <UniformGrid Rows="1" Columns="2" HorizontalAlignment="Right">
+        <Button Classes="primary" Content="設定提醒" IsDefault="True" IsEnabled="{Binding CanConfirm}" Margin="0,0,4,0" Click="OnConfirmClick" />
+        <Button Content="取消" IsCancel="True" Margin="4,0,0,0" Click="OnCancelClick" />
+      </UniformGrid>
+    </Border>
+
+    <StackPanel Margin="24,20,24,12" Spacing="16">
+      <TextBlock Classes="heading" Text="什麼時候提醒？" />
+
+      <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="16" RowSpacing="12">
+        <RadioButton GroupName="when" Content="多久之後" IsChecked="{Binding UsesDuration}" VerticalAlignment="Center" />
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" IsEnabled="{Binding UsesDuration}">
+          <NumericUpDown Value="{Binding Days}" Minimum="0" Maximum="365" Increment="1" FormatString="0" AutomationProperties.Name="天" />
+          <TextBlock Text="天" VerticalAlignment="Center" />
+          <NumericUpDown Value="{Binding Hours}" Minimum="0" Maximum="23" Increment="1" FormatString="0" AutomationProperties.Name="小時" />
+          <TextBlock Text="小時" VerticalAlignment="Center" />
+          <NumericUpDown Value="{Binding Minutes}" Minimum="0" Maximum="59" Increment="1" FormatString="0" AutomationProperties.Name="分鐘" />
+          <TextBlock Text="分鐘" VerticalAlignment="Center" />
+        </StackPanel>
+
+        <RadioButton Grid.Row="1" GroupName="when" Content="指定時間" IsChecked="{Binding UsesTime}" VerticalAlignment="Center" />
+        <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Spacing="8" IsEnabled="{Binding UsesTime}">
+          <!-- 日期的寫法寫死，不跟著電腦的語系變 -->
+          <CalendarDatePicker SelectedDate="{Binding Date}" DisplayDateStart="{Binding FirstDate}" DisplayDateEnd="{Binding LastDate}"
+                              SelectedDateFormat="Custom" CustomDateFormatString="yyyy/M/d" AutomationProperties.Name="日期" />
+          <ComboBox ItemsSource="{Binding HourChoices}" SelectedItem="{Binding Hour}" AutomationProperties.Name="時" />
+          <TextBlock Text=":" VerticalAlignment="Center" />
+          <ComboBox ItemsSource="{Binding MinuteChoices}" SelectedItem="{Binding Minute}" AutomationProperties.Name="分" />
+        </StackPanel>
+      </Grid>
+
+      <TextBlock Text="{Binding Preview}" Classes.problem="{Binding HasProblem}" TextWrapping="Wrap" />
+    </StackPanel>
+  </DockPanel>
+</Window>

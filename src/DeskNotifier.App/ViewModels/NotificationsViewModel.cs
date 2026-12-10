@@ -487,7 +487,7 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
     /// <summary>「會在 明天 09:00 提醒」，<see cref="Snoozed"/> 之後的訊息列用。</summary>
     /// <param name="at">提醒的時間。</param>
     /// <returns>訊息列的文字。</returns>
-    public string RemindText(DateTimeOffset at) => $"會在 {SnoozeTimes.ListText(at, _time.GetLocalNow())} 提醒";
+    public string RemindText(DateTimeOffset at) => SnoozeTimes.RemindText(at, _time.GetLocalNow());
 
     /// <summary>「永久刪除」：用 <paramref name="confirm"/> 問過，按了「刪除」才永久刪除那一則。確認視窗已經開著的話什麼都不做。</summary>
     /// <param name="item">回收桶裡的一則。</param>
@@ -590,6 +590,8 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
         var rules = _settings.Current.ToastRules ?? ToastRules.None;
         return SnoozeTimes.Choices(_time.GetLocalNow(), rules.WorkStartHour, rules.WorkEndHour);
     }
+
+    internal CustomSnoozeViewModel CustomSnooze() => new(_time, (_settings.Current.ToastRules ?? ToastRules.None).WorkStartHour);
 
     internal void SnoozeReading(ReadingViewModel reading, DateTimeOffset at)
     {

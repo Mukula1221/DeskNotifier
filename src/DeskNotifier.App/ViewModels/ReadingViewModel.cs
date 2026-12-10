@@ -195,6 +195,12 @@ public sealed class ReadingViewModel : ObservableObject
         _list.SnoozeReading(this, choice.At);
     }
 
+    /// <summary>「自訂…」小視窗的輸入，指定時間一開始是明天的上班整點。</summary>
+    public CustomSnoozeViewModel CustomSnooze() => _list.CustomSnooze();
+
+    /// <summary>「自訂…」設好的時間：和選單的選項一樣，這一則收起來，回到清單。</summary>
+    public void SnoozeUntil(DateTimeOffset at) => _list.SnoozeReading(this, at);
+
     /// <summary>「取消提醒」：回到收件夾，已讀或未讀照設定提醒之前的，回到清單。</summary>
     public void CancelSnooze() => _list.CancelSnoozeReading(this);
 

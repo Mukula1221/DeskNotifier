@@ -37,6 +37,7 @@ internal sealed partial class ReadingView : UserControl
             _snoozeItems.Add(item);
             menu.Items.Add(item);
         }
+        _customSnoozeItem.Click += OnCustomSnoozeClick;
         menu.Items.Add(_customSnoozeLine);
         menu.Items.Add(_customSnoozeItem);
         _cancelSnoozeItem.Click += OnCancelSnoozeClick;
@@ -104,6 +105,15 @@ internal sealed partial class ReadingView : UserControl
     }
 
     private void OnCancelSnoozeClick(object? sender, RoutedEventArgs e) => (DataContext as ReadingViewModel)?.CancelSnooze();
+
+    private async void OnCustomSnoozeClick(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not ReadingViewModel reading || TopLevel.GetTopLevel(this) is not Window owner) return;
+
+        var at = await new SnoozeDialog(reading.CustomSnooze(), reading.Appearance).ShowDialog<DateTimeOffset?>(owner);
+        if (at is { } when) reading.SnoozeUntil(when);
+        else SnoozeButton.Focus();
+    }
 
     private void OnPointerPressed(object? sender, PointerPressedEventArgs e)
     {

@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -232,6 +233,157 @@ public sealed partial class NotificationsViewTests
             menu.Hide();
         }
     });
+
+    [Fact]
+    public Task Reading_CustomSnooze_Duration_Snoozes() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        var window = desk.Window;
+        var notifications = desk.Services.Notifications;
+        await OpenReadingAsync(desk, "同事 B");
+
+        var dialog = await OpenCustomSnoozeAsync(window);
+        Assert.Equal("稍後提醒", dialog.Title);
+        Assert.Equal([0m, 0m, 30m], new[] { "天", "小時", "分鐘" }.Select(name => Named<NumericUpDown>(dialog, name).Value));
+        Assert.Contains("會在 今天 10:30 提醒", Texts(dialog));
+        Assert.Equal("2026/12/4", Named<CalendarDatePicker>(dialog, "日期").Text);
+
+        Named<NumericUpDown>(dialog, "天").Value = 1;
+        Named<NumericUpDown>(dialog, "小時").Value = 2;
+        Named<NumericUpDown>(dialog, "分鐘").Value = 0;
+        Assert.Contains("會在 明天 12:00 提醒", Texts(dialog));
+
+        // 數字框裡按 Enter 等於按「設定提醒」
+        Named<NumericUpDown>(dialog, "分鐘").GetVisualDescendants().OfType<TextBox>().Single().Focus();
+        PressToClose(dialog, PhysicalKey.Enter);
+
+        await HeadlessApp.Until(() => window.OwnedWindows.Count == 0 && Titles(window).SequenceEqual(["同事 A", "同事 C"]), "設定之後小視窗沒有關、那一則沒有離開清單");
+        Assert.Null(ListOf(desk).Reading);
+        Assert.Equal(_time.GetUtcNow() + TimeSpan.FromHours(26), Assert.Single(notifications.Snoozed).RemindAt);
+        Assert.Contains("會在 明天 12:00 提醒", Texts(UndoBar(window)));
+    });
+
+    [Fact]
+    public Task Reading_CustomSnooze_Time_Snoozes() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        var window = desk.Window;
+        await OpenReadingAsync(desk, "同事 B");
+
+        var dialog = await OpenCustomSnoozeAsync(window);
+        Click(dialog, ChoiceWith(dialog, "指定時間"));
+        Named<CalendarDatePicker>(dialog, "日期").SelectedDate = new DateTime(2026, 12, 5);
+        Named<ComboBox>(dialog, "時").SelectedItem = "14";
+        Named<ComboBox>(dialog, "分").SelectedItem = "37";
+        Assert.Contains("會在 12/5 14:37 提醒", Texts(dialog));
+        HeadlessApp.SaveLook(dialog, "snooze-dialog-time.png");
+        Click(dialog, ButtonWith(dialog, "設定提醒"));
+
+        await HeadlessApp.Until(() => window.OwnedWindows.Count == 0, "按了「設定提醒」小視窗沒有關");
+        Assert.Equal(new DateTimeOffset(2026, 12, 5, 14, 37, 0, TimeSpan.Zero), Assert.Single(desk.Services.Notifications.Snoozed).RemindAt);
+    });
+
+    [Fact]
+    public Task Reading_CustomSnooze_OtherRowIsLocked() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        var window = desk.Window;
+        await OpenReadingAsync(desk, "同事 B");
+        var dialog = await OpenCustomSnoozeAsync(window);
+        Control[] duration = [Named<NumericUpDown>(dialog, "天"), Named<NumericUpDown>(dialog, "小時"), Named<NumericUpDown>(dialog, "分鐘")];
+        Control[] time = [Named<CalendarDatePicker>(dialog, "日期"), Named<ComboBox>(dialog, "時"), Named<ComboBox>(dialog, "分")];
+
+        Assert.All(duration, c => Assert.True(c.IsEffectivelyEnabled));
+        Assert.All(time, c => Assert.False(c.IsEffectivelyEnabled));
+
+        // 數字框沒有上下的按鈕，鍵盤的上下鍵還是能加減
+        var minutes = Named<NumericUpDown>(dialog, "分鐘");
+        minutes.GetVisualDescendants().OfType<TextBox>().Single().Focus();
+        Press(dialog, PhysicalKey.ArrowUp);
+        Assert.Equal(31m, minutes.Value);
+
+        Click(dialog, ChoiceWith(dialog, "指定時間"));
+
+        Assert.All(duration, c => Assert.False(c.IsEffectivelyEnabled));
+        Assert.All(time, c => Assert.True(c.IsEffectivelyEnabled));
+        Assert.Equal(60, Named<ComboBox>(dialog, "分").ItemCount);
+        dialog.Close();
+    });
+
+    [Fact]
+    public Task Reading_CustomSnooze_Problem_DisablesTheButton() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        var window = desk.Window;
+        await OpenReadingAsync(desk, "同事 B");
+        var dialog = await OpenCustomSnoozeAsync(window);
+
+        Named<NumericUpDown>(dialog, "分鐘").Value = 0;
+
+        Assert.Contains("至少要 1 分鐘", Texts(dialog));
+        HeadlessApp.SaveLook(dialog, "snooze-dialog-problem.png");
+        Assert.False(ButtonWith(dialog, "設定提醒").IsEffectivelyEnabled);
+        Named<NumericUpDown>(dialog, "分鐘").GetVisualDescendants().OfType<TextBox>().Single().Focus();
+        PressToClose(dialog, PhysicalKey.Enter);
+        Assert.Single(window.OwnedWindows);
+        Assert.Empty(desk.Services.Notifications.Snoozed);
+        dialog.Close();
+    });
+
+    [Fact]
+    public Task Reading_CustomSnooze_Cancel_ChangesNothing() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        var window = desk.Window;
+        await OpenReadingAsync(desk, "同事 B");
+        var dialog = await OpenCustomSnoozeAsync(window);
+
+        PressToClose(dialog, PhysicalKey.Escape);
+
+        await HeadlessApp.Until(() => window.OwnedWindows.Count == 0, "按 Esc 小視窗沒有關");
+        Assert.Equal("同事 B", ListOf(desk).Reading?.Title);
+        Assert.Empty(desk.Services.Notifications.Snoozed);
+        await HeadlessApp.Until(() => ReadingButton(window, "稍後提醒").IsFocused, "焦點沒有回到時鐘按鈕");
+    });
+
+    [Fact]
+    public Task CustomSnooze_EveryLook_IsDrawn() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        var window = desk.Window;
+        await OpenReadingAsync(desk, "同事 A");
+        foreach (var look in Looks())
+        {
+            await UseLookAsync(desk, look);
+            var dialog = await OpenCustomSnoozeAsync(window);
+            HeadlessApp.SaveLook(dialog, $"snooze-dialog-{look.Style}-{look.Mode}.png".ToLowerInvariant());
+            Click(dialog, ButtonWith(dialog, "取消"));
+            await HeadlessApp.Until(() => window.OwnedWindows.Count == 0, "按取消小視窗沒有關");
+        }
+    });
+
+    private static async Task<SnoozeDialog> OpenCustomSnoozeAsync(MainWindow window)
+    {
+        Click(window, SnoozeMenuItem(OpenSnoozeMenu(window), "自訂…"));
+        await HeadlessApp.Until(() => window.OwnedWindows.Count == 1, "按了「自訂…」沒有打開小視窗");
+        var dialog = Assert.IsType<SnoozeDialog>(window.OwnedWindows[0]);
+        dialog.UpdateLayout();
+        return dialog;
+    }
+
+    // 按下去就關掉的鍵只送按下：放開時視窗已經關了，送不進去
+    private static void PressToClose(Window dialog, PhysicalKey key)
+    {
+        dialog.KeyPressQwerty(key, RawInputModifiers.None);
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+    }
+
+    // 小視窗的輸入框用螢幕報讀的名稱找，名稱本身也是要測的
+    private static T Named<T>(Visual root, string name) where T : Control =>
+        root.GetVisualDescendants().OfType<T>().Single(c => AutomationProperties.GetName(c) == name);
+
+    private static RadioButton ChoiceWith(Visual root, string text) =>
+        root.GetVisualDescendants().OfType<RadioButton>().Single(r => r.Content as string == text);
 
     private static IEnumerable<Appearance> Looks() =>
         from style in Enum.GetValues<LookStyle>()
