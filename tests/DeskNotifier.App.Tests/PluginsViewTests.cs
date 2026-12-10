@@ -428,7 +428,7 @@ public sealed partial class PluginsViewTests : IDisposable
 
         var menu = OpenMenu(window, page);
         var items = MenuItems(menu);
-        Assert.Equal(["停用", "重新啟動", "不跳 Windows 通知", "新增一組連線", "移除這組連線…", "移除…"], items.Select(i => i.Header as string));
+        Assert.Equal(["停用", "重新啟動", "不跳通知", "新增一組連線", "移除這組連線…", "移除…"], items.Select(i => i.Header as string));
         Assert.Equal([true, true, true, true, false, true], items.Select(i => i.IsEffectivelyVisible));
         Assert.True(items[0].IsEffectivelyEnabled);
         Assert.Null(ToolTip.GetTip(items[0]));
@@ -458,11 +458,11 @@ public sealed partial class PluginsViewTests : IDisposable
         var page = ShowPage(window);
         await HeadlessApp.Until(() => StatusOf(page, "示範插件") == "正常", "插件沒有連上");
 
-        ClickMenuItem(window, page, "不跳 Windows 通知");
+        ClickMenuItem(window, page, "不跳通知");
 
         await HeadlessApp.Until(
-            () => StatusOf(page, "示範插件") == "正常，不跳通知" && DetailTexts(page).Contains("正常，不跳通知") && HasMenuItem(window, page, "恢復跳 Windows 通知"),
-            "按了「不跳 Windows 通知」，狀態沒有寫「不跳通知」");
+            () => StatusOf(page, "示範插件") == "正常，不跳通知" && DetailTexts(page).Contains("正常，不跳通知") && HasMenuItem(window, page, "恢復跳通知"),
+            "按了「不跳通知」，狀態沒有寫「不跳通知」");
         Assert.Equal(["demo"], desk.Services.Notifications.MutedConnections);
         Assert.True(desk.Services.Settings.Current.Connections.Single().MuteToasts);
         Assert.Equal(PluginCondition.Ok, DemoOf(desk).State.Condition);
@@ -470,10 +470,10 @@ public sealed partial class PluginsViewTests : IDisposable
         HeadlessApp.SaveLook(window, "plugins-muted.png");
         menu.Hide();
 
-        ClickMenuItem(window, page, "恢復跳 Windows 通知");
+        ClickMenuItem(window, page, "恢復跳通知");
 
         await HeadlessApp.Until(
-            () => StatusOf(page, "示範插件") == "正常" && HasMenuItem(window, page, "不跳 Windows 通知"), "按了「恢復跳 Windows 通知」，狀態沒有變回來");
+            () => StatusOf(page, "示範插件") == "正常" && HasMenuItem(window, page, "不跳通知"), "按了「恢復跳通知」，狀態沒有變回來");
         Assert.Empty(desk.Services.Notifications.MutedConnections);
     });
 
@@ -491,7 +491,7 @@ public sealed partial class PluginsViewTests : IDisposable
 
         var menu = OpenMenu(window, page);
         var items = MenuItems(menu);
-        Assert.Equal(["啟用", "重新啟動", "不跳 Windows 通知", "新增一組連線", "移除這組連線…", "移除…"], items.Select(i => i.Header as string));
+        Assert.Equal(["啟用", "重新啟動", "不跳通知", "新增一組連線", "移除這組連線…", "移除…"], items.Select(i => i.Header as string));
         Assert.Equal([true, true, false, true, false, true], items.Select(i => i.IsEffectivelyVisible));
         Assert.False(items[0].IsEffectivelyEnabled);
         Assert.Equal("插件沒有載入，不能啟用", ToolTip.GetTip(items[0]));
@@ -1692,7 +1692,7 @@ public sealed partial class PluginsViewTests : IDisposable
         Assert.Contains("版本 0.1.0", DetailTexts(page));
         var menu = OpenMenu(window, page);
         var items = MenuItems(menu);
-        Assert.Equal(["啟用", "重新啟動", "不跳 Windows 通知", "新增一組連線", "移除這組連線…", "移除…"], items.Select(i => i.Header as string));
+        Assert.Equal(["啟用", "重新啟動", "不跳通知", "新增一組連線", "移除這組連線…", "移除…"], items.Select(i => i.Header as string));
         Assert.All(items.Take(5), i =>
         {
             Assert.False(i.IsEffectivelyEnabled);

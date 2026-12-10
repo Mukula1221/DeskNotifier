@@ -48,7 +48,7 @@ public static class PluginActions
     /// <summary>「新增一組連線」，原因和「啟用」一樣。</summary>
     public static ActionState AddConnection(PluginActionContext c) => WhenLoaded(c, NotLoadedToAdd);
 
-    /// <summary>「不跳 Windows 通知」或「恢復跳 Windows 通知」，原因和「啟用」一樣。</summary>
+    /// <summary>「不跳通知」或「恢復跳通知」，原因和「啟用」一樣。</summary>
     public static ActionState MuteToasts(PluginActionContext c) => WhenLoaded(c, NotLoadedToMute);
 
     /// <summary>「移除這組連線…」。不會動到 <c>plugins.json</c>，讀不到也能用。</summary>
@@ -100,13 +100,13 @@ public interface IPluginMenu : INotifyPropertyChanged
     /// <summary>「重新啟動」能不能用。</summary>
     ActionState RestartState { get; }
 
-    /// <summary>跳不跳 Windows 通知的項目，顯示按下去會做的事：「不跳 Windows 通知」或「恢復跳 Windows 通知」。</summary>
+    /// <summary>跳不跳通知的項目，顯示按下去會做的事：「不跳通知」或「恢復跳通知」。</summary>
     string MuteText { get; }
 
-    /// <summary>選單有跳不跳 Windows 通知的項目：載入好的插件才有。</summary>
+    /// <summary>選單有跳不跳通知的項目：載入好的插件才有。</summary>
     bool ShowsMute { get; }
 
-    /// <summary>跳不跳 Windows 通知的項目能不能用。</summary>
+    /// <summary>跳不跳通知的項目能不能用。</summary>
     ActionState MuteState { get; }
 
     /// <summary>「新增一組連線」能不能用。</summary>

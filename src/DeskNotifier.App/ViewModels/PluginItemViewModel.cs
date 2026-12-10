@@ -180,7 +180,7 @@ public sealed class PluginItemViewModel : ObservableObject, IPluginMenu
     public bool ShowsRemoveConnection => false;
 
     /// <inheritdoc />
-    public string MuteText => "不跳 Windows 通知";
+    public string MuteText => "不跳通知";
 
     /// <summary>載入好的插件右欄顯示的是 <see cref="PluginDetailViewModel"/>，這裡沒有這一項。</summary>
     public bool ShowsMute => false;

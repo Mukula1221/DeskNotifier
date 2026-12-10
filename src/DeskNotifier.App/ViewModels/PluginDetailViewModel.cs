@@ -151,7 +151,7 @@ public sealed class PluginDetailViewModel : ObservableObject, IPluginMenu, IDisp
         private set => SetProperty(ref _addConnectionState, value);
     }
 
-    /// <summary>使用者設定這組連線不跳 Windows 通知。</summary>
+    /// <summary>使用者設定這組連線不跳通知。</summary>
     public bool MutesToasts
     {
         get => _mutesToasts;
@@ -162,7 +162,7 @@ public sealed class PluginDetailViewModel : ObservableObject, IPluginMenu, IDisp
     }
 
     /// <inheritdoc />
-    public string MuteText => MutesToasts ? "恢復跳 Windows 通知" : "不跳 Windows 通知";
+    public string MuteText => MutesToasts ? "恢復跳通知" : "不跳通知";
 
     /// <inheritdoc />
     public bool ShowsMute => true;
@@ -431,7 +431,7 @@ public sealed class PluginDetailViewModel : ObservableObject, IPluginMenu, IDisp
     /// <summary>出錯已停止之後重新啟動。<see cref="RestartState"/> 不能用時什麼都不做。</summary>
     public Task RestartAsync() => RestartState.IsEnabled ? SetEnabledAsync(true) : Task.CompletedTask;
 
-    /// <summary>「不跳 Windows 通知」或「恢復跳 Windows 通知」，馬上存進設定檔。存不進去時 <see cref="Problem"/> 寫原因。</summary>
+    /// <summary>「不跳通知」或「恢復跳通知」，馬上存進設定檔。存不進去時 <see cref="Problem"/> 寫原因。</summary>
     public async Task ToggleMuteAsync()
     {
         if (!MuteState.IsEnabled || _page.IsBlocked) return;
