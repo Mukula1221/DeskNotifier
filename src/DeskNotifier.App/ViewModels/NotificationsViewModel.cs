@@ -124,7 +124,7 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
     public event Action<IReadOnlyList<NotificationItemViewModel>>? MovedToTrash;
 
     /// <summary>閱讀畫面設定了稍後提醒，已經回到清單。參數是那一則和提醒的時間，畫面要顯示「會在 … 提醒」和「復原」。</summary>
-    public event Action<NotificationItemViewModel, DateTimeOffset>? Snoozed;
+    public event Action<IReadOnlyList<NotificationItemViewModel>, DateTimeOffset>? Snoozed;
 
     /// <summary><see cref="Rows"/> 要整份換掉之前觸發。換掉時畫面上每一列都重建，焦點會不見。</summary>
     public event Action? RowsReplacing;
@@ -423,6 +423,22 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
         _center.SetStarred(stored, stored.Any(i => !i.IsStarred));
     }
 
+    /// <summary>收件夾選取列的「稍後提醒」：勾選的一次移到稍後提醒，只寫一次檔案，然後清掉勾選。移走的那幾則交給 <see cref="Snoozed"/>。</summary>
+    /// <param name="at">提醒的時間。</param>
+    public void SnoozeSelected(DateTimeOffset at)
+    {
+        if (!IsInbox) return;
+
+        var chosen = SelectedItems();
+        var stored = SelectedStored();
+        ClearSelection();
+        if (stored.Count == 0) return;
+
+        foreach (var item in stored) _snoozedBefore[(item.ConnectionId, item.Item.Id)] = item.RemindAt;
+        _center.Snooze(stored, at);
+        Snoozed?.Invoke(chosen, at);
+    }
+
     /// <summary>稍後提醒的「取消提醒」：勾選的一次回到收件夾，已讀或未讀照設定提醒之前的，然後清掉勾選。</summary>
     public void CancelSnoozeSelected()
     {
@@ -487,18 +503,24 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>稍後提醒的「復原」：回到設定之前的樣子。原本就在等的回到原本的提醒時間，原本不在等的取消提醒。已經不在等的略過。</summary>
-    /// <param name="item"><see cref="Snoozed"/> 給的那一則。</param>
-    /// <exception cref="ArgumentNullException"><paramref name="item"/> 是 null。</exception>
-    public void UndoSnooze(NotificationItemViewModel item)
+    /// <param name="items"><see cref="Snoozed"/> 給的那幾則。</param>
+    /// <exception cref="ArgumentNullException"><paramref name="items"/> 是 null。</exception>
+    public void UndoSnooze(IReadOnlyList<NotificationItemViewModel> items)
     {
-        ArgumentNullException.ThrowIfNull(item);
+        ArgumentNullException.ThrowIfNull(items);
 
-        var key = KeyOf(item);
-        _snoozedBefore.Remove(key, out var before);
-        if (_center.Snoozed.FirstOrDefault(i => (i.ConnectionId, i.Item.Id) == key) is not { } stored) return;
+        List<StoredItem> cancel = [];
+        foreach (var item in items)
+        {
+            var key = KeyOf(item);
+            _snoozedBefore.Remove(key, out var before);
+            if (_center.Snoozed.FirstOrDefault(i => (i.ConnectionId, i.Item.Id) == key) is not { } stored) continue;
 
-        if (before is { } at) _center.Snooze([stored], at);
-        else _center.CancelSnooze([stored]);
+            if (before is { } at) _center.Snooze([stored], at);
+            else cancel.Add(stored);
+        }
+
+        if (cancel.Count > 0) _center.CancelSnooze(cancel);
     }
 
     /// <summary>「會在 明天 09:00 提醒」，<see cref="Snoozed"/> 之後的訊息列用。</summary>
@@ -623,7 +645,7 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
         var item = FindShown(reading.ConnectionId, reading.ItemId) ?? reading.OpenedFrom
             ?? new NotificationItemViewModel(stored, _unknownPlugin ??= PluginLook.Of(null, null), this, _time.GetLocalNow());
         CloseReading();
-        Snoozed?.Invoke(item, at);
+        Snoozed?.Invoke([item], at);
     }
 
     // 收件夾和稍後提醒裡的那一則

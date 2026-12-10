@@ -566,4 +566,111 @@ public sealed partial class NotificationsViewTests
         Assert.DoesNotContain("取消提醒", MenuTexts(menu));
         menu.Hide();
     });
+
+    // 勾選後一次稍後提醒：選單和閱讀畫面一樣。勾的移到稍後提醒，勾選清掉，「復原」全部放回來
+    [Fact]
+    public Task SnoozeSelected_MovesThem_AndUndoBringsThemBack() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        var window = desk.Window;
+        var notifications = desk.Services.Notifications;
+        Click(window, SelectBox(window, "同事 A"));
+        Click(window, SelectBox(window, "同事 C"));
+        Assert.Equal(["加星號", "標成已讀", "稍後提醒", "刪除", "取消選取"], SelectionButtons(window));
+
+        var menu = OpenSelectionSnoozeMenu(window);
+        Assert.Equal(["30 分鐘後 10:30", "1 小時後 11:00", "今天下班前 18:00", "明天上班時 週五 09:00", "下週一上班時 12/7 09:00", "自訂…"], MenuTexts(menu));
+        HeadlessApp.SaveLook(window, "selection-snooze-menu.png");
+        Click(window, SnoozeMenuItem(menu, "1 小時後"));
+
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 B"]), "勾的那幾則沒有離開清單");
+        Assert.False(ListOf(desk).HasSelection);
+        Assert.Equal(["1", "3"], notifications.Snoozed.Select(i => i.Item.Id).Order());
+        Assert.All(notifications.Snoozed, i => Assert.Equal(_time.GetUtcNow() + Hour, i.RemindAt));
+        Assert.Contains("2 則會在 今天 11:00 提醒", Texts(UndoBar(window)));
+
+        Click(window, ButtonWith(UndoBar(window), "復原"));
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(Three), "復原沒有全部放回來");
+        Assert.Empty(notifications.Snoozed);
+        Assert.False(notifications.Inbox.Single(i => i.Item.Id == "1").IsRead);
+    });
+
+    [Fact]
+    public Task SnoozeSelected_Custom_CancelKeepsThem_SetSnoozes() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        var window = desk.Window;
+        var notifications = desk.Services.Notifications;
+        Click(window, SelectBox(window, "同事 A"));
+        Click(window, SelectBox(window, "同事 B"));
+
+        var dialog = await OpenSelectionCustomSnoozeAsync(window);
+        PressToClose(dialog, PhysicalKey.Escape);
+        await HeadlessApp.Until(() => window.OwnedWindows.Count == 0, "取消之後小視窗沒有關");
+        Assert.Empty(notifications.Snoozed);
+        Assert.Equal(3, Titles(window).Count);
+        Assert.Equal(2, ListOf(desk).SelectedCount);
+
+        dialog = await OpenSelectionCustomSnoozeAsync(window);
+        Named<NumericUpDown>(dialog, "天").Value = 1;
+        Named<NumericUpDown>(dialog, "分鐘").Value = 0;
+        Named<NumericUpDown>(dialog, "分鐘").GetVisualDescendants().OfType<TextBox>().Single().Focus();
+        PressToClose(dialog, PhysicalKey.Enter);
+
+        await HeadlessApp.Until(() => window.OwnedWindows.Count == 0 && Titles(window).SequenceEqual(["同事 C"]), "設定之後勾的那幾則沒有離開清單");
+        Assert.All(notifications.Snoozed, i => Assert.Equal(_time.GetUtcNow() + TimeSpan.FromDays(1), i.RemindAt));
+        Assert.Equal(2, notifications.Snoozed.Count);
+        Assert.Contains("2 則會在 明天 10:00 提醒", Texts(UndoBar(window)));
+    });
+
+    // 收件夾的勾選列有五顆按鈕，視窗最小時也要排得下，「已選 N 則」不能被擠掉
+    [Fact]
+    public Task SelectionBar_FitsAtTheMinimumWindowWidth() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        var window = desk.Window;
+        Click(window, SelectAllBox(window, viaFirstCheckbox: true));
+
+        foreach (var look in EveryLook())
+        {
+            await ApplyLookAsync(desk, look);
+            window.Width = window.MinWidth;
+            window.UpdateLayout();
+
+            var bar = SelectionBar(window);
+            var count = bar.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "已選 3 則");
+            Control[] inOrder = [count, .. bar.GetVisualDescendants().OfType<Button>().Where(b => b is not CheckBox && b.IsEffectivelyVisible)];
+            Assert.Equal(6, inOrder.Length);
+            for (var i = 1; i < inOrder.Length; i++)
+            {
+                var right = inOrder[i - 1].TranslatePoint(new Point(inOrder[i - 1].Bounds.Width, 0), window)!.Value.X;
+                var left = inOrder[i].TranslatePoint(default, window)!.Value.X;
+                Assert.True(right <= left, $"{look}：{inOrder[i - 1]} 的右邊 {right} 蓋到 {inOrder[i]} 的左邊 {left}");
+            }
+
+            var last = inOrder[^1];
+            Assert.True(last.TranslatePoint(new Point(last.Bounds.Width, 0), bar)!.Value.X <= bar.Bounds.Width + 0.5, $"{look}：勾選列的按鈕超出畫面");
+            Assert.True(count.TextLayout.TextLines.All(l => !l.HasCollapsed), $"{look}：「已選 3 則」被截掉");
+        }
+        HeadlessApp.SaveLook(window, "selection-bar-narrow.png");
+    });
+    private static MenuFlyout OpenSelectionSnoozeMenu(MainWindow window)
+    {
+        var button = ButtonWith(SelectionBar(window), "稍後提醒");
+        Click(window, button);
+        var menu = Assert.IsType<MenuFlyout>(button.Flyout);
+        Assert.True(menu.IsOpen, "按了勾選列的「稍後提醒」沒有打開選單");
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+        return menu;
+    }
+
+    private static async Task<SnoozeDialog> OpenSelectionCustomSnoozeAsync(MainWindow window)
+    {
+        Click(window, SnoozeMenuItem(OpenSelectionSnoozeMenu(window), "自訂…"));
+        await HeadlessApp.Until(() => window.OwnedWindows.Count == 1, "按了「自訂…」沒有打開小視窗");
+        var dialog = Assert.IsType<SnoozeDialog>(window.OwnedWindows[0]);
+        dialog.UpdateLayout();
+        return dialog;
+    }
 }

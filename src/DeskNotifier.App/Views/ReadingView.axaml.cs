@@ -1,23 +1,14 @@
-using Avalonia;
-using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using DeskKit.UI;
 using DeskNotifier.App.ViewModels;
-using DeskNotifier.Core.Notifications;
 
 namespace DeskNotifier.App.Views;
 
 /// <summary>閱讀畫面，<c>DataContext</c> 是 <see cref="ReadingViewModel"/>。放在 <see cref="NotificationsView"/> 裡，和清單疊在同一個位置。</summary>
 internal sealed partial class ReadingView : UserControl
 {
-    // SnoozeTimes.Choices 最多五項
-    private const int SnoozeSlots = 5;
-
-    private readonly List<MenuItem> _snoozeItems = [];
-    private readonly Separator _customSnoozeLine = new();
-    private readonly MenuItem _customSnoozeItem = new() { Header = "自訂…" };
     private readonly Separator _cancelSnoozeLine = new();
     private readonly MenuItem _cancelSnoozeItem = new() { Header = "取消提醒" };
 
@@ -28,18 +19,8 @@ internal sealed partial class ReadingView : UserControl
         // 滑鼠側鍵「上一頁」。Tunnel 才不會被內文的文字選取先拿走
         AddHandler(PointerPressedEvent, OnPointerPressed, RoutingStrategies.Tunnel);
 
-        // 選單第一次打開之後再加的項目不會出現在選單上，所以先把位置都放好，打開時只換文字和顯示與否
         var menu = (MenuFlyout)SnoozeButton.Flyout!;
-        for (var i = 0; i < SnoozeSlots; i++)
-        {
-            var item = new MenuItem();
-            item.Click += OnSnoozeChoiceClick;
-            _snoozeItems.Add(item);
-            menu.Items.Add(item);
-        }
-        _customSnoozeItem.Click += OnCustomSnoozeClick;
-        menu.Items.Add(_customSnoozeLine);
-        menu.Items.Add(_customSnoozeItem);
+        SnoozeMenu.Fill(menu, () => (DataContext as ReadingViewModel)?.SnoozeChoices(), choice => (DataContext as ReadingViewModel)?.Snooze(choice), CustomSnooze);
         _cancelSnoozeItem.Click += OnCancelSnoozeClick;
         menu.Items.Add(_cancelSnoozeLine);
         menu.Items.Add(_cancelSnoozeItem);
@@ -69,44 +50,14 @@ internal sealed partial class ReadingView : UserControl
         base.OnKeyDown(e);
     }
 
-    // 開著畫面過了一段時間，「1 小時後」和「今天下班前」會變，所以每次打開都重算
     private void OnSnoozeMenuOpening(object? sender, EventArgs e)
     {
-        if (DataContext is not ReadingViewModel reading) return;
-
-        var choices = reading.SnoozeChoices();
-        for (var i = 0; i < _snoozeItems.Count; i++)
-        {
-            var item = _snoozeItems[i];
-            var choice = i < choices.Count ? choices[i] : null;
-            item.IsVisible = choice is not null;
-            item.Tag = choice;
-            if (choice is null) continue;
-
-            item.Header = ChoiceHeader(choice);
-            AutomationProperties.SetName(item, $"{choice.Name} {choice.TimeText}");
-        }
-
-        _cancelSnoozeLine.IsVisible = _cancelSnoozeItem.IsVisible = reading.IsSnoozed;
-    }
-
-    // 左邊是名稱，右邊用淡一點的字寫時間
-    private static Grid ChoiceHeader(SnoozeChoice choice)
-    {
-        var time = new TextBlock { Text = choice.TimeText, Margin = new Thickness(24, 0, 0, 0) };
-        time.Classes.Add("caption");
-        Grid.SetColumn(time, 1);
-        return new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { new TextBlock { Text = choice.Name }, time } };
-    }
-
-    private void OnSnoozeChoiceClick(object? sender, RoutedEventArgs e)
-    {
-        if (sender is MenuItem { Tag: SnoozeChoice choice } && DataContext is ReadingViewModel reading) reading.Snooze(choice);
+        if (DataContext is ReadingViewModel reading) _cancelSnoozeLine.IsVisible = _cancelSnoozeItem.IsVisible = reading.IsSnoozed;
     }
 
     private void OnCancelSnoozeClick(object? sender, RoutedEventArgs e) => (DataContext as ReadingViewModel)?.CancelSnooze();
 
-    private async void OnCustomSnoozeClick(object? sender, RoutedEventArgs e)
+    private async void CustomSnooze()
     {
         if (DataContext is not ReadingViewModel reading || TopLevel.GetTopLevel(this) is not Window owner) return;
 

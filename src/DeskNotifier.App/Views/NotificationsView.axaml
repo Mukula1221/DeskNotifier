@@ -233,6 +233,11 @@
               <Button Classes="flat accent" Content="取消提醒" Click="OnCancelSnoozeSelectedClick" IsVisible="{Binding IsSnoozed}" />
               <Button Classes="flat accent" Content="{Binding StarSelectedText}" Click="OnStarSelectedClick" IsVisible="{Binding !IsTrash}" />
               <Button Classes="flat accent" Content="{Binding MarkSelectedText}" Click="OnMarkSelectedClick" IsVisible="{Binding IsInbox}" />
+              <Button x:Name="SnoozeSelectedButton" Classes="flat accent" Content="稍後提醒" IsVisible="{Binding IsInbox}">
+                <Button.Flyout>
+                  <MenuFlyout Placement="BottomEdgeAlignedRight" />
+                </Button.Flyout>
+              </Button>
               <Button Classes="flat accent" Content="刪除" Click="OnDeleteSelectedClick" IsVisible="{Binding !IsTrash}" />
               <Button Classes="flat accent" Content="移回收件夾" Click="OnRestoreSelectedClick" IsVisible="{Binding IsTrash}" />
               <Button Classes="flat accent" Content="永久刪除" Click="OnDeleteSelectedForeverClick" IsVisible="{Binding IsTrash}" />

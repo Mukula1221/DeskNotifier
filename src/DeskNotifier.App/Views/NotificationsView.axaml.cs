@@ -43,6 +43,7 @@ internal sealed partial class NotificationsView : UserControl
     public NotificationsView()
     {
         InitializeComponent();
+        SnoozeMenu.Fill((MenuFlyout)SnoozeSelectedButton.Flyout!, () => _list?.SnoozeChoices(), choice => SnoozeSelected(choice.At), CustomSnoozeSelected);
 
         // Tunnel 才會在按鈕之前收到
         AddHandler(PointerPressedEvent, OnPointerPressed, RoutingStrategies.Tunnel);
@@ -261,6 +262,22 @@ internal sealed partial class NotificationsView : UserControl
 
     private void OnStarSelectedClick(object? sender, RoutedEventArgs e) => _list?.StarSelected();
 
+    private void SnoozeSelected(DateTimeOffset at)
+    {
+        var method = MethodOf(SnoozeSelectedButton);
+        LeaveSelected(() => _list?.SnoozeSelected(at), method);
+    }
+
+    private async void CustomSnoozeSelected()
+    {
+        if (_list is not { } list || TopLevel.GetTopLevel(this) is not Window owner) return;
+
+        var method = MethodOf(SnoozeSelectedButton);
+        var at = await new SnoozeDialog(list.CustomSnooze(), list.Appearance).ShowDialog<DateTimeOffset?>(owner);
+        if (at is { } when) LeaveSelected(() => list.SnoozeSelected(when), method);
+        else SnoozeSelectedButton.Focus(method);
+    }
+
     private void OnMarkSelectedClick(object? sender, RoutedEventArgs e) => _list?.MarkSelectedReadOrUnread();
 
     private void OnDeleteSelectedClick(object? sender, RoutedEventArgs e)
@@ -425,10 +442,11 @@ internal sealed partial class NotificationsView : UserControl
         OfferUndo(text, () => list?.Undo(items), items[0]);
     }
 
-    private void OnSnoozed(NotificationItemViewModel item, DateTimeOffset at)
+    private void OnSnoozed(IReadOnlyList<NotificationItemViewModel> items, DateTimeOffset at)
     {
         if (_list is not { } list) return;
-        OfferUndo(list.RemindText(at), () => list.UndoSnooze(item), item);
+        var text = items.Count == 1 ? list.RemindText(at) : $"{items.Count} 則{list.RemindText(at)}";
+        OfferUndo(text, () => list.UndoSnooze(items), items[0]);
     }
 
     private void OfferUndo(string text, Action undo, NotificationItemViewModel back)
