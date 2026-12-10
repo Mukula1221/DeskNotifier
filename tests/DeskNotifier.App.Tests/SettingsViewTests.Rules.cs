@@ -34,6 +34,51 @@ public sealed partial class SettingsViewTests
         Assert.False(Option(page, QuietOutsideWorkHours).IsChecked);
     });
 
+    // 每一項名稱下面一行小灰字，講看哪裡、多個怎麼打。一般寬度的視窗一行排得下，右邊的控制項置中不被撐高
+    [Fact]
+    public Task Rules_ExplainEachRow_AndHowToTypeSeveral() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync();
+        var window = desk.Window;
+        var page = ShowPage(window);
+        window.UpdateLayout();
+
+        var captions = page.GetVisualDescendants().OfType<TextBlock>()
+            .Where(t => t.IsEffectivelyVisible && t.Classes.Contains("caption")).ToList();
+        string[] expected = ["所有插件共用", "通知照樣收進清單", "週一到週五", "看標題和內文，多個用頓號隔開", "看標題和內文，多個用頓號隔開", "看標題，多個用頓號隔開"];
+        var rules = captions.SkipWhile(t => t.Text != expected[0]).Take(expected.Length).ToList();
+        Assert.Equal(expected, rules.Select(t => t.Text));
+
+        var oneLine = rules[0].Bounds.Height;
+        Assert.All(rules, t => Assert.Equal(oneLine, t.Bounds.Height, 0.5));
+        foreach (var name in new[] { "有這些字才跳", "有這些字就不跳", "一定要跳的人" })
+        {
+            var box = Box(page, name);
+            var row = (Control)box.GetVisualParent()!;
+            Assert.True(box.Bounds.Height < row.Bounds.Height, $"{name} 的輸入框被撐高了");
+            Assert.Equal(row.Bounds.Height / 2, box.Bounds.Center.Y, 0.5);
+        }
+
+        Assert.Equal("例如：緊急、當機", Box(page, "有這些字才跳").PlaceholderText);
+        Assert.Equal("例如：電子報、廣告", Box(page, "有這些字就不跳").PlaceholderText);
+        Assert.Equal("例如：王小明、陳大華", Box(page, "一定要跳的人").PlaceholderText);
+        Assert.False(Option(page, QuietOutsideWorkHours).IsChecked);
+
+        // 視窗最窄時字換行，不會被切掉，也不會和輸入框疊在一起
+        window.Width = window.MinWidth;
+        window.UpdateLayout();
+        foreach (var name in new[] { "有這些字才跳", "有這些字就不跳", "一定要跳的人" })
+        {
+            var box = Box(page, name);
+            var label = ((Panel)box.GetVisualParent()!).Children.OfType<StackPanel>().Single();
+            Assert.True(label.Bounds.Right <= box.Bounds.Left, $"{name} 的說明和輸入框疊在一起");
+            Assert.All(label.Children.OfType<TextBlock>(), t => Assert.True(t.DesiredSize.Width <= label.Bounds.Width + 0.5, $"{t.Text} 被切掉了"));
+        }
+        Box(page, "一定要跳的人").BringIntoView();
+        window.UpdateLayout();
+        HeadlessApp.SaveLook(window, "settings-rules-narrow.png");
+    });
+
     // 打到一半的頓號不能被吃掉，存的是拆好的詞
     [Fact]
     public Task Rules_TypingSavesWords_AndKeepsTheText() => HeadlessApp.RunAsync(async () =>

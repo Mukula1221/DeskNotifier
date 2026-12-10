@@ -43,8 +43,16 @@
     <Style Selector="Border.setting:nth-child(1)">
       <Setter Property="BorderThickness" Value="0" />
     </Style>
-    <Style Selector="Border.setting > Grid > TextBlock">
+    <!-- 有說明的列比控制項高，右邊的輸入框和下拉選單不置中會被撐高 -->
+    <Style Selector="Border.setting > Grid > :is(Control)">
       <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <!-- 名稱下面一行小灰字說明，照 Windows 11 設定 app 的寫法 -->
+    <Style Selector="StackPanel.label">
+      <Setter Property="Spacing" Value="2" />
+    </Style>
+    <Style Selector="StackPanel.label > TextBlock">
+      <Setter Property="TextWrapping" Value="Wrap" />
     </Style>
     <Style Selector="TextBlock.subheading">
       <Setter Property="Margin" Value="0,8,0,0" />
@@ -154,15 +162,28 @@
       <TextBlock Classes="problem" Text="{Binding Message}" TextWrapping="Wrap"
                  IsVisible="{Binding Message, Converter={x:Static ObjectConverters.IsNotNull}}" />
 
-      <TextBlock Classes="subheading" Text="通知規則" />
+      <StackPanel Orientation="Horizontal" Spacing="10">
+        <TextBlock Classes="subheading" Text="通知規則" />
+        <TextBlock Classes="caption" Text="所有插件共用" VerticalAlignment="Bottom" Margin="0,0,0,1" />
+      </StackPanel>
       <Border Classes="group">
         <StackPanel>
           <Border Classes="setting">
-            <ContentControl Content="{Binding QuietOutsideWorkHours}" ContentTemplate="{StaticResource Switch}" />
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16" DataContext="{Binding QuietOutsideWorkHours}">
+              <StackPanel Classes="label">
+                <TextBlock Text="{Binding Text}" />
+                <TextBlock Classes="caption" Text="通知照樣收進清單" />
+              </StackPanel>
+              <ToggleSwitch Grid.Column="1" IsChecked="{Binding IsSelected}" OnContent="開" OffContent="關"
+                            AutomationProperties.Name="{Binding Text}" />
+            </Grid>
           </Border>
           <Border Classes="setting">
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
-              <TextBlock Text="上班時間" />
+              <StackPanel Classes="label">
+                <TextBlock Text="上班時間" />
+                <TextBlock Classes="caption" Text="週一到週五" />
+              </StackPanel>
               <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" IsEnabled="{Binding QuietOutsideWorkHours.IsSelected}">
                 <ComboBox ItemsSource="{Binding WorkHours}" SelectedItem="{Binding WorkStart}" AutomationProperties.Name="上班時間從" />
                 <TextBlock Text="到" VerticalAlignment="Center" />
@@ -172,21 +193,31 @@
           </Border>
           <Border Classes="setting">
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
-              <TextBlock Text="有這些字才跳" />
+              <StackPanel Classes="label">
+                <TextBlock Text="有這些字才跳" />
+                <TextBlock Classes="caption" Text="看標題和內文，多個用頓號隔開" />
+              </StackPanel>
               <TextBox Grid.Column="1" Width="260" MaxLength="1000" Text="{Binding OnlyWithWordsText}" PlaceholderText="例如：緊急、當機"
                        AutomationProperties.Name="有這些字才跳" />
             </Grid>
           </Border>
           <Border Classes="setting">
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
-              <TextBlock Text="有這些字就不跳" />
-              <TextBox Grid.Column="1" Width="260" MaxLength="1000" Text="{Binding MutedWordsText}" AutomationProperties.Name="有這些字就不跳" />
+              <StackPanel Classes="label">
+                <TextBlock Text="有這些字就不跳" />
+                <TextBlock Classes="caption" Text="看標題和內文，多個用頓號隔開" />
+              </StackPanel>
+              <TextBox Grid.Column="1" Width="260" MaxLength="1000" Text="{Binding MutedWordsText}" PlaceholderText="例如：電子報、廣告"
+                       AutomationProperties.Name="有這些字就不跳" />
             </Grid>
           </Border>
           <Border Classes="setting">
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
-              <TextBlock Text="一定要跳的人" />
-              <TextBox Grid.Column="1" Width="260" MaxLength="1000" Text="{Binding AlwaysFromText}" PlaceholderText="例如：王小明"
+              <StackPanel Classes="label">
+                <TextBlock Text="一定要跳的人" />
+                <TextBlock Classes="caption" Text="看標題，多個用頓號隔開" />
+              </StackPanel>
+              <TextBox Grid.Column="1" Width="260" MaxLength="1000" Text="{Binding AlwaysFromText}" PlaceholderText="例如：王小明、陳大華"
                        AutomationProperties.Name="一定要跳的人" />
             </Grid>
           </Border>
