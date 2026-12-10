@@ -226,6 +226,15 @@ public sealed partial class NotificationCenter
             ? [.. _shown.GetValueOrDefault(toastId)?.Entries ?? []]
             : [.. connection.Recent.Select(r => r.Entry).Where(e => e.IsUnread && _entries.ContainsKey(e.Item))];
         merged.Add(entry);
+
+        // 前面的都讀掉或收回了，跳「有 1 則新通知」不如直接跳這一則
+        if (merged.Count == 1)
+        {
+            connection.IsMerging = false;
+            ShowItem(entry);
+            return;
+        }
+
         connection.IsMerging = true;
         Show(new Toast(toastId, connection.Title, $"有 {merged.Count} 則新通知"), hasContent: false, merged);
     }

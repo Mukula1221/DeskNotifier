@@ -496,6 +496,22 @@ public sealed partial class NotificationCenterTests : IDisposable
         Assert.Empty(_toasts.Visible);
     }
 
+    // 合併的那幾則都讀掉了，接著來的一則跳它自己，不跳「有 1 則新通知」
+    [Fact]
+    public void BurstAllRead_NextItemShowsItself()
+    {
+        PublishMail(1, 2, 3, 4);
+        foreach (var id in (string[])["1", "2", "3", "4"]) _center.MarkRead("mail", id);
+        Assert.Empty(_toasts.Visible);
+
+        Advance(5);
+        PublishMail(5);
+        Assert.Equal(["item|mail|5"], VisibleIds);
+
+        PublishMail(6);
+        Assert.Equal(new Toast("burst|mail", "信箱", "有 2 則新通知"), Assert.Single(_toasts.Visible));
+    }
+
     // 不能合併到電腦追上原本的時間為止
     [Fact]
     public void Burst_Ends_AfterTheClockIsSetBack()
@@ -547,9 +563,9 @@ public sealed partial class NotificationCenterTests : IDisposable
         Assert.Equal(0, _center.UnreadCount);
         Assert.Equal(shown + 1, _toasts.ShownCount);
 
-        // 還在同一陣裡，所以還是合併
+        // 還在同一陣裡，但前面的都看過了，跳這一則自己
         PublishMail(7);
-        Assert.Equal("burst|mail", Assert.Single(_toasts.Visible).Id);
+        Assert.Equal("item|mail|7", Assert.Single(_toasts.Visible).Id);
     }
 
     [Fact]
