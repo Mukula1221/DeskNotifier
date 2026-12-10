@@ -57,6 +57,7 @@ public sealed partial class NotificationCenter
         {
             FollowTheList();
             decide?.Invoke();
+            PlanReminder();
             if (_hasChanged) Raise(Changed, handler => handler());
             _hasChanged = false;
             (countdowns, _newCountdowns) = (_newCountdowns, []);
@@ -259,8 +260,78 @@ public sealed partial class NotificationCenter
             : new Toast(id, connection.Name.Length > 0 ? $"{connection.Name}：{item.Title}" : item.Title, item.Body);
 
         // 網址不能安全打開的話，按了也只會打開清單，所以不放這個按鈕
-        ToastButton[] buttons = SafeAddress(item.OpenUri) is null ? [ReadButton] : [OpenButton, ReadButton];
+        ToastButton[] buttons = SafeAddress(item.OpenUri) is null ? [ReadButton, SnoozeButton] : [OpenButton, ReadButton, SnoozeButton];
         Show(toast with { Buttons = buttons }, hasContent: !_hideContent, [entry]);
+    }
+
+    // 倒數到最早的提醒時間。已經在倒數、而且會更早到的，就不換
+    private void PlanReminder()
+    {
+        if (!_remindersStarted || _isDisposed || ReferenceEquals(_remindPlannedFor, _followed)) return;
+        _remindPlannedFor = _followed;
+
+        DateTimeOffset? earliest = null;
+        foreach (var item in _followed)
+        {
+            if (item.RemindAt is { } at && (earliest is null || at < earliest)) earliest = at;
+        }
+
+        if (earliest is not { } next)
+        {
+            _remindWait?.Stop();
+            _remindWait = null;
+            return;
+        }
+
+        var now = _time.GetUtcNow();
+        var wait = next - now;
+        wait = wait < TimeSpan.Zero ? TimeSpan.Zero : wait < LongestRemindWait ? wait : LongestRemindWait;
+        if (_remindWait is not null && _remindWaitEnd <= now + wait) return;
+
+        _remindWait?.Stop();
+        Countdown? countdown = null;
+        countdown = new Countdown(wait, () => CheckReminders(countdown));
+        _newCountdowns.Add(countdown);
+        _remindWait = countdown;
+        _remindWaitEnd = now + wait;
+    }
+
+    // 也在 timer 的執行緒上執行，那裡沒有人可以接例外，丟出去程式會當掉
+    private void CheckReminders(Countdown? fired)
+    {
+        if (_isDisposed) return;
+
+        try
+        {
+            IReadOnlyList<StoredItem> due = [];
+            ChangeList(() => due = _store.RemindDue(), () =>
+            {
+                // 停掉的倒數可能剛好到時間，這時候不能把現在的倒數當成已經到了
+                if (fired is not null && _remindWait == fired)
+                {
+                    _remindWait = null;
+                    _remindPlannedFor = null;
+                }
+
+                Remind(due);
+            });
+        }
+        catch (Exception ex)
+        {
+            Report(ex);
+        }
+    }
+
+    private void Remind(IReadOnlyList<StoredItem> due)
+    {
+        if (IsPaused) return;
+
+        // 到時間之後、決定之前，可能已經被別的執行緒讀掉或刪掉
+        List<Entry> entries = [.. due.Select(i => _entries.GetValueOrDefault(i.Item)).OfType<Entry>().Where(e => e.IsUnread)];
+        if (entries.Count == 1)
+            ShowItem(entries[0]);
+        else if (entries.Count > 1)
+            Show(new Toast(RemindToastId, AppName, $"有 {entries.Count} 則稍後提醒的通知"), hasContent: false, [.. entries]);
     }
 
     private void Show(Toast toast, bool hasContent, HashSet<Entry> entries)
@@ -338,7 +409,8 @@ public sealed partial class NotificationCenter
         // 上次比對時清單裡的樣子
         public required StoredItem Stored { get; set; }
 
-        public bool IsUnread => Stored is { IsRead: false, IsInTrash: false };
+        // 等稍後提醒的存成未讀，但使用者看不到，不算
+        public bool IsUnread => Stored is { IsRead: false, IsInTrash: false, IsSnoozed: false };
 
         public bool IsHeld { get; set; }
 

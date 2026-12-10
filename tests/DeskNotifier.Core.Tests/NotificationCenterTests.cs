@@ -107,9 +107,10 @@ public sealed partial class NotificationCenterTests : IDisposable
 
     private static readonly ToastButton OpenButton = new("open", "在瀏覽器打開");
     private static readonly ToastButton ReadButton = new("read", "標成已讀");
+    private static readonly ToastButton SnoozeButton = new("snooze", "1 小時後提醒");
 
-    // 單則的通知都有這兩個按鈕，網址不能安全打開的除外
-    private static Toast ItemToast(string id, string title, string body) => new(id, title, body) { Buttons = [OpenButton, ReadButton] };
+    // 單則的通知都有這三個按鈕，網址不能安全打開的沒有「在瀏覽器打開」
+    private static Toast ItemToast(string id, string title, string body) => new(id, title, body) { Buttons = [OpenButton, ReadButton, SnoozeButton] };
 
     [Fact]
     public void LiveItem_ShowsAtOnce()
@@ -918,19 +919,19 @@ public sealed partial class NotificationCenterTests : IDisposable
     }
 
     [Fact]
-    public void ItemToast_HasButtons_ToOpenAndMarkRead()
+    public void ItemToast_HasButtons_ToOpen_MarkRead_AndSnooze()
     {
         PublishMail(1);
 
-        Assert.Equal([OpenButton, ReadButton], Assert.Single(_toasts.Visible).Buttons);
+        Assert.Equal([OpenButton, ReadButton, SnoozeButton], Assert.Single(_toasts.Visible).Buttons);
     }
 
     [Fact]
-    public void ItemWithAnUnsafeAddress_HasOnlyTheMarkReadButton()
+    public void ItemWithAnUnsafeAddress_HasNoOpenButton()
     {
         _center.Publish("mail", MailPlugin.Name, Mail(1) with { OpenUri = new Uri("http://mail.example.com/1") });
 
-        Assert.Equal([ReadButton], Assert.Single(_toasts.Visible).Buttons);
+        Assert.Equal([ReadButton, SnoozeButton], Assert.Single(_toasts.Visible).Buttons);
     }
 
     [Fact]

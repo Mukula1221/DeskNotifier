@@ -79,6 +79,43 @@ public sealed partial class NotificationCenter
     }
 
     /// <summary>
+    /// 稍後提醒：到 <paramref name="until"/> 之前從 <see cref="Inbox"/> 移到 <see cref="Snoozed"/>，跳過的系統通知收回。
+    /// 時間到了變回未讀，回到收件夾再跳一次。只對收件夾裡的有效，已經在等的只改時間。
+    /// </summary>
+    /// <param name="items">要設定的。只看 <see cref="StoredItem.ConnectionId"/> 和 <see cref="NotificationItem.Id"/>。</param>
+    /// <param name="until">提醒的時間。</param>
+    /// <exception cref="ArgumentNullException"><paramref name="items"/> 是 null。</exception>
+    public void Snooze(IReadOnlyCollection<StoredItem> items, DateTimeOffset until)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+
+        ChangeList(() => _store.Snooze(items, until));
+    }
+
+    /// <summary>取消稍後提醒，回到收件夾，已讀狀態照設定提醒之前的，不會再跳系統通知。沒在等的略過。</summary>
+    /// <param name="items">要取消的。只看 <see cref="StoredItem.ConnectionId"/> 和 <see cref="NotificationItem.Id"/>。</param>
+    /// <exception cref="ArgumentNullException"><paramref name="items"/> 是 null。</exception>
+    public void CancelSnooze(IReadOnlyCollection<StoredItem> items)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+
+        ChangeList(() => _store.CancelSnooze(items));
+    }
+
+    /// <summary>
+    /// 開始處理稍後提醒：已經到時間的馬上提醒，之後時間到就提醒。在這之前到時間的不會提醒，
+    /// 所以要等 <see cref="HideContent"/> 這些設定好再呼叫，不然啟動時跳的提醒用的是預設的設定。
+    /// 可以重複呼叫，例如電腦醒來時，到時間的會馬上提醒。<see cref="Dispose"/> 之後不做任何事。
+    /// </summary>
+    public void StartReminders()
+    {
+        if (_isDisposed) return;
+
+        lock (_gate) _remindersStarted = true;
+        CheckReminders(null);
+    }
+
+    /// <summary>
     /// 永久刪除，收件夾或回收桶裡的都可以，跳過的系統通知收回。之後插件再送來同一則也不會回來。
     /// 使用者按「永久刪除」，和插件說這一則已經不存在了，都走這裡。
     /// </summary>

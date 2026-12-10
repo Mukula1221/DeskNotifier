@@ -17,6 +17,7 @@ namespace DeskNotifier.Core.Notifications;
 /// <item>一則從「收件夾未讀」變成已讀、移到回收桶或永久刪除，它的系統通知就收回。標成未讀或移回收件夾，不會再跳。
 /// 合併的通知要裡面每一則都不是未讀了才收回，在那之前不改數字，因為改一次就會再跳一次。</item>
 /// <item>每小時整理一次，到期的收件夾通知移進回收桶，到期的回收桶通知永久刪除。</item>
+/// <item>稍後提醒的不在收件夾，到時間變回未讀、回到收件夾，再跳一次。同一次到時間的有兩則以上就合併成一則。只有暫停會擋，不看連線的設定和規則。</item>
 /// </list>
 /// <para>
 /// 重開程式之後，已經在清單裡的不會再跳。還在等 <see cref="NotificationItem.HoldFor"/> 的接著等，最多 1 分鐘。
@@ -43,14 +44,21 @@ public sealed partial class NotificationCenter : IDisposable
     private const int MaxSeparateToasts = 3;
     private const string OpenButtonId = "open";
     private const string ReadButtonId = "read";
+    private const string SnoozeButtonId = "snooze";
+    private const string RemindToastId = "remind";
 
     private static readonly ToastButton OpenButton = new(OpenButtonId, "在瀏覽器打開");
     private static readonly ToastButton ReadButton = new(ReadButtonId, "標成已讀");
+    private static readonly ToastButton SnoozeButton = new(SnoozeButtonId, "1 小時後提醒");
+    private static readonly TimeSpan SnoozeButtonLength = TimeSpan.FromHours(1);
 
     private static readonly TimeSpan BurstWindow = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan CatchUpWait = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan LongestHold = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan TidyEvery = TimeSpan.FromHours(1);
+
+    // 倒數照經過的時間算，電腦的時間被改了或睡眠過，就和提醒時間對不上，所以最多倒數 1 分鐘就重新看一次
+    private static readonly TimeSpan LongestRemindWait = TimeSpan.FromMinutes(1);
 
     private readonly NotificationStore _store;
     private readonly ContentStore? _contents;
@@ -91,6 +99,12 @@ public sealed partial class NotificationCenter : IDisposable
     // 暫停到什麼時候，null 代表沒有暫停。_pauseEnd 是現在算數的那個倒數，舊的倒數到了要認得出來
     private DateTimeOffset? _pausedUntil;
     private Countdown? _pauseEnd;
+
+    // 稍後提醒的倒數。_remindPlannedFor 是上次算倒數時的清單，清單沒變就不用再找一次最早的
+    private bool _remindersStarted;
+    private Countdown? _remindWait;
+    private DateTimeOffset _remindWaitEnd;
+    private IReadOnlyList<StoredItem>? _remindPlannedFor;
     private volatile bool _isDisposed;
     private readonly ITimer _tidyTimer;
 
@@ -136,7 +150,7 @@ public sealed partial class NotificationCenter : IDisposable
         contents?.CleanUpLater();
     }
 
-    /// <summary><see cref="Inbox"/> 或 <see cref="Trash"/> 有看得到的改變，包含已讀和未讀。還在等 <see cref="NotificationItem.HoldFor"/> 的不算。</summary>
+    /// <summary><see cref="Inbox"/>、<see cref="Snoozed"/> 或 <see cref="Trash"/> 有看得到的改變，包含已讀和未讀。還在等 <see cref="NotificationItem.HoldFor"/> 的不算。</summary>
     public event Action? Changed;
 
     /// <summary>
@@ -263,13 +277,22 @@ public sealed partial class NotificationCenter : IDisposable
         if (_pausedUntil is not null) EndPause();
     });
     /// <summary>
-    /// 收件夾，已讀和未讀都有，新的在前，不含還在等 <see cref="NotificationItem.HoldFor"/> 的。每次讀都是當下的一份，之後不會變。
+    /// 收件夾，已讀和未讀都有，新的在前，不含還在等 <see cref="NotificationItem.HoldFor"/> 的，也不含等稍後提醒的。每次讀都是當下的一份，之後不會變。
     /// </summary>
     public IReadOnlyList<StoredItem> Inbox
     {
         get
         {
-            lock (_gate) return [.. _store.Items.Where(i => !i.IsInTrash && _entries.TryGetValue(i.Item, out var entry) && !entry.IsHeld)];
+            lock (_gate) return [.. _store.Items.Where(i => !i.IsInTrash && !i.IsSnoozed && _entries.TryGetValue(i.Item, out var entry) && !entry.IsHeld)];
+        }
+    }
+
+    /// <summary>等稍後提醒的，先提醒的在前。每次讀都是當下的一份，之後不會變。</summary>
+    public IReadOnlyList<StoredItem> Snoozed
+    {
+        get
+        {
+            lock (_gate) return [.. _store.Items.Where(i => i.IsSnoozed).OrderBy(i => i.RemindAt)];
         }
     }
 
@@ -432,6 +455,7 @@ public sealed partial class NotificationCenter : IDisposable
             _outputs.Close();
             _catchUpWait?.Stop();
             _pauseEnd?.Stop();
+            _remindWait?.Stop();
             foreach (var entry in _entries.Values) entry.Hold?.Stop();
         }
     }
@@ -462,6 +486,10 @@ public sealed partial class NotificationCenter : IDisposable
             // 那一則已經不在清單裡的話，沒有東西可以標，也不用打開清單
             case ReadButtonId when item is not null && !_isDisposed:
                 MarkRead(item.ConnectionId, item.Item.Id);
+                break;
+
+            case SnoozeButtonId when item is not null && !_isDisposed:
+                Snooze([item], _time.GetUtcNow() + SnoozeButtonLength);
                 break;
         }
     }

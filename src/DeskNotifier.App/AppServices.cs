@@ -353,6 +353,9 @@ public sealed class AppServices : IAsyncDisposable
         // 換了新版的主程式可能要配新版的插件，不等平常的 2 分鐘。在背景抓，不拖慢啟動
         if (HostUpdates?.IsFirstStartOfNewVersion == true) _ = Updates.CheckAsync(byUser: false);
         Plugins.StartEnabled();
+
+        // 插件開始連線之後才知道名稱，啟動時就到時間的提醒標題才有來源
+        Notifications.StartReminders();
         _platform.Wake.CameBack += OnCameBack;
 
         // 通知清單上次寫失敗的話，沒有新通知就不會再寫，所以定時補寫
@@ -503,6 +506,9 @@ public sealed class AppServices : IAsyncDisposable
 
         Updates.CameBack();
         HostUpdates?.CameBack();
+
+        // 倒數不算睡眠的時間，不馬上看的話，睡眠時到時間的要再等最多 1 分鐘
+        Notifications.StartReminders();
     }
 
     // 在 timer 的執行緒上執行，丟出去的例外會讓程式結束

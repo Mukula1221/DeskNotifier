@@ -96,6 +96,23 @@ public sealed class AppServicesTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Snoozed_IsRemindedAfterStart()
+    {
+        var services = Create();
+        services.Start();
+        await EnableDemoAsync(services, "burst");
+        await Until(() => services.Notifications.UnreadCount == 5, "示範插件的 5 則沒有進清單");
+        var first = services.Notifications.Inbox.Single(i => i.Item.Id == "demo-1");
+
+        services.Notifications.Snooze([first], _time.GetUtcNow() + TimeSpan.FromHours(1));
+        Assert.Equal(4, services.Notifications.UnreadCount);
+        _time.Advance(TimeSpan.FromHours(1));
+
+        await Until(() => services.Notifications.UnreadCount == 5, "稍後提醒到時間沒有回到收件夾");
+        Assert.Equal(2, _toasts.Calls.Count(c => c == "show item|demo|demo-1"));
+    }
+
+    [Fact]
     public async Task ComingBack_ReconnectsAllPlugins()
     {
         var services = Create();
