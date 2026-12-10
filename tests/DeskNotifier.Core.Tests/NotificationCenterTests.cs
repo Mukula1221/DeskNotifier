@@ -1434,6 +1434,7 @@ public sealed partial class NotificationCenterTests : IDisposable
         Assert.Throws<ArgumentNullException>(() => _center.MarkRead("mail", null!));
         Assert.Throws<ArgumentNullException>(() => _center.MarkRead(null!, "1"));
         Assert.Throws<ArgumentNullException>(() => _center.MarkAllRead(null!));
+        Assert.Throws<ArgumentNullException>(() => _center.MarkUnread(null!));
         Assert.Throws<ArgumentNullException>(() => _center.Open(null!, "1"));
         Assert.Throws<ArgumentException>(() => _center.ShowStatus("", "標題", "內文"));
         Assert.Throws<ArgumentNullException>(() => _center.ShowStatus("mail", null!, "內文"));
@@ -2112,6 +2113,33 @@ public sealed partial class NotificationCenterTests : IDisposable
 
         Advance(3);
         Assert.Equal(2, _center.UnreadCount);
+    }
+
+    // 「通知」畫面勾了幾則之後按「標成未讀」
+    [Fact]
+    public void MarkUnread_Many_OnlyTheGivenInboxItems_AndWritesOnce()
+    {
+        PublishMail(1, 2, 3, 4);
+        _center.MarkAllRead(_center.Inbox);
+        _center.MoveToTrash("mail", "4");
+        var chosen = _center.Inbox.Where(i => i.Item.Id is "1" or "3").Concat(_center.Trash).ToList();
+        var calls = _toasts.Calls;
+        var writes = 0;
+        _store.SaveFailed += _ => writes++;
+
+        // 檔案的位置變成資料夾，每寫一次就失敗一次
+        NotificationStoreTests.WhenNobodyHoldsTheFile(() =>
+        {
+            File.Delete(FilePath);
+            return Directory.CreateDirectory(FilePath);
+        });
+        _center.MarkUnread(chosen);
+
+        Assert.Equal(1, writes);
+        Assert.Equal(["1", "3"], _center.Inbox.Where(i => !i.IsRead).Select(i => i.Item.Id).Order());
+        Assert.True(Assert.Single(_center.Trash).IsRead);
+        Assert.Equal(2, _center.UnreadCount);
+        Assert.Equal(calls, _toasts.Calls);
     }
 
     [Fact]

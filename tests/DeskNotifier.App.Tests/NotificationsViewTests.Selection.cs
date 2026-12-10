@@ -35,7 +35,7 @@ public sealed partial class NotificationsViewTests
         Assert.All(Three, title => Assert.Equal(1, SelectBox(window, title).Opacity));
         Assert.Equal(Resource(window, "DeskKitAccentBackgroundBrush"), Assert.IsAssignableFrom<ISolidColorBrush>(Item(window, "同事 B").Background).Color);
 
-        // 選取列換掉標題那一行，清單不會往下跳
+        // 選取列換掉標題下面那一排，清單不會往下跳
         Assert.False(SearchBox(window).IsEffectivelyEnabled);
         Assert.Equal(topOfA, Item(window, "同事 A").TranslatePoint(default, window));
 
@@ -472,6 +472,73 @@ public sealed partial class NotificationsViewTests
         }
 
         static double MiddleOf(Control control, Window window) => control.TranslatePoint(new Point(0, control.Bounds.Height / 2), window)!.Value.Y;
+    });
+
+    // 和 Gmail 一樣，勾了之後一次標成已讀或未讀。勾的裡面有未讀的是「標成已讀」，全是已讀才是「標成未讀」。勾選留著，方便接著刪除
+    [Fact]
+    public Task MarkSelectedRead_ThenUnread_KeepsTheSelection() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        var window = desk.Window;
+        desk.Services.Notifications.MarkRead("demo", "1");
+        await HeadlessApp.Until(() => IsRead(window, "同事 A"), "沒有變成已讀");
+
+        Click(window, SelectBox(window, "同事 A"));
+        Click(window, SelectBox(window, "同事 C"));
+        Assert.False(HasButton(SelectionBar(window), "標成未讀"));
+        var markRead = ButtonWith(SelectionBar(window), "標成已讀");
+        Assert.True(markRead.TranslatePoint(default, window)!.Value.X < ButtonWith(SelectionBar(window), "刪除").TranslatePoint(default, window)!.Value.X);
+
+        Click(window, markRead);
+
+        await HeadlessApp.Until(() => IsRead(window, "同事 C"), "勾的那幾則沒有變成已讀");
+        Assert.True(IsRead(window, "同事 A"));
+        Assert.False(IsRead(window, "同事 B"));
+        Assert.Equal(["同事 A", "同事 C"], Selected(desk));
+        Assert.Contains("已選 2 則", Texts(SelectionBar(window)));
+        Assert.False(HasButton(SelectionBar(window), "標成已讀"));
+
+        Click(window, ButtonWith(SelectionBar(window), "標成未讀"));
+
+        await HeadlessApp.Until(() => !IsRead(window, "同事 A") && !IsRead(window, "同事 C"), "勾的那幾則沒有變回未讀");
+        Assert.Equal(["同事 A", "同事 C"], Selected(desk));
+        Assert.True(HasButton(SelectionBar(window), "標成已讀"));
+    });
+
+    // 選了「未讀」時一次標成已讀，那幾則先留著，換選項才拿掉，和一則一則按的一樣
+    [Fact]
+    public Task MarkSelectedRead_WhileShowingUnread_KeepsThemInTheList() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        var window = desk.Window;
+        Click(window, FilterChip(window, ReadFilter.Unread));
+        Click(window, SelectBox(window, "同事 A"));
+        Click(window, SelectBox(window, "同事 B"));
+
+        Click(window, ButtonWith(SelectionBar(window), "標成已讀"));
+
+        await HeadlessApp.Until(() => IsRead(window, "同事 A") && IsRead(window, "同事 B"), "勾的那幾則沒有變成已讀");
+        Assert.Equal(Three, Titles(window));
+        Assert.Equal(["同事 A", "同事 B"], Selected(desk));
+
+        Click(window, ButtonWith(SelectionBar(window), "取消選取"));
+        Click(window, FilterChip(window, ReadFilter.All));
+        Click(window, FilterChip(window, ReadFilter.Unread));
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 C"]), "換選項之後，剛讀過的還在");
+    });
+
+    // 回收桶沒有「全部標成已讀」，勾選之後也不能標
+    [Fact]
+    public Task Trash_SelectionBar_HasNoMarkReadOrUnread() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenTrashWithThreeAsync();
+        var window = desk.Window;
+
+        Click(window, SelectBox(window, "同事 A"));
+
+        Assert.True(HasButton(SelectionBar(window), "移回收件夾"));
+        Assert.False(HasButton(SelectionBar(window), "標成已讀"));
+        Assert.False(HasButton(SelectionBar(window), "標成未讀"));
     });
 
     private async Task<Desk> OpenWithThreeAsync()

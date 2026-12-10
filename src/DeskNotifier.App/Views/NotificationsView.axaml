@@ -216,6 +216,7 @@
                       ToolTip.Tip="全選" AutomationProperties.Name="全選" />
             <TextBlock Grid.Column="1" Text="{Binding SelectionText}" VerticalAlignment="Center" />
             <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+              <Button Classes="flat accent" Content="{Binding MarkSelectedText}" Click="OnMarkSelectedClick" IsVisible="{Binding !IsTrash}" />
               <Button Classes="flat accent" Content="刪除" Click="OnDeleteSelectedClick" IsVisible="{Binding !IsTrash}" />
               <Button Classes="flat accent" Content="移回收件夾" Click="OnRestoreSelectedClick" IsVisible="{Binding IsTrash}" />
               <Button Classes="flat accent" Content="永久刪除" Click="OnDeleteSelectedForeverClick" IsVisible="{Binding IsTrash}" />

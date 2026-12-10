@@ -308,6 +308,9 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
     /// <summary>選取列上的「已選 3 則」。</summary>
     public string SelectionText => $"已選 {_selected.Count} 則";
 
+    /// <summary>收件夾選取列上的按鈕：勾的裡面有未讀的是「標成已讀」，全是已讀是「標成未讀」。</summary>
+    public string MarkSelectedText => SelectedStored().Any(i => !i.IsRead) ? "標成已讀" : "標成未讀";
+
     /// <summary>「全選」勾選框：清單上看得到的全部勾了是 true，一則都沒勾是 false，勾了一部分是 null。</summary>
     public bool? AllSelected => _selected.Count == 0 ? false : _selected.Count == _shown.Count ? true : null;
 
@@ -368,6 +371,20 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
         var moved = _center.MoveToTrash(stored).Select(i => (i.ConnectionId, i.Item.Id)).ToHashSet();
         List<NotificationItemViewModel> items = [.. chosen.Where(i => moved.Contains(KeyOf(i)))];
         if (items.Count > 0) MovedToTrash?.Invoke(items);
+    }
+
+    /// <summary>
+    /// 收件夾選取列的「標成已讀」或「標成未讀」，看 <see cref="MarkSelectedText"/>。只寫一次檔案，勾選留著，方便接著刪除。
+    /// 選了「未讀」或「已讀」時，按下去的那幾則先留在清單上，和一則一則按的一樣。
+    /// </summary>
+    public void MarkSelectedReadOrUnread()
+    {
+        var stored = SelectedStored();
+        if (IsTrash || stored.Count == 0) return;
+
+        foreach (var item in stored) Keep(item.ConnectionId, item.Item.Id);
+        if (stored.Any(i => !i.IsRead)) _center.MarkAllRead(stored);
+        else _center.MarkUnread(stored);
     }
 
     /// <summary>回收桶的「移回收件夾」：勾選的一次移回，已讀或未讀不變，然後清掉勾選。</summary>
@@ -585,6 +602,7 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(HasSelection));
         OnPropertyChanged(nameof(SelectionText));
         OnPropertyChanged(nameof(AllSelected));
+        OnPropertyChanged(nameof(MarkSelectedText));
     }
 
     internal void Restore(NotificationItemViewModel item) => _center.Restore(item.ConnectionId, item.ItemId);

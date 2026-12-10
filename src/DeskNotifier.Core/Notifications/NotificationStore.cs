@@ -316,6 +316,30 @@ public sealed class NotificationStore
         });
     }
 
+    /// <summary>一次標成未讀，規則和 <see cref="MarkUnread(string, string)"/> 一樣，只寫一次檔案。</summary>
+    /// <param name="items">要標的。只看 <see cref="StoredItem.ConnectionId"/> 和 <see cref="NotificationItem.Id"/>，已經不在清單裡的會略過。</param>
+    /// <returns>有任何一則改變就是 true。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="items"/> 是 null。</exception>
+    public bool MarkUnread(IReadOnlyCollection<StoredItem> items)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+
+        var keys = KeysOf(items);
+        return Change(() =>
+        {
+            var changed = false;
+            for (var i = 0; i < _entries.Count; i++)
+            {
+                if (_entries[i] is not { IsRead: true, TrashedAt: null } entry || !keys.Contains((entry.ConnectionId, entry.Item.Id))) continue;
+
+                _entries[i] = entry with { IsRead = false };
+                changed = true;
+            }
+
+            return changed;
+        });
+    }
+
     /// <summary>從收件夾移進回收桶，已讀或未讀的狀態不變。回收桶滿了的話，最舊的會永久刪除。</summary>
     /// <param name="connectionId">哪一組連線的。</param>
     /// <param name="itemId"><see cref="NotificationItem.Id"/>。</param>

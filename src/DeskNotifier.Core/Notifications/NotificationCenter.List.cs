@@ -24,6 +24,11 @@ public sealed partial class NotificationCenter
     /// <exception cref="ArgumentNullException">任何參數是 null。</exception>
     public void MarkUnread(string connectionId, string itemId) => ChangeList(() => _store.MarkUnread(connectionId, itemId));
 
+    /// <summary>「通知」畫面勾了幾則之後按「標成未讀」。規則和一則的一樣，只寫一次檔案。</summary>
+    /// <param name="items">勾的那幾則。</param>
+    /// <exception cref="ArgumentNullException"><paramref name="items"/> 是 null。</exception>
+    public void MarkUnread(IReadOnlyCollection<StoredItem> items) => ChangeList(() => _store.MarkUnread(items));
+
     /// <summary>從收件夾移進回收桶，跳過的系統通知收回。沒有這一則就不做任何事。</summary>
     /// <param name="connectionId">哪一組連線的。</param>
     /// <param name="itemId"><see cref="NotificationItem.Id"/>。</param>
