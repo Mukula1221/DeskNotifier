@@ -199,7 +199,7 @@
                         IsChecked="{Binding AllSelected, Mode=OneWay}" Click="OnSelectAllClick"
                         ToolTip.Tip="全選" AutomationProperties.Name="全選" />
               <!-- 和「設定」的「通知的排列」一樣是幾個選一個的 chip -->
-              <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" IsVisible="{Binding !IsTrash}">
+              <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" IsVisible="{Binding ShowsFilters}">
                 <RadioButton x:Name="FilterAll" Classes="chip" Content="全部" IsChecked="{Binding ShowsAll}" />
                 <RadioButton x:Name="FilterUnread" Classes="chip" Content="{Binding UnreadText}" IsChecked="{Binding ShowsUnread}" />
                 <RadioButton x:Name="FilterRead" Classes="chip" Content="已讀" IsChecked="{Binding ShowsRead}" />
@@ -216,7 +216,8 @@
                       ToolTip.Tip="全選" AutomationProperties.Name="全選" />
             <TextBlock Grid.Column="1" Text="{Binding SelectionText}" VerticalAlignment="Center" />
             <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-              <Button Classes="flat accent" Content="{Binding MarkSelectedText}" Click="OnMarkSelectedClick" IsVisible="{Binding !IsTrash}" />
+              <Button Classes="flat accent" Content="{Binding MarkSelectedText}" Click="OnMarkSelectedClick" IsVisible="{Binding IsInbox}" />
+              <Button Classes="flat accent" Content="取消提醒" Click="OnCancelSnoozeSelectedClick" IsVisible="{Binding IsSnoozed}" />
               <Button Classes="flat accent" Content="刪除" Click="OnDeleteSelectedClick" IsVisible="{Binding !IsTrash}" />
               <Button Classes="flat accent" Content="移回收件夾" Click="OnRestoreSelectedClick" IsVisible="{Binding IsTrash}" />
               <Button Classes="flat accent" Content="永久刪除" Click="OnDeleteSelectedForeverClick" IsVisible="{Binding IsTrash}" />
@@ -254,8 +255,8 @@
             </DataTemplate>
             <DataTemplate x:DataType="vm:NotificationItemViewModel">
               <!--
-                按整則打開閱讀畫面並標成已讀。右邊的兩個按鈕疊在整則上面，不放在整則按鈕裡面，螢幕報讀程式才念得到
-                收件夾是兩個圖示按鈕，回收桶是兩個文字按鈕。同一列會拿去給收件夾和回收桶的通知用，所以四個都放著，看在哪裡顯示
+                按整則打開閱讀畫面並標成已讀，稍後提醒的不標。右邊的兩個按鈕疊在整則上面，不放在整則按鈕裡面，螢幕報讀程式才念得到
+                收件夾是兩個圖示按鈕，稍後提醒是「取消提醒」和刪除，回收桶是兩個文字按鈕。同一列會拿去給每個地方的通知用，所以都放著，看在哪裡顯示
               -->
               <Grid Classes="row" Classes.selected="{Binding IsSelected}">
                 <Button Classes="item" Command="{Binding OpenCommand}" AutomationProperties.Name="{Binding ItemName}">
@@ -286,7 +287,8 @@
                 <CheckBox x:Name="SelectBox" Classes="select" IsChecked="{Binding IsSelected, Mode=OneWay}" Click="OnSelectClick"
                           ToolTip.Tip="選取" AutomationProperties.Name="選取" />
                 <StackPanel x:Name="Actions" Classes="actions">
-                  <Button Classes="flat icon" Command="{Binding ToggleReadCommand}" IsVisible="{Binding !IsInTrash}"
+                  <Button Classes="flat" Content="取消提醒" Command="{Binding CancelSnoozeCommand}" Click="OnLeaveClick" IsVisible="{Binding IsSnoozed}" />
+                  <Button Classes="flat icon" Command="{Binding ToggleReadCommand}" IsVisible="{Binding ShowsReadToggle}"
                           ToolTip.Tip="{Binding ReadToggleText}" AutomationProperties.Name="{Binding ReadToggleText}">
                     <Viewbox>
                       <Canvas Width="24" Height="24">

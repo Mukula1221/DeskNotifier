@@ -9,7 +9,7 @@
         x:DataType="vm:MainViewModel"
         Title="Desk Notifier" Width="860" Height="560" MinWidth="684" MinHeight="420">
 
-  <!-- 左側選單的圖示。回收桶的 TrashIcon 和清單的「刪除」按鈕共用，放在 App.axaml -->
+  <!-- 左側選單的圖示。稍後提醒的 ClockIcon 和回收桶的 TrashIcon 和清單、閱讀畫面的按鈕共用，放在 App.axaml -->
   <Window.Resources>
     <StreamGeometry x:Key="BellIcon">M6 17V11a6 6 0 0 1 12 0v6l2 2H4z M10 21.5h4</StreamGeometry>
     <StreamGeometry x:Key="PlugIcon">M9 3v4 M15 3v4 M7 7h10v4a5 5 0 0 1-10 0z M12 16v5</StreamGeometry>

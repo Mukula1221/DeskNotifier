@@ -148,8 +148,11 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
     /// <summary>「未讀」選項上的字，後面接這個地方全部的未讀數，例如「未讀 3」，不管篩選和搜尋。沒有未讀是「未讀」。</summary>
     public string UnreadText => _unreadHere > 0 ? $"未讀 {_unreadHere}" : "未讀";
 
-    /// <summary>標題下面那一排：「全選」、「全部／未讀／已讀」、「全部標成已讀」。回收桶沒有篩選，空的時候整排不顯示。</summary>
-    public bool ShowsToolbar => !IsTrash || HasItems;
+    /// <summary>標題下面那一排：「全選」、「全部／未讀／已讀」、「全部標成已讀」。回收桶和稍後提醒沒有篩選，空的時候整排不顯示。</summary>
+    public bool ShowsToolbar => ShowsFilters || HasItems;
+
+    /// <summary>有「全部／未讀／已讀」。只有收件夾有。</summary>
+    public bool ShowsFilters => IsInbox;
 
     /// <summary>篩選之後清單上還有通知。</summary>
     public bool HasItems => _shown.Count > 0;
@@ -159,10 +162,17 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
         _shown.Count > 0 ? null
         : _countHere > 0 ? "找不到符合的通知"
         : _place.Kind == ListKind.Trash ? "回收桶是空的"
+        : _place.Kind == ListKind.Snoozed ? "沒有稍後提醒的通知"
         : "還沒有通知";
 
     /// <summary>在回收桶。回收桶沒有「全部／未讀／已讀」和「全部標成已讀」。</summary>
     public bool IsTrash => _place.Kind == ListKind.Trash;
+
+    /// <summary>在稍後提醒。稍後提醒沒有「全部／未讀／已讀」和「全部標成已讀」，打開一則不會標成已讀。</summary>
+    public bool IsSnoozed => _place.Kind == ListKind.Snoozed;
+
+    /// <summary>在「所有通知」或一個插件的收件夾。</summary>
+    public bool IsInbox => _place.Kind is ListKind.All or ListKind.Plugin;
 
     /// <summary>在回收桶，而且回收桶不是空的，搜尋找不到的時候也算。清單上方要說超過 30 天會自動刪除，旁邊是「清空回收桶」。</summary>
     public bool ShowsTrashNotice => IsTrash && _countHere > 0;
@@ -217,7 +227,7 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
     public Appearance Appearance => _settings.Current.Appearance;
 
     /// <summary>清單上有未讀的，而且不在回收桶。</summary>
-    public bool CanMarkAllRead => _place.Kind != ListKind.Trash && _shown.Any(i => !i.IsRead);
+    public bool CanMarkAllRead => IsInbox && _shown.Any(i => !i.IsRead);
 
     /// <summary>「全部標成已讀」。只動清單上看得到的，按下去的瞬間剛到、還沒顯示的不算。</summary>
     public IRelayCommand MarkAllReadCommand { get; }
@@ -291,6 +301,9 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
         if (!SetProperty(ref _place, place, nameof(Place))) return;
         OnPropertyChanged(nameof(Heading));
         OnPropertyChanged(nameof(IsTrash));
+        OnPropertyChanged(nameof(IsSnoozed));
+        OnPropertyChanged(nameof(IsInbox));
+        OnPropertyChanged(nameof(ShowsFilters));
         if (!isMoving) return;
 
         _kept.Clear();
@@ -380,11 +393,21 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
     public void MarkSelectedReadOrUnread()
     {
         var stored = SelectedStored();
-        if (IsTrash || stored.Count == 0) return;
+        if (!IsInbox || stored.Count == 0) return;
 
         foreach (var item in stored) Keep(item.ConnectionId, item.Item.Id);
         if (stored.Any(i => !i.IsRead)) _center.MarkAllRead(stored);
         else _center.MarkUnread(stored);
+    }
+
+    /// <summary>稍後提醒的「取消提醒」：勾選的一次回到收件夾，已讀或未讀照設定提醒之前的，然後清掉勾選。</summary>
+    public void CancelSnoozeSelected()
+    {
+        if (!IsSnoozed) return;
+
+        var stored = SelectedStored();
+        ClearSelection();
+        if (stored.Count > 0) _center.CancelSnooze(stored);
     }
 
     /// <summary>回收桶的「移回收件夾」：勾選的一次移回，已讀或未讀不變，然後清掉勾選。</summary>
@@ -514,10 +537,11 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
     }
 
     // 清單點一則：標成已讀，打開閱讀畫面。「在瀏覽器打開」在閱讀畫面上
+    // 等稍後提醒的不標，標了就等於取消提醒
     internal void Open(NotificationItemViewModel item)
     {
         Keep(item.ConnectionId, item.ItemId);
-        _center.MarkRead(item.ConnectionId, item.ItemId);
+        if (!item.IsSnoozed) _center.MarkRead(item.ConnectionId, item.ItemId);
         OpenReading(item.ConnectionId, item.ItemId, item);
     }
 
@@ -568,7 +592,7 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
     }
 
     private StoredItem? FindStored(string connectionId, string itemId) =>
-        _center.Inbox.Concat(_center.Trash).FirstOrDefault(i => i.ConnectionId == connectionId && i.Item.Id == itemId);
+        _center.Inbox.Concat(_center.Snoozed).Concat(_center.Trash).FirstOrDefault(i => i.ConnectionId == connectionId && i.Item.Id == itemId);
 
     private NotificationItemViewModel? FindShown(string connectionId, string itemId) =>
         Groups.SelectMany(g => g.Items).FirstOrDefault(i => i.ConnectionId == connectionId && i.ItemId == itemId);
@@ -606,6 +630,11 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
     }
 
     internal void Restore(NotificationItemViewModel item) => _center.Restore(item.ConnectionId, item.ItemId);
+
+    internal void CancelSnooze(NotificationItemViewModel item)
+    {
+        if (_shown.FirstOrDefault(i => i.ConnectionId == item.ConnectionId && i.Item.Id == item.ItemId) is { } stored) _center.CancelSnooze([stored]);
+    }
 
     // 圖示和文字一樣要看得清楚，所以也要 4.5。項目滑過、選到時底色會換成主題色的底色，三種都要夠
     private static IBrush IconBrush(Color? color, PaletteColors palette) =>
@@ -673,7 +702,9 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
         _countHere = here.Count;
         _unreadHere = here.Count(i => !i.IsRead);
         _shown = [.. here.Where(IsWanted)];
-        var items = _shown.OrderByDescending(i => i.Item.Time).Select(stored =>
+        // 稍後提醒先到的在上面，其他的新的在上面
+        var ordered = IsSnoozed ? _shown.OrderBy(NotificationItemViewModel.TimeOf) : _shown.OrderByDescending(NotificationItemViewModel.TimeOf);
+        var items = ordered.Select(stored =>
         {
             var look = LookOf(byConnection.GetValueOrDefault(stored.ConnectionId));
             if (existing.TryGetValue((stored.ConnectionId, stored.Item.Id), out var old) && ReferenceEquals(old.Look, look))
@@ -686,7 +717,10 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
         }).ToList();
 
         // GroupBy 照第一次出現的順序分段，段落裡也維持原本的順序，所以新的在上面。單一插件只有一個來源，一律依時間
-        var wanted = _groupBySource && _place.Kind != ListKind.Plugin
+        // 稍後提醒照哪一天提醒分段，key 和收件夾的分開，換地方時才不會拿「今天」那一段來用
+        var wanted = IsSnoozed
+            ? items.GroupBy(i => SnoozeTimes.Day(i.Time, now)).Select(g => (Key: $"remind {g.Key}", Title: g.Key, Items: g.ToList()))
+            : _groupBySource && _place.Kind != ListKind.Plugin
             ? items.GroupBy(i => i.ConnectionId).Select(g => (Key: $"source {g.Key}", Title: NameOf(g.Key, byConnection), Items: g.ToList()))
             : items.GroupBy(i => RelativeTime.Day(i.Time, now)).Select(g => (Key: $"day {g.Key}", Title: g.Key, Items: g.ToList()));
         var oldGroups = Groups.ToDictionary(g => g.Key);
@@ -724,13 +758,14 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
     private IReadOnlyList<StoredItem> ItemsHere() => _place switch
     {
         { Kind: ListKind.Trash } => _center.Trash,
+        { Kind: ListKind.Snoozed } => _center.Snoozed,
         { Kind: ListKind.Plugin, ConnectionId: { } connectionId } => [.. _center.Inbox.Where(i => i.ConnectionId == connectionId)],
         { Kind: ListKind.Plugin } => [],
         _ => _center.Inbox,
     };
 
     private bool IsWanted(StoredItem item) =>
-        (IsTrash || _kept.Contains((item.ConnectionId, item.Item.Id)) || _filter switch
+        (!IsInbox || _kept.Contains((item.ConnectionId, item.Item.Id)) || _filter switch
         {
             ReadFilter.Unread => !item.IsRead,
             ReadFilter.Read => item.IsRead,

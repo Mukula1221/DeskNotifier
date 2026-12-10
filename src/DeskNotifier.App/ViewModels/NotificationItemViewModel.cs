@@ -8,10 +8,12 @@ namespace DeskNotifier.App.ViewModels;
 /// <summary>清單裡的一則通知。按鈕交給 <see cref="NotificationsViewModel"/> 處理。</summary>
 public sealed class NotificationItemViewModel : ObservableObject
 {
-    private string _timeText;
+    private DateTimeOffset _time;
+    private string _timeText = "";
     private IBrush? _iconBrush;
     private bool _isRead;
     private bool _isInTrash;
+    private bool _isSnoozed;
     private bool _isSelected;
 
     internal NotificationItemViewModel(StoredItem stored, PluginLook look, NotificationsViewModel list, DateTimeOffset now)
@@ -20,15 +22,13 @@ public sealed class NotificationItemViewModel : ObservableObject
         ItemId = stored.Item.Id;
         Title = stored.Item.Title;
         Body = stored.Item.Body;
-        Time = stored.Item.Time;
         Look = look;
-        _isRead = stored.IsRead;
-        _isInTrash = stored.IsInTrash;
-        _timeText = RelativeTime.Describe(Time, now);
+        Update(stored, now);
         OpenCommand = new RelayCommand(() => list.Open(this));
         ToggleReadCommand = new RelayCommand(() => list.ToggleRead(this));
         DeleteCommand = new RelayCommand(() => list.Delete(this));
         RestoreCommand = new RelayCommand(() => list.Restore(this));
+        CancelSnoozeCommand = new RelayCommand(() => list.CancelSnooze(this));
     }
 
     /// <summary>哪一組連線的。</summary>
@@ -46,10 +46,14 @@ public sealed class NotificationItemViewModel : ObservableObject
     /// <summary>清單那一行顯示的內文，換行換成空白。</summary>
     public string BodyLine => Body.Replace('\n', ' ');
 
-    /// <summary>插件說的時間。</summary>
-    public DateTimeOffset Time { get; }
+    /// <summary>清單照這個時間排。一般是插件說的時間，稍後提醒到時間的是提醒的時間，等稍後提醒的是要提醒的時間。</summary>
+    public DateTimeOffset Time
+    {
+        get => _time;
+        private set => SetProperty(ref _time, value);
+    }
 
-    /// <summary>例如「5 分鐘前」。</summary>
+    /// <summary>例如「5 分鐘前」。等稍後提醒的是要提醒的時間，例如「明天 09:00」。</summary>
     public string TimeText
     {
         get => _timeText;
@@ -69,7 +73,7 @@ public sealed class NotificationItemViewModel : ObservableObject
         internal set => SetProperty(ref _iconBrush, value);
     }
 
-    /// <summary>讀過了。通知中心變了才會跟著變，按下按鈕的當下還不會變。</summary>
+    /// <summary>讀過了。通知中心變了才會跟著變，按下按鈕的當下還不會變。等稍後提醒的看設定提醒之前是不是已讀。</summary>
     public bool IsRead
     {
         get => _isRead;
@@ -85,8 +89,24 @@ public sealed class NotificationItemViewModel : ObservableObject
     public bool IsInTrash
     {
         get => _isInTrash;
-        private set => SetProperty(ref _isInTrash, value);
+        private set
+        {
+            if (SetProperty(ref _isInTrash, value)) OnPropertyChanged(nameof(ShowsReadToggle));
+        }
     }
+
+    /// <summary>在等稍後提醒。</summary>
+    public bool IsSnoozed
+    {
+        get => _isSnoozed;
+        private set
+        {
+            if (SetProperty(ref _isSnoozed, value)) OnPropertyChanged(nameof(ShowsReadToggle));
+        }
+    }
+
+    /// <summary>有已讀未讀按鈕。回收桶和稍後提醒的沒有。</summary>
+    public bool ShowsReadToggle => !IsInTrash && !IsSnoozed;
 
     /// <summary>勾選了。由 <see cref="NotificationsViewModel"/> 決定，勾選框按下去要交給 <see cref="NotificationsViewModel.Select"/>。</summary>
     public bool IsSelected
@@ -113,12 +133,20 @@ public sealed class NotificationItemViewModel : ObservableObject
     /// <summary>回收桶：移回收件夾，已讀或未讀不變。</summary>
     public IRelayCommand RestoreCommand { get; }
 
+    /// <summary>稍後提醒：取消提醒，回到收件夾，已讀或未讀照設定提醒之前的。</summary>
+    public IRelayCommand CancelSnoozeCommand { get; }
+
     internal PluginLook Look { get; }
 
     internal void Update(StoredItem stored, DateTimeOffset now)
     {
-        IsRead = stored.IsRead;
+        IsRead = stored.WasRead ?? stored.IsRead;
         IsInTrash = stored.IsInTrash;
-        TimeText = RelativeTime.Describe(Time, now);
+        IsSnoozed = stored.IsSnoozed;
+        Time = TimeOf(stored);
+        TimeText = stored.IsSnoozed ? SnoozeTimes.ListText(Time, now) : RelativeTime.Describe(Time, now);
     }
+
+    /// <summary>清單照這個時間排，和 <see cref="Time"/> 一樣。</summary>
+    internal static DateTimeOffset TimeOf(StoredItem stored) => stored.RemindAt ?? stored.RemindedAt ?? stored.Item.Time;
 }

@@ -240,6 +240,11 @@ internal sealed partial class NotificationsView : UserControl
         if (sender is Button button) LeaveSelected(() => _list?.DeleteSelected(), MethodOf(button));
     }
 
+    private void OnCancelSnoozeSelectedClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button button) LeaveSelected(() => _list?.CancelSnoozeSelected(), MethodOf(button));
+    }
+
     private void OnRestoreSelectedClick(object? sender, RoutedEventArgs e)
     {
         if (sender is Button button) LeaveSelected(() => _list?.RestoreSelected(), MethodOf(button));

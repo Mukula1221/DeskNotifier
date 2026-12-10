@@ -35,6 +35,7 @@ internal sealed partial class MainWindow : Window
             pluginFiles ?? new FilePicker(this, "插件檔", "dnplugin", MaxPluginFileBytes));
         DataContext = ViewModel;
         ViewModel.AllNotificationsNav.Icon = NavIcon("BellIcon");
+        ViewModel.SnoozedNav.Icon = NavIcon("ClockIcon");
         ViewModel.TrashNav.Icon = NavIcon("TrashIcon");
         ViewModel.PluginsNav.Icon = NavIcon("PlugIcon");
         ViewModel.SettingsNav.Icon = NavIcon("GearIcon");
