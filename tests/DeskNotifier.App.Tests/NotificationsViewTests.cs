@@ -97,7 +97,7 @@ public sealed partial class NotificationsViewTests : IDisposable
         await using var desk = Open(TwoPlugins());
         var window = desk.Window;
 
-        Assert.Equal(["所有通知", "示範插件", "信箱", "稍後提醒", "回收桶", "插件", "設定"], NavTexts(window));
+        Assert.Equal(["所有通知", "示範插件", "信箱", "稍後提醒", "已加星號", "回收桶", "插件", "設定"], NavTexts(window));
         Assert.Equal("所有通知", window.ViewModel.SelectedNav?.Text);
         Assert.Equal(Page.Notifications, window.ViewModel.CurrentPage);
         Assert.Contains("未讀", Texts(window));
@@ -2094,7 +2094,7 @@ public sealed partial class NotificationsViewTests : IDisposable
         Assert.Empty(await desk.Services.Plugins.SaveAsync("demo", demo.Values, new Dictionary<string, string>(), "示範插件二"));
         Assert.Same(before, desk.Services.Plugins.Plugins);
 
-        await HeadlessApp.Until(() => NavTexts(window).SequenceEqual(["所有通知", "示範插件二", "信箱", "稍後提醒", "回收桶", "插件", "設定"]), "改了顯示名稱，選單沒有跟著變");
+        await HeadlessApp.Until(() => NavTexts(window).SequenceEqual(["所有通知", "示範插件二", "信箱", "稍後提醒", "已加星號", "回收桶", "插件", "設定"]), "改了顯示名稱，選單沒有跟著變");
         Assert.True(NavRow(window, "示範插件二").IsChecked);
         Assert.Equal(ListPlace.Plugin("demo", "示範插件二"), ListOf(desk).Place);
 
@@ -2102,7 +2102,7 @@ public sealed partial class NotificationsViewTests : IDisposable
         Assert.Empty(await desk.Services.Plugins.SaveAsync("demo", demo.Values, new Dictionary<string, string>(), "測試機"));
 
         await HeadlessApp.Until(() => NavTexts(window).Contains("測試機"), "改了顯示名稱，選單沒有跟著變");
-        Assert.Equal(["所有通知", .. window.ViewModel.Plugins.Items.Select(i => i.Name), "稍後提醒", "回收桶", "插件", "設定"], NavTexts(window));
+        Assert.Equal(["所有通知", .. window.ViewModel.Plugins.Items.Select(i => i.Name), "稍後提醒", "已加星號", "回收桶", "插件", "設定"], NavTexts(window));
         Assert.True(NavRow(window, "測試機").IsChecked);
         Assert.Equal("測試機", window.ViewModel.SelectedNav?.Text);
         Assert.Equal(ListPlace.Plugin("demo", "測試機"), ListOf(desk).Place);
@@ -2118,14 +2118,14 @@ public sealed partial class NotificationsViewTests : IDisposable
         Publish(desk, Demo, "2", "同事 B", "明天會議改到下午三點", TimeSpan.FromMinutes(1));
 
         // 螢幕報讀程式念的是文字加數字，數字是 0 的不念
-        await HeadlessApp.Until(() => NavNames(window).SequenceEqual(["所有通知 2", "示範插件 2", "信箱", "稍後提醒", "回收桶", "插件", "設定"]), "選單的數字不是 2");
+        await HeadlessApp.Until(() => NavNames(window).SequenceEqual(["所有通知 2", "示範插件 2", "信箱", "稍後提醒", "已加星號", "回收桶", "插件", "設定"]), "選單的數字不是 2");
         Assert.Equal(["2", "2"], NavCounts(window));
 
         desk.Services.Notifications.MarkRead("demo", "1");
-        await HeadlessApp.Until(() => NavNames(window).SequenceEqual(["所有通知 1", "示範插件 1", "信箱", "稍後提醒", "回收桶", "插件", "設定"]), "標成已讀之後數字沒有變成 1");
+        await HeadlessApp.Until(() => NavNames(window).SequenceEqual(["所有通知 1", "示範插件 1", "信箱", "稍後提醒", "已加星號", "回收桶", "插件", "設定"]), "標成已讀之後數字沒有變成 1");
 
         desk.Services.Notifications.MoveToTrash("demo", "2");
-        await HeadlessApp.Until(() => NavNames(window).SequenceEqual(["所有通知", "示範插件", "信箱", "稍後提醒", "回收桶", "插件", "設定"]), "移到回收桶的還算在數字裡");
+        await HeadlessApp.Until(() => NavNames(window).SequenceEqual(["所有通知", "示範插件", "信箱", "稍後提醒", "已加星號", "回收桶", "插件", "設定"]), "移到回收桶的還算在數字裡");
         Assert.Single(desk.Services.Notifications.Trash);
         Assert.Empty(NavCounts(window));
     });
@@ -2160,18 +2160,18 @@ public sealed partial class NotificationsViewTests : IDisposable
             NavRow(window, "所有通知").Focus(NavigationMethod.Tab);
             Press(window, PhysicalKey.ArrowLeft);
 
-            Assert.Equal(["所有通知", "稍後提醒", "回收桶", "插件", "設定"], NavTexts(window));
+            Assert.Equal(["所有通知", "稍後提醒", "已加星號", "回收桶", "插件", "設定"], NavTexts(window));
             Assert.True(desk.Services.Settings.Current.IsAllNotificationsCollapsed);
         }
 
         await using (var restarted = Open(plugins, seenWelcome: true))
         {
-            Assert.Equal(["所有通知", "稍後提醒", "回收桶", "插件", "設定"], NavTexts(restarted.Window));
+            Assert.Equal(["所有通知", "稍後提醒", "已加星號", "回收桶", "插件", "設定"], NavTexts(restarted.Window));
 
             NavRow(restarted.Window, "所有通知").Focus(NavigationMethod.Tab);
             Press(restarted.Window, PhysicalKey.ArrowRight);
 
-            Assert.Equal(["所有通知", "示範插件", "信箱", "稍後提醒", "回收桶", "插件", "設定"], NavTexts(restarted.Window));
+            Assert.Equal(["所有通知", "示範插件", "信箱", "稍後提醒", "已加星號", "回收桶", "插件", "設定"], NavTexts(restarted.Window));
             Assert.False(restarted.Services.Settings.Current.IsAllNotificationsCollapsed);
         }
     });

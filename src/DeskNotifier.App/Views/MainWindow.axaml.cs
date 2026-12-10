@@ -36,6 +36,7 @@ internal sealed partial class MainWindow : Window
         DataContext = ViewModel;
         ViewModel.AllNotificationsNav.Icon = NavIcon("BellIcon");
         ViewModel.SnoozedNav.Icon = NavIcon("ClockIcon");
+        ViewModel.StarredNav.Icon = NavIcon("StarIcon");
         ViewModel.TrashNav.Icon = NavIcon("TrashIcon");
         ViewModel.PluginsNav.Icon = NavIcon("PlugIcon");
         ViewModel.SettingsNav.Icon = NavIcon("GearIcon");

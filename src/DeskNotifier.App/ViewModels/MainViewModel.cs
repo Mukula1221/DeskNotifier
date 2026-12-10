@@ -61,10 +61,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         AllNotificationsNav = new SideNavItem("all", "所有通知") { IsExpanded = !services.Settings.Current.IsAllNotificationsCollapsed };
         SnoozedNav = new SideNavItem("snoozed", "稍後提醒");
+        StarredNav = new SideNavItem("starred", "已加星號");
         TrashNav = new SideNavItem("trash", "回收桶");
         PluginsNav = new SideNavItem("plugins", "插件") { StartsGroup = true, Count = services.Updates.UpdateCount };
         SettingsNav = new SideNavItem("settings", "設定");
-        Nav = [AllNotificationsNav, SnoozedNav, TrashNav, PluginsNav, SettingsNav];
+        Nav = [AllNotificationsNav, SnoozedNav, StarredNav, TrashNav, PluginsNav, SettingsNav];
         _selectedNav = AllNotificationsNav;
         ShowPluginRows();
 
@@ -189,6 +190,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     /// <summary>左側選單的「稍後提醒」。</summary>
     internal SideNavItem SnoozedNav { get; }
+
+    /// <summary>左側選單的「已加星號」。旁邊不顯示數字。</summary>
+    internal SideNavItem StarredNav { get; }
 
     /// <summary>左側選單的「回收桶」。</summary>
     internal SideNavItem TrashNav { get; }
@@ -320,6 +324,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private ListPlace PlaceOf(SideNavItem item) =>
         item == TrashNav ? ListPlace.Trash
         : item == SnoozedNav ? ListPlace.Snoozed
+        : item == StarredNav ? ListPlace.Starred
         : _pluginRows.TryGetValue(item, out var plugin) ? ListPlace.Plugin(plugin.ConnectionId, plugin.Name)
         : ListPlace.All;
 

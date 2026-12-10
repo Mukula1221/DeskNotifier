@@ -1857,7 +1857,7 @@ public sealed partial class PluginsViewTests : IDisposable
 
         Assert.Equal(["聊天", "Broken", "示範插件", "信箱"], window.ViewModel.Plugins.Items.Select(i => i.Name));
         Assert.Equal("已停用", window.ViewModel.Plugins.Items[0].StatusText);
-        Assert.Equal(["所有通知", "聊天", "Broken", "示範插件", "稍後提醒", "回收桶", "插件", "設定"], NavTexts(window));
+        Assert.Equal(["所有通知", "聊天", "Broken", "示範插件", "稍後提醒", "已加星號", "回收桶", "插件", "設定"], NavTexts(window));
         var rows = window.ViewModel.Nav[0].Children;
         Assert.Equal("plugin:chat", rows[0].Key);
         Assert.Equal("plugin:demo", rows[2].Key);
@@ -1892,7 +1892,7 @@ public sealed partial class PluginsViewTests : IDisposable
         Assert.Equal(["手動放的示範插件", "示範插件"], window.ViewModel.Plugins.Items.Select(i => i.Name));
         Assert.All(window.ViewModel.Plugins.Items, i => Assert.Equal("demo", i.ConnectionId));
 
-        Assert.Equal(["所有通知", "手動放的示範插件", "稍後提醒", "回收桶", "插件", "設定"], NavTexts(window));
+        Assert.Equal(["所有通知", "手動放的示範插件", "稍後提醒", "已加星號", "回收桶", "插件", "設定"], NavTexts(window));
         Assert.Equal("plugin:demo", Assert.Single(window.ViewModel.Nav[0].Children).Key);
     });
 
@@ -1912,7 +1912,7 @@ public sealed partial class PluginsViewTests : IDisposable
         var queued = Assert.Single(desk.Services.Installer.Pending);
         Assert.Equal(RemoveResult.InstallCancelled, await Task.Run(() => desk.Services.Remover.RemoveAsync(queued.Folder, queued.Id), TestContext.Current.CancellationToken));
 
-        await HeadlessApp.Until(() => NavTexts(window).SequenceEqual(["所有通知", "稍後提醒", "回收桶", "插件", "設定"]), "取消安裝之後，選單還列著那個插件");
+        await HeadlessApp.Until(() => NavTexts(window).SequenceEqual(["所有通知", "稍後提醒", "已加星號", "回收桶", "插件", "設定"]), "取消安裝之後，選單還列著那個插件");
         Assert.Equal("所有通知", window.ViewModel.SelectedNav?.Text);
         Assert.True(NavRow(window, "所有通知").IsChecked);
         Assert.Equal(ListPlace.All, window.ViewModel.Notifications.Place);

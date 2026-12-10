@@ -169,6 +169,7 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
         : _countHere > 0 ? "找不到符合的通知"
         : _place.Kind == ListKind.Trash ? "回收桶是空的"
         : _place.Kind == ListKind.Snoozed ? "沒有稍後提醒的通知"
+        : _place.Kind == ListKind.Starred ? "沒有加星號的通知"
         : "還沒有通知";
 
     /// <summary>在回收桶。回收桶沒有「全部／未讀／已讀」和「全部標成已讀」。</summary>
@@ -177,8 +178,8 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
     /// <summary>在稍後提醒。稍後提醒沒有「全部／未讀／已讀」和「全部標成已讀」，打開一則不會標成已讀。</summary>
     public bool IsSnoozed => _place.Kind == ListKind.Snoozed;
 
-    /// <summary>在「所有通知」或一個插件的收件夾。</summary>
-    public bool IsInbox => _place.Kind is ListKind.All or ListKind.Plugin;
+    /// <summary>在「所有通知」、一個插件的收件夾或「已加星號」，列的都是收件夾裡的。</summary>
+    public bool IsInbox => _place.Kind is ListKind.All or ListKind.Plugin or ListKind.Starred;
 
     /// <summary>在回收桶，而且回收桶不是空的，搜尋找不到的時候也算。清單上方要說超過 30 天會自動刪除，旁邊是「清空回收桶」。</summary>
     public bool ShowsTrashNotice => IsTrash && _countHere > 0;
@@ -820,6 +821,8 @@ public sealed class NotificationsViewModel : ObservableObject, IDisposable
     {
         { Kind: ListKind.Trash } => _center.Trash,
         { Kind: ListKind.Snoozed } => _center.Snoozed,
+        // 在這裡移除星號的留到離開，清單才不會在滑鼠底下少一則
+        { Kind: ListKind.Starred } => [.. _center.Inbox.Where(i => i.IsStarred || _kept.Contains((i.ConnectionId, i.Item.Id)))],
         { Kind: ListKind.Plugin, ConnectionId: { } connectionId } => [.. _center.Inbox.Where(i => i.ConnectionId == connectionId)],
         { Kind: ListKind.Plugin } => [],
         _ => _center.Inbox,

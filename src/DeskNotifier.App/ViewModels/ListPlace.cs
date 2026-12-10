@@ -14,9 +14,12 @@ public enum ListKind
 
     /// <summary>等稍後提醒的，所有插件的放在一起。</summary>
     Snoozed,
+
+    /// <summary>收件夾裡有星號的，所有插件的放在一起。</summary>
+    Starred,
 }
 
-/// <summary>「通知」畫面在看的地方，例如「所有通知」、某個插件、稍後提醒或回收桶。</summary>
+/// <summary>「通知」畫面在看的地方，例如「所有通知」、某個插件、稍後提醒、已加星號或回收桶。</summary>
 /// <param name="Kind">哪一種地方。</param>
 /// <param name="ConnectionId">插件的連線 Id，只有 <see cref="ListKind.Plugin"/> 有。還不知道連線 Id 的插件是 null，清單是空的。</param>
 /// <param name="Title">清單上方的標題。</param>
@@ -30,6 +33,9 @@ public sealed record ListPlace(ListKind Kind, string? ConnectionId, string Title
 
     /// <summary>稍後提醒。</summary>
     public static ListPlace Snoozed { get; } = new(ListKind.Snoozed, null, "稍後提醒");
+
+    /// <summary>已加星號。</summary>
+    public static ListPlace Starred { get; } = new(ListKind.Starred, null, "已加星號");
 
     /// <summary>一個插件的收件夾。</summary>
     /// <param name="connectionId">插件的連線 Id，還不知道的話是 null。</param>
