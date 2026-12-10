@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using CommunityToolkit.Mvvm.ComponentModel;
 using DeskNotifier.Core.Notifications;
 
@@ -133,9 +134,9 @@ public sealed class CustomSnoozeViewModel : ObservableObject
     /// <summary>按了「設定提醒」：用按下去這一刻的時間重算。設得了回傳提醒時間，設不了更新原因、回傳 null。</summary>
     public DateTimeOffset? Confirm() => Refresh();
 
-    private void SetAndRefresh<T>(ref T field, T value)
+    private void SetAndRefresh<T>(ref T field, T value, [CallerMemberName] string? propertyName = null)
     {
-        if (SetProperty(ref field, value)) Refresh();
+        if (SetProperty(ref field, value, propertyName)) Refresh();
     }
 
     private DateTimeOffset? Refresh()

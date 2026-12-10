@@ -90,6 +90,12 @@ public sealed class SnoozeTimesTests
     public void On_UsesTheDayAndClock_InTheSameOffset() =>
         Assert.Equal(At(12, 14, 37), SnoozeTimes.On(At(10, 14, 20), new DateTime(2026, 12, 12, 23, 59, 0), 14, 37));
 
+    // 日曆給的日期可能標成這台電腦的時間，時區和現在的時間不一樣時不能出錯
+    [Fact]
+    public void On_IgnoresTheKindOfTheDate() =>
+        Assert.Equal(new DateTimeOffset(2026, 12, 12, 14, 37, 0, TimeSpan.FromHours(-5)),
+            SnoozeTimes.On(new DateTimeOffset(2026, 12, 10, 14, 20, 0, TimeSpan.FromHours(-5)), new DateTime(2026, 12, 12, 0, 0, 0, DateTimeKind.Local), 14, 37));
+
     [Fact]
     public void Problem_Past_Now_TooFar()
     {

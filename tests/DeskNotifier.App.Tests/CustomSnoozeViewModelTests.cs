@@ -143,6 +143,24 @@ public sealed class CustomSnoozeViewModelTests
         Assert.True(choice.CanConfirm);
     }
 
+    [Fact]
+    public void Inputs_TellWhichOneChanged()
+    {
+        var choice = Open();
+        List<string?> changed = [];
+        choice.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        choice.Days = 1;
+        choice.Hours = 1;
+        choice.Minutes = 1;
+        choice.Date = new DateTime(2026, 12, 12);
+        choice.Hour = "10";
+        choice.Minute = "10";
+
+        Assert.Equal(["Days", "Hours", "Minutes", "Date", "Hour", "Minute"], changed.Where(n => n is "Days" or "Hours" or "Minutes" or "Date" or "Hour" or "Minute"));
+        Assert.DoesNotContain("SetAndRefresh", changed);
+    }
+
     // 小視窗開著時時間過了，按下去那一刻才發現設不了
     [Fact]
     public void Confirm_UsesTheTimeWhenPressed()

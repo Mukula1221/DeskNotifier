@@ -55,8 +55,9 @@ public static class SnoozeTimes
     /// <param name="date">選的那一天，只看日期。</param>
     /// <param name="hour">0～23。</param>
     /// <param name="minute">0～59。</param>
+    // 日曆給的日期可能標成 Local，時區和 localNow 不一樣時 DateTimeOffset 會丟例外，所以先拿掉標記
     public static DateTimeOffset On(DateTimeOffset localNow, DateTime date, int hour, int minute) =>
-        new(date.Date.AddHours(hour).AddMinutes(minute), localNow.Offset);
+        new(DateTime.SpecifyKind(date.Date, DateTimeKind.Unspecified).AddHours(hour).AddMinutes(minute), localNow.Offset);
 
     /// <summary>自訂的時間設不了的原因：不比現在晚是「這個時間已經過了」，比現在晚超過 <see cref="MaxAhead"/> 是「最多一年內」。設得了是 null。</summary>
     public static string? Problem(DateTimeOffset at, DateTimeOffset localNow) =>
