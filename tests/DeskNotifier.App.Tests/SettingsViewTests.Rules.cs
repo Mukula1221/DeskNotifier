@@ -103,6 +103,22 @@ public sealed partial class SettingsViewTests
         Assert.Same(desk.Services.Settings.Current.ToastRules, desk.Services.Notifications.Rules);
     });
 
+    // 稍後提醒的「今天下班前」和「上班時」也用這個時間，所以開關關著也能改
+    [Fact]
+    public Task Rules_WorkHours_CanChangeWithTheSwitchOff() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync();
+        var page = ShowPage(desk.Window);
+        Assert.False(Option(page, QuietOutsideWorkHours).IsChecked);
+        Assert.True(Hours(page, "上班時間從").IsEffectivelyEnabled);
+        Assert.True(Hours(page, "上班時間到").IsEffectivelyEnabled);
+
+        Hours(page, "上班時間到").SelectedItem = "17:00";
+
+        var rules = desk.Services.Settings.Current.ToastRules;
+        Assert.Equal((false, 9, 17), (rules.QuietOutsideWorkHours, rules.WorkStartHour, rules.WorkEndHour));
+    });
+
     [Fact]
     public Task Rules_QuietHours_SwitchAndHoursSaved() => HeadlessApp.RunAsync(async () =>
     {
@@ -110,7 +126,6 @@ public sealed partial class SettingsViewTests
         {
             var window = desk.Window;
             var page = ShowPage(window);
-            Assert.False(Hours(page, "上班時間從").IsEffectivelyEnabled);
 
             Click(window, Option(page, QuietOutsideWorkHours));
             await HeadlessApp.Until(() => desk.Services.Settings.Current.ToastRules.QuietOutsideWorkHours, "打開開關沒有存");
