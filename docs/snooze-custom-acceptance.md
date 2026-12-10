@@ -5,6 +5,8 @@
 - 多一項「30 分鐘後」。
 - 最下面多「自訂…」，打開小視窗設多久之後，或指定日期和幾點幾分。
 
+0.13.1 把「在瀏覽器打開」改叫「打開網頁」，見第 8 項。
+
 自動測試涵蓋選單的選項、小視窗一開始的值、兩種設定方式、設不了的情況和取消。照下面的步驟操作一遍，每一項填「通過」或「不通過」。
 
 更新日期：2026-12-10。
@@ -14,16 +16,16 @@
 在 `desk-notifier` 的根目錄打包：
 
 ```powershell
-dotnet publish src/DeskNotifier.App -c Release -r win-x64 --self-contained -o artifacts/app-win-0.13.0 --nologo
+dotnet publish src/DeskNotifier.App -c Release -r win-x64 --self-contained -o artifacts/app-win-0.13.1 --nologo
 ```
 
 ```powershell
-dotnet vpk pack --packId DeskNotifierApp --packVersion 0.13.0 --packDir artifacts/app-win-0.13.0 --runtime win-x64 --packTitle "Desk Notifier" --mainExe DeskNotifier.exe --shortcuts StartMenuRoot --outputDir artifacts/installer-0.13.0
+dotnet vpk pack --packId DeskNotifierApp --packVersion 0.13.1 --packDir artifacts/app-win-0.13.1 --runtime win-x64 --packTitle "Desk Notifier" --mainExe DeskNotifier.exe --shortcuts StartMenuRoot --outputDir artifacts/installer-0.13.1
 ```
 
-換版的方法和 `docs/plugin-sandbox-acceptance.md` 的「打包和啟動」一樣。換好後到「設定」最下面的「版本」，確認寫「目前版本 0.13.0」。
+換版的方法和 `docs/plugin-sandbox-acceptance.md` 的「打包和啟動」一樣。換好後到「設定」最下面的「版本」，確認寫「目前版本 0.13.1」。
 
-這一版也包含 0.12.0～0.12.3 的修改。`docs/snooze-acceptance.md`、`docs/filter-switching-acceptance.md`、`docs/quiet-connection-acceptance.md`、`docs/list-selection-and-looks-acceptance.md` 可以用這一版測，確認版本那一步看到 0.13.0 就算通過。
+這一版也包含 0.12.0～0.12.3 的修改。`docs/snooze-acceptance.md`、`docs/filter-switching-acceptance.md`、`docs/quiet-connection-acceptance.md`、`docs/list-selection-and-looks-acceptance.md` 可以用這一版測，確認版本那一步看到 0.13.1 就算通過。
 
 ## 事前準備
 
@@ -87,4 +89,11 @@ dotnet vpk pack --packId DeskNotifierApp --packVersion 0.13.0 --packDir artifact
 7. **自訂：取消**
    - 做：按「取消」關掉小視窗。再打開一次，按 Esc。
    - 預期：兩次都回到閱讀畫面，那一則的提醒時間沒變。
+   - 結果：
+
+8. **打開網頁的按鈕**
+   - 做：讓連線收到一則有網址的新通知，例如 Mattermost 訊息或 Mail2000 的信，看右下角跳出的桌面通知。再到「所有通知」點開那一則。
+   - 預期：
+     - 桌面通知的三顆按鈕是「打開網頁」、「標成已讀」、「1 小時後提醒」，每一顆的字都在同一行。
+     - 閱讀畫面右上角寫「打開網頁」，按了用瀏覽器打開網址。
    - 結果：
