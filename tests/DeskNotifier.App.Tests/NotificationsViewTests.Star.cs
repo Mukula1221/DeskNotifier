@@ -153,6 +153,23 @@ public sealed partial class NotificationsViewTests
         await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 B"]), "離開再回來，移除星號的那一則還在");
     });
 
+    // 讀過的那一則打開時什麼都沒變，星號要一打開就對，按了才會移除
+    [Fact]
+    public Task Reading_ReadAndStarred_ShowsTheStarRightAway() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        var window = desk.Window;
+        desk.Services.Notifications.MarkRead("demo", "2");
+        Star(desk, "2");
+        await HeadlessApp.Until(() => RowButtons(window, "同事 B").Contains("移除星號"), "清單上那一則沒有星號");
+
+        await OpenReadingAsync(desk, "同事 B");
+
+        Assert.Equal(["打開網頁", "移除星號", "標成未讀", "稍後提醒", "刪除", "返回"], ReadingButtonNames(window));
+        Click(window, ReadingButton(window, "移除星號"));
+        await HeadlessApp.Until(() => !IsStarred(desk, "2"), "按了閱讀畫面的「移除星號」沒有移除");
+    });
+
     [Fact]
     public Task Trash_HasNoStar() => HeadlessApp.RunAsync(async () =>
     {

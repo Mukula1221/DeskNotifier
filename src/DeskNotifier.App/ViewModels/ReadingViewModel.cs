@@ -47,6 +47,7 @@ public sealed class ReadingViewModel : ObservableObject
         _isRead = stored.IsRead;
         _isInTrash = stored.IsInTrash;
         _isSnoozed = stored.IsSnoozed;
+        _isStarred = stored.IsStarred;
 
         BackCommand = new RelayCommand(list.CloseReading);
         OpenInBrowserCommand = new RelayCommand(() => center.Open(ConnectionId, ItemId));
