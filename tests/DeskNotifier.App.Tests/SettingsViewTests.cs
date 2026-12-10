@@ -75,8 +75,8 @@ public sealed partial class SettingsViewTests : IDisposable
             var window = desk.Window;
             var page = ShowPage(window);
 
-            Assert.Equal(["卡片", "簡潔", "緊湊", "跟著系統", "淺色", "深色", "跟著 Windows", "綠", "紫", "橘", "依時間", "依來源"], Chips(page).Select(Label));
-            Assert.Equal(["卡片", "跟著系統", "跟著 Windows", "依時間"], Chips(page).Where(c => c.IsChecked == true).Select(Label));
+            Assert.Equal(["卡片", "簡潔", "緊湊", "跟著系統", "淺色", "深色", "主題色跟著系統", "綠", "紫", "橘", "依時間", "依來源"], Chips(page).Select(Label));
+            Assert.Equal(["卡片", "跟著系統", "主題色跟著系統", "依時間"], Chips(page).Where(c => c.IsChecked == true).Select(Label));
             Assert.Contains("風格", Texts(page));
             Assert.Contains("明暗", Texts(page));
             Assert.Contains("主題色", Texts(page));
@@ -124,18 +124,19 @@ public sealed partial class SettingsViewTests : IDisposable
         Assert.Equal(["紫"], Chips(page).Where(c => c.IsChecked == true && c.GroupName == "accent").Select(Label));
     });
 
-    // 跟著 Windows 的顏色常常就是藍色，畫成色塊會和固定的顏色撞在一起，所以用文字標籤，圓點只是提示現在的顏色
+    // 系統的主題色常常就是藍色，畫成色塊會和固定的顏色撞在一起，所以用文字標籤，圓點只是提示現在的顏色。
+    // 畫面上寫「跟著系統」，和「明暗」那一列一樣，螢幕報讀念「主題色跟著系統」才分得出來
     [Fact]
-    public Task Accent_FollowWindows_IsAChipWithADot() => HeadlessApp.RunAsync(async () =>
+    public Task Accent_FollowSystem_IsAChipWithADot() => HeadlessApp.RunAsync(async () =>
     {
         await using var desk = await OpenAsync();
         var page = ShowPage(desk.Window);
 
-        var follow = Chip(page, "跟著 Windows");
+        var follow = Chip(page, "主題色跟著系統");
 
         Assert.Contains("chip", follow.Classes);
         Assert.DoesNotContain("swatch", follow.Classes);
-        Assert.Contains("跟著 Windows", follow.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text));
+        Assert.Equal(["跟著系統"], follow.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text));
         var dot = Assert.Single(follow.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Ellipse>());
         var system = Assert.IsAssignableFrom<ISolidColorBrush>(follow.FindResource("DeskKitSwatchSystemBrush"));
         Assert.Equal(system.Color, Assert.IsAssignableFrom<ISolidColorBrush>(dot.Fill).Color);
@@ -740,7 +741,7 @@ public sealed partial class SettingsViewTests : IDisposable
 
         Control[] targets =
         [
-            Chip(page, "跟著 Windows"), Option(page, StartWithSystem), Option(page, AlertWhenDisconnected), Option(page, HideToastContent),
+            Chip(page, "主題色跟著系統"), Option(page, StartWithSystem), Option(page, AlertWhenDisconnected), Option(page, HideToastContent),
             Option(page, IncludeMyAccount), ButtonWith(page, "匯出設定"), ButtonWith(page, "匯入設定"),
         ];
         foreach (var target in targets)

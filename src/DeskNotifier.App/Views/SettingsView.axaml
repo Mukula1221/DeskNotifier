@@ -116,9 +116,10 @@
               <TextBlock Text="主題色" />
               <!-- 色塊的顏色是 DeskKit 的資源，一個主題色一個，所以照 Accents 的順序一個一個寫 -->
               <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-                <!-- Windows 的主題色常常就是藍色，畫成色塊會和旁邊的顏色撞在一起，所以用文字，圓點提示現在的顏色 -->
+                <!-- 系統的主題色常常就是藍色，畫成色塊會和旁邊的顏色撞在一起，所以用文字，圓點提示現在的顏色 -->
+                <!-- 「明暗」那一列也有「跟著系統」，螢幕報讀念「主題色跟著系統」才分得出來 -->
                 <RadioButton Classes="chip" GroupName="accent" DataContext="{Binding Accents[0]}" IsChecked="{Binding IsSelected}"
-                             AutomationProperties.Name="{Binding Text}">
+                             AutomationProperties.Name="主題色跟著系統">
                   <StackPanel Orientation="Horizontal" Spacing="6">
                     <Ellipse Width="10" Height="10" VerticalAlignment="Center" Fill="{DynamicResource DeskKitSwatchSystemBrush}" />
                     <TextBlock Text="{Binding Text}" />
