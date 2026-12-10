@@ -56,12 +56,14 @@ internal sealed partial class NotificationsView : UserControl
         _window = TopLevel.GetTopLevel(this);
         _window?.AddHandler(KeyDownEvent, OnTabKeyDown, RoutingStrategies.Tunnel);
         _window?.AddHandler(KeyDownEvent, OnUndoKeyDown);
+        _window?.AddHandler(KeyDownEvent, OnFindKeyDown);
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         _window?.RemoveHandler(KeyDownEvent, OnTabKeyDown);
         _window?.RemoveHandler(KeyDownEvent, OnUndoKeyDown);
+        _window?.RemoveHandler(KeyDownEvent, OnFindKeyDown);
         _window = null;
         base.OnDetachedFromVisualTree(e);
     }
@@ -412,6 +414,16 @@ internal sealed partial class NotificationsView : UserControl
 
         UndoBar.Close();
         Undo(list, items, NavigationMethod.Tab);
+        e.Handled = true;
+    }
+
+    // 焦點在左側選單時也要能用，所以和 Ctrl+Z 一樣掛在整個視窗上。閱讀畫面開著或有勾選時搜尋框不能用，不做事
+    private void OnFindKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.F || e.KeyModifiers != KeyModifiers.Control || !Search.IsEffectivelyVisible || !Search.IsEffectivelyEnabled) return;
+
+        Search.Focus(NavigationMethod.Tab);
+        Search.SelectAll();
         e.Handled = true;
     }
 

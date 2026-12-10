@@ -747,6 +747,48 @@ public sealed partial class NotificationsViewTests : IDisposable
         Assert.Equal(ReadFilter.Unread, ListOf(desk).Filter);
     });
 
+    // 和大部分 Windows 程式一樣，Ctrl+F 跳到搜尋框，已經打的字選起來，直接打就換掉。焦點在左側選單也可以
+    [Fact]
+    public Task CtrlF_GoesToTheSearchBox() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open(seenWelcome: true);
+        var window = desk.Window;
+        Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(2));
+        Publish(desk, Demo, "2", "同事 B", "明天會議改到下午三點", TimeSpan.FromMinutes(1));
+        await HeadlessApp.Until(() => Titles(window).Count == 2, "清單沒有兩則");
+        Search(window, "會議");
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 B"]), "搜尋之後不是只有一則");
+
+        Item(window, "同事 B").Focus(NavigationMethod.Tab);
+        Press(window, PhysicalKey.F, RawInputModifiers.Control);
+        Assert.Same(SearchBox(window), Focused(window));
+        Assert.Equal("會議", SearchBox(window).SelectedText);
+
+        NavRow(window, "所有通知").Focus(NavigationMethod.Tab);
+        Press(window, PhysicalKey.F, RawInputModifiers.Control);
+        Assert.Same(SearchBox(window), Focused(window));
+
+        // 有勾選時搜尋框不能用
+        Click(window, window.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Name == "ListSelectAll"));
+        var focused = Focused(window);
+        Press(window, PhysicalKey.F, RawInputModifiers.Control);
+        Assert.Same(focused, Focused(window));
+        ListOf(desk).ClearSelection();
+
+        // 閱讀畫面開著時搜尋框藏起來了
+        Click(window, Item(window, "同事 B"));
+        await HeadlessApp.Until(() => ListOf(desk).IsReading, "沒有打開閱讀畫面");
+        focused = Focused(window);
+        Press(window, PhysicalKey.F, RawInputModifiers.Control);
+        Assert.Same(focused, Focused(window));
+
+        // 在別的畫面不做事
+        Click(window, NavRow(window, "設定"));
+        focused = Focused(window);
+        Press(window, PhysicalKey.F, RawInputModifiers.Control);
+        Assert.Same(focused, Focused(window));
+    });
+
     // 「未讀」上是這個地方全部的未讀數，不管搜尋，沒有未讀就只寫「未讀」
     [Fact]
     public Task UnreadChip_CountsTheUnreadHere() => HeadlessApp.RunAsync(async () =>
