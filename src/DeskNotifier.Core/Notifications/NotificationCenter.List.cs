@@ -5,29 +5,67 @@ namespace DeskNotifier.Core.Notifications;
 public sealed partial class NotificationCenter
 {
     /// <summary>
-    /// 標成已讀，使用者在這裡按的，或插件說使用者在別的地方讀過了，結果一樣。沒跳的不跳，跳過的收回，通知留在原本的地方。
+    /// 使用者在這裡標成已讀。沒跳的不跳，跳過的收回，通知留在原本的地方。真的變成已讀的話觸發 <see cref="ReadChangedHere"/>。
     /// 還在等 <see cref="NotificationItem.HoldFor"/> 的使用者沒看過，直接永久刪除。沒有這一則就不做任何事。
     /// </summary>
     /// <param name="connectionId">哪一組連線的。</param>
     /// <param name="itemId"><see cref="NotificationItem.Id"/>。</param>
     /// <exception cref="ArgumentNullException">任何參數是 null。</exception>
-    public void MarkRead(string connectionId, string itemId) => ChangeList(() => _store.MarkRead(connectionId, itemId));
+    public void MarkRead(string connectionId, string itemId) => ChangeRead([(connectionId, itemId)], true, () => _store.MarkRead(connectionId, itemId));
+
+    /// <summary>
+    /// 插件說使用者在別的地方讀過了。規則和 <see cref="MarkRead(string, string)"/> 一樣，只是不觸發 <see cref="ReadChangedHere"/>，
+    /// 不然又會送回去給插件。
+    /// </summary>
+    /// <exception cref="ArgumentNullException">任何參數是 null。</exception>
+    internal void MarkReadElsewhere(string connectionId, string itemId) => ChangeList(() => _store.MarkRead(connectionId, itemId));
 
     /// <summary>使用者按了「全部標成已讀」。只動傳進來的，按下去的瞬間剛到的要留著。只寫一次檔案。</summary>
     /// <param name="items">畫面上看得到的，就是畫面上次讀到的 <see cref="Inbox"/>。</param>
     /// <exception cref="ArgumentNullException"><paramref name="items"/> 是 null。</exception>
-    public void MarkAllRead(IReadOnlyCollection<StoredItem> items) => ChangeList(() => _store.MarkRead(items));
+    public void MarkAllRead(IReadOnlyCollection<StoredItem> items)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        ChangeRead(KeysOf(items), true, () => _store.MarkRead(items));
+    }
 
     /// <summary>標成未讀。不會再跳系統通知。只對收件夾有效，沒有這一則就不做任何事。</summary>
     /// <param name="connectionId">哪一組連線的。</param>
     /// <param name="itemId"><see cref="NotificationItem.Id"/>。</param>
     /// <exception cref="ArgumentNullException">任何參數是 null。</exception>
-    public void MarkUnread(string connectionId, string itemId) => ChangeList(() => _store.MarkUnread(connectionId, itemId));
+    public void MarkUnread(string connectionId, string itemId) => ChangeRead([(connectionId, itemId)], false, () => _store.MarkUnread(connectionId, itemId));
 
     /// <summary>「通知」畫面勾了幾則之後按「標成未讀」。規則和一則的一樣，只寫一次檔案。</summary>
     /// <param name="items">勾的那幾則。</param>
     /// <exception cref="ArgumentNullException"><paramref name="items"/> 是 null。</exception>
-    public void MarkUnread(IReadOnlyCollection<StoredItem> items) => ChangeList(() => _store.MarkUnread(items));
+    public void MarkUnread(IReadOnlyCollection<StoredItem> items)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        ChangeRead(KeysOf(items), false, () => _store.MarkUnread(items));
+    }
+
+    private static List<(string ConnectionId, string ItemId)> KeysOf(IReadOnlyCollection<StoredItem> items) =>
+        [.. items.Select(i => (i.ConnectionId, i.Item.Id))];
+
+    // 改之前記下狀態不一樣的，改完在鎖裡比對，現在真的是新狀態的才算。比「store 說有沒有變」準：一次改好幾則時只知道有沒有任何一則變了
+    private void ChangeRead(IReadOnlyCollection<(string ConnectionId, string ItemId)> keys, bool isRead, Action change, Action? decide = null)
+    {
+        var wanted = keys.ToHashSet();
+        var before = _store.Items.Where(i => i.IsRead != isRead && wanted.Contains((i.ConnectionId, i.Item.Id)))
+            .Select(i => (i.ConnectionId, i.Item.Id)).ToList();
+        ChangeList(change, () =>
+        {
+            decide?.Invoke();
+            if (before.Count == 0) return;
+
+            var now = _store.Items.Where(i => i.IsRead == isRead).Select(i => (i.ConnectionId, i.Item.Id)).ToHashSet();
+            foreach (var connection in before.Where(now.Contains).GroupBy(k => k.ConnectionId))
+            {
+                IReadOnlyList<ReadChange> changes = [.. connection.Select(k => new ReadChange(k.Id, isRead))];
+                Raise(ReadChangedHere, handler => handler(connection.Key, changes));
+            }
+        });
+    }
 
     /// <summary>從收件夾移進回收桶，跳過的系統通知收回。沒有這一則就不做任何事。</summary>
     /// <param name="connectionId">哪一組連線的。</param>

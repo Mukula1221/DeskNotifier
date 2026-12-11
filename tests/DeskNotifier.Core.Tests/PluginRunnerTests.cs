@@ -522,6 +522,48 @@ public sealed class PluginRunnerTests : IAsyncDisposable
         Assert.ThrowsAny<ArgumentException>(() => new PluginContext(connectionId, () => "假插件", Values, _folder.FullName, _center, _log, new NoSignal()));
     }
 
+    [Fact]
+    public void Context_GivesReadChanges_OnlyAfterConnected_AndEndsWhenClosed()
+    {
+        var queue = new ReadSyncQueue();
+        var context = new PluginContext("fake", () => "假插件", Values, _folder.FullName, _center, _log, new NoSignal(), queue);
+        queue.Add([new ReadChange("a", true)]);
+
+        Assert.False(context.ReadChanges.TryRead(out _));
+
+        context.ReportConnected();
+        Assert.True(context.ReadChanges.TryRead(out var change));
+        Assert.Equal(new ReadChange("a", true), change);
+
+        context.Close();
+        queue.Add([new ReadChange("b", true)]);
+        Assert.True(context.ReadChanges.Completion.IsCompleted);
+        Assert.Equal([new ReadChange("b", true)], queue.Pending);
+    }
+
+    [Fact]
+    public void Context_WithoutQueue_ReadChangesIsEnded()
+    {
+        var context = new PluginContext("fake", () => "假插件", Values, _folder.FullName, _center, _log, new NoSignal());
+
+        Assert.True(context.ReadChanges.Completion.IsCompleted);
+    }
+
+    // 插件說在別的地方讀過的，不能當成使用者在這裡標的
+    [Fact]
+    public void Context_MarkRead_IsNotReadChangedHere()
+    {
+        var told = 0;
+        _center.ReadChangedHere += (_, _) => told++;
+        var context = new PluginContext("fake", () => "假插件", Values, _folder.FullName, _center, _log, new NoSignal());
+        context.Publish(Mail(1));
+
+        context.MarkRead("1");
+
+        Assert.Equal(0, _center.UnreadCount);
+        Assert.Equal(0, told);
+    }
+
     private static NotificationItem Mail(int number) => new(
         $"{number}", $"寄件人 {number}", $"主旨 {number}", Start, new Uri($"https://mail.example.com/{number}"), new NotificationKind("封", "新信"), IsCatchUp: false);
 

@@ -591,6 +591,18 @@ public sealed class PluginManagerTests : IAsyncDisposable
     }
 
     [Fact]
+    public void ReadChangedHere_GoesToThatConnection()
+    {
+        var manager = LoadDemo();
+        _center.Publish("demo", "示範插件", new NotificationItem("demo-1", "標題", "內文", DateTimeOffset.UtcNow, new Uri("https://example.com/1"), new NotificationKind("demo", "示範"), false));
+        _center.Publish("other", "別的", new NotificationItem("x-1", "標題", "內文", DateTimeOffset.UtcNow, new Uri("https://example.com/1"), new NotificationKind("demo", "示範"), false));
+
+        _center.MarkAllRead(_center.Inbox);
+
+        Assert.Equal([new ReadChange("demo-1", true)], Demo(manager).ReadSync.Pending);
+    }
+
+    [Fact]
     public async Task ChangingServerOrAccount_StartsFromNow()
     {
         var manager = LoadDemo();

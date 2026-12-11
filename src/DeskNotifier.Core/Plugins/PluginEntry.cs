@@ -91,6 +91,9 @@ public sealed class PluginEntry
     /// <summary>插件給的欄位，沒有整理過。算密碼的名稱和檢查表單都用這一份。</summary>
     internal IReadOnlyList<SettingField> PluginFields { get; }
 
+    /// <summary>使用者標的已讀、未讀，還沒交給插件的。</summary>
+    internal ReadSyncQueue ReadSync { get; } = new();
+
     /// <summary>存在設定檔裡的這組連線，還沒存過是 null。</summary>
     internal ConnectionSettings? Connection => _saved.Connection;
 

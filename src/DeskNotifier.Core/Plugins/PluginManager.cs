@@ -94,6 +94,7 @@ public sealed class PluginManager : IAsyncDisposable
         _secrets = secrets;
         _connectionSecrets = new ConnectionSecrets(secrets, log);
         _center = center;
+        _center.ReadChangedHere += OnReadChangedHere;
         _log = log;
         _folder = dataFolder;
         _time = time;
@@ -620,6 +621,7 @@ public sealed class PluginManager : IAsyncDisposable
         {
             if (_isDisposed) return;
             _isDisposed = true;
+            _center.ReadChangedHere -= OnReadChangedHere;
 
             // 先關掉提醒，關程式時停下來的插件不用跳通知
             _alerts.Dispose();
@@ -867,8 +869,14 @@ public sealed class PluginManager : IAsyncDisposable
         if (FormRules.Check(entry.PluginFields, values, secrets.ContainsKey).Any(p => entry.PluginFields.Any(f => f.Key == p.FieldKey && f.Kind == FieldKind.Secret)))
             throw new PluginSignInException(NoPassword);
 
-        return new PluginContext(entry.ConnectionId, () => entry.DisplayName, new FieldValues(values, key => secrets.GetValueOrDefault(key)), _folder, _center, _log, signal);
+        return new PluginContext(
+            entry.ConnectionId, () => entry.DisplayName, new FieldValues(values, key => secrets.GetValueOrDefault(key)), _folder, _center, _log, signal,
+            entry.ReadSync);
     }
+
+    // 使用者在通知清單標的已讀、未讀，交給那一組連線，插件自己看設定決定要不要同步回來源
+    private void OnReadChangedHere(string connectionId, IReadOnlyList<ReadChange> changes) =>
+        _plugins.FirstOrDefault(e => e.ConnectionId == connectionId)?.ReadSync.Add(changes);
 
     // 停掉之後才送來的舊狀態不算，不然會蓋掉新的
     private void OnStateChanged(PluginEntry entry, PluginRunner runner)

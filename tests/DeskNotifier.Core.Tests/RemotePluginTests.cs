@@ -178,6 +178,25 @@ public sealed class RemotePluginTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Run_ReadChanges_ReachThePlugin()
+    {
+        var fake = new FakePlugin();
+        var plugin = await LoadFakeAsync(fake);
+        var context = new RecordingContext(Values());
+        using var stop = new CancellationTokenSource();
+        var running = plugin.RunAsync(context, stop.Token);
+        var run = await fake.NextRunAsync();
+
+        context.AddReadChange(new ReadChange("mail-1", true));
+        context.AddReadChange(new ReadChange("mail-2", false));
+
+        Assert.Equal(new ReadChange("mail-1", true), await run.Context.ReadChanges.ReadAsync(Ct).AsTask().WaitAsync(Patience, Ct));
+        Assert.Equal(new ReadChange("mail-2", false), await run.Context.ReadChanges.ReadAsync(Ct).AsTask().WaitAsync(Patience, Ct));
+        await stop.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => running.WaitAsync(Patience, Ct));
+    }
+
+    [Fact]
     public async Task Run_Cancel_HostStops()
     {
         var fake = new FakePlugin();

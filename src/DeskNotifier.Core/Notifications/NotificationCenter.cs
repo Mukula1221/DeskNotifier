@@ -164,6 +164,12 @@ public sealed partial class NotificationCenter : IDisposable
     /// </summary>
     public event Action<string, string>? ReadRequested;
 
+    /// <summary>
+    /// 使用者在這裡把通知標成已讀或未讀，例如打開了通知、按了「全部標成已讀」、按了系統通知的按鈕。參數是連線，和那一組這次真的有變的那幾則。
+    /// 插件說在別的地方讀過的不算。改完、出了鎖才觸發，和 <see cref="Changed"/> 在同一個執行緒。
+    /// </summary>
+    public event Action<string, IReadOnlyList<ReadChange>>? ReadChangedHere;
+
     /// <summary>使用者要看通知清單，例如點了合併的通知，或要打開的那一則網址不能用。</summary>
     public event Action? ListRequested;
 
@@ -506,7 +512,8 @@ public sealed partial class NotificationCenter : IDisposable
             return;
         }
 
-        ChangeList(
+        ChangeRead(
+            [(item.ConnectionId, item.Item.Id)], true,
             () => _store.MarkRead(item.ConnectionId, item.Item.Id),
             () => Raise(ReadRequested, handler => handler(item.ConnectionId, item.Item.Id)));
     }
@@ -522,7 +529,7 @@ public sealed partial class NotificationCenter : IDisposable
         }
 
         var address = SafeAddress(item.Item.OpenUri);
-        ChangeList(() => _store.MarkRead(item.ConnectionId, item.Item.Id), () =>
+        ChangeRead([(item.ConnectionId, item.Item.Id)], true, () => _store.MarkRead(item.ConnectionId, item.Item.Id), () =>
         {
             if (address is null)
                 Raise(ListRequested, handler => handler());

@@ -1,8 +1,10 @@
 using System.Text;
+using System.Threading.Channels;
 using DeskKit.Core.Storage;
 using DeskKit.Core.Work;
 using DeskKit.Forms;
 using DeskNotifier.Core.Notifications;
+using DeskNotifier.PluginProtocol;
 using DeskNotifier.PluginSdk;
 
 namespace DeskNotifier.Core.Plugins;
@@ -32,6 +34,8 @@ public sealed class PluginContext : IPluginContext
     private readonly NotificationCenter _center;
     private readonly FileLog _log;
     private readonly IWorkSignal _signal;
+    private readonly ReadSyncQueue? _readSync;
+    private readonly Channel<ReadChange> _readChanges = ReadChangeChannel.Create();
 
     // 每個呼叫都在鎖裡面做完，Close 才能等到正在處理的呼叫
     private readonly object _gate = new();
@@ -51,7 +55,8 @@ public sealed class PluginContext : IPluginContext
     /// <exception cref="ArgumentNullException">任何參數是 null。</exception>
     /// <exception cref="ArgumentException"><paramref name="connectionId"/> 的格式不對，或 <paramref name="folder"/> 是空字串。</exception>
     public PluginContext(
-        string connectionId, Func<string> name, FieldValues values, string folder, NotificationCenter center, FileLog log, IWorkSignal signal)
+        string connectionId, Func<string> name, FieldValues values, string folder, NotificationCenter center, FileLog log, IWorkSignal signal,
+        ReadSyncQueue? readSync = null)
     {
         ArgumentNullException.ThrowIfNull(name);
         ArgumentNullException.ThrowIfNull(values);
@@ -66,6 +71,8 @@ public sealed class PluginContext : IPluginContext
         _center = center;
         _log = log;
         _signal = signal;
+        _readSync = readSync;
+        if (readSync is null) _readChanges.Writer.Complete();
     }
 
     /// <inheritdoc />
@@ -107,6 +114,8 @@ public sealed class PluginContext : IPluginContext
     public void Close()
     {
         lock (_gate) _isClosed = true;
+        _readSync?.Detach(_readChanges.Writer);
+        _readChanges.Writer.TryComplete();
     }
 
     /// <inheritdoc />
@@ -149,7 +158,16 @@ public sealed class PluginContext : IPluginContext
     });
 
     /// <inheritdoc />
-    public void ReportConnected() => IfOpen(_signal.ReportRunning);
+    public void ReportConnected() => IfOpen(() =>
+    {
+        _signal.ReportRunning();
+
+        // 連上了才交出去。還連不上時一直重試，每一次都交出去的話，會被失敗的那幾次吃掉
+        _readSync?.Attach(_readChanges.Writer);
+    });
+
+    /// <inheritdoc />
+    public ChannelReader<ReadChange> ReadChanges => _readChanges.Reader;
 
     /// <inheritdoc />
     public void Publish(NotificationItem item) => IfOpen(() =>
@@ -187,7 +205,7 @@ public sealed class PluginContext : IPluginContext
 
         try
         {
-            _center.MarkRead(_connectionId, itemId);
+            _center.MarkReadElsewhere(_connectionId, itemId);
         }
         catch (Exception ex)
         {

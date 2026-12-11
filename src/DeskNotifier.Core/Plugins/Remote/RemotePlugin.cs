@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
+using System.Threading.Channels;
 using DeskKit.Core.Messaging;
 using DeskKit.Core.Plugins;
 using DeskKit.Forms;
@@ -303,6 +304,8 @@ internal sealed class RemotePlugin : INotifierPlugin, IAsyncDisposable
                 throw;
             }
 
+            using var stopForwarding = new CancellationTokenSource();
+            var forwarding = context is null ? Task.CompletedTask : ForwardReadChangesAsync(id, context.ReadChanges, stopForwarding.Token);
             try
             {
                 return await pending.Answer.Task.WaitAsync(ct).ConfigureAwait(false);
@@ -310,6 +313,33 @@ internal sealed class RemotePlugin : INotifierPlugin, IAsyncDisposable
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
                 return await CancelAsync(id, pending, ct).ConfigureAwait(false);
+            }
+            finally
+            {
+                await stopForwarding.CancelAsync().ConfigureAwait(false);
+                await forwarding.ConfigureAwait(false);
+            }
+        }
+
+        // 執行期間把使用者標的已讀、未讀轉給插件執行程式，一次送通道裡現有的全部
+        private async Task ForwardReadChangesAsync(long runId, ChannelReader<ReadChange> reader, CancellationToken ct)
+        {
+            try
+            {
+                while (await reader.WaitToReadAsync(ct).ConfigureAwait(false))
+                {
+                    var changes = new List<ReadChange>();
+                    while (reader.TryRead(out var change)) changes.Add(change);
+                    await _channel.SendAsync(Protocol.Write(new ReadChangesRequest(runId, changes)), CancellationToken.None).ConfigureAwait(false);
+                }
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                // 這一次執行結束了
+            }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException)
+            {
+                // 斷線了，收訊息那邊會讓這一次執行失敗
             }
         }
 
