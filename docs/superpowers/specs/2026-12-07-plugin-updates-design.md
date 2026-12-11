@@ -33,7 +33,7 @@
 5. 下載到一半關掉程式、斷網或當機，下次啟動或網路恢復時自動接著做完。連續失敗 3 次才停下來，等使用者按「再試一次」。【已決定，決定 7】
 6. 下載的插件一定要對得上維護者簽過章的插件索引，對不上就不裝。【已決定，決定 4】
 7. 新版載入失敗、退回舊版之後，同一個版本不再一直提示更新。【提案】
-8. 維護者用一個指令完成打包、簽章、產生插件索引。上傳由維護者自己做。【已決定，主設計第 11 節】
+8. 維護者用一個指令完成打包、簽章、產生插件索引和上傳。改成正式之前問過維護者。【已決定，主設計第 11 節】
 9. 每個插件的版本號只寫在自己的 `.csproj`。【已決定，決定 11】
 10. 下載和驗章抽進 DeskKit，子專案 4 直接拿去用。【已決定，研究報告第 7 節】
 
@@ -87,8 +87,8 @@
 先講一個完整的例子。維護者修好 Mattermost 插件一個私訊不跳通知的問題：
 
 1. 維護者把 `src/Mattermost/Mattermost.csproj` 的 `<Version>` 從 `0.1.0` 改成 `0.2.0`，在 `src/Mattermost/CHANGELOG.md` 寫一行這一版改了什麼。
-2. 維護者跑發布指令。指令打包兩個插件，產生 `plugin-index.json`，用私鑰簽章，印出要上傳的檔案和 `gh release create` 指令。
-3. 維護者照印出來的指令建一個新的 Release，標籤是 `release-5`。
+2. 維護者跑 `./release.ps1 plugins`。指令打包兩個插件，產生 `plugin-index.json`，用私鑰簽章，上傳成 Release 草稿。
+3. 指令問要不要改成正式版，維護者打 `y`。Release 改成正式，標籤是 `release-5`。
 4. 同事的 Desk Notifier 當天檢查一次。抓到新的插件索引，驗過簽章，發現 Mattermost 有 0.2.0。
 5. 同事左側選單的「插件」旁邊出現 `1`。打開「插件」畫面，Mattermost 那一列有一個向上的箭頭。右欄寫「有新版 0.2.0，現在是 0.1.0」和「更新」。
 6. 同事按「更新」。右欄寫「下載中… 40%」，接著「安裝中…」，一秒內結束。畫面上方出現「重新啟動後才會裝好：Mattermost 0.2.0」和「重新啟動」。
@@ -634,13 +634,14 @@ dotnet run --project src/DeskNotifier.Release -- keygen --out D:\keys\desk-notif
 ### `release`：打包、簽章、產生插件索引
 
 ```text
-dotnet run --project src/DeskNotifier.Release -- release --plugins ..\desk-notifier-plugins --key D:\keys\desk-notifier-signing.pem --output artifacts\releases
+dotnet run --project src/DeskNotifier.Release -- release --plugins ..\desk-notifier-plugins --key D:\keys\desk-notifier-signing.pem --output artifacts\releases --publish
 ```
 
-依序做這些事，任何一步失敗就停，不留下半成品：
+維護者平常跑 `./release.ps1 plugins`，它記住金鑰的位置，一律加 `--publish`。依序做這些事，任何一步失敗就停，不留下半成品：
 
 1. 問私鑰的密碼，讀金鑰。
 2. 算出私鑰對應的公鑰，確認在 `DeskNotifier.Core` 內建的公鑰清單裡。不在就停下來，什麼都不簽。訊息寫明「這把金鑰的公鑰不在主程式的公鑰清單裡，簽出去主程式不會接受」。【已決定，由協調者決定，見第 25 節】
+   - 加 `--publish` 時，接著確認 `gh` 登入了、插件 repo 在 `main`、沒有沒 commit 的改動、和 `origin/main` 一樣。在打包之前先確認，打包的程式才會和標籤上的程式一樣。
 3. 從 `latest/download/` 抓目前發布的插件索引和簽章，用內建的公鑰清單驗章，和主程式的驗法一樣。第一次發布、還沒有任何 Release 時，要加 `--first`，`serial` 從 1 開始。
 4. 打包 `--plugins` 底下 `src/*/*.csproj` 的每個插件，和現在的打包一樣會載入插件檢查。
 5. 每個插件跟目前發布的那一版比：
@@ -651,15 +652,25 @@ dotnet run --project src/DeskNotifier.Release -- release --plugins ..\desk-notif
 6. 產生插件索引，`serial` 是原本的加一，`tag` 是 `release-{serial}`，`source` 是寫死的 Releases 網址。
 7. 簽章。寫出檔案前，用 `DeskNotifier.Core` 內建的公鑰清單驗一次剛簽好的插件索引，走的是和主程式同一段驗章程式。每個插件檔再用 `PluginPackage.Read` 讀一次。不另外提供換公鑰的參數。【已決定，由協調者決定，見第 25 節】
 8. 檔案寫到 `artifacts/releases/release-{serial}/`：`plugin-index.json`、`plugin-index.json.sig`、每個 `.dnplugin`、`release-notes.md`。
-9. 印出要跑的指令，例如：
+9. 加 `--publish` 時上傳：
+   1. 建 Release 草稿，標籤打在第 2 步確認過的 commit。草稿還沒有標籤，改成正式時 GitHub 才打。
+
+      ```text
+      gh release create release-5 --repo OWNER/desk-notifier-plugins --target <commit> --draft --title "插件 release-5" --notes-file artifacts\releases\release-5\release-notes.md artifacts\releases\release-5\plugin-index.json …
+      ```
+
+   2. 印出草稿的網址，問維護者「要把 release-5 改成正式版嗎？」。預設是不要，打 `y` 才往下。不要的話草稿留著，印出改成正式和刪掉草稿的指令。
+   3. `gh release edit release-5 --repo OWNER/desk-notifier-plugins --draft=false --latest`
+   4. 跑 `check-published` 那一段確認。失敗的話等 10 秒再試，最多 3 次。
+10. 沒加 `--publish` 時只印出要跑的指令，由維護者自己執行，例如：
 
 ```text
 gh release create release-5 --repo OWNER/desk-notifier-plugins --target main --latest --title "插件 release-5" --notes-file artifacts\releases\release-5\release-notes.md artifacts\releases\release-5\*
 ```
 
-- 指令只印出來，不幫維護者跑。上傳由維護者自己做（主設計第 11 節）。
+- 任何一步失敗都印出要跑哪幾行才能重來。
 - `release-notes.md` 列出每個插件的版本和 `notes`，這次有變的插件排前面。
-- 提醒：GitHub 的「最新版」照 Release 對應的 commit 時間排。標籤要打在 `main` 最新的 commit 上，不然「最新版」可能指到舊的 Release。印出來的指令用 `--target main` 就是為了這個。來源：[Get the latest release](https://docs.github.com/en/rest/releases/releases#get-the-latest-release)。
+- 提醒：GitHub 的「最新版」照 Release 對應的 commit 時間排。標籤要打在 `main` 最新的 commit 上，不然「最新版」可能指到舊的 Release。印出來的指令用 `--target main`，`--publish` 用確認過和 `origin/main` 一樣的 commit，都是為了這個。來源：[Get the latest release](https://docs.github.com/en/rest/releases/releases#get-the-latest-release)。
 - 另外加 `--latest`，明確把這個 Release 標成「最新版」。`gh` 的說明寫 `--latest` 是「Mark this release as "Latest"」，沒加時預設是「automatic based on date and version」。`--target` 決定新標籤打在哪個分支或 commit，預設是 main 分支。來源：[gh release create](https://cli.github.com/manual/gh_release_create)。【未驗證：沒實際跑過，`latest/download/` 會不會馬上跟著換】
 
 ### `check-published`：確認上傳成功

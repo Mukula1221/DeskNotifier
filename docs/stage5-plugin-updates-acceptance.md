@@ -35,13 +35,13 @@
 
 3. **推上 GitHub。** `deskkit`、`desk-notifier`、`desk-notifier-plugins` 三個 repo 推上 `Mukula1221` 底下，GitHub 上的名稱是 `DeskKit`、`DeskNotifier`、`DeskNotifierPlugins`，`DeskNotifierPlugins` 要是公開的。主程式抓插件索引的網址寫死成 `https://github.com/Mukula1221/DeskNotifierPlugins/releases`，在 `src/DeskNotifier.Core/Updates/PluginReleases.cs`。
 
-4. **第一次發布。** 在 `desk-notifier-plugins` 的根目錄執行：
+4. **第一次發布。** 在 `desk-notifier` 的根目錄執行：
 
    ```powershell
-   dotnet run --project ../desk-notifier/src/DeskNotifier.Release -- release --plugins . --key D:\keys\desk-notifier-signing.pem --output artifacts\releases --first
+   ./release.ps1 plugins --first
    ```
 
-   指令會問金鑰的密碼，做完印出兩行指令：一行 `gh release create release-1 …` 上傳，一行 `check-published --expect 1` 確認。依序執行這兩行，`gh` 那一行在 `desk-notifier-plugins` 的根目錄執行，`check-published` 那一行在 `desk-notifier` 的根目錄執行。`check-published` 印出「release-1 發布好了：…」才算完成。
+   第一次執行會問金鑰檔放在哪裡。接著問金鑰的密碼，打包、簽章、上傳成 Release 草稿，再問「要把 release-1 改成正式版嗎？」。打 `y`，最後印出「release-1 發布好了：…」才算完成。步驟寫在 `desk-notifier-plugins` 的 README「發布」。
 
 ## 打包和啟動
 

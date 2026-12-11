@@ -772,12 +772,12 @@ dotnet vpk pack --packId DeskNotifierApp --packVersion 0.5.1 --packDir <publish 
 ### 18.3 `host-release` 依序做什麼
 
 ```text
-dotnet run --project src/DeskNotifier.Release -- host-release --key D:\keys\desk-notifier-signing.pem --forbidden D:\keys\forbidden-words.txt --output artifacts\releases
+dotnet run --project src/DeskNotifier.Release -- host-release --key D:\keys\desk-notifier-signing.pem --forbidden D:\keys\forbidden-words.txt --output artifacts\releases --publish
 ```
 
-任何一步失敗就停，不留下半成品（輸出寫到暫時資料夾，最後才改名）：
+維護者平常跑 `./release.ps1 host`，它記住金鑰和 `--forbidden` 檔案的位置，一律加 `--publish`。任何一步失敗就停，不留下半成品（輸出寫到暫時資料夾，最後才改名）：
 
-1. **檢查 git**：`desk-notifier` 在 `main`、沒有沒 commit 的改動、和 `origin/main` 一樣。標籤 `v{版本}` 本機和遠端都還不存在。旁邊的 `../deskkit` 也沒有沒 commit 的改動，而且目前的 commit 已經在 `deskkit` 的 `origin/main` 上。
+1. **檢查 git**：`desk-notifier` 在 `main`、沒有沒 commit 的改動、和 `origin/main` 一樣。標籤 `v{版本}` 本機和遠端都還不存在。旁邊的 `../deskkit` 也沒有沒 commit 的改動，而且目前的 commit 已經在 `deskkit` 的 `origin/main` 上。加 `--publish` 時，接著確認 `gh` 登入了，不用等測試跑完才發現。
 2. **檢查版本**：跑 `check`。
 3. **抓目前發布的主程式索引**：從 `latest/download/` 抓索引和簽章，用內建公鑰清單驗章。新版本號一定要比它大。第一次發布、還沒有任何 Release 時加 `--first`，`serial` 從 1 開始。
 4. **私鑰**：問密碼、讀金鑰，確認公鑰在內建清單裡（插件更新設計第 16 節第 1、2 步）。
@@ -790,7 +790,7 @@ dotnet run --project src/DeskNotifier.Release -- host-release --key D:\keys\desk
 11. **簽章**：用私鑰簽，再用 `DeskNotifier.Core` 內建的公鑰清單、走主程式同一段程式驗一次。
 12. **Release 說明** `release-notes.md`：這一版的條列、「要注意」、`Setup.exe` 和 `Portable.zip` 的 SHA-256、第一次安裝遇到 SmartScreen 怎麼辦（連到 README 的那一段）。
 13. **寫出檔案**到 `artifacts/releases/v{版本}/`：`host-index.json`、`host-index.json.sig`、`Setup.exe`、`Portable.zip`、full 和 delta 套件、`release-notes.md`。`vpk` 產生的 `releases.win.json` 和 `assets.win.json` 不上傳，主程式不用。
-14. **印出接下來的指令**，不幫維護者跑：
+14. **上傳**：先刪掉暫時資料夾，再照下面的順序執行。沒加 `--publish` 時只印出這些指令，由維護者自己執行：
 
 ```text
 git tag -a v0.5.1 -m "deskkit 3f2a9c1e…"
@@ -801,6 +801,10 @@ gh release edit v0.5.1 --repo OWNER/desk-notifier --draft=false --latest
 dotnet run --project src/DeskNotifier.Release -- check-published --host --expect v0.5.1
 ```
 
+- 加 `--publish` 時，`gh run watch` 換成自己查：推標籤之前先記下 `release-check.yml` 已經有的 run，推完每 10 秒查一次新出現、而且是這個 commit 的 run，5 分鐘沒出現就停。找到之後每 30 秒查一次，最多 1 小時。刪標籤重推時同一個 commit 已經有上一次的結果，所以要排除推標籤之前就有的 run。
+- Release check 過了之後，印出草稿的網址，問維護者「要把 v0.5.1 改成正式版嗎？」。預設是不要，打 `y` 才改成正式。不要的話草稿和標籤留著，印出改成正式和刪掉的指令。
+- 改成正式後的 `check-published` 失敗時，等 10 秒再試，最多 3 次。
+- 推標籤之後任何一步失敗，都印出第 19.2 節的處理方法和要跑的指令。
 - 標籤用 annotated tag，訊息寫 `deskkit` 的 commit。Actions 讀這一行，checkout 同一個 `deskkit` commit 來編譯和測試，和維護者打包的是同一份程式。【提案】
 - `--verify-tag`：標籤不存在時失敗，不會讓 `gh` 自己從預設分支建一個（PasswordKeeperExtension `release.yml` 的註解）。
 - `--draft`：草稿不會出現在 `latest/download/`，同事在改成正式之前看不到新版。
@@ -876,6 +880,7 @@ dotnet run --project src/DeskNotifier.Release -- check-published --host --expect
 | 標籤推上去、還沒建草稿 | 遠端的標籤 | 照印出來的指令建草稿。要重來就刪標籤：`git push origin :refs/tags/v0.5.1` 和 `git tag -d v0.5.1` |
 | 草稿建好、上傳到一半 | 檔案不齊的草稿 | `gh release upload v0.5.1 <缺的檔案>`。草稿看不到，不影響同事 |
 | Actions 沒過 | 草稿和標籤 | `gh release delete v0.5.1 --cleanup-tag`，修好、重跑 `host-release`。`serial` 照目前正式的那一份算，所以和上一次一樣 |
+| 維護者回答不要改成正式 | 草稿和標籤 | 要發布就跑 `gh release edit v0.5.1 --draft=false --latest`。不發布就照上一列刪掉 |
 | 改成正式後 `check-published` 失敗 | 正式的 Release，檔案有問題 | 用本機 `artifacts/releases/v0.5.1` 的同一份檔案 `gh release upload --clobber` 補上。不能重新打包，雜湊會和索引對不上。補上之前同事會遇到下載失敗，照 3 次規則停下來，補好後下一次檢查就好 |
 | 正式版有嚴重問題 | 已經有人換上 | 不刪 Release，也不退版。修好後發 0.5.2 |
 

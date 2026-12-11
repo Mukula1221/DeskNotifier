@@ -473,7 +473,7 @@ Mail2000、Mattermost 插件 ──> DeskNotifier.PluginSdk
 - 主程式安裝檔放在 `desk-notifier` 的 GitHub Releases。Windows 用 Velopack 產生的 `Setup.exe`，每個帳號自己裝在 `%LOCALAPPDATA%\DeskNotifierApp`，另外有解壓縮就能用的 portable 版。不用另外裝 .NET，不需要系統管理員權限。macOS 之後再做。
 - 主程式每天檢查一次有沒有新版，在背景自動下載，下次啟動或按「重新啟動並更新」時換上。設定裡可以改成只提示，按了才下載。不退回舊版。細節看[安裝檔與主程式自我更新的設計](2026-12-07-installer-design.md)第 11 節。【已決定】
 - 插件索引和插件檔放在 `desk-notifier-plugins` 的 GitHub Releases，不呼叫 REST API。每次發布一個新的 Release，插件索引從 `latest/download/` 抓，插件檔用插件索引裡的 `tag` 組網址。打開「插件」畫面時抓一次，平常每天抓一次。細節看[插件更新的設計](2026-12-07-plugin-updates-design.md)第 10 節。
-- 維護者用一個指令完成打包、簽章、產生插件索引：`DeskNotifier.Release` 的 `release`，看[插件更新的設計](2026-12-07-plugin-updates-design.md)第 16 節。上傳到 GitHub 由維護者自己執行。主程式用 `host-release`：在維護者的電腦打包、簽章，先建 Release 草稿，GitHub Actions 在 Windows 和 macOS 都測過才改成正式，看[安裝檔與主程式自我更新的設計](2026-12-07-installer-design.md)第 18 節。
+- 維護者用一個指令完成打包、簽章、產生插件索引和上傳：`DeskNotifier.Release` 的 `release`，看[插件更新的設計](2026-12-07-plugin-updates-design.md)第 16 節。上傳時先建 Release 草稿，問過維護者才改成正式。主程式用 `host-release`：在維護者的電腦打包、簽章，先建 Release 草稿，GitHub Actions 在 Windows 和 macOS 都測過、問過維護者才改成正式，看[安裝檔與主程式自我更新的設計](2026-12-07-installer-design.md)第 18 節。兩個都從 `desk-notifier` 根目錄的 `release.ps1` 執行。
 - 第一版不購買 Windows 程式碼簽章憑證，發布第一版後申請 SignPath Foundation。同事第一次執行時 SmartScreen 可能擋下來，README 說明怎麼處理。【已決定】
 - macOS 第一版不加入 Apple Developer Program，第一次執行時可能擋下來，README 要說明怎麼處理。【提案】
 - macOS 版要包成 `.app`，這一步需要 Mac，或使用 GitHub 提供的 macOS 主機。

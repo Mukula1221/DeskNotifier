@@ -603,18 +603,19 @@ dotnet run --project src/DeskNotifier.Release -- keygen --out D:\keys\desk-notif
 
 ### 發布
 
-在 desk-notifier-plugins 執行：
+先把 desk-notifier-plugins 的 `main` 推上 GitHub，再到旁邊 desk-notifier 的根目錄執行：
 
-```text
-dotnet run --project ../desk-notifier/src/DeskNotifier.Release -- release --plugins . --key D:\keys\desk-notifier-signing.pem --output artifacts\releases
+```powershell
+./release.ps1 plugins
 ```
 
-指令會打包 `src` 底下每個插件、跟目前發布的版本比對、產生新的插件索引並簽章，寫到 `artifacts\releases\release-{序號}`。任何一步不對就停下來，不留下半成品。
+指令會打包 `src` 底下每個插件、跟目前發布的版本比對、產生新的插件索引並簽章，寫到 desk-notifier-plugins 的 `artifacts\releases\release-{序號}`，再上傳成 Release 草稿。問過你要不要改成正式版，打 `y` 才改。任何一步不對就停下來，印出要跑哪幾行才能重來。
 
+- 第一次執行會問金鑰檔放在哪裡，之後記住不用再打。每次都會問金鑰的密碼。
 - 第一次發布、GitHub 上還沒有任何 Release 時，加 `--first`。
 - 版本沒變的插件，沿用目前已發布的插件檔。版本變大的插件，`CHANGELOG.md` 一定要有那一版的段落。版本變小會停下來。
 - 目前發布的插件這次沒打包到，會停下來。真的要拿掉的話加 `--drop <識別碼>`。
-- 做完印出上傳用的 `gh release create` 指令，和上傳後確認用的 `check-published` 指令。這兩個指令只印出來，要自己執行。
+- 改成正式之後，會用主程式抓的網址重新下載一次，確認插件索引和插件檔都對。
 
 ### 和官方插件同一個識別碼
 
