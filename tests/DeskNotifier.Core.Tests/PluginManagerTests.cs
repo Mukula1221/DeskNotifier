@@ -602,6 +602,32 @@ public sealed class PluginManagerTests : IAsyncDisposable
         Assert.Equal([new ReadChange("demo-1", true)], Demo(manager).ReadSync.Pending);
     }
 
+    // 停用很久之後再啟用，不能把當時標的已讀、未讀同步出去，Mattermost 標成未讀會讓之後的訊息全部變回未讀
+    [Fact]
+    public async Task ReadChangedHere_WhileDisabled_IsNotKept()
+    {
+        var manager = LoadDemo();
+        await manager.SetEnabledAsync("demo", false);
+        _center.Publish("demo", "示範插件", new NotificationItem("demo-1", "標題", "內文", DateTimeOffset.UtcNow, new Uri("https://example.com/1"), new NotificationKind("demo", "示範"), false));
+
+        _center.MarkAllRead(_center.Inbox);
+
+        Assert.Empty(Demo(manager).ReadSync.Pending);
+    }
+
+    [Fact]
+    public async Task Disable_DropsReadChangesNotSentYet()
+    {
+        var manager = LoadDemo();
+        _center.Publish("demo", "示範插件", new NotificationItem("demo-1", "標題", "內文", DateTimeOffset.UtcNow, new Uri("https://example.com/1"), new NotificationKind("demo", "示範"), false));
+        _center.MarkAllRead(_center.Inbox);
+        Assert.Single(Demo(manager).ReadSync.Pending);
+
+        await manager.SetEnabledAsync("demo", false);
+
+        Assert.Empty(Demo(manager).ReadSync.Pending);
+    }
+
     [Fact]
     public async Task ChangingServerOrAccount_StartsFromNow()
     {

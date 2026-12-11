@@ -66,4 +66,10 @@ public sealed class ReadSyncQueue
             if (ReferenceEquals(_target, target)) _target = null;
         }
     }
+
+    /// <summary>丟掉還沒交出去的。已經交給執行中插件的拿不回來。</summary>
+    internal void Clear()
+    {
+        lock (_gate) _pending.Clear();
+    }
 }

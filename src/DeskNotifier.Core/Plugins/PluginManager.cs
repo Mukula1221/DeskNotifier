@@ -221,6 +221,7 @@ public sealed class PluginManager : IAsyncDisposable
             if (!isEnabled)
             {
                 await StopAsync(entry).ConfigureAwait(false);
+                entry.ReadSync.Clear();
             }
             else if (entry.State.Condition is PluginCondition.Disabled or PluginCondition.SignInNeeded or PluginCondition.Stopped)
             {
@@ -875,8 +876,13 @@ public sealed class PluginManager : IAsyncDisposable
     }
 
     // 使用者在通知清單標的已讀、未讀，交給那一組連線，插件自己看設定決定要不要同步回來源
-    private void OnReadChangedHere(string connectionId, IReadOnlyList<ReadChange> changes) =>
-        _plugins.FirstOrDefault(e => e.ConnectionId == connectionId)?.ReadSync.Add(changes);
+    // 停用中的不留：很久之後再啟用時，同步當時標的未讀會讓來源之後的訊息全部變回未讀
+    private void OnReadChangedHere(string connectionId, IReadOnlyList<ReadChange> changes)
+    {
+        var entry = _plugins.FirstOrDefault(e => e.ConnectionId == connectionId);
+        if (entry?.Connection is { IsEnabled: false }) return;
+        entry?.ReadSync.Add(changes);
+    }
 
     // 停掉之後才送來的舊狀態不算，不然會蓋掉新的
     private void OnStateChanged(PluginEntry entry, PluginRunner runner)
