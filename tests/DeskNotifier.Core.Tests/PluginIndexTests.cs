@@ -36,7 +36,7 @@ public sealed class PluginIndexTests : IDisposable
         ["format"] = 1,
         ["source"] = Source.AbsoluteUri,
         ["serial"] = 5,
-        ["tag"] = "release-5",
+        ["tag"] = "2026.12.20",
         ["published"] = "2026-12-20T08:00:00Z",
         ["plugins"] = new JsonArray(plugins.Length == 0 ? [Plugin()] : plugins),
     };
@@ -60,7 +60,7 @@ public sealed class PluginIndexTests : IDisposable
         Assert.Equal(1, index.Format);
         Assert.Equal(Source, index.Source);
         Assert.Equal(5, index.Serial);
-        Assert.Equal("release-5", index.Tag);
+        Assert.Equal("2026.12.20", index.Tag);
         var plugin = Assert.Single(index.Plugins);
         Assert.Equal(
             new IndexedPlugin("mattermost", "Mattermost", "私訊、提到你和頻道的新訊息", "M4 4h16v12H9l-5 4z", "#1E325C",
@@ -200,14 +200,57 @@ public sealed class PluginIndexTests : IDisposable
         Assert.Equal(IndexProblem.BadSignature, ProblemOf(index));
     }
 
-    [Fact]
-    public void Read_Rejects_ATagThatIsNotTheSerial()
+    [Theory]
+    [InlineData("2026.12.20")]
+    [InlineData("2026.12.20.2")]
+    [InlineData("2026.12.20.15")]
+    public void Read_Accepts_ATagThatIsTheReleaseDate(string tag)
     {
         var index = Index();
-        index["tag"] = "release-4";
+        index["tag"] = tag;
+
+        Assert.Equal(tag, Read(index).Tag);
+    }
+
+    // 1.0.0 之前的標籤，已經抓過的電腦升級後還要讀得懂存下來的那一份
+    [Fact]
+    public void Read_Accepts_TheTagUsedBefore100_WhenItIsTheSerial()
+    {
+        var index = Index();
+        index["tag"] = "release-5";
+
+        Assert.Equal("release-5", Read(index).Tag);
+    }
+
+    [Theory]
+    [InlineData("release-4")]
+    [InlineData("release-05")]
+    [InlineData("v1.0.0")]
+    [InlineData("2026-12-20")]
+    [InlineData("2026.13.01")]
+    [InlineData("2026.02.30")]
+    [InlineData("2026.1.20")]
+    [InlineData("2026.12.20.1")]
+    [InlineData("2026.12.20.02")]
+    [InlineData("2026.12.20.")]
+    [InlineData("2026.12.20\n")]
+    public void Read_Rejects_ATagThatIsNotAReleaseDate(string tag)
+    {
+        var index = Index();
+        index["tag"] = tag;
 
         Assert.Equal(IndexProblem.BadSignature, ProblemOf(index));
     }
+
+    [Theory]
+    [InlineData(null, "2026.12.20")]
+    [InlineData("2026.12.19", "2026.12.20")]
+    [InlineData("2026.12.19.3", "2026.12.20")]
+    [InlineData("2026.12.20", "2026.12.20.2")]
+    [InlineData("2026.12.20.2", "2026.12.20.3")]
+    [InlineData("2026.12.20.9", "2026.12.20.10")]
+    public void Releases_NextTag_IsTheDate_AndCountsUpOnTheSameDay(string? current, string next) =>
+        Assert.Equal(next, PluginReleases.NextTag(new DateOnly(2026, 12, 20), current));
 
     [Fact]
     public void Read_Rejects_MoreThan200Plugins()
@@ -252,8 +295,8 @@ public sealed class PluginIndexTests : IDisposable
             case "format:沒有": index.Remove("format"); break;
             case "source:數字": index["source"] = 1; break;
             case "source:沒有": index.Remove("source"); break;
-            case "serial:0": index["serial"] = 0; index["tag"] = "release-0"; break;
-            case "serial:-1": index["serial"] = -1; index["tag"] = "release--1"; break;
+            case "serial:0": index["serial"] = 0; break;
+            case "serial:-1": index["serial"] = -1; break;
             case "serial:文字": index["serial"] = "5"; break;
             case "serial:小數": index["serial"] = 5.5; break;
             case "tag:沒有": index.Remove("tag"); break;
@@ -385,10 +428,10 @@ public sealed class PluginIndexTests : IDisposable
         Assert.Equal(new Uri("https://github.com/Mukula1221/DeskNotifier/releases"), DeskNotifierReleases.Host);
         Assert.Equal("https://github.com/owner/desk-notifier-plugins/releases/latest/download/plugin-index.json",
             PluginReleases.IndexAddress(Source).AbsoluteUri);
-        Assert.Equal("https://github.com/owner/desk-notifier-plugins/releases/download/release-5/plugin-index.json.sig",
-            PluginReleases.SignatureAddress(Source, "release-5").AbsoluteUri);
-        Assert.Equal("https://github.com/owner/desk-notifier-plugins/releases/download/release-5/Mattermost-0.2.0.dnplugin",
-            PluginReleases.FileAddress(Source, "release-5", "Mattermost-0.2.0.dnplugin").AbsoluteUri);
+        Assert.Equal("https://github.com/owner/desk-notifier-plugins/releases/download/2026.12.20/plugin-index.json.sig",
+            PluginReleases.SignatureAddress(Source, "2026.12.20").AbsoluteUri);
+        Assert.Equal("https://github.com/owner/desk-notifier-plugins/releases/download/2026.12.20/Mattermost-0.2.0.dnplugin",
+            PluginReleases.FileAddress(Source, "2026.12.20", "Mattermost-0.2.0.dnplugin").AbsoluteUri);
     }
 
     [Fact]

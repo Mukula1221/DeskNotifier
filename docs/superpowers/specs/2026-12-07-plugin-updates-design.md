@@ -88,7 +88,7 @@
 
 1. 維護者把 `src/Mattermost/Mattermost.csproj` 的 `<Version>` 從 `0.1.0` 改成 `0.2.0`，在 `src/Mattermost/CHANGELOG.md` 寫一行這一版改了什麼。
 2. 維護者跑 `./release.ps1 plugins`。指令打包兩個插件，產生 `plugin-index.json`，用私鑰簽章，上傳成 Release 草稿。
-3. 指令問要不要改成正式版，維護者打 `y`。Release 改成正式，標籤是 `release-5`。
+3. 指令問要不要改成正式版，維護者打 `y`。Release 改成正式，標籤是發布那天的日期 `2026.12.20`。
 4. 同事的 Desk Notifier 當天檢查一次。抓到新的插件索引，驗過簽章，發現 Mattermost 有 0.2.0。
 5. 同事左側選單的「插件」旁邊出現 `1`。打開「插件」畫面，Mattermost 那一列有一個向上的箭頭。右欄寫「有新版 0.2.0，現在是 0.1.0」和「更新」。
 6. 同事按「更新」。右欄寫「下載中… 40%」，接著「安裝中…」，一秒內結束。畫面上方出現「重新啟動後才會裝好：Mattermost 0.2.0」和「重新啟動」。
@@ -101,8 +101,8 @@
    |  GET releases/latest/download/plugin-index.json                       |
    |--------------------------->|                                          |
    |<-- 轉址，最後拿到 index -----|                                          |
-   |  讀 index 的 tag：release-5                                            |
-   |  GET releases/download/release-5/plugin-index.json.sig                 |
+   |  讀 index 的 tag：2026.12.20                                           |
+   |  GET releases/download/2026.12.20/plugin-index.json.sig                |
    |--------------------------->|                                          |
    |<-- 簽章 ---------------------|                                          |
    |  用內建公鑰驗章，失敗就停                                                |
@@ -352,7 +352,7 @@
   "format": 1,
   "source": "https://github.com/OWNER/desk-notifier-plugins/releases",
   "serial": 5,
-  "tag": "release-5",
+  "tag": "2026.12.20",
   "published": "2026-12-20T08:00:00Z",
   "plugins": [
     {
@@ -377,7 +377,7 @@
 | `format` | 格式版本，現在是 1 | 不是 1 就不用，原因是「需要更新主程式才能檢查插件更新」 |
 | `source` | 這份索引是給哪個 Releases 用的 | 要和主程式自己組網址用的那個一模一樣 |
 | `serial` | 發布的流水號，每次加一 | 正整數。比記住的最大值小就不用 |
-| `tag` | 這次 Release 的標籤 | 一定要等於 `release-{serial}` |
+| `tag` | 這次 Release 的標籤 | 發布那天的日期，寫成 `yyyy.MM.dd`，例如 `2026.12.20`。同一天第二次起加 `.2`、`.3`。要是真的有的日期。1.0.0 之前發布的 `release-{serial}` 也收 |
 | `published` | 發布時間 | 只給人看，主程式不用 |
 | `plugins` | 每個插件一筆 | 最多 200 筆，識別碼不能重複 |
 | `id` | 插件識別碼 | 照現有的識別碼規則（小寫英文、數字、`-`，最長 64 字） |
@@ -392,6 +392,7 @@
 
 - `source` 的用處：同一把私鑰以後也會簽主程式的更新清單（子專案 4），維護者驗收時也可能在測試用的 repo 簽一份。有 `source`，別人就不能把那幾份簽過章的檔案拿來冒充這裡的插件索引。【提案】
 - `serial` 的用處：主程式記住看過最大的 `serial`，拿到更小的就不用。這樣擋得住有人拿舊的、合法簽過的插件索引，讓主程式裝回有漏洞的舊版。`serial` 一樣、內容不一樣時也不用，寫 log。
+- `tag` 用日期：一次發布會放好幾個插件，各有各的版本號，標籤沒辦法用其中一個插件的版本號。用日期，在 GitHub 上看得出是哪天發的。防退版靠 `serial`，`tag` 只用來組簽章和插件檔的網址，所以主程式只檢查格式，不和 `serial` 比。1.0.0 之前的標籤是 `release-{serial}`，已經發布過 `release-1`，主程式和發布指令都還讀得懂：抓過 `release-1` 的電腦升級後，存下來的那一份還能用；發布指令接著發 `serial` 2，那些電腦才會用新的。
 - 插件檔的大小和 SHA-256 都在簽過章的插件索引裡，所以插件檔本身不用另外簽（研究報告第 4.3 節）。
 - 認不得的欄位略過，不算錯。以後要加欄位，舊版主程式照樣能用。要改既有欄位的意思才升 `format`。升了之後舊版主程式全部看不到更新，所以發布指令預設不准升。
 - 整份最大 256 KB。簽章檔最大 1 KB。
@@ -590,7 +591,7 @@
       "id": "mattermost",
       "kind": "update",
       "version": "0.2.0",
-      "tag": "release-5",
+      "tag": "2026.12.20",
       "file": "Mattermost-0.2.0.dnplugin",
       "size": 120863,
       "sha256": "3f9a0c…",
@@ -649,23 +650,23 @@ dotnet run --project src/DeskNotifier.Release -- release --plugins ..\desk-notif
    - 版本一樣：不用新打包的檔案，改從目前的 Release 下載原本的插件檔，照原本插件索引的 SHA-256 驗過再放進來，那一筆原樣抄過去。zip 裡的檔案時間每次打包都不一樣，重新打包的檔案 SHA-256 會變，沿用原本的才不會讓「同一版」有兩種內容。
    - 版本變小：停下來。
    - 目前的 Release 有、這次沒有的插件：停下來，要加 `--drop <識別碼>` 才拿掉。
-6. 產生插件索引，`serial` 是原本的加一，`tag` 是 `release-{serial}`，`source` 是寫死的 Releases 網址。
+6. 產生插件索引，`serial` 是原本的加一，`tag` 是維護者電腦上今天的日期，目前發布的那一次也是今天的話，加 `.2`、`.3`。`source` 是寫死的 Releases 網址。
 7. 簽章。寫出檔案前，用 `DeskNotifier.Core` 內建的公鑰清單驗一次剛簽好的插件索引，走的是和主程式同一段驗章程式。每個插件檔再用 `PluginPackage.Read` 讀一次。不另外提供換公鑰的參數。【已決定，由協調者決定，見第 25 節】
-8. 檔案寫到 `artifacts/releases/release-{serial}/`：`plugin-index.json`、`plugin-index.json.sig`、每個 `.dnplugin`、`release-notes.md`。
+8. 檔案寫到 `artifacts/releases/{tag}/`：`plugin-index.json`、`plugin-index.json.sig`、每個 `.dnplugin`、`release-notes.md`。
 9. 加 `--publish` 時上傳：
    1. 建 Release 草稿，標籤打在第 2 步確認過的 commit。草稿還沒有標籤，改成正式時 GitHub 才打。
 
       ```text
-      gh release create release-5 --repo OWNER/desk-notifier-plugins --target <commit> --draft --title "插件 release-5" --notes-file artifacts\releases\release-5\release-notes.md artifacts\releases\release-5\plugin-index.json …
+      gh release create 2026.12.20 --repo OWNER/desk-notifier-plugins --target <commit> --draft --title "插件 2026.12.20" --notes-file artifacts\releases\2026.12.20\release-notes.md artifacts\releases\2026.12.20\plugin-index.json …
       ```
 
-   2. 印出草稿的網址，問維護者「要把 release-5 改成正式版嗎？」。預設是不要，打 `y` 才往下。不要的話草稿留著，印出改成正式和刪掉草稿的指令。
-   3. `gh release edit release-5 --repo OWNER/desk-notifier-plugins --draft=false --latest`
+   2. 印出草稿的網址，問維護者「要把 2026.12.20 改成正式版嗎？」。預設是不要，打 `y` 才往下。不要的話草稿留著，印出改成正式和刪掉草稿的指令。
+   3. `gh release edit 2026.12.20 --repo OWNER/desk-notifier-plugins --draft=false --latest`
    4. 跑 `check-published` 那一段確認。失敗的話等 10 秒再試，最多 3 次。
 10. 沒加 `--publish` 時只印出要跑的指令，由維護者自己執行，例如：
 
 ```text
-gh release create release-5 --repo OWNER/desk-notifier-plugins --target main --latest --title "插件 release-5" --notes-file artifacts\releases\release-5\release-notes.md artifacts\releases\release-5\*
+gh release create 2026.12.20 --repo OWNER/desk-notifier-plugins --target main --latest --title "插件 2026.12.20" --notes-file artifacts\releases\2026.12.20\release-notes.md artifacts\releases\2026.12.20\*
 ```
 
 - 任何一步失敗都印出要跑哪幾行才能重來。
@@ -849,7 +850,7 @@ dotnet run --project src/DeskNotifier.Release -- check-published --expect 5
   - 有 `.part` 時送 `Range` 和 `If-Range`。回 `206` 接著寫，回 `200` 從頭寫，回 `416` 從頭寫。
   - 30 秒沒資料、整體逾時，兩種都丟「網路」那一類的例外，和連不上一樣。取消不算失敗。
   - 進度回報的數字一路變大，最後等於檔案大小。
-- **插件索引**：每個欄位的檢查規則（第 10 節的表）各一個不合格的例子。認不得的欄位略過。`format` 2 拒絕。`source` 不同拒絕。`tag` 和 `serial` 對不上拒絕。`serial` 變小不用，一樣但內容不同不用。存檔後重開，重新驗章。
+- **插件索引**：每個欄位的檢查規則（第 10 節的表）各一個不合格的例子。認不得的欄位略過。`format` 2 拒絕。`source` 不同拒絕。`tag` 不是日期拒絕，`release-{serial}` 和 `serial` 對不上也拒絕。`serial` 變小不用，一樣但內容不同不用。存檔後重開，重新驗章。
 - **哪些插件出現「更新」**：第 8.3 節「哪些插件會出現『更新』」那張表每一列一個測試。
 - **下載工作**：第 13 節的七個步驟，每一步失敗各一個測試，確認現在用的那一份沒被動到。插件索引換了版本、拿掉插件、同版不同雜湊。
 - **3 次規則**：第 13 節「連續失敗 3 次」那張表每一列一個測試。網路失敗（連不上、沒有進度、整次逾時）不管是不是自動再試都不算次數。使用者按的嘗試遇到一般失敗不算次數。自動再試的一般失敗算到 3 就停止自動再試。停止後按「再試一次」失敗，`failures` 不變、不恢復自動再試、畫面馬上是「上次更新沒有完成」。成功才拿掉工作。

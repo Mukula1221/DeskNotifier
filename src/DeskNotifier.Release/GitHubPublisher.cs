@@ -19,7 +19,7 @@ internal sealed record HostUpload(
 /// <summary>插件的 Release 要上傳什麼。</summary>
 /// <param name="GitHubRepo">GitHub 上的 repo，例如 <c>Mukula1221/DeskNotifierPlugins</c>。</param>
 /// <param name="Repo">本機插件 repo 的資料夾。</param>
-/// <param name="Tag">標籤，例如 <c>release-3</c>。</param>
+/// <param name="Tag">標籤，例如 <c>2026.12.11</c>。</param>
 /// <param name="Commit">改成正式時，GitHub 把標籤打在這個 commit。</param>
 /// <param name="Released">發布指令寫好的資料夾。</param>
 /// <param name="Notes"><c>release-notes.md</c> 的完整路徑。</param>

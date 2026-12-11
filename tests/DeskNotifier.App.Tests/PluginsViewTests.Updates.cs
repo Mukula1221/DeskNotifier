@@ -121,7 +121,7 @@ public sealed partial class PluginsViewTests
         await using var desk = await OpenWithInstalledDemoAsync();
         var window = desk.Window;
         var file = PublishDemo(5, "0.2.0");
-        var address = PluginReleases.FileAddress(FakeReleases.Source, "release-5", "demo-0.2.0.dnplugin");
+        var address = PluginReleases.FileAddress(FakeReleases.Source, FakeReleases.TagOf(5), "demo-0.2.0.dnplugin");
         _releases.Serve(address, [.. file.Take(file.Length - 1), (byte)(file[^1] ^ 1)]);
         var page = ShowPage(window);
         await CheckedAsync(desk);
@@ -374,7 +374,7 @@ public sealed partial class PluginsViewTests
         var plugin = FakeReleases.Plugin("demo", version, minimumHostVersion, Convert.ToHexStringLower(SHA256.HashData(file)), file.Length);
         plugin["name"] = "示範插件";
         if (notes is not null) plugin["notes"] = notes;
-        _releases.Serve(PluginReleases.FileAddress(FakeReleases.Source, $"release-{serial}", $"demo-{version}.dnplugin"), file);
+        _releases.Serve(PluginReleases.FileAddress(FakeReleases.Source, FakeReleases.TagOf(serial), $"demo-{version}.dnplugin"), file);
         return plugin;
     }
 

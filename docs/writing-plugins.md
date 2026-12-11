@@ -609,7 +609,7 @@ dotnet run --project src/DeskNotifier.Release -- keygen --out D:\keys\desk-notif
 ./release.ps1 plugins
 ```
 
-指令會打包 `src` 底下每個插件、跟目前發布的版本比對、產生新的插件索引並簽章，寫到 desk-notifier-plugins 的 `artifacts\releases\release-{序號}`，再上傳成 Release 草稿。問過你要不要改成正式版，打 `y` 才改。任何一步不對就停下來，印出要跑哪幾行才能重來。
+指令會打包 `src` 底下每個插件、跟目前發布的版本比對、產生新的插件索引並簽章，寫到 desk-notifier-plugins 的 `artifacts\releases\{標籤}`，再上傳成 Release 草稿。標籤是發布那天的日期，例如 `2026.12.11`，同一天第二次起加 `.2`。問過你要不要改成正式版，打 `y` 才改。任何一步不對就停下來，印出要跑哪幾行才能重來。
 
 - 第一次執行會問金鑰檔放在哪裡，之後記住不用再打。每次都會問金鑰的密碼。
 - 第一次發布、GitHub 上還沒有任何 Release 時，加 `--first`。

@@ -367,8 +367,21 @@ public sealed class PluginUpdatesCheckTests : IDisposable
         await Create().CheckAsync(byUser: false);
 
         Assert.Equal(
-            [PluginReleases.IndexAddress(Source), PluginReleases.SignatureAddress(Source, "release-5")],
+            [PluginReleases.IndexAddress(Source), PluginReleases.SignatureAddress(Source, FakeReleases.TagOf(5))],
             _releases.Requests);
+    }
+
+    // 1.0.0 之前發布的 release-1，升級的電腦存的是這一份
+    [Fact]
+    public async Task TheTagUsedBefore100_IsStillRead()
+    {
+        _releases.PublishTagged(1, "release-1", Plugin("mattermost"));
+        var updates = Create();
+
+        await updates.CheckAsync(byUser: false);
+
+        Assert.Null(updates.CheckProblem);
+        Assert.Equal((1L, "release-1"), (updates.Index!.Serial, updates.Index.Tag));
     }
 
     [Fact]
@@ -395,7 +408,7 @@ public sealed class PluginUpdatesCheckTests : IDisposable
     public async Task AnIndexSignedByAnotherKey_IsNotUsed()
     {
         var json = _releases.Publish(5, Plugin("mattermost"));
-        _releases.Serve(PluginReleases.SignatureAddress(Source, "release-5"), new FakeReleases().Sign(json));
+        _releases.Serve(PluginReleases.SignatureAddress(Source, FakeReleases.TagOf(5)), new FakeReleases().Sign(json));
         var updates = Create();
 
         await updates.CheckAsync(byUser: false);
@@ -413,10 +426,10 @@ public sealed class PluginUpdatesCheckTests : IDisposable
             ["format"] = 2,
             ["source"] = Source.AbsoluteUri,
             ["serial"] = 5,
-            ["tag"] = "release-5",
+            ["tag"] = FakeReleases.TagOf(5),
         }.ToJsonString());
         _releases.Serve(PluginReleases.IndexAddress(Source), json);
-        _releases.Serve(PluginReleases.SignatureAddress(Source, "release-5"), _releases.Sign(json));
+        _releases.Serve(PluginReleases.SignatureAddress(Source, FakeReleases.TagOf(5)), _releases.Sign(json));
         var updates = Create();
 
         await updates.CheckAsync(byUser: false);

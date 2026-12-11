@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
@@ -44,24 +45,33 @@ internal sealed class FakeReleases : HttpMessageHandler
         ["sha256"] = sha256.Length > 0 ? sha256 : new string('a', 64),
     };
 
+    /// <summary>第 <paramref name="serial"/> 次發布的標籤：第 1 次是 2026.01.01，第 5 次是 2026.01.05。</summary>
+    public static string TagOf(long serial) =>
+        new DateOnly(2026, 1, 1).AddDays(checked((int)serial - 1)).ToString("yyyy.MM.dd", CultureInfo.InvariantCulture);
+
     /// <summary>發布一個新的 Release，插件索引的網址改指到這一份。</summary>
     /// <returns>插件索引的原始 bytes。</returns>
-    public byte[] Publish(long serial, params JsonObject[] plugins) => Publish(serial, extra: null, plugins);
+    public byte[] Publish(long serial, params JsonObject[] plugins) => Publish(serial, TagOf(serial), extra: null, plugins);
 
-    public byte[] Publish(long serial, string? extra, params JsonObject[] plugins)
+    public byte[] Publish(long serial, string? extra, params JsonObject[] plugins) => Publish(serial, TagOf(serial), extra, plugins);
+
+    /// <summary>用指定的標籤發布，例如和今天同一天。</summary>
+    public byte[] PublishTagged(long serial, string tag, params JsonObject[] plugins) => Publish(serial, tag, extra: null, plugins);
+
+    private byte[] Publish(long serial, string tag, string? extra, JsonObject[] plugins)
     {
         var index = new JsonObject
         {
             ["format"] = 1,
             ["source"] = Source.AbsoluteUri,
             ["serial"] = serial,
-            ["tag"] = $"release-{serial}",
+            ["tag"] = tag,
             ["plugins"] = new JsonArray([.. plugins]),
         };
         if (extra is not null) index["extra"] = extra;
         var json = Encoding.UTF8.GetBytes(index.ToJsonString());
         Serve(PluginReleases.IndexAddress(Source), json);
-        Serve(PluginReleases.SignatureAddress(Source, $"release-{serial}"), Sign(json));
+        Serve(PluginReleases.SignatureAddress(Source, tag), Sign(json));
         return json;
     }
 

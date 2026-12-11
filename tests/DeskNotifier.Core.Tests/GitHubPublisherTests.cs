@@ -179,16 +179,16 @@ public sealed class GitHubPublisherTests : IDisposable
     {
         await Publisher().PublishPluginsAsync(Plugins());
 
-        var released = Path.Combine(Local, "artifacts", "releases", "release-3");
+        var released = Path.Combine(Local, "artifacts", "releases", "2026.12.11");
         Assert.Equal(
             [
-                $"gh release create release-3 --repo {PluginsRepo} --target {Head} --draft --title 插件 release-3 --notes-file {Path.Combine(released, "release-notes.md")} "
+                $"gh release create 2026.12.11 --repo {PluginsRepo} --target {Head} --draft --title 插件 2026.12.11 --notes-file {Path.Combine(released, "release-notes.md")} "
                     + string.Join(' ', PluginFiles.Select(file => Path.Combine(released, file))),
-                $"gh release edit release-3 --repo {PluginsRepo} --draft=false --latest",
+                $"gh release edit 2026.12.11 --repo {PluginsRepo} --draft=false --latest",
             ],
             _shell.Commands);
         Assert.Equal(1, _checks);
-        Assert.Contains("release-3", Assert.Single(_questions));
+        Assert.Contains("2026.12.11", Assert.Single(_questions));
     }
 
     [Fact]
@@ -198,8 +198,8 @@ public sealed class GitHubPublisherTests : IDisposable
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Publisher().PublishPluginsAsync(Plugins()));
 
-        Assert.Contains($"gh release edit release-3 --repo {PluginsRepo} --draft=false --latest", error.Message);
-        Assert.Contains($"gh release delete release-3 --repo {PluginsRepo} --yes", error.Message);
+        Assert.Contains($"gh release edit 2026.12.11 --repo {PluginsRepo} --draft=false --latest", error.Message);
+        Assert.Contains($"gh release delete 2026.12.11 --repo {PluginsRepo} --yes", error.Message);
         Assert.DoesNotContain(_shell.Commands, command => command.StartsWith("gh release edit", StringComparison.Ordinal));
         Assert.Equal(0, _checks);
     }
@@ -285,8 +285,8 @@ public sealed class GitHubPublisherTests : IDisposable
 
     private PluginUpload Plugins()
     {
-        var released = Path.Combine(Local, "artifacts", "releases", "release-3");
-        return new(PluginsRepo, Local, "release-3", Head, released, Path.Combine(released, "release-notes.md"), PluginFiles, CheckPublishedAsync);
+        var released = Path.Combine(Local, "artifacts", "releases", "2026.12.11");
+        return new(PluginsRepo, Local, "2026.12.11", Head, released, Path.Combine(released, "release-notes.md"), PluginFiles, CheckPublishedAsync);
     }
 
     private Task CheckPublishedAsync()

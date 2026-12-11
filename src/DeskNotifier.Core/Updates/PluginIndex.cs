@@ -44,7 +44,7 @@ public sealed record IndexedPlugin(
 /// <param name="Format">格式版本，現在是 1。</param>
 /// <param name="Source">這份插件索引是給哪個 Releases 用的。</param>
 /// <param name="Serial">發布的流水號，每次加一。</param>
-/// <param name="Tag">這次 Release 的標籤，一定是 <c>release-{Serial}</c>。</param>
+/// <param name="Tag">這次 Release 的標籤：發布那天的日期，例如 <c>2026.12.11</c>，同一天第二次起加 <c>.2</c>。1.0.0 之前發布的是 <c>release-{Serial}</c>。</param>
 /// <param name="Plugins">每個插件一筆，識別碼不重複。</param>
 public sealed record PluginIndex(int Format, Uri Source, long Serial, string Tag, IReadOnlyList<IndexedPlugin> Plugins)
 {
@@ -78,7 +78,8 @@ public sealed record PluginIndex(int Format, Uri Source, long Serial, string Tag
         var (format, serial) = SignedIndex.Header(root, source, CurrentFormat, "插件索引", Error);
 
         var tag = Text(root, "tag");
-        if (tag != $"release-{serial}") throw Bad("tag 不是 release-{serial}");
+        // 1.0.0 之前的標籤是 release-{serial}，抓過 release-1 的電腦升級後還要讀得懂存下來的那一份
+        if (!PluginReleases.IsTag(tag) && tag != $"release-{serial}") throw Bad("tag 不是發布那天的日期");
 
         if (!root.TryGetProperty("plugins", out var list) || list.ValueKind != JsonValueKind.Array) throw Bad("plugins 不是陣列");
         if (list.GetArrayLength() > MaxPlugins) throw Bad("plugins 超過 200 筆");

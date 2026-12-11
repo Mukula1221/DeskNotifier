@@ -32,7 +32,7 @@ public sealed class PluginUpdatesJobTests : IDisposable
     }
 
     private int FileRequests(long serial = 5, string version = "0.2.0") =>
-        _harness.Releases.Requests.Count(uri => uri.AbsoluteUri.EndsWith($"release-{serial}/mattermost-{version}.dnplugin", StringComparison.Ordinal));
+        _harness.Releases.Requests.Count(uri => uri.AbsoluteUri.EndsWith($"{FakeReleases.TagOf(serial)}/mattermost-{version}.dnplugin", StringComparison.Ordinal));
 
     // 主程式關好之後，背景的下載不能再寫檔
     [Fact]
@@ -94,7 +94,7 @@ public sealed class PluginUpdatesJobTests : IDisposable
         updates.Download("mattermost");
 
         var job = JobOf(updates)!;
-        Assert.Equal(new DownloadJob("mattermost", JobKind.Update, new Version(0, 2, 0), "release-5", "mattermost-0.2.0.dnplugin",
+        Assert.Equal(new DownloadJob("mattermost", JobKind.Update, new Version(0, 2, 0), FakeReleases.TagOf(5), "mattermost-0.2.0.dnplugin",
             job.Size, job.Sha256, 0, null), job);
         _harness.Releases.Hold.SetResult();
         await updates.LastWork;

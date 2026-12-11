@@ -7,6 +7,7 @@ using DeskNotifier.Core.Plugins;
 using DeskNotifier.Core.Plugins.Packages;
 using DeskNotifier.Core.Updates;
 using DeskNotifier.Release;
+using Microsoft.Extensions.Time.Testing;
 
 namespace DeskNotifier.Core.Tests;
 
@@ -15,11 +16,15 @@ public sealed class ReleaseCommandsTests : IDisposable
     // 測試用的假密碼
     private const string Password = "not-a-real-password";
 
+    // 維護者電腦上的今天，_time 的當地日期
+    private const string Today = "2026.12.11";
+
     private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory("desk-notifier-release-");
     private readonly FakeReleases _releases = new();
     private readonly StringWriter _output = new();
     private readonly Dictionary<string, (string Id, string Version)> _sources = [];
     private readonly FakePublisher _publisher = new();
+    private readonly FakeTimeProvider _time = InUtcPlus8(new DateTimeOffset(2026, 12, 11, 1, 0, 0, TimeSpan.Zero));
 
     private string KeyPath => Path.Combine(_root.FullName, "keys", "signing.pem");
 
@@ -115,12 +120,12 @@ public sealed class ReleaseCommandsTests : IDisposable
 
         await Commands(trusted: [publicKey]).ReleaseAsync(Options(first: true), Password);
 
-        var folder = Path.Combine(Output, "release-1");
+        var folder = Path.Combine(Output, Today);
         Assert.Equal(
             ["Mail2000-0.1.0.dnplugin", "Mattermost-0.1.0.dnplugin", "plugin-index.json", "plugin-index.json.sig", "release-notes.md"],
             Directory.GetFiles(folder).Select(Path.GetFileName).Order(StringComparer.Ordinal));
         var index = ReadIndex(folder, publicKey);
-        Assert.Equal((1L, "release-1"), (index.Serial, index.Tag));
+        Assert.Equal((1L, Today), (index.Serial, index.Tag));
         var mattermost = Assert.Single(index.Plugins, p => p.Id == "mattermost");
         Assert.Equal(("Mattermost", "mattermost 的說明", new Version(0, 1, 0), "第一版", "Mattermost-0.1.0.dnplugin"),
             (mattermost.Name, mattermost.Description, mattermost.Version, mattermost.Notes, mattermost.File));
@@ -131,7 +136,7 @@ public sealed class ReleaseCommandsTests : IDisposable
         var printed = _output.ToString();
         var upload = Assert.Single(printed.Split(Environment.NewLine), line => line.StartsWith("gh release create", StringComparison.Ordinal));
         Assert.StartsWith(
-            $"gh release create release-1 --repo owner/desk-notifier-plugins --target main --latest --title \"插件 release-1\" --notes-file {Path.Combine(folder, "release-notes.md")} ",
+            $"gh release create {Today} --repo owner/desk-notifier-plugins --target main --latest --title \"插件 {Today}\" --notes-file {Path.Combine(folder, "release-notes.md")} ",
             upload);
         Assert.All(Directory.GetFiles(folder), file => Assert.Contains($" {file}", upload));
         Assert.Contains("check-published --expect 1 --plugin-releases https://github.com/owner/desk-notifier-plugins/releases", printed);
@@ -147,13 +152,13 @@ public sealed class ReleaseCommandsTests : IDisposable
 
         await Commands(trusted: [publicKey]).ReleaseAsync(Options(first: true, publish: true), Password);
 
-        var folder = Path.Combine(Output, "release-1");
+        var folder = Path.Combine(Output, Today);
         Assert.Equal(
             [$"{FakePublisher.Prefix}CheckSignedIn", $"{FakePublisher.Prefix}PushedCommit {Repo}", $"{FakePublisher.Prefix}PublishPlugins"],
             _publisher.Calls);
         var upload = Assert.IsType<PluginUpload>(_publisher.Plugins);
         Assert.Equal(
-            ("owner/desk-notifier-plugins", Repo, "release-1", _publisher.Commit, folder, Path.Combine(folder, "release-notes.md")),
+            ("owner/desk-notifier-plugins", Repo, Today, _publisher.Commit, folder, Path.Combine(folder, "release-notes.md")),
             (upload.GitHubRepo, upload.Repo, upload.Tag, upload.Commit, upload.Released, upload.Notes));
         Assert.Equal(["plugin-index.json", "plugin-index.json.sig", "Mattermost-0.1.0.dnplugin", "release-notes.md"], upload.Files);
         Assert.DoesNotContain("gh release create", _output.ToString());
@@ -164,12 +169,12 @@ public sealed class ReleaseCommandsTests : IDisposable
             var name = Path.GetFileName(path);
             var address = name == PluginReleases.IndexFileName
                 ? PluginReleases.IndexAddress(FakeReleases.Source)
-                : PluginReleases.FileAddress(FakeReleases.Source, "release-1", name);
+                : PluginReleases.FileAddress(FakeReleases.Source, Today, name);
             _releases.Serve(address, File.ReadAllBytes(path));
         }
 
         await upload.CheckPublished();
-        Assert.Contains("release-1 發布好了", _output.ToString());
+        Assert.Contains($"{Today} 發布好了", _output.ToString());
     }
 
     [Fact]
@@ -210,9 +215,9 @@ public sealed class ReleaseCommandsTests : IDisposable
 
         await Commands(trusted: [publicKey]).ReleaseAsync(Options(), Password);
 
-        var folder = Path.Combine(Output, "release-5");
+        var folder = Path.Combine(Output, Today);
         var index = ReadIndex(folder, publicKey);
-        Assert.Equal((5L, "release-5"), (index.Serial, index.Tag));
+        Assert.Equal((5L, Today), (index.Serial, index.Tag));
         var mattermost = Assert.Single(index.Plugins, p => p.Id == "mattermost");
         Assert.Equal((new Version(0, 2, 0), "修正私訊有時候不跳通知"), (mattermost.Version, mattermost.Notes));
 
@@ -226,12 +231,52 @@ public sealed class ReleaseCommandsTests : IDisposable
     }
 
     [Fact]
+    public async Task Tag_IsTheLocalDateOfTheMaintainersComputer()
+    {
+        // UTC 還是 12/11 晚上，維護者那裡已經是 12/12
+        _time.SetUtcNow(new DateTimeOffset(2026, 12, 11, 20, 0, 0, TimeSpan.Zero));
+        var publicKey = Commands().Keygen(KeyPath, Password);
+        AddPlugin("Mattermost", "mattermost", "0.1.0", "## 0.1.0\n第一版\n");
+
+        await Commands(trusted: [publicKey]).ReleaseAsync(Options(first: true), Password);
+
+        Assert.Equal("2026.12.12", ReadIndex(Path.Combine(Output, "2026.12.12"), publicKey).Tag);
+    }
+
+    [Fact]
+    public async Task SecondReleaseOnTheSameDay_AddsACount()
+    {
+        var publicKey = Commands().Keygen(KeyPath, Password);
+        AddPlugin("Mattermost", "mattermost", "0.2.0", "## 0.2.0\n修正私訊有時候不跳通知\n\n## 0.1.0\n第一版\n");
+        PublishTagged(4, Today, ("Mattermost", "mattermost", "0.1.0", "第一版"));
+
+        await Commands(trusted: [publicKey]).ReleaseAsync(Options(), Password);
+
+        var index = ReadIndex(Path.Combine(Output, $"{Today}.2"), publicKey);
+        Assert.Equal((5L, $"{Today}.2"), (index.Serial, index.Tag));
+    }
+
+    // 1.0.0 之前的標籤是 release-{serial}。發布過的 release-1 先留著，新的接著用 serial 2，看過 release-1 的電腦才會用新的
+    [Fact]
+    public async Task AfterTheTagUsedBefore100_SerialContinues_AndTagIsTheDate()
+    {
+        var publicKey = Commands().Keygen(KeyPath, Password);
+        AddPlugin("Mattermost", "mattermost", "1.0.0", "## 1.0.0\n第一個正式版。\n\n## 0.4.1\n同步已讀\n");
+        PublishTagged(1, "release-1", ("Mattermost", "mattermost", "0.4.1", "同步已讀"));
+
+        await Commands(trusted: [publicKey]).ReleaseAsync(Options(), Password);
+
+        var index = ReadIndex(Path.Combine(Output, Today), publicKey);
+        Assert.Equal((2L, Today), (index.Serial, index.Tag));
+    }
+
+    [Fact]
     public async Task SameVersion_WhosePublishedFileWasChanged_StopsTheRelease()
     {
         var publicKey = Commands().Keygen(KeyPath, Password);
         AddPlugin("Mail2000", "mail2000", "0.1.0", "## 0.1.0\n收件匣的新信\n");
         var old = Publish(4, ("Mail2000", "mail2000", "0.1.0", "收件匣的新信"));
-        _releases.Serve(PluginReleases.FileAddress(FakeReleases.Source, "release-4", "Mail2000-0.1.0.dnplugin"), [.. old.Take(old.Length - 1), (byte)(old[^1] ^ 1)]);
+        _releases.Serve(PluginReleases.FileAddress(FakeReleases.Source, FakeReleases.TagOf(4), "Mail2000-0.1.0.dnplugin"), [.. old.Take(old.Length - 1), (byte)(old[^1] ^ 1)]);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => Commands(trusted: [publicKey]).ReleaseAsync(Options(), Password));
 
@@ -264,7 +309,7 @@ public sealed class ReleaseCommandsTests : IDisposable
 
         await Commands(trusted: [publicKey]).ReleaseAsync(Options(drop: ["mail2000"]), Password);
 
-        Assert.Equal(["mattermost"], ReadIndex(Path.Combine(Output, "release-5"), publicKey).Plugins.Select(p => p.Id));
+        Assert.Equal(["mattermost"], ReadIndex(Path.Combine(Output, Today), publicKey).Plugins.Select(p => p.Id));
     }
 
     [Fact]
@@ -286,7 +331,7 @@ public sealed class ReleaseCommandsTests : IDisposable
     {
         var publicKey = Commands().Keygen(KeyPath, Password);
         AddPlugin("Mattermost", "mattermost", "0.1.0", "## 0.1.0\n第一版\n");
-        var folder = Directory.CreateDirectory(Path.Combine(Output, "release-1")).FullName;
+        var folder = Directory.CreateDirectory(Path.Combine(Output, Today)).FullName;
         File.WriteAllText(Path.Combine(folder, "plugin-index.json"), "原本的");
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => Commands(trusted: [publicKey]).ReleaseAsync(Options(first: true), Password));
@@ -301,11 +346,11 @@ public sealed class ReleaseCommandsTests : IDisposable
 
         await Commands().CheckPublishedAsync(FakeReleases.Source, 5);
 
-        Assert.Contains("release-5", _output.ToString());
+        Assert.Contains(FakeReleases.TagOf(5), _output.ToString());
         var wrong = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().CheckPublishedAsync(FakeReleases.Source, 6));
         Assert.Contains("5", wrong.Message);
 
-        _releases.Fail(PluginReleases.FileAddress(FakeReleases.Source, "release-5", "Mattermost-0.2.0.dnplugin"), HttpStatusCode.NotFound);
+        _releases.Fail(PluginReleases.FileAddress(FakeReleases.Source, FakeReleases.TagOf(5), "Mattermost-0.2.0.dnplugin"), HttpStatusCode.NotFound);
         var missing = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().CheckPublishedAsync(FakeReleases.Source, 5));
         Assert.Contains("Mattermost-0.2.0.dnplugin", missing.Message);
     }
@@ -328,7 +373,7 @@ public sealed class ReleaseCommandsTests : IDisposable
         _output,
         [.. (trusted ?? []).Select(k => (ReadOnlyMemory<byte>)k), .. _releases.Keys],
         Pack,
-        TimeProvider.System,
+        _time,
         _publisher);
 
     private ReleaseOptions Options(bool first = false, IReadOnlyList<string>? drop = null, bool publish = false) =>
@@ -362,7 +407,10 @@ public sealed class ReleaseCommandsTests : IDisposable
 
     /// <summary>發布一個已經存在的 Release，插件檔也放上去。</summary>
     /// <returns>最後一個插件檔。</returns>
-    private byte[] Publish(long serial, params (string Name, string Id, string Version, string Notes)[] plugins)
+    private byte[] Publish(long serial, params (string Name, string Id, string Version, string Notes)[] plugins) =>
+        PublishTagged(serial, FakeReleases.TagOf(serial), plugins);
+
+    private byte[] PublishTagged(long serial, string tag, params (string Name, string Id, string Version, string Notes)[] plugins)
     {
         var bytes = Array.Empty<byte>();
         var entries = new List<JsonObject>();
@@ -375,11 +423,18 @@ public sealed class ReleaseCommandsTests : IDisposable
             entry["notes"] = notes;
             entry["file"] = file;
             entries.Add(entry);
-            _releases.Serve(PluginReleases.FileAddress(FakeReleases.Source, $"release-{serial}", file), bytes);
+            _releases.Serve(PluginReleases.FileAddress(FakeReleases.Source, tag, file), bytes);
         }
 
-        _releases.Publish(serial, [.. entries]);
+        _releases.PublishTagged(serial, tag, [.. entries]);
         return bytes;
+    }
+
+    private static FakeTimeProvider InUtcPlus8(DateTimeOffset now)
+    {
+        var time = new FakeTimeProvider(now);
+        time.SetLocalTimeZone(TimeZoneInfo.CreateCustomTimeZone("UTC+8", TimeSpan.FromHours(8), "UTC+8", "UTC+8"));
+        return time;
     }
 
     private static PluginIndex ReadIndex(string folder, byte[] publicKey) => PluginIndex.Read(

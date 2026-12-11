@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using DeskKit.Core.Storage;
 using DeskKit.Core.Updates;
 using DeskNotifier.Core.Plugins;
@@ -307,7 +306,7 @@ public sealed partial class PluginUpdates : IDisposable
     }
 
     internal static string TagOf(byte[] json) =>
-        SignedIndex.PeekTag(json, TagPattern(), "插件索引", (problem, detail) => new PluginIndexException(problem, detail));
+        SignedIndex.PeekTag(json, PluginReleases.TagPattern(), "插件索引", (problem, detail) => new PluginIndexException(problem, detail));
 
     private void Accept(PluginIndex index, byte[] json, byte[] signature)
     {
@@ -410,8 +409,4 @@ public sealed partial class PluginUpdates : IDisposable
     }
 
     private void RaiseChanged() => Changed?.Invoke();
-
-    // 用 \z 不用 $：$ 會接受結尾多一個換行
-    [GeneratedRegex(@"^release-[1-9][0-9]{0,17}\z")]
-    private static partial Regex TagPattern();
 }

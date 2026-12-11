@@ -14,7 +14,7 @@ namespace DeskNotifier.Release;
 /// <summary><c>release</c> 的參數。</summary>
 /// <param name="PluginsRepo">插件 repo 的資料夾，打包底下 <c>src/*/*.csproj</c> 的每個插件。</param>
 /// <param name="KeyPath">私鑰檔。</param>
-/// <param name="Output">放 <c>release-{serial}</c> 資料夾的地方。</param>
+/// <param name="Output">放每次發布的資料夾的地方，資料夾名稱是那次的標籤。</param>
 /// <param name="Source">Releases 的網址，插件索引的 <c>source</c>。</param>
 /// <param name="First">第一次發布，還沒有任何 Release。</param>
 /// <param name="Drop">目前發布的插件裡，這次要拿掉的識別碼。</param>
@@ -66,7 +66,7 @@ internal sealed class ReleaseCommands(
     }
 
     /// <summary>
-    /// <c>release</c>：打包每個插件，和目前發布的插件索引比過版本，產生下一份插件索引並簽章，寫到 <c>{Output}/release-{serial}</c>。
+    /// <c>release</c>：打包每個插件，和目前發布的插件索引比過版本，產生下一份插件索引並簽章，寫到 <c>{Output}/{tag}</c>，tag 是今天的日期。
     /// 全部檢查過才寫檔。接著加了 <c>--publish</c> 就上傳，沒加就印出上傳的指令。
     /// </summary>
     public async Task ReleaseAsync(ReleaseOptions options, string password)
@@ -94,7 +94,7 @@ internal sealed class ReleaseCommands(
         {
             plugins = await CollectAsync(options, current, work.FullName);
             serial = (current?.Serial ?? 0) + 1;
-            tag = $"release-{serial}";
+            tag = PluginReleases.NextTag(DateOnly.FromDateTime(time.GetLocalNow().DateTime), current?.Tag);
             var json = IndexJson(options.Source, serial, tag, plugins);
             var signature = Encoding.ASCII.GetBytes(Convert.ToBase64String(
                 key.SignData(json, HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation)));
@@ -126,7 +126,7 @@ internal sealed class ReleaseCommands(
         if (index.Serial != expect)
         {
             throw new InvalidOperationException(
-                $"目前發布的是 release-{index.Serial}，不是 release-{expect}。可能 GitHub 的「最新版」還沒換過去，或 Release 沒有標成最新版。");
+                $"目前發布的是第 {index.Serial} 次（{index.Tag}），不是第 {expect} 次。可能 GitHub 的「最新版」還沒換過去，或 Release 沒有標成最新版。");
         }
 
         var work = Directory.CreateTempSubdirectory("desk-notifier-check-");
@@ -139,7 +139,7 @@ internal sealed class ReleaseCommands(
             work.Delete(recursive: true);
         }
 
-        output.WriteLine($"release-{index.Serial} 發布好了：{index.Plugins.Count} 個插件檔都下載得到，SHA-256 也對。");
+        output.WriteLine($"{index.Tag} 發布好了：{index.Plugins.Count} 個插件檔都下載得到，SHA-256 也對。");
     }
 
     // 第一次發布：確認真的還沒有任何插件索引，不然 serial 從 1 開始，主程式會當成舊的而不用

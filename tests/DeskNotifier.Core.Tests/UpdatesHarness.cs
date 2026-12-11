@@ -73,7 +73,7 @@ internal sealed class UpdatesHarness : IDisposable
 
     public void Publish(long serial, params JsonObject[] plugins) => Releases.Publish(serial, plugins);
 
-    /// <summary>插件索引裡的一筆，插件檔放在 <c>release-{serial}</c>。</summary>
+    /// <summary>插件索引裡的一筆，插件檔放在第 serial 次發布的 Release。</summary>
     public JsonObject Plugin(long serial, string id, string version, string minimumHostVersion = "0.1.0", byte[]? content = null, byte[]? listed = null)
     {
         content ??= PluginInstallerTests.PackageBytes(version, id);
@@ -84,7 +84,7 @@ internal sealed class UpdatesHarness : IDisposable
     }
 
     public static Uri FileAddress(long serial, JsonObject plugin) =>
-        PluginReleases.FileAddress(FakeReleases.Source, $"release-{serial}", plugin["file"]!.GetValue<string>());
+        PluginReleases.FileAddress(FakeReleases.Source, FakeReleases.TagOf(serial), plugin["file"]!.GetValue<string>());
 
     public PluginUpdates Create(TimeProvider? time = null)
     {
