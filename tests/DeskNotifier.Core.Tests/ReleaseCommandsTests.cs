@@ -19,6 +19,7 @@ public sealed class ReleaseCommandsTests : IDisposable
     private readonly FakeReleases _releases = new();
     private readonly StringWriter _output = new();
     private readonly Dictionary<string, (string Id, string Version)> _sources = [];
+    private readonly FakePublisher _publisher = new();
 
     private string KeyPath => Path.Combine(_root.FullName, "keys", "signing.pem");
 
@@ -135,6 +136,55 @@ public sealed class ReleaseCommandsTests : IDisposable
         Assert.All(Directory.GetFiles(folder), file => Assert.Contains($" {file}", upload));
         Assert.Contains("check-published --expect 1 --plugin-releases https://github.com/owner/desk-notifier-plugins/releases", printed);
         Assert.Contains("Mattermost 0.1.0：第一版", File.ReadAllText(Path.Combine(folder, "release-notes.md")));
+        Assert.Empty(_publisher.Calls);
+    }
+
+    [Fact]
+    public async Task Release_Publish_TagsThePushedCommit_AndHandsOverTheFiles()
+    {
+        var publicKey = Commands().Keygen(KeyPath, Password);
+        AddPlugin("Mattermost", "mattermost", "0.1.0", "## 0.1.0\n第一版\n");
+
+        await Commands(trusted: [publicKey]).ReleaseAsync(Options(first: true, publish: true), Password);
+
+        var folder = Path.Combine(Output, "release-1");
+        Assert.Equal(
+            [$"{FakePublisher.Prefix}CheckSignedIn", $"{FakePublisher.Prefix}PushedCommit {Repo}", $"{FakePublisher.Prefix}PublishPlugins"],
+            _publisher.Calls);
+        var upload = Assert.IsType<PluginUpload>(_publisher.Plugins);
+        Assert.Equal(
+            ("owner/desk-notifier-plugins", Repo, "release-1", _publisher.Commit, folder, Path.Combine(folder, "release-notes.md")),
+            (upload.GitHubRepo, upload.Repo, upload.Tag, upload.Commit, upload.Released, upload.Notes));
+        Assert.Equal(["plugin-index.json", "plugin-index.json.sig", "Mattermost-0.1.0.dnplugin", "release-notes.md"], upload.Files);
+        Assert.DoesNotContain("gh release create", _output.ToString());
+
+        // 交給上傳的確認，就是 check-published 那一段
+        foreach (var path in Directory.GetFiles(folder))
+        {
+            var name = Path.GetFileName(path);
+            var address = name == PluginReleases.IndexFileName
+                ? PluginReleases.IndexAddress(FakeReleases.Source)
+                : PluginReleases.FileAddress(FakeReleases.Source, "release-1", name);
+            _releases.Serve(address, File.ReadAllBytes(path));
+        }
+
+        await upload.CheckPublished();
+        Assert.Contains("release-1 發布好了", _output.ToString());
+    }
+
+    [Fact]
+    public async Task Release_Publish_PluginsRepoNotPushed_PacksNothing()
+    {
+        var publicKey = Commands().Keygen(KeyPath, Password);
+        AddPlugin("Mattermost", "mattermost", "0.1.0", "## 0.1.0\n第一版\n");
+        _publisher.PushedFailure = new InvalidOperationException("插件 repo 的 main 和 origin/main 不一樣，先推上去或拉下來。");
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands(trusted: [publicKey]).ReleaseAsync(Options(first: true, publish: true), Password));
+
+        Assert.Contains("origin/main", error.Message);
+        Assert.Empty(_releases.Requests);
+        Assert.False(Directory.Exists(Output));
+        Assert.Null(_publisher.Plugins);
     }
 
     [Fact]
@@ -278,10 +328,11 @@ public sealed class ReleaseCommandsTests : IDisposable
         _output,
         [.. (trusted ?? []).Select(k => (ReadOnlyMemory<byte>)k), .. _releases.Keys],
         Pack,
-        TimeProvider.System);
+        TimeProvider.System,
+        _publisher);
 
-    private ReleaseOptions Options(bool first = false, IReadOnlyList<string>? drop = null) =>
-        new(Repo, KeyPath, Output, FakeReleases.Source, first, drop ?? []);
+    private ReleaseOptions Options(bool first = false, IReadOnlyList<string>? drop = null, bool publish = false) =>
+        new(Repo, KeyPath, Output, FakeReleases.Source, first, drop ?? [], publish);
 
     // 插件 repo 裡的一個插件：src/{folder}/{folder}.csproj 和 CHANGELOG.md
     private void AddPlugin(string folder, string id, string version, string? changelog = null)

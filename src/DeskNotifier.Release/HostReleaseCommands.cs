@@ -20,7 +20,8 @@ namespace DeskNotifier.Release;
 /// <param name="Output">放 <c>v{版本}</c> 資料夾的地方。</param>
 /// <param name="Source">Releases 的網址，主程式索引的 <c>source</c>。</param>
 /// <param name="First">第一次發布，還沒有任何 Release。</param>
-internal sealed record HostReleaseOptions(string Repo, string KeyPath, string ForbiddenPath, string Output, Uri Source, bool First);
+/// <param name="Publish">做完接著打標籤、上傳、等 Release check，問過維護者再改成正式。沒有的話只印出接下來要跑的指令。</param>
+internal sealed record HostReleaseOptions(string Repo, string KeyPath, string ForbiddenPath, string Output, Uri Source, bool First, bool Publish = false);
 
 /// <summary>
 /// 維護者發布主程式的指令（設計第 17、18 節）：<c>check</c> 檢查版本號和版本紀錄，<c>host-release</c> 編譯、測試、打包、簽章，
@@ -30,6 +31,7 @@ internal sealed record HostReleaseOptions(string Repo, string KeyPath, string Fo
 /// <param name="output">印給維護者看的訊息。</param>
 /// <param name="trustedKeys">主程式內建的公鑰清單，平常是 <see cref="SigningKeys.Trusted"/>。</param>
 /// <param name="shell">執行 git、dotnet 和 vpk。</param>
+/// <param name="publisher">加 <c>--publish</c> 時上傳到 GitHub。</param>
 /// <param name="thisComputer">這台電腦的帳號名稱、電腦名稱和家目錄，不能出現在打包結果。</param>
 /// <param name="time">主程式索引的 <c>published</c>。</param>
 internal sealed class HostReleaseCommands(
@@ -37,6 +39,7 @@ internal sealed class HostReleaseCommands(
     TextWriter output,
     IReadOnlyList<ReadOnlyMemory<byte>> trustedKeys,
     IReleaseShell shell,
+    IReleasePublisher publisher,
     IReadOnlyList<string> thisComputer,
     TimeProvider time)
 {
@@ -71,7 +74,7 @@ internal sealed class HostReleaseCommands(
 
     /// <summary>
     /// <c>host-release</c>：照設計第 18.3 節的順序檢查 git 和版本、編譯並跑全部測試、掃描、打包、簽章，
-    /// 寫到 <c>{Output}/v{版本}</c>，印出接下來要跑的指令。全部做完才寫檔。
+    /// 寫到 <c>{Output}/v{版本}</c>。全部做完才寫檔。接著加了 <c>--publish</c> 就上傳，沒加就印出接下來要跑的指令。
     /// </summary>
     public async Task HostReleaseAsync(HostReleaseOptions options, string password)
     {
@@ -85,7 +88,8 @@ internal sealed class HostReleaseCommands(
         RefuseExisting(folder);
 
         output.WriteLine("檢查 git");
-        var deskKitCommit = CheckGit(repo, deskKit, tag);
+        var (head, deskKitCommit) = CheckGit(repo, deskKit, tag);
+        if (options.Publish) publisher.CheckSignedIn();
 
         output.WriteLine("抓目前發布的主程式索引");
         var previous = options.First ? await NothingPublishedAsync(options.Source) : await PublishedAsync(options.Source, "第一次發布要加 --first。");
@@ -98,6 +102,7 @@ internal sealed class HostReleaseCommands(
         var words = ForbiddenWords(options.ForbiddenPath);
         CheckTools(repo);
 
+        string[] upload;
         var work = Directory.CreateTempSubdirectory("desk-notifier-host-release-");
         try
         {
@@ -129,11 +134,23 @@ internal sealed class HostReleaseCommands(
             Verify(json, signature, options.Source, files);
 
             Write(folder, json, signature, files, ReleaseNotes(version, entry, files, options.Source));
-            PrintNext(options.Source, tag, deskKitCommit, folder, files);
+            upload = [HostReleases.IndexFileName, HostReleases.SignatureFileName, .. files.All.Select(path => Path.GetFileName(path))];
         }
         finally
         {
             work.Delete(recursive: true);
+        }
+
+        // 等 Actions 要十幾分鐘，暫存資料夾先刪掉，中途按 Ctrl+C 才不會留在暫存區
+        if (options.Publish)
+        {
+            await publisher.PublishHostAsync(new HostUpload(
+                OwnerAndName(options.Source), repo, tag, head, deskKitCommit, folder, Path.Combine(folder, ReleaseNotesFileName), upload,
+                () => CheckPublishedAsync(options.Source, tag)));
+        }
+        else
+        {
+            PrintNext(options.Source, tag, deskKitCommit, folder, upload);
         }
     }
 
@@ -207,13 +224,14 @@ internal sealed class HostReleaseCommands(
     }
 
     // 設計第 18.3 節第 1 步。Actions 照標籤訊息裡的 deskkit commit 編譯，所以 deskkit 目前的 commit 也要已經推上去
-    private string CheckGit(string repo, string deskKit, string tag)
+    private (string Head, string DeskKitCommit) CheckGit(string repo, string deskKit, string tag)
     {
         var branch = Git(repo, "rev-parse", "--abbrev-ref", "HEAD");
         if (branch != "main") throw new InvalidOperationException($"desk-notifier 目前在 {branch}，要在 main 上發布。");
         if (Git(repo, "status", "--porcelain").Length > 0) throw new InvalidOperationException("desk-notifier 有沒 commit 的改動，先 commit 或收起來。");
         Git(repo, "fetch", "origin", "main");
-        if (Git(repo, "rev-parse", "HEAD") != Git(repo, "rev-parse", "origin/main"))
+        var head = Git(repo, "rev-parse", "HEAD");
+        if (head != Git(repo, "rev-parse", "origin/main"))
             throw new InvalidOperationException("desk-notifier 的 main 和 origin/main 不一樣，先推上去或拉下來。");
         if (Git(repo, "tag", "-l", tag).Length > 0) throw new InvalidOperationException($"本機已經有標籤 {tag}，這一版發布過了嗎？要發新的一版先加版本號。");
         if (Git(repo, "ls-remote", "--tags", "origin", $"refs/tags/{tag}").Length > 0)
@@ -224,7 +242,7 @@ internal sealed class HostReleaseCommands(
         Git(deskKit, "fetch", "origin", "main");
         var (exitCode, printed) = shell.Run("git", ["merge-base", "--is-ancestor", "HEAD", "origin/main"], deskKit);
         if (exitCode != 0) throw new InvalidOperationException($"deskkit 目前的 commit 還不在 origin/main 上，先推上去。{printed.Trim()}");
-        return Git(deskKit, "rev-parse", "HEAD");
+        return (head, Git(deskKit, "rev-parse", "HEAD"));
     }
 
     private string Git(string folder, params string[] arguments)
@@ -522,10 +540,9 @@ internal sealed class HostReleaseCommands(
 
     private static string OwnerAndName(Uri source) => string.Join('/', source.AbsolutePath.Trim('/').Split('/').Take(2));
 
-    private void PrintNext(Uri source, string tag, string deskKitCommit, string folder, Packed files)
+    private void PrintNext(Uri source, string tag, string deskKitCommit, string folder, IReadOnlyList<string> upload)
     {
         var repo = OwnerAndName(source);
-        string[] upload = [HostReleases.IndexFileName, HostReleases.SignatureFileName, .. files.All.Select(path => Path.GetFileName(path))];
         var testSource = source == DeskNotifierReleases.Host ? "" : $" --host-releases {source.AbsoluteUri}";
 
         // 每個檔案都列出來，不用 *：PowerShell 不會幫外部程式展開萬用字元

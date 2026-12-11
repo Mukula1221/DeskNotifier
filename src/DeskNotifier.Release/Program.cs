@@ -8,12 +8,13 @@ const string Usage = """
     用法：
       打包一個插件    dotnet run --project src/DeskNotifier.Release -- <插件的 .csproj> --output <資料夾>
       產生金鑰        dotnet run --project src/DeskNotifier.Release -- keygen --out <金鑰檔>
-      發布插件        dotnet run --project src/DeskNotifier.Release -- release --plugins <插件 repo> --key <金鑰檔> --output <資料夾> [--first] [--drop <識別碼>]... [--plugin-releases <https 網址>]
+      發布插件        dotnet run --project src/DeskNotifier.Release -- release --plugins <插件 repo> --key <金鑰檔> --output <資料夾> [--first] [--drop <識別碼>]... [--publish] [--plugin-releases <https 網址>]
       確認插件上傳    dotnet run --project src/DeskNotifier.Release -- check-published --expect <serial> [--plugin-releases <https 網址>]
       檢查版本紀錄    dotnet run --project src/DeskNotifier.Release -- check [--tag v0.5.1]
-      發布主程式      dotnet run --project src/DeskNotifier.Release -- host-release --key <金鑰檔> --forbidden <檔案> --output <資料夾> [--first] [--host-releases <https 網址>]
+      發布主程式      dotnet run --project src/DeskNotifier.Release -- host-release --key <金鑰檔> --forbidden <檔案> --output <資料夾> [--first] [--publish] [--host-releases <https 網址>]
       確認主程式上傳  dotnet run --project src/DeskNotifier.Release -- check-published --host --expect v0.5.1 [--host-releases <https 網址>]
     主程式的三個指令要在 desk-notifier 的資料夾執行。
+    加 --publish 會接著用 gh 上傳，改成正式版之前會問你。沒加的話只印出要自己跑的指令。
     """;
 
 // 金鑰密碼最短幾個字。金鑰檔外流時，只剩密碼擋著
@@ -98,6 +99,7 @@ static async Task<int> ReleaseAsync(string[] rest)
 {
     string? plugins = null, key = null, output = null;
     var first = false;
+    var publish = false;
     var drop = new List<string>();
     var source = PluginReleases.Default;
     for (var i = 0; i < rest.Length; i++)
@@ -119,6 +121,9 @@ static async Task<int> ReleaseAsync(string[] rest)
             case "--drop" when i + 1 < rest.Length:
                 drop.Add(rest[++i]);
                 break;
+            case "--publish":
+                publish = true;
+                break;
             case "--plugin-releases" when i + 1 < rest.Length:
                 source = Https(rest[++i], "--plugin-releases");
                 break;
@@ -135,7 +140,7 @@ static async Task<int> ReleaseAsync(string[] rest)
     }
 
     var password = ReadPassword("金鑰的密碼：");
-    await Commands().ReleaseAsync(new ReleaseOptions(plugins, key, output, source, first, drop), password);
+    await Commands().ReleaseAsync(new ReleaseOptions(plugins, key, output, source, first, drop, publish), password);
     return 0;
 }
 
@@ -175,12 +180,14 @@ static ReleaseCommands Commands() => new(
     Console.Out,
     SigningKeys.Trusted,
     ProjectPacker.PackForRelease,
-    TimeProvider.System);
+    TimeProvider.System,
+    Publisher());
 
 static async Task<int> HostReleaseAsync(string[] rest)
 {
     string? key = null, forbidden = null, output = null;
     var first = false;
+    var publish = false;
     var source = DeskNotifierReleases.Host;
     for (var i = 0; i < rest.Length; i++)
     {
@@ -198,6 +205,9 @@ static async Task<int> HostReleaseAsync(string[] rest)
             case "--first":
                 first = true;
                 break;
+            case "--publish":
+                publish = true;
+                break;
             case "--host-releases" when i + 1 < rest.Length:
                 source = Https(rest[++i], "--host-releases");
                 break;
@@ -214,7 +224,7 @@ static async Task<int> HostReleaseAsync(string[] rest)
     }
 
     var password = ReadPassword("金鑰的密碼：");
-    await HostCommands().HostReleaseAsync(new HostReleaseOptions(Directory.GetCurrentDirectory(), key, forbidden, output, source, first), password);
+    await HostCommands().HostReleaseAsync(new HostReleaseOptions(Directory.GetCurrentDirectory(), key, forbidden, output, source, first, publish), password);
     return 0;
 }
 
@@ -256,8 +266,18 @@ static HostReleaseCommands HostCommands() => new(
     Console.Out,
     SigningKeys.Trusted,
     new ReleaseShell(),
+    Publisher(),
     [Environment.UserName, Environment.MachineName, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)],
     TimeProvider.System);
+
+static GitHubPublisher Publisher() => new(new ReleaseShell(), Console.Out, Confirm, delay => Task.Delay(delay));
+
+// 預設是不要，打 y 才算
+static bool Confirm(string question)
+{
+    Console.Write($"{question}(y/N) ");
+    return Console.ReadLine()?.Trim().ToLowerInvariant() is "y" or "yes";
+}
 
 // 和主程式的 --plugin-releases、--host-releases 一樣只收 https，也不收網址裡的帳號密碼
 static Uri Https(string text, string option) =>

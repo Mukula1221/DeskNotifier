@@ -18,7 +18,8 @@ namespace DeskNotifier.Release;
 /// <param name="Source">Releases 的網址，插件索引的 <c>source</c>。</param>
 /// <param name="First">第一次發布，還沒有任何 Release。</param>
 /// <param name="Drop">目前發布的插件裡，這次要拿掉的識別碼。</param>
-internal sealed record ReleaseOptions(string PluginsRepo, string KeyPath, string Output, Uri Source, bool First, IReadOnlyList<string> Drop);
+/// <param name="Publish">做完接著上傳成 Release 草稿，問過維護者再改成正式。沒有的話只印出上傳的指令。</param>
+internal sealed record ReleaseOptions(string PluginsRepo, string KeyPath, string Output, Uri Source, bool First, IReadOnlyList<string> Drop, bool Publish = false);
 
 /// <summary>打包好的插件檔，和插件索引要用、說明檔沒有的介紹。</summary>
 /// <param name="Path">插件檔的完整路徑。</param>
@@ -36,8 +37,14 @@ internal sealed record PackedPlugin(string Path, string Description, string? Ico
 /// <param name="trustedKeys">主程式內建的公鑰清單，平常是 <see cref="SigningKeys.Trusted"/>。</param>
 /// <param name="pack">打包一個插件專案：<c>.csproj</c> 的路徑和放插件檔的資料夾。</param>
 /// <param name="time">插件索引的 <c>published</c>。</param>
+/// <param name="publisher">加 <c>--publish</c> 時上傳到 GitHub。</param>
 internal sealed class ReleaseCommands(
-    Downloader downloader, TextWriter output, IReadOnlyList<ReadOnlyMemory<byte>> trustedKeys, Func<string, string, PackedPlugin> pack, TimeProvider time)
+    Downloader downloader,
+    TextWriter output,
+    IReadOnlyList<ReadOnlyMemory<byte>> trustedKeys,
+    Func<string, string, PackedPlugin> pack,
+    TimeProvider time,
+    IReleasePublisher publisher)
 {
     private const string Untrusted = "這把金鑰的公鑰不在主程式的公鑰清單裡，簽出去主程式不會接受";
     private const int MaxNotesLength = 200;
@@ -59,8 +66,8 @@ internal sealed class ReleaseCommands(
     }
 
     /// <summary>
-    /// <c>release</c>：打包每個插件，和目前發布的插件索引比過版本，產生下一份插件索引並簽章，寫到 <c>{Output}/release-{serial}</c>，印出上傳的指令。
-    /// 全部檢查過才寫檔。
+    /// <c>release</c>：打包每個插件，和目前發布的插件索引比過版本，產生下一份插件索引並簽章，寫到 <c>{Output}/release-{serial}</c>。
+    /// 全部檢查過才寫檔。接著加了 <c>--publish</c> 就上傳，沒加就印出上傳的指令。
     /// </summary>
     public async Task ReleaseAsync(ReleaseOptions options, string password)
     {
@@ -68,24 +75,47 @@ internal sealed class ReleaseCommands(
         var publicKey = key.ExportSubjectPublicKeyInfo();
         if (!trustedKeys.Any(k => k.Span.SequenceEqual(publicKey))) throw new InvalidOperationException(Untrusted);
 
+        // 標籤打在這個 commit。插件 repo 有沒推上去的改動的話，打包的程式和標籤上的程式會不一樣
+        var pluginsRepo = Path.GetFullPath(options.PluginsRepo);
+        string? commit = null;
+        if (options.Publish)
+        {
+            publisher.CheckSignedIn();
+            commit = publisher.PushedCommit(pluginsRepo);
+        }
+
         var current = options.First ? await NothingPublishedAsync(options.Source) : await PublishedAsync(options.Source);
+        long serial;
+        string tag;
+        string folder;
+        List<Released> plugins;
         var work = Directory.CreateTempSubdirectory("desk-notifier-release-");
         try
         {
-            var plugins = await CollectAsync(options, current, work.FullName);
-            var serial = (current?.Serial ?? 0) + 1;
-            var tag = $"release-{serial}";
+            plugins = await CollectAsync(options, current, work.FullName);
+            serial = (current?.Serial ?? 0) + 1;
+            tag = $"release-{serial}";
             var json = IndexJson(options.Source, serial, tag, plugins);
             var signature = Encoding.ASCII.GetBytes(Convert.ToBase64String(
                 key.SignData(json, HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation)));
             Verify(json, signature, options.Source, plugins);
 
-            var folder = Write(options.Output, tag, json, signature, plugins);
-            PrintUpload(options.Source, tag, serial, folder, plugins);
+            folder = Write(options.Output, tag, json, signature, plugins);
         }
         finally
         {
             work.Delete(recursive: true);
+        }
+
+        if (commit is not null)
+        {
+            await publisher.PublishPluginsAsync(new PluginUpload(
+                OwnerAndName(options.Source), pluginsRepo, tag, commit, folder, Path.Combine(folder, ReleaseNotesFileName), Uploaded(plugins),
+                () => CheckPublishedAsync(options.Source, serial)));
+        }
+        else
+        {
+            PrintUpload(options.Source, tag, serial, folder, plugins);
         }
     }
 
@@ -352,14 +382,16 @@ internal sealed class ReleaseCommands(
         return text.ToString();
     }
 
+    // Releases 的網址是 https://github.com/{owner}/{repo}/releases
+    private static string OwnerAndName(Uri source) => string.Join('/', source.AbsolutePath.Trim('/').Split('/').Take(2));
+
+    private static string[] Uploaded(List<Released> plugins) =>
+        [PluginReleases.IndexFileName, PluginReleases.SignatureFileName, .. plugins.Select(p => p.Entry.File), ReleaseNotesFileName];
+
     private void PrintUpload(Uri source, string tag, long serial, string folder, List<Released> plugins)
     {
-        // Releases 的網址是 https://github.com/{owner}/{repo}/releases
-        var repo = string.Join('/', source.AbsolutePath.Trim('/').Split('/').Take(2));
-        string[] files =
-        [
-            PluginReleases.IndexFileName, PluginReleases.SignatureFileName, .. plugins.Select(p => p.Entry.File), ReleaseNotesFileName,
-        ];
+        var repo = OwnerAndName(source);
+        var files = Uploaded(plugins);
 
         // 每個檔案都列出來，不用 *：PowerShell 不會幫外部程式展開萬用字元
         output.WriteLine($"{tag} 準備好了：{folder}");

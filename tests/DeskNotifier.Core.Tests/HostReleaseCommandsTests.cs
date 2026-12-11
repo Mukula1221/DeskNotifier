@@ -23,12 +23,14 @@ public sealed class HostReleaseCommandsTests : IDisposable
     private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory("desk-notifier-host-release-");
     private readonly FakeReleases _releases = new();
     private readonly FakeShell _shell = new();
+    private readonly FakePublisher _publisher;
     private readonly StringWriter _output = new();
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 12, 20, 8, 0, 0, TimeSpan.Zero));
     private byte[] _publicKey = [];
 
     public HostReleaseCommandsTests()
     {
+        _publisher = new FakePublisher(_shell.Commands);
         WriteRepo("0.5.1");
         _publicKey = ReleaseKey.Create(KeyPath, Password);
         File.WriteAllText(ForbiddenPath, "# 公司的名稱和內部主機\nexample-corp\n\nintranet.example.test\n");
@@ -182,6 +184,46 @@ public sealed class HostReleaseCommandsTests : IDisposable
         Assert.Contains("gh release edit v0.5.1 --repo owner/desk-notifier --draft=false --latest", printed);
         Assert.Contains("check-published --host --expect v0.5.1 --host-releases https://github.com/owner/desk-notifier/releases", printed);
         Assert.DoesNotContain(_shell.Commands, c => c.StartsWith("git tag -a", StringComparison.Ordinal) || c.StartsWith("gh ", StringComparison.Ordinal));
+        Assert.DoesNotContain(_shell.Commands, c => c.StartsWith(FakePublisher.Prefix, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task HostRelease_Publish_ChecksGhBeforeBuilding_AndHandsOverWhatWasBuilt()
+    {
+        _releases.Fail(HostReleases.IndexAddress(Source), HttpStatusCode.NotFound);
+
+        await Commands().HostReleaseAsync(Options(first: true, publish: true), Password);
+
+        var signedIn = _shell.Commands.IndexOf($"{FakePublisher.Prefix}CheckSignedIn");
+        var test = _shell.Commands.FindIndex(c => c.StartsWith("dotnet test ", StringComparison.Ordinal));
+        Assert.InRange(signedIn, 0, test - 1);
+        Assert.Equal($"{FakePublisher.Prefix}PublishHost", _shell.Commands[^1]);
+        var upload = Assert.IsType<HostUpload>(_publisher.Host);
+        Assert.Equal(
+            ("owner/desk-notifier", Repo, "v0.5.1", Head, DeskKitHead, Released, Path.Combine(Released, "release-notes.md")),
+            (upload.GitHubRepo, upload.Repo, upload.Tag, upload.Commit, upload.DeskKitCommit, upload.Released, upload.Notes));
+        Assert.Equal(
+            [HostReleases.IndexFileName, HostReleases.SignatureFileName, "DeskNotifierApp-win-Setup.exe", "DeskNotifierApp-win-Portable.zip", "DeskNotifierApp-0.5.1-full.nupkg"],
+            upload.Files);
+        Assert.All(upload.Files, file => Assert.True(File.Exists(Path.Combine(Released, file))));
+        Assert.DoesNotContain("gh release create", _output.ToString());
+
+        // 交給上傳的確認，就是 check-published --host 那一段
+        ServeReleased("v0.5.1");
+        await upload.CheckPublished();
+        Assert.Contains("v0.5.1 發布好了", _output.ToString());
+    }
+
+    [Fact]
+    public async Task HostRelease_Publish_NotSignedIn_BuildsNothing()
+    {
+        _publisher.SignInFailure = new InvalidOperationException("gh 還沒登入 GitHub，先執行 gh auth login。");
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().HostReleaseAsync(Options(first: true, publish: true), Password));
+
+        Assert.Contains("gh auth login", error.Message);
+        AssertNothingBuilt();
+        Assert.Null(_publisher.Host);
     }
 
     [Fact]
@@ -405,10 +447,11 @@ public sealed class HostReleaseCommandsTests : IDisposable
         _output,
         trustMaintainer ? [_publicKey, .. _releases.Keys] : [.. _releases.Keys],
         _shell,
+        _publisher,
         [ThisComputer],
         _time);
 
-    private HostReleaseOptions Options(bool first = false) => new(Repo, KeyPath, ForbiddenPath, Output, Source, first);
+    private HostReleaseOptions Options(bool first = false, bool publish = false) => new(Repo, KeyPath, ForbiddenPath, Output, Source, first, publish);
 
     private HostIndex ReadIndex() => HostIndex.Read(
         File.ReadAllBytes(Path.Combine(Released, HostReleases.IndexFileName)),
