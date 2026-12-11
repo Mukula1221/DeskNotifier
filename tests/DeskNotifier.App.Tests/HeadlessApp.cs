@@ -43,18 +43,27 @@ internal static class HeadlessApp
         Assert.True(isDone(), because);
     }
 
-    /// <summary>一格一格往前跑動畫，直到 <paramref name="isDone"/>。照 DeskKit.UI.Tests 的同名方法。</summary>
+    /// <summary>一格一格往前跑動畫，直到 <paramref name="isDone"/>。</summary>
     public static void PlayAnimationsUntil(Func<bool> isDone)
     {
         var watch = Stopwatch.StartNew();
         while (!isDone() && watch.Elapsed < TimeSpan.FromSeconds(5))
         {
-            Thread.Sleep(20);
+            RunDispatcherFor(TimeSpan.FromMilliseconds(20));
             AvaloniaHeadlessPlatform.ForceRenderTimerTick();
             Dispatcher.UIThread.RunJobs();
         }
 
         Assert.True(isDone(), "動畫 5 秒還沒跑完。");
+    }
+
+    // Avalonia 有時候用 16 ms 的 DispatcherTimer 排動畫的下一格，RunJobs 在沒有工作可做時不會觸發到期的 timer。
+    // 用 Thread.Sleep 等的話動畫會停在半路，macOS 的 CI 常遇到。讓 dispatcher 自己跑這段時間，timer 才會觸發
+    private static void RunDispatcherFor(TimeSpan time)
+    {
+        var frame = new DispatcherFrame();
+        using var stop = DispatcherTimer.RunOnce(() => frame.Continue = false, time);
+        Dispatcher.UIThread.PushFrame(frame);
     }
 
     /// <summary>動畫往前跑一格。</summary>
