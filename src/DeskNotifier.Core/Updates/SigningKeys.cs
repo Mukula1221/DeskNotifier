@@ -9,7 +9,7 @@ namespace DeskNotifier.Core.Updates;
 public static class SigningKeys
 {
     // SubjectPublicKeyInfo 的 DER 轉成 Base64，只能是 P-256 的公鑰
-    private static readonly string[] Keys = [];
+    private static readonly string[] Keys = ["MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEJyM+OkBXduOJyYfKOtse+HdzUW5NYBtY8K2mMfhptcnHWLx0AOVZpdqd9KV4d5KYASqbcBrwahawEIszMlXEvA=="];
 
     /// <summary>信任的公鑰，SubjectPublicKeyInfo 的 DER。</summary>
     public static IReadOnlyList<ReadOnlyMemory<byte>> Trusted { get; } =
