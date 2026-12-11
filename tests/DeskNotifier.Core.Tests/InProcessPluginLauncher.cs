@@ -17,7 +17,7 @@ internal sealed class InProcessPluginLauncher : IPluginProcessLauncher
     public async Task<IPluginProcess> StartAsync(PluginHostRequest request, CancellationToken ct)
     {
         Interlocked.Increment(ref _started);
-        var name = $"DeskNotifierTest.{Guid.NewGuid():N}";
+        var name = $"DNTest.{Guid.NewGuid():N}";
         var main = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 64 * 1024, 64 * 1024);
         var host = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
         var waiting = main.WaitForConnectionAsync(ct);

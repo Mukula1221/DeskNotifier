@@ -20,6 +20,17 @@ public sealed class ChildPluginLauncherTests : IAsyncDisposable
         foreach (var opened in _opened) await opened.DisposeAsync();
     }
 
+    // macOS 的 named pipe 是暫存資料夾裡的 socket 檔，完整路徑最多 103 字。暫存資料夾就占了 49 字，.NET 還會在前面加 CoreFxPipe_
+    [Fact]
+    public void PipeName_FitsTheMacOSPathLimit()
+    {
+        const string macTemp = "/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/";
+
+        var path = macTemp + "CoreFxPipe_" + PluginHostConnection.NewPipeName();
+
+        Assert.True(path.Length <= 103, $"路徑有 {path.Length} 字");
+    }
+
     [Fact]
     public async Task Start_LoadsDemoPlugin()
     {

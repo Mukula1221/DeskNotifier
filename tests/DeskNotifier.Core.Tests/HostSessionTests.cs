@@ -401,7 +401,7 @@ public sealed class HostSessionTests : IAsyncDisposable
 
         public static async Task<Session> StartAsync(string folder, string mainName)
         {
-            var name = $"DeskNotifierTest.{Guid.NewGuid():N}";
+            var name = $"DNTest.{Guid.NewGuid():N}";
             var server = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 64 * 1024, 64 * 1024);
             var client = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
             var waiting = server.WaitForConnectionAsync(Ct);

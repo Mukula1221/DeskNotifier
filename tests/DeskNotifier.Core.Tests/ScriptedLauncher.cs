@@ -77,7 +77,7 @@ internal sealed class ScriptedHost : IPluginProcess
 
     public static async Task<ScriptedHost> CreateAsync()
     {
-        var name = $"DeskNotifierTest.{Guid.NewGuid():N}";
+        var name = $"DNTest.{Guid.NewGuid():N}";
         var main = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 64 * 1024, 64 * 1024);
         var host = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
         var waiting = main.WaitForConnectionAsync(Ct);
