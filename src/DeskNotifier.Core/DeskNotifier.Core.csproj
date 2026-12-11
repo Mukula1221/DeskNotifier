@@ -7,6 +7,8 @@
     <ProjectReference Include="../DeskNotifier.PluginSdk/DeskNotifier.PluginSdk.csproj" />
     <ProjectReference Include="../DeskNotifier.PluginProtocol/DeskNotifier.PluginProtocol.csproj" />
     <PackageReference Include="Markdig" />
+    <!-- 解開插件檔時驗 zip 記的檢查碼。.NET 本身讀 zip 不驗 -->
+    <PackageReference Include="System.IO.Hashing" />
     <InternalsVisibleTo Include="DeskNotifier.Release" />
     <InternalsVisibleTo Include="DeskNotifier.Core.Tests" />
     <InternalsVisibleTo Include="DeskNotifier.App.Tests" />

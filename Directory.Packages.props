@@ -10,6 +10,7 @@
     <PackageVersion Include="Markdig" Version="1.6.0" />
     <PackageVersion Include="Microsoft.Extensions.TimeProvider.Testing" Version="11.0.1" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
+    <PackageVersion Include="System.IO.Hashing" Version="10.0.16" />
     <!-- 和 .config/dotnet-tools.json 的 vpk 要同一版，Velopack 打出來的套件和執行時的程式才對得上 -->
     <PackageVersion Include="Velopack" Version="1.2.161" />
     <PackageVersion Include="xunit.runner.visualstudio" Version="4.0.1" />

@@ -340,20 +340,28 @@ public sealed class PluginPackageTests : IDisposable
         var package = PluginPackage.Read(bytes, Host);
         var target = Path.Combine(_folder.FullName, "DemoPlugin");
 
-        // .NET 10.0.16 起，沒有壓縮的項目也只讀到目錄寫的大小，解得完但只有 10 bytes。之前的版本讀得到後面的資料，要靠 ExtractTo 自己停下來
-        try
-        {
-            package.ExtractTo(target);
-        }
-        catch (PluginPackageException error)
-        {
-            Assert.Equal(TooLarge, error.Message);
-            Assert.False(Directory.Exists(target));
-            Assert.Empty(Directory.GetFileSystemEntries(_folder.FullName));
-            return;
-        }
+        // .NET 10.0.14 讀得到後面的資料，寫到第 11 個 byte 就停。10.0.16 起只讀到 10 bytes，靠檢查碼對不上擋下來
+        var error = Assert.Throws<PluginPackageException>(() => package.ExtractTo(target));
 
-        Assert.Equal(10, new FileInfo(Path.Combine(target, "big.bin")).Length);
+        Assert.Equal(NotAPlugin, error.Message);
+        Assert.False(Directory.Exists(target));
+        Assert.Empty(Directory.GetFileSystemEntries(_folder.FullName));
+    }
+
+    [Fact]
+    public void ExtractTo_FileChangedAfterPacking_Stops()
+    {
+        // 大小沒變，只改了一個 byte，只有 zip 記的檢查碼看得出來
+        var bytes = Zip(Valid([new("data.bin", [1, 2, 3, 4], Level: CompressionLevel.NoCompression)]));
+        ChangeStoredData(bytes, "data.bin");
+        var package = PluginPackage.Read(bytes, Host);
+        var target = Path.Combine(_folder.FullName, "DemoPlugin");
+
+        var error = Assert.Throws<PluginPackageException>(() => package.ExtractTo(target));
+
+        Assert.Equal(NotAPlugin, error.Message);
+        Assert.False(Directory.Exists(target));
+        Assert.Empty(Directory.GetFileSystemEntries(_folder.FullName));
     }
 
     [Fact]
@@ -472,11 +480,19 @@ public sealed class PluginPackageTests : IDisposable
         foreach (var (at, isLocal) in headers) value.CopyTo(zip.AsSpan(at + (isLocal ? localField : centralField)));
     }
 
+    // 沒有壓縮的項目，本機標頭後面就是原本的內容。第一個 byte 反轉，大小不變
+    private static void ChangeStoredData(byte[] zip, string name) => zip[DataStart(zip, name)] ^= 0xFF;
+
+    private static int DataStart(byte[] zip, string name)
+    {
+        var at = Headers(zip, name).Single(h => h.IsLocal).At;
+        return at + 30 + BitConverter.ToUInt16(zip, at + 26) + BitConverter.ToUInt16(zip, at + 28);
+    }
+
     // 壓縮資料的第一個 byte 改成 0xFF，deflate 的區塊種類變成保留不用的 11，解壓一定失敗
     private static void BreakCompressedData(byte[] zip, string name)
     {
-        var at = Headers(zip, name).Single(h => h.IsLocal).At;
-        zip[at + 30 + BitConverter.ToUInt16(zip, at + 26) + BitConverter.ToUInt16(zip, at + 28)] = 0xFF;
+        zip[DataStart(zip, name)] = 0xFF;
     }
 
     private static List<(int At, bool IsLocal)> Headers(byte[] zip, string name)

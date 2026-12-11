@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Buffers.Binary;
 using System.IO.Compression;
+using System.IO.Hashing;
 using System.Text.RegularExpressions;
 using DeskKit.Core.Storage;
 
@@ -292,14 +293,19 @@ public sealed partial class PluginPackage
 
         // 目錄寫的大小可能是假的。每個項目最多寫到它說的大小，加起來就不會超過 Read 檢查過的上限
         var buffer = new byte[81920];
+        var checksum = new Crc32();
         long written = 0;
         int read;
         while ((read = source.Read(buffer)) > 0)
         {
             written += read;
-            if (written > entry.Length) throw new PluginPackageException(TooLarge);
+            if (written > entry.Length) throw new PluginPackageException(NotAPlugin);
+            checksum.Append(buffer.AsSpan(0, read));
             target.Write(buffer, 0, read);
         }
+
+        // .NET 10.0.16 起，讀到目錄寫的大小就停，比寫的大的項目只能靠檢查碼發現
+        if (written != entry.Length || checksum.GetCurrentHashAsUInt32() != entry.Crc32) throw new PluginPackageException(NotAPlugin);
     }
 
     // zip 規定用 /，但是 Windows 做的 zip 可能用 \，Windows 解壓時兩個都當成資料夾的分隔
