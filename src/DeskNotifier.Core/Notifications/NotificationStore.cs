@@ -11,35 +11,6 @@ using DeskNotifier.PluginSdk;
 
 namespace DeskNotifier.Core.Notifications;
 
-/// <summary>收件夾或回收桶裡的一則通知。</summary>
-/// <param name="ConnectionId">哪一組連線收到的。</param>
-/// <param name="Item">通知的內容。</param>
-/// <param name="VisibleAt">到這個時間才讓使用者看到，是收到的時間加上 <see cref="NotificationItem.HoldFor"/>。</param>
-/// <param name="IsRead">使用者讀過了。在回收桶裡的也有已讀和未讀。</param>
-/// <param name="InboxSince">進收件夾的時間，收件夾的 30 天從這裡算。從回收桶移回來的，是移回來的時間。</param>
-/// <param name="TrashedAt">移進回收桶的時間，回收桶的 30 天從這裡算。在收件夾裡就是 null。</param>
-public sealed record StoredItem(
-    string ConnectionId, NotificationItem Item, DateTimeOffset VisibleAt, bool IsRead, DateTimeOffset InboxSince, DateTimeOffset? TrashedAt)
-{
-    /// <summary>在回收桶裡就是 true。</summary>
-    public bool IsInTrash => TrashedAt is not null;
-
-    /// <summary>稍後提醒的時間。沒有設定稍後提醒就是 null。</summary>
-    public DateTimeOffset? RemindAt { get; init; }
-
-    /// <summary>設定稍後提醒之前是不是已讀，取消提醒時照這個還原。沒有設定稍後提醒就是 null。</summary>
-    public bool? WasRead { get; init; }
-
-    /// <summary>上一次稍後提醒到時間的時間，清單照這個時間排。沒提醒過就是 null。</summary>
-    public DateTimeOffset? RemindedAt { get; init; }
-
-    /// <summary>正在等稍後提醒就是 true。等待中的一律存成未讀，<see cref="WasRead"/> 才是原本的狀態。</summary>
-    public bool IsSnoozed => RemindAt is not null;
-
-    /// <summary>使用者加了星號。移進回收桶也留著，移回收件夾後還在。</summary>
-    public bool IsStarred { get; init; }
-}
-
 /// <summary>
 /// 收到的通知，分成收件夾和回收桶，以及每組連線最近收過哪些 Id。存成加密的檔案，所以重開程式之後清單還在，看過的也不會再跳一次。
 /// </summary>
@@ -59,7 +30,7 @@ public sealed record StoredItem(
 /// </para>
 /// <para>可以從多個執行緒使用。一個檔案只能用一個 <see cref="NotificationStore"/>。</para>
 /// </remarks>
-public sealed class NotificationStore
+public sealed partial class NotificationStore
 {
     /// <summary>收件夾最多放幾則，超過的把最舊的移進回收桶。</summary>
     public const int MaxInbox = 2000;
@@ -624,83 +595,6 @@ public sealed class NotificationStore
         return true;
     }
 
-    // isQueued 是背景存檔。Add、ForgetConnection 和 SavePending 也走這裡，所以會先等正在寫的那一次寫完
-    private void Save(bool isQueued)
-    {
-        Exception? error;
-        lock (_writeGate)
-        {
-            Content content;
-            long version;
-            lock (_gate)
-            {
-                // 從這裡開始的改變，這一次寫不到，要再排一次
-                if (isQueued) _isSaveQueued = false;
-                if (_version == _savedVersion) return;
-
-                // 寫檔在鎖外面，清單會繼續變，所以寫的是一份複本
-                content = new Content([.. _entries], _received.ToDictionary(p => p.Key, p => new List<string>(p.Value)));
-                version = _version;
-            }
-
-            error = TryWrite(content, isQueued);
-            if (error is null) _savedVersion = version;
-        }
-
-        Report(error, isQueued);
-    }
-
-    // 寫過檔才呼叫。在兩個鎖外面呼叫：handler 可能會等另一個執行緒，而那個執行緒正在等其中一個鎖
-    private void Report(Exception? error, bool isQueued)
-    {
-        if (!isQueued)
-        {
-            if (error is not null) SaveFailed?.Invoke(error);
-            else Saved?.Invoke();
-            return;
-        }
-
-        if (error is not null) RaiseInBackground(SaveFailed, handler => handler(error), $"{Environment.NewLine}沒有存進去的原因：{error}");
-        else RaiseInBackground(Saved, handler => handler(), "");
-    }
-
-    // 背景存檔沒有呼叫的人，handler 的例外丟出去程式會結束，所以寫進 Trace
-    // 每個 handler 各包一次，一個壞掉時其他的還是收得到
-    private static void RaiseInBackground<T>(T? handlers, Action<T> call, string detail) where T : Delegate
-    {
-        foreach (var handler in Delegate.EnumerateInvocationList(handlers))
-        {
-            try
-            {
-                call(handler);
-            }
-            catch (Exception ex)
-            {
-                Trace.TraceError($"通知清單存檔事件的 handler 失敗：{ex}{detail}");
-            }
-        }
-    }
-
-    private Exception? TryWrite(Content content, bool isQueued)
-    {
-        try
-        {
-            _writeFile(() => _file.Write(content));
-            return null;
-        }
-        // 背景存檔沒有呼叫的人可以接，所以什麼例外都算寫不進去，交給 SaveFailed，之後再寫
-        catch (Exception ex) when (isQueued || ex is IOException or UnauthorizedAccessException)
-        {
-            return ex;
-        }
-    }
-
-    private static void WithoutContent(JsonTypeInfo info)
-    {
-        if (info.Type != typeof(NotificationItem)) return;
-        foreach (var property in info.Properties.Where(p => p.Name == nameof(NotificationItem.Content)).ToList()) info.Properties.Remove(property);
-    }
-
     private static HashSet<(string, string)> KeysOf(IReadOnlyCollection<StoredItem> items) => items.Select(i => (i.ConnectionId, i.Item.Id)).ToHashSet();
 
     private IReadOnlyList<StoredItem> Snapshot() => [.. _entries.Select(Stored)];
@@ -874,62 +768,4 @@ public sealed class NotificationStore
 
         throw new ArgumentException($"通知太大，存起來最多 {MaxEntryBytes / 1024} KB。", "item");
     }
-
-    // 回傳 null 代表檔案不存在，或壞了
-    private Content? Read(string path, out bool wasBroken)
-    {
-        wasBroken = false;
-        try
-        {
-            var content = _file.Read(Upgrade);
-            if (content is null)
-            {
-                wasBroken = _file.WasBroken;
-                return null;
-            }
-
-            // RespectNullableAnnotations 不管清單和字典裡面的 null
-            if (!HasNull(content)) return content;
-        }
-        catch (NewerFileVersionException ex)
-        {
-            // 比較新的格式，其他欄位可能完全不一樣。當成壞掉的話，裝回新版之後清單就不見了
-            throw new NotSupportedException(NewerFileMessage, ex);
-        }
-        // .NET 的 Uri 讀某些文字的時候，丟的是 IndexOutOfRangeException，EncryptedJsonFile 不會當成壞掉的檔案
-        catch (IndexOutOfRangeException)
-        {
-        }
-
-        File.Move(path, BrokenPath(path), overwrite: true);
-        wasBroken = true;
-        return null;
-    }
-
-    private static bool HasNull(Content content) => content.Items.Contains(null!) || content.Received.Values.Any(ids => ids is null || ids.Contains(null!));
-
-    // 第 1 版沒有已讀和回收桶，每一則都是收件夾裡的未讀。轉換的結果要等下一次存檔才寫進檔案
-    private static Content Upgrade(int fileVersion, JsonElement root)
-    {
-        var old = root.Deserialize<ContentV1>(Options) ?? throw new JsonException("檔案的內容是 null。");
-        if (old.Items.Contains(null!) || old.Received.Values.Any(ids => ids is null || ids.Contains(null!)))
-            throw new JsonException("清單裡有 null。");
-
-        return new Content([.. old.Items.Select(e => new Entry(e.ConnectionId, e.Item, e.ReceivedAt, IsRead: false, InboxSince: e.ReceivedAt, TrashedAt: null))], old.Received);
-    }
-
-    private static string BrokenPath(string path) =>
-        Path.Combine(Path.GetDirectoryName(path) ?? "", $"{Path.GetFileNameWithoutExtension(path)}.broken{Path.GetExtension(path)}");
-
-    // 檔案的內容，版本由 EncryptedJsonFile 記。以後加欄位一定要有預設值，舊的檔案才讀得進來。舊版會讀錯的改變，要調高 FormatVersion
-    private sealed record Content(List<Entry> Items, Dictionary<string, List<string>> Received);
-
-    // 稍後提醒的三個欄位要有預設值，沒有這三個欄位的舊檔才讀得進來
-    private sealed record Entry(
-        string ConnectionId, NotificationItem Item, DateTimeOffset ReceivedAt, bool IsRead, DateTimeOffset InboxSince, DateTimeOffset? TrashedAt,
-        DateTimeOffset? RemindAt = null, bool? WasRead = null, DateTimeOffset? RemindedAt = null, bool IsStarred = false);
-
-    private sealed record ContentV1(List<EntryV1> Items, Dictionary<string, List<string>> Received);
-
-    private sealed record EntryV1(string ConnectionId, NotificationItem Item, DateTimeOffset ReceivedAt);
 }
