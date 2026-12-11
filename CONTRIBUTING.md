@@ -1,6 +1,6 @@
 # 參與開發
 
-編譯和測試的方法寫在 [README.md](README.md#編譯和測試)。這份寫版本號怎麼取，以及怎麼發布新版的主程式。插件的發布寫在 `desk-notifier-plugins` 的 README。
+編譯和測試的方法寫在 [README.md](README.md#編譯和測試)。這份寫版本號怎麼取、CI 做什麼，以及怎麼發布新版的主程式。插件的發布寫在 `desk-notifier-plugins` 的 CONTRIBUTING.md。
 
 ## 版本號
 
@@ -20,11 +20,24 @@
 
 標籤是 `v` 加版本號，例如 `v0.5.1`，打在 `main` 上。
 
+## CI
+
+推上任何分支或開 PR 時，GitHub Actions 在 Windows 和 macOS 各跑一次：
+
+1. 照 `Directory.Build.props` 的 `DeskKitVersion` 抓 `deskkit` 同一版的標籤，例如 `v0.2.1`。標籤還沒推上 `deskkit` 的話，這一步就失敗。
+2. 檢查版本號和 `CHANGELOG.md` 對得上，編譯，跑全部測試。
+3. 只有 Windows：打包安裝檔和 portable 版。
+
+打包好的檔案在那次執行頁面最下面的「Artifacts」，名稱就是檔名，下載下來就能裝。這兩個檔沒有簽章、沒有主程式索引，只給驗收用，90 天後會被 GitHub 刪掉。正式版一律從 Releases 下載。
+
 ## 發布新版
 
 ### 只做一次的準備
 
 1. **金鑰。** 主程式和插件用同一把金鑰簽章。還沒有的話，照 [插件更新驗收項目](docs/stage5-plugin-updates-acceptance.md#上線前) 的「上線前」第 1、2 步產生金鑰，把公鑰貼進 `src/DeskNotifier.Core/Updates/SigningKeys.cs`。
+   - 能不能發布，看的是金鑰檔和密碼，不是哪台電腦。兩樣都要另外備份，而且分開放：例如金鑰檔放隨身碟收在抽屜，密碼存在密碼管理工具。
+   - 維護者不在時要讓別人發布，接手的人要有這四樣：金鑰檔、密碼、三個 repo 的寫入權限、第 2 步的「不能出現在程式裡的字」清單。接著照這一節的第 3 步裝工具，就能照「每一版」發布。
+   - 金鑰檔或密碼弄丟的話，沒有人能再簽，同事的主程式收不到新的主程式和插件。要重新產生金鑰、發一版內建新公鑰的主程式，請每位同事到 Releases 下載安裝檔自己裝一次，之後自動更新才恢復。細節在 [插件更新的設計](docs/superpowers/specs/2026-12-07-plugin-updates-design.md) 第 11 節「換鑰」。
 2. **不能出現在程式裡的字。** 在任何 git repo 外面建一個文字檔，例如 `D:\keys\forbidden-words.txt`，一行寫一個不能出現在公開程式裡的字：公司名稱、內部主機的名稱和網址。`#` 開頭的行是註解。這個檔放在 repo 裡的話，發布指令會拒絕。
 3. **工具。** 裝 [GitHub CLI](https://cli.github.com/)，用 `gh auth login` 登入。打包用的 `vpk` 是這個 repo 的本機工具，發布指令會自己還原，不用另外裝。
 
@@ -37,7 +50,7 @@
    dotnet run --project src/DeskNotifier.Release -- check
    ```
 
-3. 合併到 `main`，推上 GitHub。旁邊的 `deskkit` 目前的 commit 也要已經推上 `deskkit` 的 `main`。發布當天和 `CHANGELOG.md` 寫的日期不一樣的話，先改日期、commit、推上去。
+3. 合併到 `main`，推上 GitHub。旁邊的 `deskkit` 目前的 commit 也要已經推上 `deskkit` 的 `main`。等 CI 跑完，從 Artifacts 下載安裝檔，在另一台電腦照這一版的驗收清單（`docs/` 底下的 `*-acceptance.md`）驗過，才做第 4 步。發布當天和 `CHANGELOG.md` 寫的日期不一樣的話，先改日期、commit、推上去。
 4. 在 `main` 上、`desk-notifier` 的根目錄執行發布指令，`D:\keys` 換成放金鑰的資料夾：
 
    ```powershell
