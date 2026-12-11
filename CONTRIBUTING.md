@@ -1,6 +1,6 @@
 # 參與開發
 
-編譯和測試的方法寫在 [README.md](README.md#編譯和測試)。這份寫版本號怎麼取、CI 做什麼，以及怎麼發布新版的主程式。插件的發布寫在 `desk-notifier-plugins` 的 CONTRIBUTING.md。
+編譯和測試的方法寫在 [README.md](README.md#編譯和測試)。這份寫版本號怎麼取、CI 做什麼，以及怎麼發布新版的主程式。插件的發布寫在 `desk-notifier-plugins` 的 README。
 
 ## 版本號
 
