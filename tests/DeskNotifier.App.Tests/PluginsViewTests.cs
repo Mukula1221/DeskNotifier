@@ -2804,6 +2804,10 @@ public sealed partial class PluginsViewTests : IDisposable
         var services = new AppServices(
             new AppFolders(Data, plugins?.Path ?? PluginFolder.WithDemoPlugin) { PluginReleases = FakeReleases.Source }, platform, _time, _releases.Keys);
         services.Start();
+
+        // 有主程式安裝器時，新的資料夾算「第一次啟動新版」，Start 會在背景抓插件索引。
+        // 不等它的話，之後發布的版本可能被這次檢查蓋掉：測試的 CheckedAsync 會等到這一次的結果，裡面還沒有新發布的
+        await services.Updates.LastCheck;
         if (seenWelcome) services.Settings.Update(s => s with { HasSeenWelcome = true });
 
         // 「從檔案安裝…」要打開開發者選項才看得到，這一頁的測試大多會用到
