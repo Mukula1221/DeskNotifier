@@ -10,18 +10,21 @@ public sealed class InstallPlaceTests
     [Fact]
     public void DataInsideTheInstallFolder_Overlaps()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "路徑是 Windows 的寫法");
         Assert.True(InstallPlace.Overlaps($@"{Local}\DeskNotifierApp", $@"{Local}\DeskNotifierApp\data"));
     }
 
     [Fact]
     public void InstallFolderInsideTheData_Overlaps()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "路徑是 Windows 的寫法");
         Assert.True(InstallPlace.Overlaps($@"{Local}\DeskNotifier\app", $@"{Local}\DeskNotifier"));
     }
 
     [Fact]
     public void TheSameFolder_Overlaps()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "路徑是 Windows 的寫法");
         Assert.True(InstallPlace.Overlaps($@"{Local}\DeskNotifier", $@"{Local}\DeskNotifier\"));
     }
 
@@ -29,6 +32,7 @@ public sealed class InstallPlaceTests
     [Fact]
     public void SideBySide_DoesNotOverlap()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "路徑是 Windows 的寫法");
         Assert.False(InstallPlace.Overlaps($@"{Local}\DeskNotifierApp", $@"{Local}\DeskNotifier"));
         Assert.False(InstallPlace.Overlaps($@"{Local}\DeskNotifier", $@"{Local}\DeskNotifierApp"));
     }
@@ -36,12 +40,14 @@ public sealed class InstallPlaceTests
     [Fact]
     public void DifferentCase_IsTheSameFolder()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "路徑是 Windows 的寫法");
         Assert.True(InstallPlace.Overlaps($@"{Local}\DESKNOTIFIER\App", $@"{Local}\desknotifier"));
     }
 
     [Fact]
     public void RootOfADrive_ContainsEverythingOnIt()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "路徑是 Windows 的寫法");
         Assert.True(InstallPlace.Overlaps(@"D:\", @"D:\DeskNotifier"));
         Assert.False(InstallPlace.Overlaps(@"D:\", @"E:\DeskNotifier"));
     }

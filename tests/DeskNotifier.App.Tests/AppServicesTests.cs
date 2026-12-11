@@ -372,7 +372,10 @@ public sealed class AppServicesTests : IAsyncDisposable
     public void WaitForExit_ReturnsWhenTheProcessIsGone_OrAfterTheTimeout()
     {
         // 活大約一秒的子程序
-        using var child = Process.Start(new ProcessStartInfo("cmd.exe", "/c ping -n 2 127.0.0.1 >nul") { UseShellExecute = false, CreateNoWindow = true })!;
+        var sleep = OperatingSystem.IsWindows() ? new ProcessStartInfo("cmd.exe", "/c ping -n 2 127.0.0.1 >nul") : new ProcessStartInfo("sleep", "1");
+        sleep.UseShellExecute = false;
+        sleep.CreateNoWindow = true;
+        using var child = Process.Start(sleep)!;
         Assert.True(Program.WaitForExit(child.Id, Patience));
         Assert.True(child.HasExited);
 

@@ -129,13 +129,14 @@ public sealed class PluginInstallerTests : IAsyncDisposable
         Assert.Empty(Directory.GetDirectories(DataFolder));
         Assert.Equal(before, File.ReadAllText(PluginListPath));
         Assert.Empty(installer.Pending);
-        Assert.Contains(nameof(IOException), LogText);
+        Assert.Contains(error.InnerException!.GetType().Name, LogText);
     }
 
     // 解好了，plugins.json 卻存不進去：解好的資料夾也要拿掉，不然下次啟動前都是沒記錄的資料夾
     [Fact]
     public void Stage_LeavesNothing_WhenThePluginListCannotBeSaved()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "只有 Windows 會因為檔案開著而存不進去、刪不掉");
         Directory.CreateDirectory(DataFolder);
         PluginList().Update(_ => new InstalledPlugins([]));
         var before = File.ReadAllText(PluginListPath);
@@ -157,6 +158,7 @@ public sealed class PluginInstallerTests : IAsyncDisposable
     [Fact]
     public void Stage_LockedFile_SaysWhyInChinese()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "只有 Windows 會因為資料夾開著而改不了名、刪不掉");
         var installer = new PluginInstaller(DataFolder, PluginsFolder, _log, (source, target) =>
         {
             using var held = Path.GetFileName(source).StartsWith(PluginInstaller.StagePrefix, StringComparison.Ordinal) ? HeldFolder.Open(source) : null;
@@ -175,6 +177,7 @@ public sealed class PluginInstallerTests : IAsyncDisposable
     [Fact]
     public void Stage_ReplacedQueuedCopyThatCannotBeDeleted_IsDeletedAtTheNextStart()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "只有 Windows 會因為檔案開著而存不進去、刪不掉");
         var installer = Create();
         installer.Stage(Package("0.2.0"));
         var first = Assert.Single(Directory.GetDirectories(PluginsFolder));
@@ -521,6 +524,7 @@ public sealed class PluginInstallerTests : IAsyncDisposable
     [Fact]
     public void Commit_SkipsEmptyRecords_WhenThePluginListCannotBeSaved()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "只有 Windows 會因為檔案開著而存不進去、刪不掉");
         InstallOldVersion();
         Directory.CreateDirectory(DataFolder);
         File.WriteAllText(PluginListPath, """{ "Plugins": [ null ] }""");
@@ -633,6 +637,7 @@ public sealed class PluginInstallerTests : IAsyncDisposable
     [Fact]
     public void MarkRemoved_ManualFolder_IsNotAddedBackByPrepare()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "只有 Windows 會因為資料夾開著而改不了名、刪不掉");
         InstallOldVersion();
         var installer = Create();
         Assert.Single(installer.Prepare());
@@ -704,6 +709,7 @@ public sealed class PluginInstallerTests : IAsyncDisposable
     [Fact]
     public void Prepare_RemovedFolderStillLocked_KeepsRemovalAndDoesNotLoad()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "只有 Windows 會因為資料夾開著而改不了名、刪不掉");
         var (installer, folder) = InstallAndRestart();
         installer.MarkRemoved(folder);
         var path = Path.Combine(PluginsFolder, folder);
@@ -731,6 +737,7 @@ public sealed class PluginInstallerTests : IAsyncDisposable
     [Fact]
     public void MarkRemoved_ListCannotBeSaved_ThrowsAndChangesNothing()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "只有 Windows 會因為檔案開著而存不進去、刪不掉");
         var (installer, folder) = InstallAndRestart("0.1.0");
         installer.Stage(Package("0.2.0"));
         var before = File.ReadAllText(PluginListPath);
@@ -1021,6 +1028,7 @@ public sealed class PluginInstallerTests : IAsyncDisposable
     [SupportedOSPlatform("windows")]
     private static Undo DenyListing(string folder)
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "用 Windows 的檔案權限擋住列出資料夾");
         var info = new DirectoryInfo(folder);
         var access = info.GetAccessControl();
         var deny = new FileSystemAccessRule(WindowsIdentity.GetCurrent().User!, FileSystemRights.ListDirectory, AccessControlType.Deny);

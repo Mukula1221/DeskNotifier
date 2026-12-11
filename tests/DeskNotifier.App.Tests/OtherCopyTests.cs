@@ -10,6 +10,7 @@ public sealed class OtherCopyTests
     [Fact]
     public void ACopyElsewhere_IsOutside()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "路徑是 Windows 的寫法");
         Assert.True(OtherCopy.IsOutside(@"D:\Tools\DeskNotifier-0.4.0\DeskNotifier.exe", Root));
         Assert.True(OtherCopy.IsOutside($@"{Root}2\current\DeskNotifier.exe", Root));
     }
@@ -17,6 +18,7 @@ public sealed class OtherCopyTests
     [Fact]
     public void OurOwnCopy_IsNotOutside()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "路徑是 Windows 的寫法");
         Assert.False(OtherCopy.IsOutside($@"{Root}\current\DeskNotifier.exe", Root));
         Assert.False(OtherCopy.IsOutside($@"{Root.ToUpperInvariant()}\CURRENT\DeskNotifier.exe", Root));
     }

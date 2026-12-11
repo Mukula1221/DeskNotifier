@@ -46,7 +46,8 @@ public sealed class AppFoldersTests
     public void IsDefaultData_OnlyForTheUsualFolder()
     {
         Assert.True(AppFolders.FromArguments([]).IsDefaultData);
-        Assert.True(AppFolders.FromArguments(["--data-folder", AppFolders.FromArguments([]).Data.ToUpperInvariant()]).IsDefaultData);
+        // Windows 的路徑不分大小寫
+        Assert.Equal(OperatingSystem.IsWindows(), AppFolders.FromArguments(["--data-folder", AppFolders.FromArguments([]).Data.ToUpperInvariant()]).IsDefaultData);
         Assert.True(AppFolders.FromArguments(["--host-releases", "https://github.com/someone/test/releases"]).IsDefaultData);
         Assert.False(AppFolders.FromArguments(["--data-folder", Trial]).IsDefaultData);
     }
