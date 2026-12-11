@@ -80,6 +80,7 @@ public sealed partial class NotificationsViewTests : IDisposable
     [Fact]
     public Task Window_WithEffects_DrawsItsOwnTitleBar_AndUsesMicaOnWindows11() => HeadlessApp.RunAsync(async () =>
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "自己畫的標題列只有 Windows 版");
         await using var desk = Open(effects: true);
         var window = desk.Window;
 
@@ -2227,6 +2228,7 @@ public sealed partial class NotificationsViewTests : IDisposable
     [Fact]
     public Task Nav_IsJustWideEnoughForMattermostWithATwoDigitCount() => HeadlessApp.RunAsync(async () =>
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "選單寬度照 Windows 的字型量");
         var plugins = new PluginFolder();
         plugins.Add("Mattermost", () => new FakePlugin { Info = Demo with { Id = "mattermost", Name = "Mattermost" } });
         await using var desk = Open(plugins, seenWelcome: true);

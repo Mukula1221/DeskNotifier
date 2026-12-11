@@ -279,6 +279,7 @@ public sealed class PluginManagerTests : IAsyncDisposable
     [Fact]
     public void NewVersionThatIsLocked_FallsBack_WithTheReason()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "只有 Windows 會因為檔案開著而存不進去、刪不掉");
         IReadOnlyList<CandidateResult> results;
         var folder = new PluginFolder();
         folder.AddDemoPlugin("DemoPlugin", "old");
@@ -413,6 +414,7 @@ public sealed class PluginManagerTests : IAsyncDisposable
     [Fact]
     public void NewVersionThatIsLocked_FallsBack_WithoutTheOldVersion_WhenItIsUnknown()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "只有 Windows 會因為檔案開著而存不進去、刪不掉");
         var folder = new PluginFolder();
         folder.AddDemoPlugin("DemoPlugin", "old");
         folder.AddDemoPlugin("DemoPlugin", "new");
@@ -1146,6 +1148,7 @@ public sealed class PluginManagerTests : IAsyncDisposable
     [Fact]
     public async Task SaveThatFails_IsExplained_AndKeepsTheOldSettings()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "只有 Windows 會因為檔案開著而存不進去、刪不掉");
         var manager = LoadDemo();
         Assert.Empty(await manager.SaveAsync("demo", DemoValues(), Password("first-pw")));
         var file = File.ReadAllText(SettingsPath);
@@ -1514,6 +1517,7 @@ public sealed class PluginManagerTests : IAsyncDisposable
     [Fact]
     public async Task ForgetPluginAsync_SettingsCannotBeSaved_StillDeletesSecretsAndNotificationsThenThrows()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "只有 Windows 會因為檔案開著而存不進去、刪不掉");
         var plugin = new FakePlugin { Info = Info("note", "筆記"), Fields = NoteWithPasswordFields };
         var manager = LoadOne("Note", plugin);
         var run = await StartWithPasswordAsync(manager, "note", plugin);
@@ -1676,6 +1680,7 @@ public sealed class PluginManagerTests : IAsyncDisposable
     [Fact]
     public async Task AddConnectionAsync_SettingsCannotBeSaved_ChangesNothing()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "只有 Windows 會因為檔案開著而存不進去、刪不掉");
         var plugin = new FakePlugin { Info = Info("note", "筆記"), Fields = NoteWithPasswordFields };
         var manager = LoadOne("Note", plugin);
         var run = await StartWithPasswordAsync(manager, "note", plugin);
@@ -1696,6 +1701,7 @@ public sealed class PluginManagerTests : IAsyncDisposable
     [Fact]
     public async Task ForgetConnectionAsync_SettingsCannotBeSaved_RunsAgainAndKeepsEverything()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "只有 Windows 會因為檔案開著而存不進去、刪不掉");
         var plugin = new FakePlugin { Info = Info("note", "筆記"), Fields = NoteWithPasswordFields };
         var manager = LoadOne("Note", plugin);
         var id = await manager.AddConnectionAsync("note");

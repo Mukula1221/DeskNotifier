@@ -261,6 +261,7 @@ public sealed partial class SettingsViewTests : IDisposable
     [Fact]
     public Task Import_ThatFails_KeepsUnsavedEditsOnThePluginsPage() => HeadlessApp.RunAsync(async () =>
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "只有 Windows 會因為檔案開著而存不進去、刪不掉");
         await using var desk = await OpenAsync(before: SaveDemoAsync);
         var window = desk.Window;
         Click(window, NavRow(window, "插件"));
@@ -390,6 +391,7 @@ public sealed partial class SettingsViewTests : IDisposable
     [Fact]
     public Task Option_ThatCannotBeSaved_SaysWhy_AndShowsTheSavedValue() => HeadlessApp.RunAsync(async () =>
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "只有 Windows 會因為檔案開著而存不進去、刪不掉");
         await using var desk = await OpenAsync();
         var window = desk.Window;
         var page = ShowPage(window);
@@ -684,6 +686,7 @@ public sealed partial class SettingsViewTests : IDisposable
     [Fact]
     public Task Import_ThatCannotBeSaved_ChangesNothing_AndSaysWhy() => HeadlessApp.RunAsync(async () =>
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "只有 Windows 會因為檔案開著而存不進去、刪不掉");
         await using var desk = await OpenAsync(before: SaveDemoAsync);
         var window = desk.Window;
         var page = ShowPage(window);

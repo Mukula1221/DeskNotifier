@@ -150,8 +150,8 @@ public sealed class AppServicesTests : IAsyncDisposable
         Assert.Equal(other.InstanceName, swapped.InstanceName);
         Assert.Equal("DeskNotifier", AppFolders.FromArguments(["--plugin-folder", plugins]).InstanceName);
 
-        // 同一個資料夾的不同寫法，Windows 上是同一份資料
-        Assert.Equal(other.InstanceName, AppFolders.FromArguments(["--data-folder", trial.ToUpperInvariant() + Path.DirectorySeparatorChar]).InstanceName);
+        // 同一個資料夾換成大寫，只有 Windows 上是同一份資料
+        Assert.Equal(OperatingSystem.IsWindows(), other.InstanceName == AppFolders.FromArguments(["--data-folder", trial.ToUpperInvariant() + Path.DirectorySeparatorChar]).InstanceName);
         Assert.Equal("DeskNotifier", AppFolders.FromArguments(["--data-folder", normal.Data]).InstanceName);
     }
 
@@ -318,6 +318,7 @@ public sealed class AppServicesTests : IAsyncDisposable
     [Fact]
     public void Restart_TellsTheNewRunToWaitForThisOne()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "路徑是 Windows 的寫法");
         const string executable = @"C:\DeskNotifierTest\DeskNotifier.exe";
 
         var start = Program.RestartStart(executable, ["--background", "--after", "1", "--data-folder", "D:\\x"]);

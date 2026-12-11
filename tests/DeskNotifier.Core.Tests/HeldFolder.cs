@@ -15,6 +15,7 @@ internal static class HeldFolder
     /// </param>
     public static SafeFileHandle Open(string folder, FileShare share = FileShare.ReadWrite)
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "只有 Windows 會因為資料夾開著而改不了名、刪不掉");
         const uint genericRead = 0x80000000;
         const uint backupSemantics = 0x02000000;
         var handle = CreateFileW(folder, genericRead, share, 0, FileMode.Open, backupSemantics, 0);

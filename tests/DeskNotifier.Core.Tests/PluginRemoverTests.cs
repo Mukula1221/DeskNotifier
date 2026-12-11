@@ -61,6 +61,7 @@ public sealed class PluginRemoverTests : IAsyncDisposable
     [Fact]
     public async Task RemoveAsync_ListCannotBeSaved_DeletesNothing()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "只有 Windows 會因為檔案開著而存不進去、刪不掉");
         var plugin = new FakePlugin { Info = Info(), Fields = NoteFields };
         var folder = new PluginFolder();
         folder.Add("Note", () => plugin);
@@ -231,6 +232,7 @@ public sealed class PluginRemoverTests : IAsyncDisposable
     [Fact]
     public async Task RemoveAsync_SettingsCannotBeSaved_LogsAndThrows()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "只有 Windows 會因為檔案開著而存不進去、刪不掉");
         var plugin = new FakePlugin { Info = Info(), Fields = NoteFields };
         var folder = new PluginFolder();
         folder.Add("Note", () => plugin);

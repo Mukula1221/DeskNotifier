@@ -35,7 +35,10 @@ public sealed partial class PluginsViewTests : IDisposable
     private const string AskToDiscard = "設定還沒儲存，要放棄修改嗎？";
     private const string InstallText = "從檔案安裝…";
     private const string NotAPlugin = "這不是 Desk Notifier 的插件檔";
-    private const string Warning = "這個插件沒有簽章，沒辦法確認是誰做的。它會在沙箱裡執行，但還是拿得到你在這個插件填的帳號密碼。只安裝你信得過的人給的檔案。";
+    // 只有 Windows 版把插件關在沙箱裡
+    private static string Warning => OperatingSystem.IsWindows()
+        ? "這個插件沒有簽章，沒辦法確認是誰做的。它會在沙箱裡執行，但還是拿得到你在這個插件填的帳號密碼。只安裝你信得過的人給的檔案。"
+        : "這個插件沒有簽章，沒辦法確認是誰做的。插件讀得到你在 Desk Notifier 存的密碼，只安裝你信得過的人給的檔案。";
 
     // 測試用的假密碼，不是任何真的帳號
     private const string FakePassword = "not-a-real-password";
@@ -943,6 +946,7 @@ public sealed partial class PluginsViewTests : IDisposable
     [Fact]
     public Task Enable_ThatCannotBeSaved_SaysWhy() => HeadlessApp.RunAsync(async () =>
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "只有 Windows 會因為檔案開著而存不進去、刪不掉");
         await using var desk = await OpenAsync();
         var window = desk.Window;
         var page = ShowPage(window);
@@ -966,6 +970,7 @@ public sealed partial class PluginsViewTests : IDisposable
     [Fact]
     public Task Save_ThatCannotBeSaved_UsesTheSameWordsAsTheSettingsPage() => HeadlessApp.RunAsync(async () =>
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "只有 Windows 會因為檔案開著而存不進去、刪不掉");
         await using var desk = await OpenAsync();
         var window = desk.Window;
         var page = ShowPage(window);
@@ -1327,6 +1332,7 @@ public sealed partial class PluginsViewTests : IDisposable
     [Fact]
     public Task InstallThatCannotBeWritten_SaysWhy() => HeadlessApp.RunAsync(async () =>
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "只有 Windows 會因為資料夾開著而改不了名、刪不掉");
         var folder = new PluginFolder();
         await using var desk = await OpenAsync(folder);
         var window = desk.Window;
@@ -1738,6 +1744,7 @@ public sealed partial class PluginsViewTests : IDisposable
     [Fact]
     public Task Remove_ListCannotBeSaved_ShowsMessageAndKeepsPlugin() => HeadlessApp.RunAsync(async () =>
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "只有 Windows 會因為檔案開著而存不進去、刪不掉");
         await using var desk = await OpenAsync(WithDemo(), before: services => SaveDemoAsync(services, "normal"));
         var window = desk.Window;
         var page = ShowPage(window);
@@ -1810,6 +1817,7 @@ public sealed partial class PluginsViewTests : IDisposable
     [Fact]
     public Task Removal_FolderNotDeletedAtStartup_IsListedAsRemoving() => HeadlessApp.RunAsync(async () =>
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "只有 Windows 會因為資料夾開著而改不了名、刪不掉");
         var folder = WithDemo();
         await using (await OpenAsync(folder, before: async services => await services.Remover.RemoveAsync("DemoPlugin", "demo")))
         {
@@ -1839,6 +1847,7 @@ public sealed partial class PluginsViewTests : IDisposable
     [Fact]
     public Task Nav_ListsDisabledBrokenAndPendingPlugins_ButNotLeftovers() => HeadlessApp.RunAsync(async () =>
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "只有 Windows 會因為資料夾開著而改不了名、刪不掉");
         var folder = new PluginFolder();
         folder.Add("Mail", () => new FakePlugin { Info = Mail });
         folder.Add("Chat", () => new FakePlugin { Info = Mail with { Id = "chat", Name = "聊天" } });
@@ -1922,6 +1931,7 @@ public sealed partial class PluginsViewTests : IDisposable
     [Fact]
     public Task Remove_SettingsCannotBeSaved_ShowsMessage() => HeadlessApp.RunAsync(async () =>
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "只有 Windows 會因為檔案開著而存不進去、刪不掉");
         await using var desk = await OpenAsync(WithDemo(), before: services => SaveDemoAsync(services, "normal"));
         var window = desk.Window;
         var page = ShowPage(window);
@@ -2209,6 +2219,7 @@ public sealed partial class PluginsViewTests : IDisposable
     [Fact]
     public Task SaveAndEnable_EnableFails_SaysSavedButNotEnabled() => HeadlessApp.RunAsync(async () =>
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "只有 Windows 會因為檔案開著而存不進去、刪不掉");
         await using var desk = await OpenAsync();
         var window = desk.Window;
         var page = ShowPage(window);
@@ -2245,6 +2256,7 @@ public sealed partial class PluginsViewTests : IDisposable
     [Fact]
     public Task SaveAndEnable_WhileRunning_TipsSayWhatIsRunning() => HeadlessApp.RunAsync(async () =>
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "只有 Windows 會因為檔案開著而存不進去、刪不掉");
         await using var desk = await OpenAsync();
         var window = desk.Window;
         var page = ShowPage(window);

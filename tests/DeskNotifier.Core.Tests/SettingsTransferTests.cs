@@ -575,6 +575,7 @@ public sealed class SettingsTransferTests : IAsyncDisposable
     [Fact]
     public async Task SettingsThatCannotBeSaved_ChangeNothing()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "只有 Windows 會因為檔案開著而存不進去、刪不掉");
         var pc = await OpenWithDemoAsync();
         var settings = pc.Settings.Current;
 

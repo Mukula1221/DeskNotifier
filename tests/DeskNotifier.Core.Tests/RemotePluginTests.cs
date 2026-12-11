@@ -45,6 +45,7 @@ public sealed class RemotePluginTests : IAsyncDisposable
     [Fact]
     public async Task Load_SandboxNotAllowed_GivesThatText()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "沙箱只有 Windows 版");
         _scripted.StartError = new PluginSandboxException(SandboxProblem.NotAllowed);
 
         var loaded = await LoadAsync(_scripted, @"C:\plugins\Mail\", "Mail");
