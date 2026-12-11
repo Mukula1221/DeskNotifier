@@ -1,0 +1,324 @@
+using DeskNotifier.Release;
+
+namespace DeskNotifier.Core.Tests;
+
+public sealed class GitHubPublisherTests : IDisposable
+{
+    private const string HostRepo = "owner/desk-notifier";
+    private const string PluginsRepo = "owner/desk-notifier-plugins";
+    private const string Head = "1111111111111111111111111111111111111111";
+    private const string DeskKitHead = "3f2a9c1e00000000000000000000000000000000";
+    private const string RunList = $"gh run list --repo {HostRepo} --workflow release-check.yml --limit 20 --json databaseId,headBranch,headSha,status,conclusion,url";
+    private const string Publish = $"gh release edit v0.5.1 --repo {HostRepo} --draft=false --latest";
+
+    private static readonly string[] HostFiles = ["host-index.json", "host-index.json.sig", "DeskNotifierApp-win-Setup.exe"];
+    private static readonly string[] PluginFiles = ["plugin-index.json", "plugin-index.json.sig", "Mattermost-0.4.1.dnplugin", "release-notes.md"];
+
+    private readonly ScriptedShell _shell = new();
+    private readonly StringWriter _output = new();
+    private readonly List<string> _questions = [];
+    private readonly List<TimeSpan> _waits = [];
+    private bool _answer = true;
+    private int _checks;
+    private int _checkFailures;
+
+    public GitHubPublisherTests()
+    {
+        _shell.Respond(RunList, (0, "[]"));
+    }
+
+    private static string Local => Path.Combine(Path.GetTempPath(), "desk-notifier");
+
+    private static string Released => Path.Combine(Local, "artifacts", "releases", "v0.5.1");
+
+    private static string Notes => Path.Combine(Released, "release-notes.md");
+
+    public void Dispose() => _output.Dispose();
+
+    [Fact]
+    public async Task PublishHost_RunsTheStepsInOrder_AndPublishesAfterTheCheckPasses()
+    {
+        _shell.Respond(RunList, (0, "[]"), (0, Runs(Run(7, "queued", ""))));
+        _shell.Respond("gh run view 7", (0, Run(7, "in_progress", "")), (0, Run(7)));
+
+        await Publisher().PublishHostAsync(Host());
+
+        Assert.Equal(
+            [
+                RunList,
+                $"git tag -a v0.5.1 -m deskkit {DeskKitHead}",
+                "git push origin v0.5.1",
+                $"gh release create v0.5.1 --repo {HostRepo} --verify-tag --draft --title v0.5.1 --notes-file {Notes} {Uploaded(HostFiles)}",
+                RunList,
+                $"gh run view 7 --repo {HostRepo} --json status,conclusion,url",
+                $"gh run view 7 --repo {HostRepo} --json status,conclusion,url",
+                Publish,
+            ],
+            _shell.Commands);
+        Assert.All(_shell.Folders, folder => Assert.Equal(Local, folder));
+        Assert.Equal(1, _checks);
+        var question = Assert.Single(_questions);
+        Assert.Contains("v0.5.1", question);
+        Assert.Contains("https://github.com/owner/desk-notifier/actions/runs/7", _output.ToString());
+    }
+
+    [Fact]
+    public async Task PublishHost_IgnoresAnOlderCheckOnTheSameCommit()
+    {
+        var old = Run(5, conclusion: "failure");
+        _shell.Respond(RunList, (0, Runs(old)), (0, Runs(old)), (0, Runs(Run(9, "queued", ""), old)));
+        _shell.Respond("gh run view 9", (0, Run(9)));
+
+        await Publisher().PublishHostAsync(Host());
+
+        Assert.DoesNotContain(_shell.Commands, command => command.StartsWith("gh run view 5", StringComparison.Ordinal));
+        Assert.Contains(Publish, _shell.Commands);
+    }
+
+    [Fact]
+    public async Task PublishHost_CheckFails_DoesNotPublish_AndSaysHowToStartOver()
+    {
+        _shell.Respond(RunList, (0, "[]"), (0, Runs(Run(7, "queued", ""))));
+        _shell.Respond("gh run view 7", (0, Run(7, conclusion: "failure")));
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Publisher().PublishHostAsync(Host()));
+
+        Assert.Contains("https://github.com/owner/desk-notifier/actions/runs/7", error.Message);
+        AssertStartOver(error.Message);
+        Assert.DoesNotContain(Publish, _shell.Commands);
+        Assert.Empty(_questions);
+    }
+
+    [Fact]
+    public async Task PublishHost_CheckNeverStarts_Stops()
+    {
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Publisher().PublishHostAsync(Host()));
+
+        Assert.Contains("Release check", error.Message);
+        AssertStartOver(error.Message);
+        Assert.Equal(31, _shell.Commands.Count(command => command == RunList));
+        Assert.Equal(30, _waits.Count);
+        Assert.DoesNotContain(Publish, _shell.Commands);
+    }
+
+    [Fact]
+    public async Task PublishHost_CannotAskGitHubForAWhile_KeepsWaiting()
+    {
+        _shell.Respond(RunList, (0, "[]"), (1, "connection reset"), (0, Runs(Run(7, "queued", ""))));
+        _shell.Respond("gh run view 7", (1, "connection reset"), (0, Run(7)));
+
+        await Publisher().PublishHostAsync(Host());
+
+        Assert.Contains(Publish, _shell.Commands);
+        Assert.Contains("connection reset", _output.ToString());
+    }
+
+    [Fact]
+    public async Task PublishHost_MaintainerSaysNo_LeavesTheDraft()
+    {
+        _answer = false;
+        _shell.Respond(RunList, (0, "[]"), (0, Runs(Run(7))));
+        _shell.Respond("gh run view 7", (0, Run(7)));
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Publisher().PublishHostAsync(Host()));
+
+        Assert.Contains("草稿", error.Message);
+        Assert.Contains(Publish, error.Message);
+        AssertStartOver(error.Message);
+        Assert.DoesNotContain(Publish, _shell.Commands);
+        Assert.Equal(0, _checks);
+    }
+
+    [Fact]
+    public async Task PublishHost_PushFails_SaysToDeleteTheLocalTag()
+    {
+        _shell.Respond("git push origin v0.5.1", (1, "! [rejected] v0.5.1 -> v0.5.1 (already exists)"));
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Publisher().PublishHostAsync(Host()));
+
+        Assert.Contains("rejected", error.Message);
+        Assert.Contains("git tag -d v0.5.1", error.Message);
+        Assert.Contains(Released, error.Message);
+        Assert.DoesNotContain("gh release delete", error.Message);
+        Assert.DoesNotContain(_shell.Commands, command => command.StartsWith("gh release create", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task PublishHost_CheckPublishedFailsOnce_TriesAgain()
+    {
+        _checkFailures = 1;
+        _shell.Respond(RunList, (0, "[]"), (0, Runs(Run(7))));
+        _shell.Respond("gh run view 7", (0, Run(7)));
+
+        await Publisher().PublishHostAsync(Host());
+
+        Assert.Equal(2, _checks);
+        Assert.Equal(TimeSpan.FromSeconds(10), _waits[^1]);
+    }
+
+    [Fact]
+    public async Task PublishHost_CheckPublishedAlwaysFails_SaysTheReleaseIsAlreadyPublic()
+    {
+        _checkFailures = int.MaxValue;
+        _shell.Respond(RunList, (0, "[]"), (0, Runs(Run(7))));
+        _shell.Respond("gh run view 7", (0, Run(7)));
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Publisher().PublishHostAsync(Host()));
+
+        Assert.Equal(3, _checks);
+        Assert.Contains("已經改成正式版", error.Message);
+        Assert.Contains("目前發布的是 v0.5.0", error.Message);
+        Assert.Contains($"gh release upload v0.5.1", error.Message);
+        Assert.Contains("--clobber", error.Message);
+        Assert.Contains(Released, error.Message);
+        Assert.DoesNotContain("gh release delete", error.Message);
+    }
+
+    [Fact]
+    public async Task PublishPlugins_CreatesADraftOnTheCommit_ThenPublishes()
+    {
+        await Publisher().PublishPluginsAsync(Plugins());
+
+        var released = Path.Combine(Local, "artifacts", "releases", "release-3");
+        Assert.Equal(
+            [
+                $"gh release create release-3 --repo {PluginsRepo} --target {Head} --draft --title 插件 release-3 --notes-file {Path.Combine(released, "release-notes.md")} "
+                    + string.Join(' ', PluginFiles.Select(file => Path.Combine(released, file))),
+                $"gh release edit release-3 --repo {PluginsRepo} --draft=false --latest",
+            ],
+            _shell.Commands);
+        Assert.Equal(1, _checks);
+        Assert.Contains("release-3", Assert.Single(_questions));
+    }
+
+    [Fact]
+    public async Task PublishPlugins_MaintainerSaysNo_LeavesTheDraft()
+    {
+        _answer = false;
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Publisher().PublishPluginsAsync(Plugins()));
+
+        Assert.Contains($"gh release edit release-3 --repo {PluginsRepo} --draft=false --latest", error.Message);
+        Assert.Contains($"gh release delete release-3 --repo {PluginsRepo} --yes", error.Message);
+        Assert.DoesNotContain(_shell.Commands, command => command.StartsWith("gh release edit", StringComparison.Ordinal));
+        Assert.Equal(0, _checks);
+    }
+
+    [Fact]
+    public void CheckSignedIn_SignedIn_Passes()
+    {
+        Publisher().CheckSignedIn();
+
+        Assert.Equal(["gh auth status --hostname github.com"], _shell.Commands);
+    }
+
+    [Fact]
+    public void CheckSignedIn_NotSignedIn_SaysHowToSignIn()
+    {
+        _shell.Respond("gh auth status", (1, "You are not logged into any GitHub hosts."));
+
+        var error = Assert.Throws<InvalidOperationException>(() => Publisher().CheckSignedIn());
+
+        Assert.Contains("gh auth login", error.Message);
+    }
+
+    [Fact]
+    public void PushedCommit_ReturnsHead()
+    {
+        RespondPushed();
+
+        Assert.Equal(Head, Publisher().PushedCommit(Local));
+        Assert.Contains("git fetch origin main", _shell.Commands);
+    }
+
+    [Theory]
+    [InlineData("git rev-parse --abbrev-ref HEAD", "feature/x", "feature/x")]
+    [InlineData("git status --porcelain", " M README.md", "沒 commit")]
+    [InlineData("git rev-parse origin/main", "2222222222222222222222222222222222222222", "origin/main")]
+    public void PushedCommit_NotReady_Stops(string command, string output, string expected)
+    {
+        RespondPushed();
+        _shell.Respond(command, (0, output + "\n"));
+
+        var error = Assert.Throws<InvalidOperationException>(() => Publisher().PushedCommit(Local));
+
+        Assert.Contains(expected, error.Message);
+    }
+
+    private static string Run(long id, string status = "completed", string conclusion = "success") =>
+        $$"""{"databaseId":{{id}},"headBranch":"v0.5.1","headSha":"{{Head}}","status":"{{status}}","conclusion":"{{conclusion}}","url":"https://github.com/owner/desk-notifier/actions/runs/{{id}}"}""";
+
+    private static string Runs(params string[] runs) => $"[{string.Join(',', runs)}]";
+
+    private static string Uploaded(IEnumerable<string> files) => string.Join(' ', files.Select(file => Path.Combine(Released, file)));
+
+    private static void AssertStartOver(string message)
+    {
+        Assert.Contains($"gh release delete v0.5.1 --repo {HostRepo} --cleanup-tag --yes", message);
+        Assert.Contains("git push origin :refs/tags/v0.5.1", message);
+        Assert.Contains("git tag -d v0.5.1", message);
+        Assert.Contains(Released, message);
+    }
+
+    private void RespondPushed()
+    {
+        _shell.Respond("git rev-parse --abbrev-ref HEAD", (0, "main\n"));
+        _shell.Respond("git rev-parse HEAD", (0, $"{Head}\n"));
+        _shell.Respond("git rev-parse origin/main", (0, $"{Head}\n"));
+    }
+
+    private GitHubPublisher Publisher() => new(
+        _shell,
+        _output,
+        question =>
+        {
+            _questions.Add(question);
+            return _answer;
+        },
+        delay =>
+        {
+            _waits.Add(delay);
+            return Task.CompletedTask;
+        });
+
+    private HostUpload Host() => new(HostRepo, Local, "v0.5.1", Head, DeskKitHead, Released, Notes, HostFiles, CheckPublishedAsync);
+
+    private PluginUpload Plugins()
+    {
+        var released = Path.Combine(Local, "artifacts", "releases", "release-3");
+        return new(PluginsRepo, Local, "release-3", Head, released, Path.Combine(released, "release-notes.md"), PluginFiles, CheckPublishedAsync);
+    }
+
+    private Task CheckPublishedAsync()
+    {
+        _checks++;
+        if (_checks <= _checkFailures) throw new InvalidOperationException("目前發布的是 v0.5.0，不是 v0.5.1。");
+        return Task.CompletedTask;
+    }
+
+    /// <summary>假的 git 和 gh：記下每個指令，照開頭比對回應。同一個開頭有好幾個回應時照順序用，用到最後一個就一直回它。</summary>
+    private sealed class ScriptedShell : IReleaseShell
+    {
+        private readonly List<(string Prefix, Queue<(int ExitCode, string Output)> Outputs)> _responses = [];
+
+        public List<string> Commands { get; } = [];
+
+        public List<string> Folders { get; } = [];
+
+        public void Respond(string prefix, params (int ExitCode, string Output)[] outputs) =>
+            _responses.Insert(0, (prefix, new Queue<(int ExitCode, string Output)>(outputs)));
+
+        public (int ExitCode, string Output) Run(string file, IReadOnlyList<string> arguments, string folder)
+        {
+            var command = $"{file} {string.Join(' ', arguments)}";
+            Commands.Add(command);
+            Folders.Add(folder);
+            foreach (var (prefix, outputs) in _responses)
+            {
+                if (command.StartsWith(prefix, StringComparison.Ordinal)) return outputs.Count > 1 ? outputs.Dequeue() : outputs.Peek();
+            }
+
+            return (0, "");
+        }
+    }
+}

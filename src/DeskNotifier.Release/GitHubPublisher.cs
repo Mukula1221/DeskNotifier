@@ -1,0 +1,300 @@
+using System.Globalization;
+using System.Text.Json;
+
+namespace DeskNotifier.Release;
+
+/// <summary>主程式的 Release 要上傳什麼。</summary>
+/// <param name="GitHubRepo">GitHub 上的 repo，例如 <c>Mukula1221/DeskNotifier</c>。</param>
+/// <param name="Repo">本機 desk-notifier 的資料夾，在這裡打標籤、推標籤。</param>
+/// <param name="Tag">標籤，例如 <c>v1.0.0</c>。</param>
+/// <param name="Commit">標籤打在這個 commit，用來找這次的 Release check。</param>
+/// <param name="DeskKitCommit">寫進標籤訊息。Actions 照它 checkout deskkit。</param>
+/// <param name="Released">發布指令寫好的資料夾。</param>
+/// <param name="Notes"><c>release-notes.md</c> 的完整路徑。</param>
+/// <param name="Files">要上傳的檔名，都在 <paramref name="Released"/> 裡。</param>
+/// <param name="CheckPublished">改成正式之後，用主程式抓的網址確認下載得到。</param>
+internal sealed record HostUpload(
+    string GitHubRepo, string Repo, string Tag, string Commit, string DeskKitCommit, string Released, string Notes, IReadOnlyList<string> Files, Func<Task> CheckPublished);
+
+/// <summary>插件的 Release 要上傳什麼。</summary>
+/// <param name="GitHubRepo">GitHub 上的 repo，例如 <c>Mukula1221/DeskNotifierPlugins</c>。</param>
+/// <param name="Repo">本機插件 repo 的資料夾。</param>
+/// <param name="Tag">標籤，例如 <c>release-3</c>。</param>
+/// <param name="Commit">改成正式時，GitHub 把標籤打在這個 commit。</param>
+/// <param name="Released">發布指令寫好的資料夾。</param>
+/// <param name="Notes"><c>release-notes.md</c> 的完整路徑。</param>
+/// <param name="Files">要上傳的檔名，都在 <paramref name="Released"/> 裡。</param>
+/// <param name="CheckPublished">改成正式之後，用主程式抓的網址確認下載得到。</param>
+internal sealed record PluginUpload(
+    string GitHubRepo, string Repo, string Tag, string Commit, string Released, string Notes, IReadOnlyList<string> Files, Func<Task> CheckPublished);
+
+/// <summary>發布指令加 <c>--publish</c> 時，在 GitHub 上做的事。測試換成假的，不會真的上傳。</summary>
+internal interface IReleasePublisher
+{
+    /// <summary>確認 gh 登入了。在打包之前先確認，不用等測試跑完才發現。</summary>
+    /// <exception cref="InvalidOperationException">沒登入，或執行不了 gh。</exception>
+    void CheckSignedIn();
+
+    /// <summary>確認 <paramref name="repo"/> 在 main、沒有沒 commit 的改動、和 origin/main 一樣。</summary>
+    /// <returns>目前的 commit。</returns>
+    /// <exception cref="InvalidOperationException">有一項不對。</exception>
+    string PushedCommit(string repo);
+
+    /// <summary>打標籤、推上去、建 Release 草稿，等 Release check 在每個系統都過，問過維護者再改成正式，最後確認下載得到。</summary>
+    /// <exception cref="InvalidOperationException">有一步失敗或維護者回答不要。訊息寫要跑哪幾行才能重來。</exception>
+    Task PublishHostAsync(HostUpload upload);
+
+    /// <summary>建 Release 草稿，問過維護者再改成正式，最後確認下載得到。</summary>
+    /// <exception cref="InvalidOperationException">有一步失敗或維護者回答不要。訊息寫要跑哪幾行才能重來。</exception>
+    Task PublishPluginsAsync(PluginUpload upload);
+}
+
+/// <summary>用 git 和 gh 做 <see cref="IReleasePublisher"/> 的事（主程式設計第 18.3 節、插件更新設計第 16 節）。</summary>
+/// <param name="shell">執行 git 和 gh。</param>
+/// <param name="output">印給維護者看的進度。</param>
+/// <param name="confirm">問維護者一個是非題，回答要才回傳 true。</param>
+/// <param name="wait">等一段時間再查 Actions。測試換成不等。</param>
+internal sealed class GitHubPublisher(IReleaseShell shell, TextWriter output, Func<string, bool> confirm, Func<TimeSpan, Task> wait) : IReleasePublisher
+{
+    private const string ReleaseCheck = "release-check.yml";
+    private const string RunFields = "databaseId,headBranch,headSha,status,conclusion,url";
+    private const int RunLimit = 20;
+
+    // Actions 通常幾秒內就開始跑。5 分鐘還沒出現，多半是 workflow 被停用了
+    private const int FindTimes = 30;
+
+    // release-check.yml 每個系統最多跑 45 分鐘
+    private const int WatchTimes = 120;
+
+    private const int CheckTimes = 3;
+
+    private static readonly TimeSpan FindInterval = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan WatchInterval = TimeSpan.FromSeconds(30);
+
+    // 改成正式之後 latest/download 會不會馬上換過去沒有驗證過，失敗先等一下再試
+    private static readonly TimeSpan CheckInterval = TimeSpan.FromSeconds(10);
+
+    public void CheckSignedIn()
+    {
+        var (exitCode, printed) = shell.Run("gh", ["auth", "status", "--hostname", "github.com"], Environment.CurrentDirectory);
+        if (exitCode != 0) throw new InvalidOperationException(Lines("gh 還沒登入 GitHub，先執行 gh auth login，登入之後再跑一次。", printed.Trim()));
+    }
+
+    public string PushedCommit(string repo)
+    {
+        var branch = Git(repo, "rev-parse", "--abbrev-ref", "HEAD");
+        if (branch != "main") throw new InvalidOperationException($"{repo} 目前在 {branch}，要在 main 上發布。");
+        if (Git(repo, "status", "--porcelain").Length > 0) throw new InvalidOperationException($"{repo} 有沒 commit 的改動，先 commit 或收起來。");
+        Git(repo, "fetch", "origin", "main");
+        var head = Git(repo, "rev-parse", "HEAD");
+        if (head != Git(repo, "rev-parse", "origin/main")) throw new InvalidOperationException($"{repo} 的 main 和 origin/main 不一樣，先推上去或拉下來。");
+        return head;
+    }
+
+    public async Task PublishHostAsync(HostUpload upload)
+    {
+        var (repo, tag) = (upload.GitHubRepo, upload.Tag);
+        var startOver = HostStartOver(upload);
+
+        // 刪掉標籤重推時，同一個 commit 已經有上一次的 Release check，不能拿它的結果
+        var before = Runs(upload.Repo, repo, failure => Lines($"查不到 GitHub Actions 的 Release check，還沒打標籤：{failure}", $"重跑之前刪掉 {upload.Released}。"))
+            .Select(run => run.Id)
+            .ToHashSet();
+
+        output.WriteLine($"打標籤 {tag}，推上 GitHub");
+        Run(upload.Repo, "git", ["tag", "-a", tag, "-m", $"deskkit {upload.DeskKitCommit}"], failure => Lines($"打標籤失敗：{failure}", $"重跑之前刪掉 {upload.Released}。"));
+        Run(upload.Repo, "git", ["push", "origin", tag], failure => Lines($"推標籤失敗：{failure}", $"要重來的話，先跑 git tag -d {tag}，再刪掉 {upload.Released}。"));
+
+        output.WriteLine("上傳到 Release 草稿，同事還看不到。檔案大，要幾分鐘");
+        var draft = Run(
+            upload.Repo,
+            "gh",
+            ["release", "create", tag, "--repo", repo, "--verify-tag", "--draft", "--title", tag, "--notes-file", upload.Notes, .. Paths(upload.Released, upload.Files)],
+            failure => Lines($"建 Release 草稿失敗：{failure}", startOver));
+        output.WriteLine($"草稿：{draft}");
+
+        output.WriteLine("等 GitHub Actions 的 Release check 在每個系統都跑完，大約 10 分鐘");
+        var id = await FindCheckAsync(upload, before, startOver);
+        await WatchAsync(upload.Repo, repo, tag, id, startOver);
+
+        if (!confirm($"Release check 都過了。要把 {tag} 改成正式版嗎？改了之後，同事的主程式下次檢查就會下載。"))
+            throw new InvalidOperationException(Lines($"沒有改成正式版，草稿留在 GitHub 上。要改成正式的話跑：", Edit(tag, repo), startOver));
+
+        await PublishAsync(upload.Repo, repo, tag, upload.Released, upload.CheckPublished);
+    }
+
+    public async Task PublishPluginsAsync(PluginUpload upload)
+    {
+        var (repo, tag) = (upload.GitHubRepo, upload.Tag);
+        var startOver = Lines($"要重來的話，跑這一行（說找不到可以略過），再刪掉 {upload.Released}：", $"gh release delete {tag} --repo {repo} --yes");
+
+        // 草稿還沒有標籤，改成正式時 GitHub 才在 --target 的 commit 打標籤
+        output.WriteLine("上傳到 Release 草稿，同事還看不到");
+        var draft = Run(
+            upload.Repo,
+            "gh",
+            ["release", "create", tag, "--repo", repo, "--target", upload.Commit, "--draft", "--title", $"插件 {tag}", "--notes-file", upload.Notes, .. Paths(upload.Released, upload.Files)],
+            failure => Lines($"建 Release 草稿失敗：{failure}", startOver));
+        output.WriteLine($"草稿：{draft}");
+
+        if (!confirm($"要把 {tag} 改成正式版嗎？改了之後，同事的 Desk Notifier 下次檢查就會看到新的插件。"))
+            throw new InvalidOperationException(Lines($"沒有改成正式版，草稿留在 GitHub 上。要改成正式的話跑：", Edit(tag, repo), startOver));
+
+        await PublishAsync(upload.Repo, repo, tag, upload.Released, upload.CheckPublished);
+    }
+
+    private static string HostStartOver(HostUpload upload) => Lines(
+        $"要重來的話，照順序跑這三行（說找不到可以略過），再刪掉 {upload.Released}：",
+        $"gh release delete {upload.Tag} --repo {upload.GitHubRepo} --cleanup-tag --yes",
+        $"git push origin :refs/tags/{upload.Tag}",
+        $"git tag -d {upload.Tag}");
+
+    private static string Edit(string tag, string repo) => $"gh release edit {tag} --repo {repo} --draft=false --latest";
+
+    private static string Lines(params string[] lines) => string.Join(Environment.NewLine, lines);
+
+    private static IEnumerable<string> Paths(string folder, IEnumerable<string> files) => files.Select(file => Path.Combine(folder, file));
+
+    private async Task<long> FindCheckAsync(HostUpload upload, HashSet<long> before, string startOver)
+    {
+        for (var time = 0; time < FindTimes; time++)
+        {
+            try
+            {
+                var found = Runs(upload.Repo, upload.GitHubRepo, failure => failure)
+                    .FirstOrDefault(run => !before.Contains(run.Id) && (run.HeadSha == upload.Commit || run.HeadBranch == upload.Tag));
+                if (found is not null)
+                {
+                    output.WriteLine($"Release check：{found.Url}");
+                    return found.Id;
+                }
+            }
+            catch (InvalidOperationException ex)
+            {
+                // 網路斷一下不用整個重來，下一輪再查
+                output.WriteLine($"查 Actions 失敗，等一下再試：{ex.Message}");
+            }
+
+            await wait(FindInterval);
+        }
+
+        throw new InvalidOperationException(Lines(
+            $"推了標籤 {upload.Tag} 5 分鐘，GitHub Actions 的 Release check 還沒開始。到 https://github.com/{upload.GitHubRepo}/actions 看 {ReleaseCheck} 是不是被停用了。",
+            startOver));
+    }
+
+    private async Task WatchAsync(string folder, string repo, string tag, long id, string startOver)
+    {
+        var url = "";
+        for (var time = 1; time <= WatchTimes; time++)
+        {
+            CheckRun? run = null;
+            try
+            {
+                run = View(folder, repo, id);
+            }
+            catch (InvalidOperationException ex)
+            {
+                output.WriteLine($"查 Actions 失敗，等一下再試：{ex.Message}");
+            }
+
+            if (run is not null)
+            {
+                url = run.Url;
+                if (run.Status == "completed")
+                {
+                    if (run.Conclusion == "success") return;
+                    throw new InvalidOperationException(Lines($"Release check 沒過（{run.Conclusion}），沒有改成正式版。到 {run.Url} 看哪裡失敗。", startOver));
+                }
+
+                if (time % 10 == 0) output.WriteLine($"還在跑，等了 {time * WatchInterval.TotalMinutes:0} 分鐘：{run.Url}");
+            }
+
+            await wait(WatchInterval);
+        }
+
+        throw new InvalidOperationException(Lines(
+            $"等了 1 小時，Release check 還沒跑完：{url}。跑完而且過了的話，自己改成正式：",
+            Edit(tag, repo),
+            startOver));
+    }
+
+    private async Task PublishAsync(string folder, string repo, string tag, string released, Func<Task> checkPublished)
+    {
+        output.WriteLine($"把 {tag} 改成正式版");
+        Run(folder, "gh", ["release", "edit", tag, "--repo", repo, "--draft=false", "--latest"], failure => Lines($"改成正式版失敗：{failure}", "草稿還在，再跑一次：", Edit(tag, repo)));
+
+        output.WriteLine("用主程式抓的網址重新下載一次，確認簽章和檔案");
+        for (var time = 1; ; time++)
+        {
+            try
+            {
+                await checkPublished();
+                return;
+            }
+            catch (InvalidOperationException ex) when (time < CheckTimes)
+            {
+                output.WriteLine($"還沒確認到：{ex.Message}{Environment.NewLine}10 秒後再試一次");
+                await wait(CheckInterval);
+            }
+            catch (InvalidOperationException ex)
+            {
+                // 雜湊寫在簽過章的索引裡，重新打包的檔案會對不上，只能補上同一份（主程式設計第 19.2 節）
+                throw new InvalidOperationException(
+                    Lines(
+                        $"{tag} 已經改成正式版了，但下載確認沒過：{ex.Message}",
+                        $"不要重新打包。用 {released} 裡同一份檔案補上，再到 Releases 確認：",
+                        $"gh release upload {tag} <檔案> --repo {repo} --clobber"),
+                    ex);
+            }
+        }
+    }
+
+    private List<CheckRun> Runs(string folder, string repo, Func<string, string> failure)
+    {
+        var printed = Run(
+            folder, "gh", ["run", "list", "--repo", repo, "--workflow", ReleaseCheck, "--limit", RunLimit.ToString(CultureInfo.InvariantCulture), "--json", RunFields], failure);
+        return Parse<List<CheckRun>>(printed, "gh run list", json => [.. json.EnumerateArray().Select(Read)]);
+    }
+
+    private CheckRun View(string folder, string repo, long id)
+    {
+        var printed = Run(folder, "gh", ["run", "view", id.ToString(CultureInfo.InvariantCulture), "--repo", repo, "--json", "status,conclusion,url"], failure => failure);
+        return Parse(printed, "gh run view", json => Read(json) with { Id = id });
+    }
+
+    private static T Parse<T>(string printed, string command, Func<JsonElement, T> read)
+    {
+        try
+        {
+            using var json = JsonDocument.Parse(printed);
+            return read(json.RootElement);
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException or FormatException)
+        {
+            throw new InvalidOperationException($"讀不懂 {command} 的結果：{printed}", ex);
+        }
+    }
+
+    private static CheckRun Read(JsonElement run) => new(
+        run.TryGetProperty("databaseId", out var id) ? id.GetInt64() : 0,
+        Text(run, "headBranch"),
+        Text(run, "headSha"),
+        Text(run, "status"),
+        Text(run, "conclusion"),
+        Text(run, "url"));
+
+    private static string Text(JsonElement run, string name) => run.TryGetProperty(name, out var value) ? value.GetString() ?? "" : "";
+
+    private string Git(string folder, params string[] arguments) =>
+        Run(folder, "git", arguments, failure => $"git {string.Join(' ', arguments)} 失敗（{folder}）：{failure}");
+
+    private string Run(string folder, string file, IReadOnlyList<string> arguments, Func<string, string> failure)
+    {
+        var (exitCode, printed) = shell.Run(file, arguments, folder);
+        if (exitCode != 0) throw new InvalidOperationException(failure(printed.Trim()));
+        return printed.Trim();
+    }
+
+    private sealed record CheckRun(long Id, string HeadBranch, string HeadSha, string Status, string Conclusion, string Url);
+}
