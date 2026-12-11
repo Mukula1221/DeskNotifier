@@ -607,6 +607,12 @@ public sealed class PluginInstaller
         {
             return Directory.GetDirectories(_plugins).Select(Path.GetFileName).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
         }
+        catch (DirectoryNotFoundException ex) when (File.Exists(_plugins))
+        {
+            // macOS 上 plugins 是檔案時也是這個錯誤，那是列不出來，不是還沒有資料夾
+            if (writeLog) _log.Write(LogSource, ex);
+            return null;
+        }
         catch (DirectoryNotFoundException)
         {
             return new(StringComparer.OrdinalIgnoreCase);
