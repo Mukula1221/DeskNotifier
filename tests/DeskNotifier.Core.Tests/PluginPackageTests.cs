@@ -340,11 +340,20 @@ public sealed class PluginPackageTests : IDisposable
         var package = PluginPackage.Read(bytes, Host);
         var target = Path.Combine(_folder.FullName, "DemoPlugin");
 
-        var error = Assert.Throws<PluginPackageException>(() => package.ExtractTo(target));
+        // .NET 10.0.16 起，沒有壓縮的項目也只讀到目錄寫的大小，解得完但只有 10 bytes。之前的版本讀得到後面的資料，要靠 ExtractTo 自己停下來
+        try
+        {
+            package.ExtractTo(target);
+        }
+        catch (PluginPackageException error)
+        {
+            Assert.Equal(TooLarge, error.Message);
+            Assert.False(Directory.Exists(target));
+            Assert.Empty(Directory.GetFileSystemEntries(_folder.FullName));
+            return;
+        }
 
-        Assert.Equal(TooLarge, error.Message);
-        Assert.False(Directory.Exists(target));
-        Assert.Empty(Directory.GetFileSystemEntries(_folder.FullName));
+        Assert.Equal(10, new FileInfo(Path.Combine(target, "big.bin")).Length);
     }
 
     [Fact]
