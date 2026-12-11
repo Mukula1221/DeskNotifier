@@ -10,6 +10,8 @@
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />
+    <!-- 中文名稱的排序照 zh-TW 的筆畫，GitHub Actions 的電腦是英文語系，排出來的順序不一樣 -->
+    <Content Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="../../samples/DemoPlugin/DemoPlugin.csproj" OutputItemType="DemoPluginOutput" />
     <ProjectReference Include="../../src/DeskNotifier.Core/DeskNotifier.Core.csproj" />
     <ProjectReference Include="../../src/DeskNotifier.PluginHost/DeskNotifier.PluginHost.csproj" />
