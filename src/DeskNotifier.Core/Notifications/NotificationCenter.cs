@@ -49,7 +49,7 @@ public sealed partial class NotificationCenter : IDisposable
 
     private static readonly ToastButton OpenButton = new(OpenButtonId, "打開網頁");
     private static readonly ToastButton ReadButton = new(ReadButtonId, "標成已讀");
-    private static readonly ToastButton SnoozeButton = new(SnoozeButtonId, "1 小時後提醒");
+    private static readonly ToastButton SnoozeButton = new(SnoozeButtonId, "稍後提醒");
     private static readonly TimeSpan SnoozeButtonLength = TimeSpan.FromHours(1);
 
     private static readonly TimeSpan BurstWindow = TimeSpan.FromSeconds(10);

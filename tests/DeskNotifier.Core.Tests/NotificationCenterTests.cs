@@ -107,7 +107,7 @@ public sealed partial class NotificationCenterTests : IDisposable
 
     private static readonly ToastButton OpenButton = new("open", "打開網頁");
     private static readonly ToastButton ReadButton = new("read", "標成已讀");
-    private static readonly ToastButton SnoozeButton = new("snooze", "1 小時後提醒");
+    private static readonly ToastButton SnoozeButton = new("snooze", "稍後提醒");
 
     // 單則的通知都有這三個按鈕，網址不能安全打開的沒有「打開網頁」
     private static Toast ItemToast(string id, string title, string body) => new(id, title, body) { Buttons = [OpenButton, ReadButton, SnoozeButton] };
@@ -940,6 +940,15 @@ public sealed partial class NotificationCenterTests : IDisposable
         PublishMail(1);
 
         Assert.Equal([OpenButton, ReadButton, SnoozeButton], Assert.Single(_toasts.Visible).Buttons);
+    }
+
+    // 三顆按鈕平分通知的寬度，超過五個字會擠成兩行（toast-buttons 設計）
+    [Fact]
+    public void ItemToast_ButtonTexts_AreAtMostFiveCharacters()
+    {
+        PublishMail(1);
+
+        Assert.All(Assert.Single(_toasts.Visible).Buttons, button => Assert.InRange(button.Text.Length, 1, 5));
     }
 
     [Fact]
