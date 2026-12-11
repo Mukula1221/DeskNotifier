@@ -388,6 +388,23 @@ public sealed class MailPlugin(Func<IMailbox> createMailbox, TimeProvider time) 
 
 送過哪些 `Id` 不用記在物件裡，重開程式就不見了。checkpoint 才會留著。
 
+### 使用者在工具標的已讀
+
+使用者在 Desk Notifier 標成已讀或未讀，插件可以改到服務那邊。這會改使用者原本的信箱或聊天室，所以要加一個開關欄位，預設關閉，例如 Mail2000 插件的「已讀狀態同步到 Mail2000」。
+
+- **定時查詢**：覆寫 `SyncReadAsync`。兩輪查詢之間有人標已讀或未讀，`PollingNotifierPlugin` 就呼叫它，等下一輪的時間不變。`changes` 是這段時間標的，每一則是 `ReadChange(ItemId, IsRead)`。`request.Session` 是查詢時用的連線，可以直接用。回傳新的 checkpoint，沒變就回傳 `request.Checkpoint`。丟例外的話，主程式寫 log，checkpoint 不變，下一輪照常查。
+- **即時連線**：讀 `context.ReadChanges`。和服務推來的事件放進同一個佇列，照順序處理。
+
+規則：
+
+- 只會收到使用者自己在 Desk Notifier 標的。插件呼叫 `MarkRead` 或回報 `ReadElsewhere` 的，不會再送回來。
+- 呼叫 `ReportConnected` 之後才開始送。連不上的期間標的先留著，連上再送。最多留 1000 則，超過丟掉最舊的。程式結束就不見了。
+- 同一則可能在同一批出現好幾次，以最後一次為準。
+- 標成未讀的，要放回 checkpoint 裡「送過、還沒讀」的清單。之後在別的地方讀過，才收得回來。
+- 改失敗不用重試，寫 log 就好。
+
+`ReadChanges` 和 `SyncReadAsync` 從主程式 0.16.0 才有，用到的插件要把 `MinimumHostVersion` 設成 0.16.0。
+
 ### 在來源刪掉的
 
 傳的人刪掉訊息、信被刪掉或搬走，這一則就不該留在 Desk Notifier。做法和上面一樣，只是換成：
@@ -613,7 +630,7 @@ dotnet run --project ../desk-notifier/src/DeskNotifier.Release -- release --plug
 - `PluginInfo`、`NotificationItem`、`NotificationKind` 和 `PollResult` 只會加上有預設值的屬性。
 - `PollRequest` 只會加上成員。
 
-主程式 0.2.0 加了 `MarkDeleted` 和 `DeletedElsewhere`。0.3.0 加了 `NotificationItem.Content`。
+主程式 0.2.0 加了 `MarkDeleted` 和 `DeletedElsewhere`。0.3.0 加了 `NotificationItem.Content`。0.16.0 加了 `IPluginContext.ReadChanges` 和 `PollingNotifierPlugin.SyncReadAsync`。
 
 用到新版才有的功能，就調高 `MinimumHostVersion`。使用者的主程式太舊時：
 
