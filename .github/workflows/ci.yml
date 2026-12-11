@@ -1,0 +1,92 @@
+name: CI
+
+# 推上任何分支或開 PR：檢查版本號和 CHANGELOG.md、編譯、跑全部測試，Windows 那台再打包安裝檔和 portable 版。
+# 打包檔放在這次執行頁面最下面的 Artifacts，給驗收用。沒有簽章、沒有主程式索引，正式版一律走 CONTRIBUTING.md 的「發布新版」。
+on:
+  push:
+    branches: ['**']
+  # fork 來的 PR 只有讀取權限，也拿不到 secret。不要改成 pull_request_target，那會讓別人的程式碼拿到寫入權限
+  pull_request:
+
+permissions:
+  contents: read
+
+# 同一個分支連推好幾次時，只跑最後一次
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: ${{ matrix.os }}
+    strategy:
+      # 一個系統失敗時，另一個也要跑完，才知道是不是只有一邊有問題
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # 用 Directory.Build.props 的 DeskKitVersion 對應的標籤，和發布前的 check 要求的一樣
+      - name: 取得 deskkit
+        shell: bash
+        run: |
+          version=$(sed -n 's:.*<DeskKitVersion>\(.*\)</DeskKitVersion>.*:\1:p' Directory.Build.props)
+          if ! git clone --quiet --depth 1 --branch "v${version}" https://github.com/Mukula1221/deskkit.git ../deskkit; then
+            echo "deskkit 還沒有 v${version} 這個標籤。先在 deskkit 打標籤推上去，或改 Directory.Build.props 的 DeskKitVersion。"
+            exit 1
+          fi
+          echo "deskkit $(git -C ../deskkit rev-parse HEAD)"
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+
+      # 執行 Actions 的電腦已經裝了更新的 SDK。global.json 指定 10.0，這裡確認真的用到 10.0，不是就失敗
+      - name: 確認 SDK 版本
+        shell: bash
+        run: dotnet --version | grep '^10[.]0[.]'
+
+      - name: 檢查版本號和 CHANGELOG.md
+        shell: bash
+        run: dotnet run --project src/DeskNotifier.Release -- check
+
+      - name: 編譯
+        shell: bash
+        run: dotnet build DeskNotifier.slnx
+
+      # 用 pwsh：從 Git Bash 啟動的程式不受檔案權限限制，檢查權限的測試會略過
+      - name: 測試
+        shell: pwsh
+        run: dotnet test --solution DeskNotifier.slnx --no-build
+
+      # 參數和 HostReleaseCommands 打包的一樣，只是沒有上一版的差異套件和說明
+      - name: 打包安裝檔和 portable 版
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props)
+          dotnet tool restore
+          dotnet publish src/DeskNotifier.App/DeskNotifier.App.csproj -c Release -r win-x64 --self-contained -o publish --nologo
+          dotnet vpk pack --packId DeskNotifierApp --packVersion "$version" --packDir publish --runtime win-x64 \
+            --packTitle "Desk Notifier" --mainExe DeskNotifier.exe --shortcuts StartMenuRoot --outputDir packed
+
+      # archive: false 直接上傳檔案本身，下載下來就能用，不會再多包一層。一次只能傳一個檔，所以分兩步
+      - if: runner.os == 'Windows'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: packed/DeskNotifierApp-win-Setup.exe
+          archive: false
+      - if: runner.os == 'Windows'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: packed/DeskNotifierApp-win-Portable.zip
+          archive: false
