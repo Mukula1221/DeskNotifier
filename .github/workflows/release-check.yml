@@ -50,7 +50,7 @@ jobs:
             echo "標籤訊息裡沒有「deskkit <40 碼 commit>」這一行，照發布指令印出來的 git tag -a 重打一次。"
             exit 1
           fi
-          git clone --quiet --no-checkout https://github.com/Mukula1221/deskkit.git ../deskkit
+          git clone --quiet --no-checkout https://github.com/Mukula1221/DeskKit.git ../deskkit
           git -C ../deskkit checkout --quiet --detach "$commit"
           echo "deskkit $(git -C ../deskkit rev-parse HEAD)"
 

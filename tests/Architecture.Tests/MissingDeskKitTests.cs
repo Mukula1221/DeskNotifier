@@ -29,7 +29,7 @@ public sealed class MissingDeskKitTests : IDisposable
         var errors = output.Split('\n').Select(line => line.Trim()).Where(line => line.Contains("error")).Distinct().ToList();
         Assert.NotEqual(0, exitCode);
         var error = Assert.Single(errors);
-        Assert.Contains("https://github.com/Mukula1221/deskkit", error);
+        Assert.Contains("https://github.com/Mukula1221/DeskKit", error);
         Assert.Contains("DeskKit.Core", error);
         Assert.Contains("DeskKit.Forms", error);
     }

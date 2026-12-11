@@ -24,6 +24,6 @@
     <ItemGroup>
       <MissingDeskKit Include="@(NeededDeskKit)" Condition="!Exists('$(MSBuildThisFileDirectory)../deskkit/src/%(Identity)/%(Identity).csproj')" />
     </ItemGroup>
-    <Error Condition="'@(MissingDeskKit)' != ''" Text="找不到 deskkit 的 @(MissingDeskKit, '、')，Desk Notifier 的共用函式庫都在那裡。還沒有 deskkit 的話，下載 https://github.com/Mukula1221/deskkit ，放在 $([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)../deskkit'))，和 desk-notifier 在同一層。已經有的話，可能是舊的版本，更新之後再編譯一次。" />
+    <Error Condition="'@(MissingDeskKit)' != ''" Text="找不到 deskkit 的 @(MissingDeskKit, '、')，Desk Notifier 的共用函式庫都在那裡。還沒有 deskkit 的話，下載 https://github.com/Mukula1221/DeskKit ，放在 $([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)../deskkit'))，和 desk-notifier 在同一層。已經有的話，可能是舊的版本，更新之後再編譯一次。" />
   </Target>
 </Project>

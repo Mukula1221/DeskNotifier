@@ -381,7 +381,8 @@ public sealed class PluginIndexTests : IDisposable
     [Fact]
     public void Releases_BuildAddressesFromTheSourceAndTag()
     {
-        Assert.Equal(new Uri("https://github.com/Mukula1221/desk-notifier-plugins/releases"), PluginReleases.Default);
+        Assert.Equal(new Uri("https://github.com/Mukula1221/DeskNotifierPlugins/releases"), PluginReleases.Default);
+        Assert.Equal(new Uri("https://github.com/Mukula1221/DeskNotifier/releases"), DeskNotifierReleases.Host);
         Assert.Equal("https://github.com/owner/desk-notifier-plugins/releases/latest/download/plugin-index.json",
             PluginReleases.IndexAddress(Source).AbsoluteUri);
         Assert.Equal("https://github.com/owner/desk-notifier-plugins/releases/download/release-5/plugin-index.json.sig",

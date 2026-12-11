@@ -10,7 +10,7 @@ Desk Notifier 會保管公司帳號的密碼、讀取信件和訊息、載入別
 
 用 GitHub 的私下回報：
 
-1. 打開 repo 的 [Security](https://github.com/Mukula1221/desk-notifier/security) 分頁。
+1. 打開 repo 的 [Security](https://github.com/Mukula1221/DeskNotifier/security) 分頁。
 2. 按「Report a vulnerability」。
 3. 寫下這些內容：
    - 主程式和插件的版本、什麼作業系統。
@@ -19,7 +19,7 @@ Desk Notifier 會保管公司帳號的密碼、讀取信件和訊息、載入別
 
 不要附上真正的密碼、token、信件或別人的個人資料，用假的資料重現。
 
-共用函式庫的漏洞，回報到 [DeskKit](https://github.com/Mukula1221/deskkit/security)。不確定是哪一邊的話，回報到這裡就好。
+共用函式庫的漏洞，回報到 [DeskKit](https://github.com/Mukula1221/DeskKit/security)。不確定是哪一邊的話，回報到這裡就好。
 
 ## 擋得住什麼
 
@@ -58,7 +58,7 @@ Desk Notifier 會保管公司帳號的密碼、讀取信件和訊息、載入別
 
 - **插件檔沒有簽章。** 從檔案安裝的插件，主程式不會驗證是誰寫的。做好之前，這個程式只給開發的人自己編譯、自己用。
 - **還沒有發布用的公鑰。** 插件索引和主程式索引用同一份公鑰清單，寫在 `src/DeskNotifier.Core/Updates/SigningKeys.cs`，最多兩把，換鑰時新舊並存。清單現在是空的，主程式不接受任何插件索引和主程式索引，要等維護者產生金鑰、貼上公鑰。私鑰用密碼加密，只放在維護者的電腦。
-- **還沒有正式的下載。** 第一版只會放在 [Releases](https://github.com/Mukula1221/desk-notifier/releases)。在別的地方看到 Desk Notifier 的安裝檔，不是我們放的，不要執行。
+- **還沒有正式的下載。** 第一版只會放在 [Releases](https://github.com/Mukula1221/DeskNotifier/releases)。在別的地方看到 Desk Notifier 的安裝檔，不是我們放的，不要執行。
 - **程式沒有程式碼簽章。** 第一次打開時 Windows 會顯示 SmartScreen 的警告，開著「智慧型應用程式控制」的電腦不能執行。發布第一版之後再申請。
 
 ## 擋不住什麼

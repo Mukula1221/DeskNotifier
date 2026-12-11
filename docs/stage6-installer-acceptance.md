@@ -21,7 +21,7 @@
 
 1. **金鑰。** 還沒有的話，照[插件更新驗收項目](stage5-plugin-updates-acceptance.md#上線前)「上線前」第 1、2 步產生金鑰，把公鑰貼進 `src/DeskNotifier.Core/Updates/SigningKeys.cs`。主程式和插件用同一把。
 2. **不能出現在程式裡的字。** 照 [CONTRIBUTING.md](../CONTRIBUTING.md)「只做一次的準備」第 2 步建 `D:\keys\forbidden-words.txt`。
-3. **分支。** `deskkit` 和 `desk-notifier` 本機都還沒有 `main` 分支。各自把要發布的內容合併好，改名成 `main`，推上 `Mukula1221` 底下。兩個 repo 都要是公開的。主程式抓主程式索引的網址寫死成 `https://github.com/Mukula1221/desk-notifier/releases`，在 `src/DeskNotifier.Core/Updates/HostReleases.cs`。
+3. **分支。** `deskkit` 和 `desk-notifier` 本機都還沒有 `main` 分支。各自把要發布的內容合併好，改名成 `main`，推上 `Mukula1221` 底下。兩個 repo 都要是公開的。主程式抓主程式索引的網址寫死成 `https://github.com/Mukula1221/DeskNotifier/releases`，在 `src/DeskNotifier.Core/Updates/HostReleases.cs`。
 4. **先到同事的電腦試。** 主設計第 14 節第 1 步：把沒有程式碼簽章的程式拿到一位同事的電腦打開，確認公司的防護軟體不會擋。可以用下面「準備測試環境」做出來的測試版安裝檔。被擋下來的話先不要發布。
 5. **第一次發布。** 把 `CHANGELOG.md` 0.5.0 的日期改成發布那天，照 [CONTRIBUTING.md](../CONTRIBUTING.md)「每一版」發布，發布指令最後加 `--first`。`check-published` 印出「v0.5.0 發布好了：…」才算完成。
 
@@ -35,11 +35,11 @@
 2. 在 `desk-notifier` 的根目錄做一份測試用的複本，放在和 `deskkit` 同一層，推到測試 repo。`--no-tags` 讓複本不帶正式版的標籤，不然發布指令會說標籤已經存在：
 
    ```powershell
-   git clone --no-tags https://github.com/Mukula1221/desk-notifier.git ..\desk-notifier-test
+   git clone --no-tags https://github.com/Mukula1221/DeskNotifier.git ..\desk-notifier-test
    ```
 
    ```powershell
-   git -C ..\desk-notifier-test remote set-url origin https://github.com/Mukula1221/desk-notifier-test.git
+   git -C ..\desk-notifier-test remote set-url origin https://github.com/Mukula1221/DeskNotifierTest.git
    ```
 
    ```powershell
@@ -51,10 +51,10 @@
 3. **對測試 repo 發布。** 在測試複本執行。第一次加 `--first`，之後拿掉：
 
    ```powershell
-   dotnet run --project src/DeskNotifier.Release -- host-release --key D:\keys\desk-notifier-signing.pem --forbidden D:\keys\forbidden-words.txt --output artifacts\releases --host-releases https://github.com/Mukula1221/desk-notifier-test/releases --first
+   dotnet run --project src/DeskNotifier.Release -- host-release --key D:\keys\desk-notifier-signing.pem --forbidden D:\keys\forbidden-words.txt --output artifacts\releases --host-releases https://github.com/Mukula1221/DeskNotifierTest/releases --first
    ```
 
-   照印出來的指令做，`gh` 的指令會自動用 `Mukula1221/desk-notifier-test`。測試環境不用等 Actions 跑完，`gh run watch` 那一行可以跳過，第 29 項除外。每次發布都會跑全部的測試，要幾分鐘。
+   照印出來的指令做，`gh` 的指令會自動用 `Mukula1221/DeskNotifierTest`。測試環境不用等 Actions 跑完，`gh run watch` 那一行可以跳過，第 29 項除外。每次發布都會跑全部的測試，要幾分鐘。
 
 4. **做出新版。** 下面寫「測試 repo 發布 0.5.1」時，在測試複本做這幾步：
    1. 把 `Directory.Build.props` 的 `<Version>` 改成 `0.5.1`。
@@ -83,16 +83,16 @@
 5. **換掉 Release 上的檔案。** 有幾項要把 Release 上的檔案改壞，做完再換回來。改壞的檔案放在 `tampered` 資料夾，不要蓋掉 `artifacts\releases` 裡原本的檔案。換回來時，用同一個指令上傳 `artifacts\releases\v0.5.x` 裡原本的檔案：
 
    ```powershell
-   gh release upload v0.5.7 tampered\host-index.json --repo Mukula1221/desk-notifier-test --clobber
+   gh release upload v0.5.7 tampered\host-index.json --repo Mukula1221/DeskNotifierTest --clobber
    ```
 
 ### 驗收的電腦
 
-- **安裝檔**：用瀏覽器從 `https://github.com/Mukula1221/desk-notifier-test/releases` 下載。
+- **安裝檔**：用瀏覽器從 `https://github.com/Mukula1221/DeskNotifierTest/releases` 下載。
 - **用測試環境打開**：`Setup.exe` 裝好後自己打開的那一次，抓的是正式的 Releases。所以裝好後先從常駐圖示按「結束」，再用下面的指令打開：
 
   ```powershell
-  Start-Process "$env:LOCALAPPDATA\DeskNotifierApp\current\DeskNotifier.exe" -ArgumentList '--host-releases', 'https://github.com/Mukula1221/desk-notifier-test/releases'
+  Start-Process "$env:LOCALAPPDATA\DeskNotifierApp\current\DeskNotifier.exe" -ArgumentList '--host-releases', 'https://github.com/Mukula1221/DeskNotifierTest/releases'
   ```
 
   「開機時自動啟動」有勾的話，開機啟動也會帶這個參數。按「重新啟動並更新」換好的新版也會帶。從開始功能表打開的不帶，會去抓正式的 Releases，測試時不要從開始功能表打開。portable 版把路徑換成 portable 資料夾裡的 `current\DeskNotifier.exe`。下面寫「用測試環境打開」都是指這個指令。
@@ -121,7 +121,7 @@
 ## 驗收項目
 
 1. **用安裝檔安裝（正式環境）**
-   - 做：在驗收的電腦，用瀏覽器打開 `https://github.com/Mukula1221/desk-notifier/releases/latest`，下載 `DeskNotifierApp-win-Setup.exe`，點兩下。Windows 擋下來時，照 README「Windows 擋下來的時候」的步驟。
+   - 做：在驗收的電腦，用瀏覽器打開 `https://github.com/Mukula1221/DeskNotifier/releases/latest`，下載 `DeskNotifierApp-win-Setup.exe`，點兩下。Windows 擋下來時，照 README「Windows 擋下來的時候」的步驟。
    - 預期：照 README 的步驟過得去。沒有跳出要系統管理員權限的視窗。裝好後 Desk Notifier 自己打開。開始功能表有「Desk Notifier」，桌面沒有捷徑。「設定 > 應用程式 > 安裝的應用程式」有「Desk Notifier」。
    - 結果：
 
@@ -209,7 +209,7 @@
          ```
 
          ```powershell
-         gh release upload v0.5.7 tampered\DeskNotifierApp-0.5.7-full.nupkg tampered\DeskNotifierApp-0.5.7-delta.nupkg --repo Mukula1221/desk-notifier-test --clobber
+         gh release upload v0.5.7 tampered\DeskNotifierApp-0.5.7-full.nupkg tampered\DeskNotifierApp-0.5.7-delta.nupkg --repo Mukula1221/DeskNotifierTest --clobber
          ```
 
       2. 改成正式之後，在驗收的電腦按「檢查更新」。
@@ -229,7 +229,7 @@
       ```
 
       ```powershell
-      gh release upload v0.5.7 tampered\host-index.json --repo Mukula1221/desk-notifier-test --clobber
+      gh release upload v0.5.7 tampered\host-index.json --repo Mukula1221/DeskNotifierTest --clobber
       ```
 
     - 預期：顯示「檢查更新失敗：下載的資料沒有正確的簽章，沒有使用」。目前的版本照常用。
@@ -239,15 +239,15 @@
     - 做：確認驗收的電腦按過「檢查更新」、看過 0.5.7。開一個新的 Release，把 0.5.3 的主程式索引傳上去，標成最新版。按「檢查更新」。做完刪掉這個 Release，把 0.5.7 標回最新版。
 
       ```powershell
-      gh release create replay-old --repo Mukula1221/desk-notifier-test --title replay-old --notes 驗收用 --latest artifacts\releases\v0.5.3\host-index.json artifacts\releases\v0.5.3\host-index.json.sig
+      gh release create replay-old --repo Mukula1221/DeskNotifierTest --title replay-old --notes 驗收用 --latest artifacts\releases\v0.5.3\host-index.json artifacts\releases\v0.5.3\host-index.json.sig
       ```
 
       ```powershell
-      gh release delete replay-old --repo Mukula1221/desk-notifier-test --cleanup-tag --yes
+      gh release delete replay-old --repo Mukula1221/DeskNotifierTest --cleanup-tag --yes
       ```
 
       ```powershell
-      gh release edit v0.5.7 --repo Mukula1221/desk-notifier-test --latest
+      gh release edit v0.5.7 --repo Mukula1221/DeskNotifierTest --latest
       ```
 
     - 預期：「版本」區塊沒有出現舊的版本。log 有一行「抓到的主程式索引 serial 是 4，比看過的 8 小，繼續用存下來的那一份」，數字照實際發布的次數。
@@ -257,7 +257,7 @@
     - 做：從插件的測試 repo `desk-notifier-plugins-test`（插件更新驗收用的）下載最新的插件索引，改名成主程式索引，開一個新的 Release 傳上去，標成最新版。按「檢查更新」。做完照第 15 項刪掉這個 Release，把 0.5.7 標回最新版。插件的測試 repo 已經刪掉的話，照插件更新驗收「準備測試環境」重新發布一次。
 
       ```powershell
-      gh release download --repo Mukula1221/desk-notifier-plugins-test --pattern 'plugin-index.json*' --dir plugin-index
+      gh release download --repo Mukula1221/DeskNotifierPluginsTest --pattern 'plugin-index.json*' --dir plugin-index
       ```
 
       ```powershell
@@ -265,7 +265,7 @@
       ```
 
       ```powershell
-      gh release create plugin-index-test --repo Mukula1221/desk-notifier-test --title plugin-index-test --notes 驗收用 --latest plugin-index\host-index.json plugin-index\host-index.json.sig
+      gh release create plugin-index-test --repo Mukula1221/DeskNotifierTest --title plugin-index-test --notes 驗收用 --latest plugin-index\host-index.json plugin-index\host-index.json.sig
       ```
 
     - 預期：顯示「檢查更新失敗：下載的資料沒有正確的簽章，沒有使用」。插件索引的 `tag` 是 `release-` 開頭，主程式在抓簽章之前就認出不是主程式索引。簽章對、只有 `source` 不一樣的情況，由自動測試 `HostIndexTests` 檢查。
@@ -283,11 +283,11 @@
       New-Item -ItemType Directory -Force format2 | Out-Null
       [IO.File]::WriteAllBytes("$PWD\format2\host-index.json", $bytes)
       [IO.File]::WriteAllText("$PWD\format2\host-index.json.sig", $signature)
-      gh release upload v0.5.7 format2\host-index.json format2\host-index.json.sig --repo Mukula1221/desk-notifier-test --clobber
+      gh release upload v0.5.7 format2\host-index.json format2\host-index.json.sig --repo Mukula1221/DeskNotifierTest --clobber
       ```
 
       ```powershell
-      gh release upload v0.5.7 artifacts\releases\v0.5.7\host-index.json artifacts\releases\v0.5.7\host-index.json.sig --repo Mukula1221/desk-notifier-test --clobber
+      gh release upload v0.5.7 artifacts\releases\v0.5.7\host-index.json artifacts\releases\v0.5.7\host-index.json.sig --repo Mukula1221/DeskNotifierTest --clobber
       ```
 
     - 預期：「版本」區塊顯示「這一版沒辦法自動更新，請到 GitHub 下載新版」和「打開下載頁」。按了用瀏覽器打開測試 repo 的 Releases 頁面。
@@ -386,7 +386,7 @@
       2. 用 `--data-folder` 打開安裝版，打開「版本」區塊，等 3 分鐘看 `dn-accept\logs`：
 
          ```powershell
-         Start-Process "$env:LOCALAPPDATA\DeskNotifierApp\current\DeskNotifier.exe" -ArgumentList '--data-folder', "$env:USERPROFILE\dn-accept", '--host-releases', 'https://github.com/Mukula1221/desk-notifier-test/releases'
+         Start-Process "$env:LOCALAPPDATA\DeskNotifierApp\current\DeskNotifier.exe" -ArgumentList '--data-folder', "$env:USERPROFILE\dn-accept", '--host-releases', 'https://github.com/Mukula1221/DeskNotifierTest/releases'
          ```
 
       3. 結束之後刪掉 `dn-unzipped` 和 `dn-accept`。
@@ -399,7 +399,7 @@
       2. 驗收的電腦從常駐圖示「結束」，帶兩個參數打開，打開「插件」畫面：
 
          ```powershell
-         Start-Process "$env:LOCALAPPDATA\DeskNotifierApp\current\DeskNotifier.exe" -ArgumentList '--host-releases', 'https://github.com/Mukula1221/desk-notifier-test/releases', '--plugin-releases', 'https://github.com/Mukula1221/desk-notifier-plugins-test/releases'
+         Start-Process "$env:LOCALAPPDATA\DeskNotifierApp\current\DeskNotifier.exe" -ArgumentList '--host-releases', 'https://github.com/Mukula1221/DeskNotifierTest/releases', '--plugin-releases', 'https://github.com/Mukula1221/DeskNotifierPluginsTest/releases'
          ```
 
       3. 測試 repo 發布 0.5.10。按 Mattermost 旁邊的「更新主程式」，接著按「檢查更新」，下載好按「重新啟動並更新」。
@@ -534,7 +534,7 @@
     - 做：裝回安裝版，確認測試 repo 最新的就是目前的版本。從常駐圖示「結束」，在 PowerShell 跑下面這段，它會在背景打開再結束 Desk Notifier 20 次。跑完再跑第二段，列出 20 次的時間。
 
       ```powershell
-      1..20 | ForEach-Object { $p = Start-Process "$env:LOCALAPPDATA\DeskNotifierApp\current\DeskNotifier.exe" -ArgumentList '--background', '--host-releases', 'https://github.com/Mukula1221/desk-notifier-test/releases' -PassThru; Start-Sleep -Seconds 10; Stop-Process -Id $p.Id }
+      1..20 | ForEach-Object { $p = Start-Process "$env:LOCALAPPDATA\DeskNotifierApp\current\DeskNotifier.exe" -ArgumentList '--background', '--host-releases', 'https://github.com/Mukula1221/DeskNotifierTest/releases' -PassThru; Start-Sleep -Seconds 10; Stop-Process -Id $p.Id }
       ```
 
       ```powershell

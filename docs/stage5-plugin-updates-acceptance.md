@@ -33,7 +33,7 @@
 
    重新編譯、跑測試、commit。
 
-3. **推上 GitHub。** `deskkit`、`desk-notifier`、`desk-notifier-plugins` 三個 repo 都推上 `Mukula1221` 底下，`desk-notifier-plugins` 要是公開的。主程式抓插件索引的網址寫死成 `https://github.com/Mukula1221/desk-notifier-plugins/releases`，在 `src/DeskNotifier.Core/Updates/PluginReleases.cs`。
+3. **推上 GitHub。** `deskkit`、`desk-notifier`、`desk-notifier-plugins` 三個 repo 推上 `Mukula1221` 底下，GitHub 上的名稱是 `DeskKit`、`DeskNotifier`、`DeskNotifierPlugins`，`DeskNotifierPlugins` 要是公開的。主程式抓插件索引的網址寫死成 `https://github.com/Mukula1221/DeskNotifierPlugins/releases`，在 `src/DeskNotifier.Core/Updates/PluginReleases.cs`。
 
 4. **第一次發布。** 在 `desk-notifier-plugins` 的根目錄執行：
 
@@ -65,7 +65,7 @@ dotnet publish src/DeskNotifier.App -c Release -r win-x64 --self-contained -o ar
 用測試環境時這樣啟動。`--plugin-releases` 換掉插件索引的來源，`--data-folder` 讓測試的資料不會碰到平常用的那一份：
 
 ```powershell
-.\artifacts\app-win\DeskNotifier.exe --data-folder D:\dn-accept\test --plugin-releases https://github.com/Mukula1221/desk-notifier-plugins-test/releases
+.\artifacts\app-win\DeskNotifier.exe --data-folder D:\dn-accept\test --plugin-releases https://github.com/Mukula1221/DeskNotifierPluginsTest/releases
 ```
 
 log 在 `--data-folder` 給的資料夾底下的 `logs`，每天一個檔。不通過時要把裡面的幾行貼回來，貼之前先把帳號、網址遮掉。
@@ -84,10 +84,10 @@ log 在 `--data-folder` 給的資料夾底下的 `logs`，每天一個檔。不�
 3. 對測試 repo 發布，在 `desk-notifier-plugins` 的根目錄執行。第一次加 `--first`，之後拿掉：
 
    ```powershell
-   dotnet run --project ../desk-notifier/src/DeskNotifier.Release -- release --plugins ..\desk-notifier-plugins-test --key D:\keys\desk-notifier-signing.pem --output artifacts\test-releases --plugin-releases https://github.com/Mukula1221/desk-notifier-plugins-test/releases --first
+   dotnet run --project ../desk-notifier/src/DeskNotifier.Release -- release --plugins ..\desk-notifier-plugins-test --key D:\keys\desk-notifier-signing.pem --output artifacts\test-releases --plugin-releases https://github.com/Mukula1221/DeskNotifierPluginsTest/releases --first
    ```
 
-   印出來的 `gh release create` 指令會自動用 `Mukula1221/desk-notifier-plugins-test`，照著執行。`check-published` 那一行要在 `desk-notifier` 的根目錄執行。
+   印出來的 `gh release create` 指令會自動用 `Mukula1221/DeskNotifierPluginsTest`，照著執行。`check-published` 那一行要在 `desk-notifier` 的根目錄執行。
 
 4. 改複本做出測試用的版本，下面的項目會用到：
    - **新版**：改 `.csproj` 的 `<Version>`，例如 `0.3.1`。同一個資料夾的 `CHANGELOG.md` 加一段 `## 0.3.1`，下一行寫說明。
@@ -113,7 +113,7 @@ log 在 `--data-folder` 給的資料夾底下的 `logs`，每天一個檔。不�
      $bytes = [byte[]]::new(50MB); [Random]::new().NextBytes($bytes); [IO.File]::WriteAllBytes("$PWD\..\desk-notifier-plugins-test\src\Mattermost\big.bin", $bytes)
      ```
 
-   - **改掉一個 byte**：從測試 repo 的 Release 下載那個檔案，用 PowerShell 改掉一個 byte，再用 `gh release upload <tag> <檔案> --repo Mukula1221/desk-notifier-plugins-test --clobber` 蓋回去：
+   - **改掉一個 byte**：從測試 repo 的 Release 下載那個檔案，用 PowerShell 改掉一個 byte，再用 `gh release upload <tag> <檔案> --repo Mukula1221/DeskNotifierPluginsTest --clobber` 蓋回去：
 
      ```powershell
      $b = [IO.File]::ReadAllBytes("Mattermost-0.3.1.dnplugin"); $b[1000] = $b[1000] -bxor 1; [IO.File]::WriteAllBytes("$PWD\Mattermost-0.3.1.dnplugin", $b)

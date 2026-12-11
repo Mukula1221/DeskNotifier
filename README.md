@@ -6,7 +6,7 @@ Desk Notifier 是常駐在桌面右下角的小程式，把各個服務的新內
 - 電腦關機、睡眠或斷網的時候漏掉的，恢復後會補上，合併成一則通知。
 - 密碼和 token 存在作業系統的密碼庫，不會寫進設定檔和 log。
 
-> **第一版還沒發布。** Windows 版的主程式做好了：常駐圖示、系統通知，以及「通知」「插件」「設定」三個畫面。信箱和聊天的插件放在 `desk-notifier-plugins`，在「插件」畫面就能安裝和更新。發布之後，從 [Releases](https://github.com/Mukula1221/desk-notifier/releases) 下載，照下面的步驟安裝。
+> **第一版還沒發布。** Windows 版的主程式做好了：常駐圖示、系統通知，以及「通知」「插件」「設定」三個畫面。信箱和聊天的插件放在 `desk-notifier-plugins`，在「插件」畫面就能安裝和更新。發布之後，從 [Releases](https://github.com/Mukula1221/DeskNotifier/releases) 下載，照下面的步驟安裝。
 >
 > 先做 Windows 11，之後才做 macOS。
 
@@ -21,7 +21,7 @@ Desk Notifier 是常駐在桌面右下角的小程式，把各個服務的新內
 
 安裝版的步驟：
 
-1. 到 [Releases](https://github.com/Mukula1221/desk-notifier/releases/latest) 下載 `DeskNotifierApp-win-Setup.exe`。
+1. 到 [Releases](https://github.com/Mukula1221/DeskNotifier/releases/latest) 下載 `DeskNotifierApp-win-Setup.exe`。
 2. 點兩下 `DeskNotifierApp-win-Setup.exe`。Windows 擋下來的話，看[Windows 擋下來的時候](#windows-擋下來的時候)。
 3. 裝好後 Desk Notifier 會自己打開。之後從開始功能表打開，桌面不會有捷徑。
 
@@ -37,7 +37,7 @@ Get-FileHash .\DeskNotifierApp-win-Setup.exe -Algorithm SHA256
 
 ## portable 版
 
-1. 到 [Releases](https://github.com/Mukula1221/desk-notifier/releases/latest) 下載 `DeskNotifierApp-win-Portable.zip`。
+1. 到 [Releases](https://github.com/Mukula1221/DeskNotifier/releases/latest) 下載 `DeskNotifierApp-win-Portable.zip`。
 2. 解壓縮到一個新的資料夾，放在自己的使用者資料夾裡，例如 `%LOCALAPPDATA%` 或「文件」底下。不要放在共用資料夾、網路磁碟或隨身碟：別人寫得進去的話，可以換掉裡面的程式。
 3. 點資料夾裡的 `Desk Notifier.exe`。Windows 擋下來的話，看[Windows 擋下來的時候](#windows-擋下來的時候)。
 
@@ -153,12 +153,19 @@ Remove-Item -Path 'HKCU:\Software\Classes\AppUserModelId\DeskNotifier' -Recurse 
 
 需要 [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)。`global.json` 指定用 10.0，只裝 .NET 11 的不行。
 
-共用的函式庫在另一個 repo，叫做 [DeskKit](https://github.com/Mukula1221/deskkit)。兩個資料夾要放在同一層，名稱也要一樣：
+共用的函式庫在另一個 repo，叫做 [DeskKit](https://github.com/Mukula1221/DeskKit)。兩個資料夾要放在同一層，名稱也要一樣：
 
 ```text
 任何資料夾/
   deskkit/
   desk-notifier/
+```
+
+GitHub 上的名稱和資料夾名稱不一樣，下載時要指定資料夾：
+
+```bash
+git clone https://github.com/Mukula1221/DeskKit.git deskkit
+git clone https://github.com/Mukula1221/DeskNotifier.git desk-notifier
 ```
 
 少了 `deskkit`，或那邊的版本太舊，編譯會馬上停下來，並說明要怎麼做。**不要改成從 nuget.org 安裝**，DeskKit 還沒有發布，那裡如果有同名的套件，不是我們放的。

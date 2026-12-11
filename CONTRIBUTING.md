@@ -83,7 +83,7 @@
 還沒改成正式之前，刪掉草稿和標籤、修好、從第 3 步重來。刪的指令（以 `v0.5.1` 為例）：
 
 ```powershell
-gh release delete v0.5.1 --repo Mukula1221/desk-notifier --cleanup-tag --yes
+gh release delete v0.5.1 --repo Mukula1221/DeskNotifier --cleanup-tag --yes
 ```
 
 ```powershell

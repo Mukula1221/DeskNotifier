@@ -13,7 +13,7 @@ public static class PluginReleases
     public const string SignatureFileName = IndexFileName + ".sig";
 
     /// <summary>主程式預設去抓插件的 Releases。</summary>
-    public static Uri Default { get; } = new("https://github.com/Mukula1221/desk-notifier-plugins/releases");
+    public static Uri Default { get; } = new("https://github.com/Mukula1221/DeskNotifierPlugins/releases");
 
     /// <summary>最新一個 Release 的插件索引。</summary>
     public static Uri IndexAddress(Uri source) => ReleaseAddress.Under(source, $"latest/download/{IndexFileName}");

@@ -7,5 +7,5 @@ public static class DeskNotifierReleases
     public const string PackageId = "DeskNotifierApp";
 
     /// <summary>主程式預設去抓更新的 Releases。</summary>
-    public static Uri Host { get; } = new("https://github.com/Mukula1221/desk-notifier/releases");
+    public static Uri Host { get; } = new("https://github.com/Mukula1221/DeskNotifier/releases");
 }
