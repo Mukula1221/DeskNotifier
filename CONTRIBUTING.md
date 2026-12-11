@@ -39,7 +39,7 @@
    - 維護者不在時要讓別人發布，接手的人要有這四樣：金鑰檔、密碼、三個 repo 的寫入權限、第 2 步的「不能出現在程式裡的字」清單。接著照這一節的第 3 步裝工具，就能照「每一版」發布。
    - 金鑰檔或密碼弄丟的話，沒有人能再簽，同事的主程式收不到新的主程式和插件。要重新產生金鑰、發一版內建新公鑰的主程式，請每位同事到 Releases 下載安裝檔自己裝一次，之後自動更新才恢復。細節在 [插件更新的設計](docs/superpowers/specs/2026-12-07-plugin-updates-design.md) 第 11 節「換鑰」。
 2. **不能出現在程式裡的字。** 在任何 git repo 外面建一個文字檔，例如 `D:\keys\forbidden-words.txt`，一行寫一個不能出現在公開程式裡的字：公司名稱、內部主機的名稱和網址。`#` 開頭的行是註解。這個檔放在 repo 裡的話，發布指令會拒絕。
-3. **工具。** 裝 [PowerShell 7](https://learn.microsoft.com/powershell/scripting/install/installing-powershell) 和 [GitHub CLI](https://cli.github.com/)，用 `gh auth login` 登入。`gh` 不在 PATH 裡也可以，第一次發布時會問它在哪裡。打包用的 `vpk` 是這個 repo 的本機工具，發布指令會自己還原，不用另外裝。
+3. **工具。** 裝 [GitHub CLI](https://cli.github.com/)，用 `gh auth login` 登入。`release.ps1` 用 Windows 內建的 PowerShell 5.1 或 [PowerShell 7](https://learn.microsoft.com/powershell/scripting/install/installing-powershell) 都能跑，macOS 要裝 PowerShell 7。`gh` 不在 PATH 裡也可以，第一次發布時會問它在哪裡。打包用的 `vpk` 是這個 repo 的本機工具，發布指令會自己還原，不用另外裝。
 
 ### 每一版
 

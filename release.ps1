@@ -1,4 +1,4 @@
-﻿#Requires -Version 7.0
+﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
 發布主程式或插件，一個指令做完：打包、簽章、上傳到 GitHub、等檢查過、問過你再改成正式版。
@@ -7,6 +7,7 @@
 在 desk-notifier 的根目錄執行，步驟寫在 CONTRIBUTING.md「發布新版」。
 第一次執行會問金鑰檔和「不能出現在程式裡的字」清單放在哪裡，記在這台電腦的使用者設定資料夾，不放進 repo。
 金鑰的密碼每次都要自己輸入。
+Windows 內建的 PowerShell 5.1 和 PowerShell 7 都能跑。
 
 .EXAMPLE
 ./release.ps1 host
@@ -31,7 +32,15 @@ $ErrorActionPreference = 'Stop'
 
 $settingsFolder = if ($env:APPDATA) { Join-Path $env:APPDATA 'DeskNotifier.Release' } else { Join-Path $HOME '.config/DeskNotifier.Release' }
 $settingsPath = Join-Path $settingsFolder 'settings.json'
-$settings = if (Test-Path -LiteralPath $settingsPath) { Get-Content -Raw -LiteralPath $settingsPath | ConvertFrom-Json -AsHashtable } else { @{} }
+$settings = @{}
+if (Test-Path -LiteralPath $settingsPath) {
+    # PowerShell 5.1 沒有 ConvertFrom-Json -AsHashtable，自己轉成 hashtable。
+    # 5.1 讀沒有 BOM 的檔案會當成系統的編碼，PowerShell 7 存的檔案沒有 BOM，所以指定 UTF8，路徑有中文才不會亂掉
+    $saved = Get-Content -Raw -Encoding UTF8 -LiteralPath $settingsPath | ConvertFrom-Json
+    if ($saved) {
+        foreach ($property in $saved.PSObject.Properties) { $settings[$property.Name] = $property.Value }
+    }
+}
 
 function Read-ExistingPath([string] $Question, [string] $Type) {
     while ($true) {
@@ -48,7 +57,7 @@ function Get-SavedPath([string] $Name, [string] $Question, [string] $Type = 'Lea
 
     $settings[$Name] = Read-ExistingPath $Question $Type
     New-Item -ItemType Directory -Force -Path $settingsFolder | Out-Null
-    $settings | ConvertTo-Json | Set-Content -LiteralPath $settingsPath -Encoding utf8
+    $settings | ConvertTo-Json | Set-Content -LiteralPath $settingsPath -Encoding UTF8
     Write-Host "記在 $settingsPath，下次不用再打。"
     return $settings[$Name]
 }
