@@ -82,6 +82,91 @@ public sealed class PollingNotifierPluginTests : IDisposable
     }
 
     [Fact]
+    public async Task ReadChanges_BetweenPolls_GoToSyncRead_AndKeepTheSchedule()
+    {
+        var session = new FakeSession();
+        var synced = new List<(object? Session, string? Checkpoint, string Changes)>();
+        var plugin = new FakePolling(_time, new PollResult("11", []), new PollResult("12", []))
+        {
+            Poll = (round, request) =>
+            {
+                request.Session = session;
+                return Task.FromResult(new PollResult(round == 1 ? "11" : "12", []));
+            },
+            Sync = (request, changes) =>
+            {
+                var text = string.Join(",", changes.Select(c => $"{c.ItemId}:{c.IsRead}"));
+                synced.Add((request.Session, request.Checkpoint, text));
+                return Task.FromResult("11+" + text);
+            },
+        };
+        var context = new RecordingContext(Values, checkpoint: "10");
+        using var stop = new CancellationTokenSource();
+        var run = plugin.RunAsync(context, stop.Token);
+
+        await _time.WhenWaitingAsync();
+        _time.Advance(TimeSpan.FromSeconds(20));
+        context.AddReadChange(new ReadChange("a", false));
+        await _time.WhenWaitingAsync();
+
+        Assert.Equal([((object?)session, (string?)"11", "a:False")], synced);
+        Assert.Contains("SaveCheckpoint 11+a:False", context.Calls);
+        Assert.Equal(TimeSpan.FromSeconds(40), _time.Waits[^1]);
+
+        _time.Advance(TimeSpan.FromSeconds(40));
+        await _time.WhenWaitingAsync();
+        Assert.Equal(["10", "11+a:False"], plugin.Checkpoints);
+
+        await stop.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(Patience, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task SyncReadFails_LogsAndKeepsPolling()
+    {
+        var plugin = new FakePolling(_time, new PollResult("11", []), new PollResult("12", []))
+        {
+            Sync = (_, _) => throw new InvalidOperationException("壞了"),
+        };
+        var context = new RecordingContext(Values, checkpoint: "10");
+        using var stop = new CancellationTokenSource();
+        var run = plugin.RunAsync(context, stop.Token);
+
+        await _time.WhenWaitingAsync();
+        context.AddReadChange(new ReadChange("a", true));
+        await _time.WhenWaitingAsync();
+        _time.Advance(plugin.Interval);
+        await _time.WhenWaitingAsync();
+
+        Assert.Contains(context.Calls, c => c.StartsWith("Log 已讀狀態沒有同步到來源", StringComparison.Ordinal));
+        Assert.Equal(["10", "11"], plugin.Checkpoints);
+
+        await stop.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(Patience, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task WithoutSyncRead_ReadChangesChangeNothing()
+    {
+        var plugin = new FakePolling(_time, new PollResult("11", []), new PollResult("12", []));
+        var context = new RecordingContext(Values, checkpoint: "10");
+        using var stop = new CancellationTokenSource();
+        var run = plugin.RunAsync(context, stop.Token);
+
+        await _time.WhenWaitingAsync();
+        context.AddReadChange(new ReadChange("a", true));
+        await _time.WhenWaitingAsync();
+        _time.Advance(plugin.Interval);
+        await _time.WhenWaitingAsync();
+
+        Assert.Equal(["10", "11"], plugin.Checkpoints);
+        Assert.Equal(["SaveCheckpoint 11", "SaveCheckpoint 12"], context.Calls.Where(c => c.StartsWith("SaveCheckpoint", StringComparison.Ordinal)));
+
+        await stop.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(Patience, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
     public async Task Polling_PassesOnWhatWasReadElsewhere()
     {
         var plugin = new FakePolling(_time, new PollResult("10", []), new PollResult("10", []) { ReadElsewhere = ["8", "9"] });
@@ -496,7 +581,13 @@ public sealed class PollingNotifierPluginTests : IDisposable
 
         public List<string?> Checkpoints { get; } = [];
 
+        // null 的話用 PollingNotifierPlugin 原本的做法
+        public Func<PollRequest, IReadOnlyList<ReadChange>, Task<string>>? Sync { get; init; }
+
         public override PluginInfo Info { get; } = new("fake", "假插件", "測試用", new Version(1, 0), new Version(0, 1), "M4 4h16v16H4z", "#336699");
+
+        protected override Task<string> SyncReadAsync(PollRequest request, IReadOnlyList<ReadChange> changes, CancellationToken ct) =>
+            Sync is null ? base.SyncReadAsync(request, changes, ct) : Sync(request, changes);
 
         public override IReadOnlyList<SettingField> Fields => [];
 

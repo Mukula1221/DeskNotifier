@@ -104,7 +104,7 @@ internal sealed class PollSession(Action<string> log)
     }
 
     // 插件自己的例外型別，可能連讀訊息都會丟例外
-    private static string Describe(Exception error)
+    internal static string Describe(Exception error)
     {
         try
         {

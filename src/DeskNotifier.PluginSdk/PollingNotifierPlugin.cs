@@ -135,8 +135,7 @@ public abstract class PollingNotifierPlugin : INotifierPlugin
                 if (result.Checkpoint != checkpoint) context.SaveCheckpoint(result.Checkpoint);
                 if (isCatchUp) context.CatchUpFinished();
 
-                checkpoint = result.Checkpoint;
-                await Task.Delay(interval, _time, ct).ConfigureAwait(false);
+                checkpoint = await WaitForNextPollAsync(context, session, result.Checkpoint, interval, ct).ConfigureAwait(false);
             }
         }
         finally
@@ -164,6 +163,76 @@ public abstract class PollingNotifierPlugin : INotifierPlugin
     /// <exception cref="PluginUnreachableException">連不到，或登入過期。主程式會自動重試，重試時會重新登入。</exception>
     /// <exception cref="PluginSignInException">登入失敗。主程式不會自動重試，會請使用者重新輸入。</exception>
     protected abstract Task<PollResult> PollAsync(PollRequest request, CancellationToken ct);
+
+    /// <summary>
+    /// 使用者在主程式把通知標成已讀或未讀了，讓來源跟著改。兩輪查詢中間有變動就呼叫，查詢的時間不會因此提早或延後。
+    /// 預設什麼都不做。
+    /// </summary>
+    /// <remarks>
+    /// 和 <see cref="PollAsync"/> 一樣在 thread pool 上呼叫，同一次 <see cref="RunAsync"/> 裡不會和查詢同時呼叫。
+    /// 丟出例外的話，主程式會寫進 log，這些變動就不再處理，查詢照常進行。用到的插件 <see cref="PluginInfo.MinimumHostVersion"/> 要 0.16.0 以上。
+    /// </remarks>
+    /// <param name="request">設定、上一輪查詢存的 checkpoint，以及查詢時放進 <see cref="PollRequest.Session"/> 的連線，可以沿用。</param>
+    /// <param name="changes">這段時間的變動，照發生的順序。同一則可能出現兩次，以後面的為準。</param>
+    /// <param name="ct">要停止時取消。</param>
+    /// <returns>新的 checkpoint，沒有要改就回傳 <see cref="PollRequest.Checkpoint"/>。不能是 null。</returns>
+    protected virtual Task<string> SyncReadAsync(PollRequest request, IReadOnlyList<ReadChange> changes, CancellationToken ct) =>
+        Task.FromResult(request.Checkpoint!);
+
+    // 等到下一輪的時間。中間有已讀變動就同步，下一輪的時間不變
+    private async Task<string> WaitForNextPollAsync(IPluginContext context, PollSession session, string checkpoint, TimeSpan interval, CancellationToken ct)
+    {
+        var reader = context.ReadChanges;
+        var due = _time.GetUtcNow() + interval;
+        while (true)
+        {
+            var left = due - _time.GetUtcNow();
+            if (left <= TimeSpan.Zero) return checkpoint;
+            if (reader.Completion.IsCompleted)
+            {
+                await Task.Delay(left, _time, ct).ConfigureAwait(false);
+                return checkpoint;
+            }
+
+            using (var timeUp = new CancellationTokenSource(left, _time))
+            using (var either = CancellationTokenSource.CreateLinkedTokenSource(ct, timeUp.Token))
+            {
+                try
+                {
+                    // 回傳 false 是通道結束了，下一圈改成單純等
+                    if (!await reader.WaitToReadAsync(either.Token).ConfigureAwait(false)) continue;
+                }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                {
+                    return checkpoint;
+                }
+            }
+
+            var changes = new List<ReadChange>();
+            while (reader.TryRead(out var change)) changes.Add(change);
+            if (changes.Count > 0) checkpoint = await SyncAsync(context, session, checkpoint, changes, ct).ConfigureAwait(false);
+        }
+    }
+
+    private async Task<string> SyncAsync(IPluginContext context, PollSession session, string checkpoint, List<ReadChange> changes, CancellationToken ct)
+    {
+        string? synced;
+        try
+        {
+            synced = await SyncReadAsync(new PollRequest(context.Values, checkpoint, session, context.Log), changes, ct).ConfigureAwait(false);
+        }
+        catch (Exception e) when (!ct.IsCancellationRequested)
+        {
+            // 同步失敗不能讓通知停掉，記下來就好（已讀同步的設計「流程」）
+            context.Log($"已讀狀態沒有同步到來源：{PollSession.Describe(e)}");
+            return checkpoint;
+        }
+
+        ct.ThrowIfCancellationRequested();
+        if (synced is null) throw new InvalidOperationException($"{GetType().Name} 的 SyncReadAsync 回傳的 checkpoint 不能是 null。");
+        if (synced != checkpoint) context.SaveCheckpoint(synced);
+        return synced;
+    }
 
     private static void Send(IPluginContext context, PollResult result, bool isCatchUp)
     {

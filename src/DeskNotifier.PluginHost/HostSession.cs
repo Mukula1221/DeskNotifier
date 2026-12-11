@@ -58,8 +58,9 @@ public static class HostSession
         }
 
         var requests = new ConcurrentDictionary<long, CancellationTokenSource>();
+        var runs = new ConcurrentDictionary<long, HostContext>();
         var calls = new ConcurrentBag<Task>();
-        var result = await ReceiveAllAsync(channel, plugin, outbox.Writer, requests, calls, ct).ConfigureAwait(false);
+        var result = await ReceiveAllAsync(channel, plugin, outbox.Writer, requests, runs, calls, ct).ConfigureAwait(false);
 
         foreach (var request in requests.Values) request.Cancel();
         try
@@ -77,7 +78,8 @@ public static class HostSession
 
     private static async Task<int> ReceiveAllAsync(
         MessageChannel channel, INotifierPlugin plugin, ChannelWriter<HostMessage> outbox,
-        ConcurrentDictionary<long, CancellationTokenSource> requests, ConcurrentBag<Task> calls, CancellationToken ct)
+        ConcurrentDictionary<long, CancellationTokenSource> requests, ConcurrentDictionary<long, HostContext> runs, ConcurrentBag<Task> calls,
+        CancellationToken ct)
     {
         while (true)
         {
@@ -103,7 +105,13 @@ public static class HostSession
                 continue;
             }
 
-            var (id, call) = Describe(message, plugin, outbox);
+            if (message is ReadChangesRequest read)
+            {
+                if (runs.TryGetValue(read.RunId, out var run)) run.Deliver(read.Changes);
+                continue;
+            }
+
+            var (id, call) = Describe(message, plugin, outbox, runs);
             var source = new CancellationTokenSource();
             if (!requests.TryAdd(id, source))
             {
@@ -117,7 +125,7 @@ public static class HostSession
 
     // 回傳要求的編號，和真正呼叫插件的動作。動作回傳選項清單，只有取得選項時有值
     private static (long Id, Func<CancellationToken, Task<IReadOnlyList<FieldChoice>?>> Call) Describe(
-        MainMessage message, INotifierPlugin plugin, ChannelWriter<HostMessage> outbox) => message switch
+        MainMessage message, INotifierPlugin plugin, ChannelWriter<HostMessage> outbox, ConcurrentDictionary<long, HostContext> runs) => message switch
     {
         TestRequest test => (test.Id, async token =>
         {
@@ -129,12 +137,14 @@ public static class HostSession
         RunRequest run => (run.Id, async token =>
         {
             var context = new HostContext(run.Id, Values(run.Values, run.Secrets), run.Checkpoint, outbox);
+            runs[run.Id] = context;
             try
             {
                 await plugin.RunAsync(context, token).ConfigureAwait(false);
             }
             finally
             {
+                runs.TryRemove(run.Id, out _);
                 context.Close();
             }
             return null;

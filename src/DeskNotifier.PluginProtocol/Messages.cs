@@ -10,6 +10,7 @@ namespace DeskNotifier.PluginProtocol;
 [JsonDerivedType(typeof(ChoicesRequest), "choices")]
 [JsonDerivedType(typeof(RunRequest), "run")]
 [JsonDerivedType(typeof(CancelRequest), "cancel")]
+[JsonDerivedType(typeof(ReadChangesRequest), "read-changes")]
 public abstract record MainMessage;
 
 /// <summary>呼叫 <see cref="INotifierPlugin.TestConnectionAsync"/>。<see cref="Done"/> 帶回結果。</summary>
@@ -28,6 +29,9 @@ public sealed record RunRequest(
 
 /// <summary>取消編號 <paramref name="Id"/> 的要求。要求已經結束的話什麼都不做。</summary>
 public sealed record CancelRequest(long Id) : MainMessage;
+
+/// <summary>交給編號 <paramref name="RunId"/> 的執行，插件從 <see cref="IPluginContext.ReadChanges"/> 讀到。那一次已經結束的話什麼都不做。</summary>
+public sealed record ReadChangesRequest(long RunId, IReadOnlyList<ReadChange> Changes) : MainMessage;
 
 /// <summary>插件執行程式送給主程式的訊息。</summary>
 /// <remarks>

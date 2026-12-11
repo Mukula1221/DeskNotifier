@@ -12,6 +12,7 @@ namespace DeskNotifier.PluginHost;
 internal sealed class HostContext(long runId, FieldValues values, string? checkpoint, ChannelWriter<HostMessage> outbox) : IPluginContext
 {
     private readonly object _gate = new();
+    private readonly Channel<ReadChange> _readChanges = ReadChangeChannel.Create();
     private string? _checkpoint = checkpoint;
     private bool _isClosed;
 
@@ -42,10 +43,22 @@ internal sealed class HostContext(long runId, FieldValues values, string? checkp
 
     public void Log(string message) => Send(() => new Logged(runId, message));
 
+    public ChannelReader<ReadChange> ReadChanges => _readChanges.Reader;
+
+    /// <summary>主程式送來使用者標的已讀、未讀。結束之後送來的不理會。</summary>
+    public void Deliver(IReadOnlyList<ReadChange>? changes)
+    {
+        foreach (var change in changes ?? [])
+        {
+            if (change?.ItemId is not null) _readChanges.Writer.TryWrite(change);
+        }
+    }
+
     /// <summary>之後插件呼叫什麼都不做。回傳之後不會再有這次執行的回報排進佇列。</summary>
     public void Close()
     {
         lock (_gate) _isClosed = true;
+        _readChanges.Writer.TryComplete();
     }
 
     // 在鎖裡排進佇列：Close 回傳之後才排的「完成」一定在所有回報後面

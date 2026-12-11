@@ -37,6 +37,26 @@ public sealed class RecordingContextTests
         Assert.Equal(["1"], old.Read);
     }
 
+    // 舊的測試替身沒有 ReadChanges，讀到的是已經結束的空通道
+    [Fact]
+    public void OldContext_ReadChanges_IsEnded()
+    {
+        var changes = ((IPluginContext)new OldContext()).ReadChanges;
+
+        Assert.False(changes.TryRead(out _));
+        Assert.True(changes.Completion.IsCompleted);
+    }
+
+    [Fact]
+    public async Task AddReadChange_ShowsUpInReadChanges()
+    {
+        var context = new RecordingContext(Values);
+
+        context.AddReadChange(new ReadChange("a", true));
+
+        Assert.Equal(new ReadChange("a", true), await context.ReadChanges.ReadAsync(TestContext.Current.CancellationToken));
+    }
+
     private sealed class OldContext : IPluginContext
     {
         public List<string> Read { get; } = [];

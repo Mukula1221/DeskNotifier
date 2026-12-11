@@ -1,3 +1,4 @@
+using System.Threading.Channels;
 using DeskKit.Forms;
 
 namespace DeskNotifier.PluginSdk;
@@ -69,6 +70,32 @@ public interface IPluginContext
     /// 主程式會等所有插件都補完，再合併成一則通知，例如「你不在時有 5 封新信、2 則私訊」。
     /// </summary>
     void CatchUpFinished();
+
+    /// <summary>
+    /// 使用者在主程式把這組連線的通知標成已讀或未讀，例如打開了通知、按了「全部標成已讀」。插件要讓來源跟著改的話，從這裡讀出來。
+    /// 只有使用者在主程式做的才會送來，插件自己 <see cref="MarkRead"/> 的不會。狀態本來就一樣的也不會。
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// 主程式 0.16.0 才有，用到的插件 <see cref="PluginInfo.MinimumHostVersion"/> 要 0.16.0 以上。
+    /// 呼叫 <see cref="ReportConnected"/> 之後才會開始送。還沒連上時的變動，主程式會留著，連上之後一起送。
+    /// </para>
+    /// <para>
+    /// 這一次執行結束時，通道跟著結束。最多放 1000 則，不讀的話滿了會丟最舊的。
+    /// 定時查詢的插件改寫 <see cref="PollingNotifierPlugin"/> 的 <c>SyncReadAsync</c> 就好，不用自己讀。
+    /// </para>
+    /// <para>預設實作是已經結束的空通道，給自己實作 <see cref="IPluginContext"/> 的測試替身用。</para>
+    /// </remarks>
+    ChannelReader<ReadChange> ReadChanges => NoReadChanges;
+
+    private static readonly ChannelReader<ReadChange> NoReadChanges = EndedChannel();
+
+    private static ChannelReader<ReadChange> EndedChannel()
+    {
+        var channel = Channel.CreateUnbounded<ReadChange>();
+        channel.Writer.Complete();
+        return channel.Reader;
+    }
 
     /// <summary>寫一行到主程式的 log，給找問題的人看，使用者平常看不到。</summary>
     /// <param name="message">
