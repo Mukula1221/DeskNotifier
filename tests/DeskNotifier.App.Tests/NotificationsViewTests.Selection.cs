@@ -171,18 +171,20 @@ public sealed partial class NotificationsViewTests
         var empty = window.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "Empty");
         var list = window.GetVisualDescendants().OfType<ItemsControl>().Single(i => i.Name == "List");
 
+        var listShifts = RecordShifts(scroll);
+        var emptyShifts = RecordShifts(empty);
+
         // 往右邊的選項換：從右邊滑進來
         Click(window, FilterChip(window, ReadFilter.Read));
-        HeadlessApp.PlayOneFrame();
-        Assert.True(ShiftOf(scroll) > 0, $"清單沒有從右邊滑進來：{ShiftOf(scroll)}");
-        Assert.True(ShiftOf(empty) > 0, $"「沒有已讀的通知」沒有從右邊滑進來：{ShiftOf(empty)}");
         HeadlessApp.PlayAnimationsUntil(() => scroll.Opacity == 1 && ShiftOf(scroll) == 0 && empty.Opacity == 1 && ShiftOf(empty) == 0);
+        Assert.True(listShifts is [> 0, ..], $"清單沒有從右邊滑進來：{string.Join("、", listShifts)}");
+        Assert.True(emptyShifts is [> 0, ..], $"「沒有已讀的通知」沒有從右邊滑進來：{string.Join("、", emptyShifts)}");
 
         // 往左邊的選項換：從左邊滑進來
+        listShifts.Clear();
         Click(window, FilterChip(window, ReadFilter.All));
-        HeadlessApp.PlayOneFrame();
-        Assert.True(ShiftOf(scroll) < 0, $"清單沒有從左邊滑進來：{ShiftOf(scroll)}");
         HeadlessApp.PlayAnimationsUntil(() => scroll.Opacity == 1 && ShiftOf(scroll) == 0);
+        Assert.True(listShifts is [< 0, ..], $"清單沒有從左邊滑進來：{string.Join("、", listShifts)}");
         await HeadlessApp.Until(() => Titles(window).Count == 3, "回到「全部」沒有三則");
 
         // 整份清單換掉時原本的淡入不再疊上去
@@ -192,6 +194,19 @@ public sealed partial class NotificationsViewTests
     private static double ChipX(MainWindow window, ReadFilter filter) => FilterChip(window, filter).TranslatePoint(default, window)!.Value.X;
 
     private static double ShiftOf(Visual visual) => (visual.RenderTransform as TranslateTransform)?.X ?? 0;
+
+    // 動畫照真的時間走，只有 250 ms。CI 忙的時候等點完才量，動畫可能已經跑完了。
+    // 記下每一格，第一格一定是起點，電腦多慢都看得出從哪一邊進來
+    private static List<double> RecordShifts(Visual visual)
+    {
+        var transform = (TranslateTransform)(visual.RenderTransform ??= new TranslateTransform());
+        var shifts = new List<double>();
+        transform.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == TranslateTransform.XProperty) shifts.Add(transform.X);
+        };
+        return shifts;
+    }
 
     [Fact]
     public Task ShiftClick_SelectsTheRange() => HeadlessApp.RunAsync(async () =>

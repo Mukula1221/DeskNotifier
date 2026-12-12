@@ -66,13 +66,6 @@ internal static class HeadlessApp
         Dispatcher.UIThread.PushFrame(frame);
     }
 
-    /// <summary>動畫往前跑一格。</summary>
-    public static void PlayOneFrame()
-    {
-        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-        Dispatcher.UIThread.RunJobs();
-    }
-
     /// <summary>把視窗畫出來，存成 artifacts/looks/ 底下的檔案，給人打開來看。</summary>
     public static void SaveLook(Window window, string file)
     {
