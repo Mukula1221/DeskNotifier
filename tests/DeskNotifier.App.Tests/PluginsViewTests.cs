@@ -2437,7 +2437,8 @@ public sealed partial class PluginsViewTests : IDisposable
         var names = new[] { "測試連線", "啟用", "儲存並啟用", "儲存", "放棄修改" };
         return [.. page.GetVisualDescendants().OfType<Button>()
             .Where(b => b.IsEffectivelyVisible && b.Content is string text && names.Contains(text))
-            .OrderBy(b => Area(b, page).Top).ThenBy(b => Area(b, page).Left)
+            // 按鈕放開後還在從 98% 彈回來，用 Area 量會往下偏一點，順序就反了。Bounds 不受縮放影響
+            .OrderBy(b => b.Bounds.Top).ThenBy(b => b.Bounds.Left)
             .Select(b => (string)b.Content!)];
     }
 
