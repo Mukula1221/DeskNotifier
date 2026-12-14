@@ -6,7 +6,7 @@ Desk Notifier 是常駐在桌面右下角的小程式，把各個服務的新內
 - 電腦關機、睡眠或斷網的時候漏掉的，恢復後會補上，合併成一則通知。
 - 密碼和 token 存在作業系統的密碼庫，不會寫進設定檔和 log。
 
-> **第一版還沒發布。** Windows 版的主程式做好了：常駐圖示、系統通知，以及「通知」「插件」「設定」三個畫面。信箱和聊天的插件放在 `desk-notifier-plugins`，在「插件」畫面就能安裝和更新。發布之後，從 [Releases](https://github.com/Mukula1221/DeskNotifier/releases) 下載，照下面的步驟安裝。
+> 主程式有常駐圖示、系統通知，以及「通知」「插件」「設定」三個畫面。信箱和聊天的插件放在 `desk-notifier-plugins`，在「插件」畫面就能安裝和更新。從 [Releases](https://github.com/Mukula1221/DeskNotifier/releases) 下載，照下面的步驟安裝。
 >
 > 先做 Windows 11，之後才做 macOS。
 
@@ -170,10 +170,10 @@ git clone https://github.com/Mukula1221/DeskNotifier.git desk-notifier
 
 少了 `deskkit`，或那邊的版本太舊，編譯會馬上停下來，並說明要怎麼做。**不要改成從 nuget.org 安裝**，DeskKit 還沒有發布，那裡如果有同名的套件，不是我們放的。
 
-這一版用 DeskKit 0.2.1，寫在 `Directory.Build.props` 的 `DeskKitVersion`。`deskkit` 要 checkout 同一版的 tag：
+這一版用 DeskKit 0.2.2，寫在 `Directory.Build.props` 的 `DeskKitVersion`。`deskkit` 要 checkout 同一版的 tag：
 
 ```bash
-git -C ../deskkit checkout v0.2.1
+git -C ../deskkit checkout v0.2.2
 ```
 
 發布前的檢查 `check` 會比對兩邊的版本號，不一樣就不能發布。
