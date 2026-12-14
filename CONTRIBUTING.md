@@ -24,11 +24,22 @@
 
 推上任何分支或開 PR 時，GitHub Actions 在 Windows 和 macOS 各跑一次：
 
-1. 照 `Directory.Build.props` 的 `DeskKitVersion` 抓 `deskkit` 同一版的標籤，例如 `v0.2.1`。標籤還沒推上 `deskkit` 的話，這一步就失敗。
+1. 照 `Directory.Build.props` 的 `DeskKitVersion` 抓 `deskkit` 同一版的標籤，例如 `v0.2.2`。標籤還沒推上 `deskkit` 的話，這一步就失敗。
 2. 檢查版本號和 `CHANGELOG.md` 對得上，編譯，跑全部測試。
 3. 只有 Windows：打包安裝檔和 portable 版。
 
 打包好的檔案在那次執行頁面最下面的「Artifacts」，名稱就是檔名，下載下來就能裝。這兩個檔沒有簽章、沒有主程式索引，只給驗收用，90 天後會被 GitHub 刪掉。正式版一律從 Releases 下載。
+
+CI 每天也會自己跑一次，不打包。沒有人改程式的時候，也會發現這兩種問題：
+
+- **用到的套件公布了漏洞。** 編譯會失敗，錯誤代碼是 NU1901 到 NU1904，升級那個套件。Dependabot 星期一到五每天檢查有沒有新版，會開 PR。
+- **目前發布的版本少了 .NET 的安全更新。** 安裝檔自己帶著 .NET，使用者更新電腦上的 .NET 也換不到，編譯時的檢查也看不到。「目前發布的版本有沒有少 .NET 的安全更新」會失敗，照下面的步驟再發布一版。微軟通常每個月出一次。
+
+失敗時 GitHub 會寄信。公開的 repo 60 天沒有活動，GitHub 會停掉每天的檢查，要到 Actions 頁面重新打開。隨時想查的話，自己執行：
+
+```powershell
+dotnet run --project src/DeskNotifier.Release -- check-runtime
+```
 
 ## 發布新版
 
@@ -64,8 +75,10 @@
    - 檢查旁邊的 `deskkit` 沒有沒 commit 的改動，目前的 commit 已經在 GitHub 的 `main` 上。
    - 確認 `gh` 登入了。
    - 抓目前發布的主程式索引，確認新的版本號比較大。主程式索引是一份簽過章的清單，主程式靠它知道最新版是哪一版、每個檔案的 SHA-256。
-   - 跑全部的測試，要幾分鐘。
-   - 編譯，掃描編譯結果裡有沒有這台電腦的 Windows 帳號名稱、電腦名稱、家目錄路徑和第 2 步清單裡的字。
+   - 查微軟最新的 .NET 10 是哪一版。
+   - 跑全部的測試，要幾分鐘。測試用的是這台電腦裝的 .NET。
+   - 編譯，安裝檔裡帶著最新的 .NET 10，這台電腦的 SDK 比較舊也一樣。編譯完檢查檔案裡寫的 .NET 版本，不對就停下來。
+   - 掃描編譯結果裡有沒有這台電腦的 Windows 帳號名稱、電腦名稱、家目錄路徑和第 2 步清單裡的字。
    - 打包，產生主程式索引並簽章，寫出 Release 說明。做完的檔案在 `artifacts\releases\v0.5.1`。
    - 打標籤 `v0.5.1`，推上 GitHub。標籤訊息記著 `deskkit` 的 commit，GitHub Actions 照這個 commit 編譯 `deskkit`。
    - 建 Release 草稿，上傳主程式索引、安裝檔、portable 版和更新套件。草稿不會出現在「最新版」的下載網址，同事的主程式還看不到新版。
