@@ -4,7 +4,7 @@
     <RootNamespace>DeskNotifier.Probe</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="MailKit" Version="5.0.0" />
+    <PackageReference Include="MailKit" Version="5.1.0" />
   </ItemGroup>
   <ItemGroup>
     <!-- 包進執行檔，執行時才寫到使用者的資料夾，模擬安裝插件 -->
