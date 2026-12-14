@@ -32,13 +32,19 @@
 
 CI 每天也會自己跑一次，不打包。沒有人改程式的時候，也會發現這兩種問題：
 
-- **用到的套件公布了漏洞。** 編譯會失敗，錯誤代碼是 NU1901 到 NU1904，升級那個套件。Dependabot 星期一到五每天檢查有沒有新版，會開 PR。
+- **用到的套件公布了漏洞。** 編譯會失敗，錯誤代碼是 NU1901 到 NU1904，升級那個套件。
 - **目前發布的版本少了 .NET 的安全更新。** 安裝檔自己帶著 .NET，使用者更新電腦上的 .NET 也換不到，編譯時的檢查也看不到。「目前發布的版本有沒有少 .NET 的安全更新」會失敗，照下面的步驟再發布一版。微軟通常每個月出一次。
 
 失敗時 GitHub 會寄信。公開的 repo 60 天沒有活動，GitHub 會停掉每天的檢查，要到 Actions 頁面重新打開。隨時想查的話，自己執行：
 
 ```powershell
 dotnet run --project src/DeskNotifier.Release -- check-runtime
+```
+
+Dependabot 只檢查 GitHub Actions 的新版。NuGet 套件查不了，因為 Dependabot 看不到旁邊的 `deskkit`。想知道哪些套件有新版，自己執行：
+
+```powershell
+dotnet list package --outdated
 ```
 
 ## 發布新版
