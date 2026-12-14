@@ -13,7 +13,8 @@ const string Usage = """
       檢查版本紀錄    dotnet run --project src/DeskNotifier.Release -- check [--tag v0.5.1]
       發布主程式      dotnet run --project src/DeskNotifier.Release -- host-release --key <金鑰檔> --forbidden <檔案> --output <資料夾> [--first] [--publish] [--host-releases <https 網址>]
       確認主程式上傳  dotnet run --project src/DeskNotifier.Release -- check-published --host --expect v0.5.1 [--host-releases <https 網址>]
-    主程式的三個指令要在 desk-notifier 的資料夾執行。
+      檢查 .NET 版本  dotnet run --project src/DeskNotifier.Release -- check-runtime [--host-releases <https 網址>]
+    主程式的指令要在 desk-notifier 的資料夾執行。
     加 --publish 會接著用 gh 上傳，改成正式版之前會問你。沒加的話只印出要自己跑的指令。
     """;
 
@@ -41,6 +42,12 @@ try
             return 0;
         case ["host-release", .. var rest]:
             return await HostReleaseAsync(rest);
+        case ["check-runtime"]:
+            await HostCommands().CheckRuntimeAsync(DeskNotifierReleases.Host);
+            return 0;
+        case ["check-runtime", "--host-releases", var address]:
+            await HostCommands().CheckRuntimeAsync(Https(address, "--host-releases"));
+            return 0;
         case ["check-published", .. var rest] when rest.Contains("--host"):
             return await CheckPublishedHostAsync(rest);
         case ["check-published", .. var rest]:

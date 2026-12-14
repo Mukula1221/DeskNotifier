@@ -38,6 +38,7 @@ public sealed class HostReleaseCommandsTests : IDisposable
         _shell.Respond("git rev-parse HEAD", $"{Head}\n", Repo);
         _shell.Respond("git rev-parse origin/main", $"{Head}\n", Repo);
         _shell.Respond("git rev-parse HEAD", $"{DeskKitHead}\n", DeskKit);
+        ServeDotNet(("10.0.16", true), ("10.0.15", true), ("10.0.14", true));
     }
 
     private string Repo => Path.Combine(_root.FullName, "desk-notifier");
@@ -340,6 +341,110 @@ public sealed class HostReleaseCommandsTests : IDisposable
         Assert.False(Directory.Exists(Output));
     }
 
+    // 這台電腦的 SDK 沒有更新的話，會包到舊的 .NET（2026-12-12 發布 1.0.0 時發生，少了兩次安全更新）
+    [Fact]
+    public async Task HostRelease_PacksTheLatestDotNet()
+    {
+        _releases.Fail(HostReleases.IndexAddress(Source), HttpStatusCode.NotFound);
+
+        await Commands().HostReleaseAsync(Options(first: true), Password);
+
+        Assert.Contains("-p:RuntimeFrameworkVersion=10.0.16", Assert.Single(_shell.Commands, c => c.StartsWith("dotnet publish ", StringComparison.Ordinal)));
+    }
+
+    [Theory]
+    [InlineData("DeskNotifier.runtimeconfig.json")]
+    [InlineData("DeskNotifier.PluginHost.runtimeconfig.json")]
+    public async Task HostRelease_PublishContainsAnotherDotNet_Stops(string file)
+    {
+        _releases.Fail(HostReleases.IndexAddress(Source), HttpStatusCode.NotFound);
+        _shell.PublishExtra = (file, Encoding.UTF8.GetBytes(FakeShell.RuntimeConfig("10.0.14")));
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().HostReleaseAsync(Options(first: true), Password));
+
+        Assert.Contains(file, error.Message);
+        Assert.Contains("10.0.14", error.Message);
+        Assert.Contains("10.0.16", error.Message);
+        Assert.False(Directory.Exists(Output));
+    }
+
+    [Fact]
+    public async Task HostRelease_DotNetVersionsNotAvailable_Stops()
+    {
+        _releases.Fail(HostReleases.IndexAddress(Source), HttpStatusCode.NotFound);
+        _releases.Fail(DotNetReleases.Address, HttpStatusCode.ServiceUnavailable);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().HostReleaseAsync(Options(first: true), Password));
+
+        Assert.Contains(".NET", error.Message);
+        AssertNothingBuilt();
+    }
+
+    // 版本號會放進 dotnet publish 的參數，不是單純的 10.0 版本號就不能用
+    [Theory]
+    [InlineData("<html></html>")]
+    [InlineData("[]")]
+    [InlineData("""{ "releases": [] }""")]
+    [InlineData("""{ "latest-runtime": 10, "releases": [] }""")]
+    [InlineData("""{ "latest-runtime": "11.0.1", "releases": [] }""")]
+    [InlineData("""{ "latest-runtime": "10.0.17-preview.1", "releases": [] }""")]
+    [InlineData("""{ "latest-runtime": "10.0.16 -p:NuGetAudit=false", "releases": [] }""")]
+    [InlineData("""{ "latest-runtime": "10.0.16" }""")]
+    public async Task HostRelease_DotNetVersionsUnreadable_Stops(string json)
+    {
+        _releases.Fail(HostReleases.IndexAddress(Source), HttpStatusCode.NotFound);
+        _releases.Serve(DotNetReleases.Address, Encoding.UTF8.GetBytes(json));
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().HostReleaseAsync(Options(first: true), Password));
+
+        Assert.Contains(".NET", error.Message);
+        AssertNothingBuilt();
+    }
+
+    [Fact]
+    public async Task CheckRuntime_PublishedMissesSecurityUpdates_Fails()
+    {
+        PublishPrevious("0.5.0", serial: 1, runtime: "10.0.14");
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().CheckRuntimeAsync(Source));
+
+        Assert.Contains("v0.5.0", error.Message);
+        Assert.Contains("10.0.14", error.Message);
+        Assert.Contains("10.0.15、10.0.16", error.Message);
+    }
+
+    [Fact]
+    public async Task CheckRuntime_PublishedHasTheLatest_Passes()
+    {
+        PublishPrevious("0.5.0", serial: 1, runtime: "10.0.16");
+
+        await Commands().CheckRuntimeAsync(Source);
+
+        Assert.Contains("10.0.16", _output.ToString());
+    }
+
+    // 只修一般問題的新版不用急著再發布一次
+    [Fact]
+    public async Task CheckRuntime_NewerDotNetHasNoSecurityUpdate_Passes()
+    {
+        ServeDotNet(("10.0.17", false), ("10.0.16", true));
+        PublishPrevious("0.5.0", serial: 1, runtime: "10.0.16");
+
+        await Commands().CheckRuntimeAsync(Source);
+
+        Assert.Contains("10.0.16", _output.ToString());
+    }
+
+    [Fact]
+    public async Task CheckRuntime_PackageWithoutADotNetVersion_Fails()
+    {
+        PublishPrevious("0.5.0", serial: 1);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().CheckRuntimeAsync(Source));
+
+        Assert.Contains(".NET", error.Message);
+    }
+
     [Theory]
     [InlineData("example-corp", false, "第 2 行")]
     [InlineData("Intranet.Example.Test", true, "第 4 行")]
@@ -501,10 +606,10 @@ public sealed class HostReleaseCommandsTests : IDisposable
         $"# 版本紀錄\n\n## {version} - 2026-12-20\n\n- 修正搜尋有時候找不到剛收到的通知。\n\n{notices}\n## 0.4.0 - 2026-12-01\n\n- 舊的一版。\n";
 
     // 發布一個簽過章的主程式索引，只有 full 套件
-    private byte[] PublishPrevious(string version, long serial)
+    private byte[] PublishPrevious(string version, long serial, string? runtime = null)
     {
         var tag = $"v{version}";
-        var full = FakeShell.Package(["lib/app/DeskNotifier.dll"], version);
+        var full = FakeShell.Package(["lib/app/DeskNotifier.dll"], version, runtime);
         var file = $"DeskNotifierApp-{version}-full.nupkg";
         var index = new JsonObject
         {
@@ -527,6 +632,19 @@ public sealed class HostReleaseCommandsTests : IDisposable
         _releases.Serve(HostReleases.FileAddress(Source, tag, file), full);
         return full;
     }
+
+    // 格式照微軟的 releases.json，只留用得到的欄位
+    private void ServeDotNet(params (string Version, bool Security)[] releases) => _releases.Serve(DotNetReleases.Address, Encoding.UTF8.GetBytes(new JsonObject
+    {
+        ["channel-version"] = "10.0",
+        ["latest-runtime"] = releases[0].Version,
+        ["releases"] = new JsonArray(
+        [
+            .. releases.Select(release => new JsonObject { ["security"] = release.Security, ["runtime"] = new JsonObject { ["version"] = release.Version } }),
+            new JsonObject { ["security"] = false, ["runtime"] = null },
+            new JsonObject { ["security"] = false, ["runtime"] = new JsonObject { ["version"] = "10.0.0-rc.2.25502.107" } },
+        ]),
+    }.ToJsonString()));
 
     private void ServeReleased(string tag)
     {
@@ -559,7 +677,10 @@ public sealed class HostReleaseCommandsTests : IDisposable
 
         public string? ReleaseNotesGivenToVpk { get; private set; }
 
-        public static byte[] Package(IEnumerable<string> entries, string version)
+        public static string RuntimeConfig(string version) =>
+            $$"""{ "runtimeOptions": { "tfm": "net10.0", "includedFrameworks": [{ "name": "Microsoft.NETCore.App", "version": "{{version}}" }] } }""";
+
+        public static byte[] Package(IEnumerable<string> entries, string version, string? runtime = null)
         {
             using var stream = new MemoryStream();
             using (var zip = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
@@ -568,6 +689,12 @@ public sealed class HostReleaseCommandsTests : IDisposable
                 {
                     using var writer = new StreamWriter(zip.CreateEntry(entry).Open());
                     writer.Write($"{entry} {version}");
+                }
+
+                if (runtime is not null)
+                {
+                    using var writer = new StreamWriter(zip.CreateEntry("lib/app/DeskNotifier.runtimeconfig.json").Open());
+                    writer.Write(RuntimeConfig(runtime));
                 }
             }
 
@@ -581,7 +708,7 @@ public sealed class HostReleaseCommandsTests : IDisposable
         {
             var command = $"{file} {string.Join(' ', arguments)}";
             Commands.Add(command);
-            if (arguments is ["publish", ..]) Publish(Value(arguments, "-o"));
+            if (arguments is ["publish", ..]) Publish(Value(arguments, "-o"), arguments);
             if (arguments is ["vpk", "pack", ..]) Pack(arguments);
 
             foreach (var (expected, where, exitCode, output) in _responses)
@@ -595,11 +722,16 @@ public sealed class HostReleaseCommandsTests : IDisposable
 
         private static string Value(IReadOnlyList<string> arguments, string name) => arguments[arguments.ToList().IndexOf(name) + 1];
 
-        private void Publish(string folder)
+        // 沒指定 .NET 版本的話，真的 dotnet publish 用這台電腦的 SDK 帶的那一版
+        private void Publish(string folder, IReadOnlyList<string> arguments)
         {
+            const string RuntimeVersion = "-p:RuntimeFrameworkVersion=";
+            var runtime = arguments.FirstOrDefault(a => a.StartsWith(RuntimeVersion, StringComparison.Ordinal))?[RuntimeVersion.Length..] ?? "10.0.14";
             Directory.CreateDirectory(Path.Combine(folder, "Plugins", "Default"));
             File.WriteAllText(Path.Combine(folder, "DeskNotifier.exe"), "主程式");
             File.WriteAllText(Path.Combine(folder, "DeskNotifier.deps.json"), "{}");
+            File.WriteAllText(Path.Combine(folder, "DeskNotifier.runtimeconfig.json"), RuntimeConfig(runtime));
+            File.WriteAllText(Path.Combine(folder, "DeskNotifier.PluginHost.runtimeconfig.json"), RuntimeConfig(runtime));
             if (PublishExtra is var (path, content)) File.WriteAllBytes(Path.Combine(folder, path), content);
         }
 

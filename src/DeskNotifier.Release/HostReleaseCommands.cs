@@ -25,9 +25,10 @@ internal sealed record HostReleaseOptions(string Repo, string KeyPath, string Fo
 
 /// <summary>
 /// 維護者發布主程式的指令（設計第 17、18 節）：<c>check</c> 檢查版本號和版本紀錄，<c>host-release</c> 編譯、測試、打包、簽章，
-/// <c>check-published --host</c> 確認發布成功。任何一步有問題就丟 <see cref="InvalidOperationException"/>，訊息可以直接給維護者看，什麼檔案都不留。
+/// <c>check-published --host</c> 確認發布成功，<c>check-runtime</c> 看發布出去的 .NET 有沒有少安全更新。
+/// 任何一步有問題就丟 <see cref="InvalidOperationException"/>，訊息可以直接給維護者看，什麼檔案都不留。
 /// </summary>
-/// <param name="downloader">抓目前發布的主程式索引和套件。</param>
+/// <param name="downloader">抓目前發布的主程式索引和套件，還有微軟的 .NET 版本資料。</param>
 /// <param name="output">印給維護者看的訊息。</param>
 /// <param name="trustedKeys">主程式內建的公鑰清單，平常是 <see cref="SigningKeys.Trusted"/>。</param>
 /// <param name="shell">執行 git、dotnet 和 vpk。</param>
@@ -50,6 +51,8 @@ internal sealed class HostReleaseCommands(
     private const string Solution = "DeskNotifier.slnx";
     private const string AppProject = "src/DeskNotifier.App/DeskNotifier.App.csproj";
     private const string ReleaseNotesFileName = "release-notes.md";
+    private const string RuntimeConfigFile = "DeskNotifier.runtimeconfig.json";
+    private const string PluginHostRuntimeConfigFile = "DeskNotifier.PluginHost.runtimeconfig.json";
     private const string Untrusted = "這把金鑰的公鑰不在主程式的公鑰清單裡，簽出去主程式不會接受";
     private const string ThisComputerWords = "這台電腦的帳號名稱、電腦名稱或家目錄";
 
@@ -101,6 +104,7 @@ internal sealed class HostReleaseCommands(
 
         var words = ForbiddenWords(options.ForbiddenPath);
         CheckTools(repo);
+        var runtime = (await DotNetReleases.GetAsync(downloader)).Latest;
 
         string[] upload;
         var work = Directory.CreateTempSubdirectory("desk-notifier-host-release-");
@@ -109,8 +113,14 @@ internal sealed class HostReleaseCommands(
             Run(repo, "dotnet tool restore 失敗", "dotnet", "tool", "restore");
             output.WriteLine("跑全部的測試，要幾分鐘");
             Run(repo, "測試沒有全過，沒有打包", "dotnet", "test", "--solution", Solution, "-c", "Release");
+            output.WriteLine($"編譯要發布的檔案，裡面帶著 .NET {runtime}");
             var publish = Path.Combine(work.FullName, "publish");
-            Run(repo, "dotnet publish 失敗", "dotnet", "publish", AppProject, "-c", "Release", "-r", "win-x64", "--self-contained", "-o", publish, "--nologo");
+
+            // 沒指定的話，帶的是這台電腦的 SDK 那一版，SDK 沒更新就會少了安全更新
+            Run(
+                repo, "dotnet publish 失敗", "dotnet", "publish", AppProject, "-c", "Release", "-r", "win-x64", "--self-contained", "-o", publish, "--nologo",
+                $"-p:RuntimeFrameworkVersion={runtime}");
+            CheckIncludedRuntime(publish, runtime);
 
             output.WriteLine("掃描要打包的檔案");
             Scan(publish, words);
@@ -177,6 +187,62 @@ internal sealed class HostReleaseCommands(
         }
 
         output.WriteLine($"{index.Tag} 發布好了：{listed.Count} 個檔案都下載得到，SHA-256 也對。");
+    }
+
+    /// <summary>
+    /// <c>check-runtime</c>：看目前發布的主程式帶著哪一版 .NET，之後微軟有沒有出安全更新。有的話丟 <see cref="InvalidOperationException"/>，要再發布一版。
+    /// </summary>
+    public async Task CheckRuntimeAsync(Uri source)
+    {
+        var releases = await DotNetReleases.GetAsync(downloader);
+        var index = await PublishedAsync(source, "Release 可能還是草稿。");
+        var work = Directory.CreateTempSubdirectory("desk-notifier-check-");
+        Version included;
+        try
+        {
+            included = IncludedRuntime(await DownloadAsync(source, index.Tag, index.Full.File, index.Full.Size, index.Full.Sha256, work.FullName));
+        }
+        finally
+        {
+            work.Delete(recursive: true);
+        }
+
+        var missing = releases.SecurityUpdatesAfter(included);
+        if (missing.Count > 0)
+        {
+            throw new InvalidOperationException(
+                $"目前發布的 {index.Tag} 帶的是 .NET {included}，少了 {string.Join('、', missing)} 的安全更新。"
+                + "照 CONTRIBUTING.md 的「發布新版」再發一版，打包時會用最新的 .NET。");
+        }
+
+        output.WriteLine($"目前發布的 {index.Tag} 帶的是 .NET {included}，沒有少安全更新。");
+    }
+
+    private static Version IncludedRuntime(string package)
+    {
+        try
+        {
+            using var zip = ZipFile.OpenRead(package);
+            var entry = zip.GetEntry($"lib/app/{RuntimeConfigFile}")
+                ?? throw new InvalidOperationException($"{Path.GetFileName(package)} 裡沒有 {RuntimeConfigFile}，看不出帶著哪一版 .NET。");
+            using var content = entry.Open();
+            return DotNetReleases.Included(content, RuntimeConfigFile);
+        }
+        catch (InvalidDataException ex)
+        {
+            throw new InvalidOperationException($"{Path.GetFileName(package)} 打不開：{ex.Message}", ex);
+        }
+    }
+
+    // 主程式和插件執行程式各有一個 runtimeconfig.json，兩個都要對
+    private static void CheckIncludedRuntime(string publish, Version runtime)
+    {
+        foreach (var file in new[] { RuntimeConfigFile, PluginHostRuntimeConfigFile })
+        {
+            using var content = File.OpenRead(Required(publish, file, "dotnet publish"));
+            var included = DotNetReleases.Included(content, file);
+            if (included != runtime) throw new InvalidOperationException($"{file} 寫的是 .NET {included}，不是這次要用的 {runtime}，沒有打包。");
+        }
     }
 
     private static (Version Version, ChangelogEntry Entry, string DeskKit) Checked(string repo, string? tag)
@@ -425,10 +491,10 @@ internal sealed class HostReleaseCommands(
         return new Packed(full, previous is not null && File.Exists(delta) ? delta : null, setup, portable);
     }
 
-    private static string Required(string folder, string file)
+    private static string Required(string folder, string file, string tool = "vpk pack")
     {
         var path = Path.Combine(folder, file);
-        return File.Exists(path) ? path : throw new InvalidOperationException($"vpk pack 沒有產生 {file}，沒有發布。");
+        return File.Exists(path) ? path : throw new InvalidOperationException($"{tool} 沒有產生 {file}，沒有發布。");
     }
 
     private byte[] IndexJson(Uri source, long serial, string tag, Version version, ChangelogEntry entry, Packed files, Version? from)
