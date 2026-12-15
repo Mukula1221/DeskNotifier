@@ -10,7 +10,15 @@ internal static class FolderMove
     /// <summary>把資料夾改名。失敗的話資料夾留在原地。</summary>
     /// <exception cref="IOException"><paramref name="target"/> 已經存在，或試了幾次還是改不了名。</exception>
     /// <exception cref="UnauthorizedAccessException">沒有權限，或裡面的檔案被別的程式開著，試了幾次還是一樣。</exception>
-    public static void Move(string source, string target)
+    public static void Move(string source, string target) => Move(source, target, Thread.Sleep);
+
+    /// <summary>把資料夾改名，改不了的時候用 <paramref name="pause"/> 等一下再試。</summary>
+    /// <param name="source">原本的資料夾。</param>
+    /// <param name="target">新的名稱，要在同一個資料夾裡。</param>
+    /// <param name="pause">等一下。測試在這時候放開鎖住的檔案，不用真的等。</param>
+    /// <exception cref="IOException"><paramref name="target"/> 已經存在，或試了幾次還是改不了名。</exception>
+    /// <exception cref="UnauthorizedAccessException">沒有權限，或裡面的檔案被別的程式開著，試了幾次還是一樣。</exception>
+    public static void Move(string source, string target, Action<TimeSpan> pause)
     {
         for (var attempt = 1; ; attempt++)
         {
@@ -24,7 +32,7 @@ internal static class FolderMove
                 && ex is (IOException and not DirectoryNotFoundException) or UnauthorizedAccessException
                 && !Path.Exists(target) && Directory.Exists(source))
             {
-                Thread.Sleep(Pause);
+                pause(Pause);
             }
         }
     }

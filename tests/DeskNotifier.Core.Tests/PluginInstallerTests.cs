@@ -263,27 +263,30 @@ public sealed class PluginInstallerTests : IAsyncDisposable
         Assert.Equal(installer.Pending, Create().Pending);
     }
 
+    // 第一次改名失敗、要等的時候才放開檔案，不靠計時。電腦很忙時放開晚到，測試也不會失敗
     [Fact]
-    public async Task FolderMove_WaitsForABriefLock()
+    public void FolderMove_WaitsForABriefLock()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "只有 Windows 會因為檔案開著而改不了名");
         var source = Directory.CreateDirectory(Path.Combine(_root.FullName, "source"));
         var target = Path.Combine(_root.FullName, "target");
         var file = new FileStream(Path.Combine(source.FullName, "busy.txt"), FileMode.CreateNew, FileAccess.Write, FileShare.None);
-        var release = Task.Run(async () =>
-        {
-            await Task.Delay(TimeSpan.FromMilliseconds(300), TestContext.Current.CancellationToken);
-            await file.DisposeAsync();
-        }, TestContext.Current.CancellationToken);
+        var waits = new List<TimeSpan>();
 
         try
         {
-            FolderMove.Move(source.FullName, target);
+            FolderMove.Move(source.FullName, target, wait =>
+            {
+                waits.Add(wait);
+                file.Dispose();
+            });
         }
         finally
         {
-            await release.WaitAsync(Patience, TestContext.Current.CancellationToken);
+            file.Dispose();
         }
 
+        Assert.Equal([TimeSpan.FromMilliseconds(250)], waits);
         Assert.True(File.Exists(Path.Combine(target, "busy.txt")));
         Assert.False(Directory.Exists(source.FullName));
     }
