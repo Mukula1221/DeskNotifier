@@ -1,6 +1,8 @@
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using DeskKit.UI;
+using DeskKit.Updates;
 using DeskNotifier.App.Updates;
 using DeskNotifier.Core.Plugins;
 
@@ -91,11 +93,27 @@ public sealed partial class HostUpdateViewModel : ObservableObject, IDisposable
     /// <summary>觸發 <see cref="ShowRequested"/>。</summary>
     internal void RequestShow() => ShowRequested?.Invoke();
 
-    /// <summary>「版本」區塊的按鈕。不跳確認視窗：主程式索引有維護者的簽章。</summary>
-    [RelayCommand]
-    private void Press()
+    /// <summary>
+    /// 「版本」區塊的按鈕。「檢查更新」找到新版時，先問要不要下載並更新，答應了才下載。
+    /// 其他按鈕不問：「下載並更新」「再試一次」是看到新版之後自己按的。
+    /// </summary>
+    /// <param name="confirm">打開確認視窗，按了「下載並更新」是 true。</param>
+    internal async Task PressAsync(Func<ConfirmViewModel, Task<bool>> confirm)
     {
-        if (CanPress) Run(_look.Action);
+        if (!CanPress) return;
+        if (_look.Action != HostAction.Check)
+        {
+            Run(_look.Action);
+            return;
+        }
+
+        if (_services.HostUpdates is not { } updates) return;
+
+        // 失敗不丟例外，原因會在第二行
+        await updates.CheckAsync(byUser: true);
+        var status = updates.Status;
+        if (_isDisposed || status.Job != HostJobStage.None || HostUpdateLook.ForSection(status).Action != HostAction.Download) return;
+        if (await confirm(HostUpdateLook.AskToDownload(status.Latest!, status.Notes))) updates.Download();
     }
 
     /// <summary>主視窗上方橫條的按鈕。</summary>
@@ -109,10 +127,6 @@ public sealed partial class HostUpdateViewModel : ObservableObject, IDisposable
     {
         switch (action)
         {
-            case HostAction.Check:
-                // 失敗不丟例外，原因會在第二行
-                _ = _services.HostUpdates?.CheckAsync(byUser: true);
-                break;
             case HostAction.Download:
                 _services.HostUpdates?.Download();
                 break;

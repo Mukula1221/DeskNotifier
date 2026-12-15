@@ -40,6 +40,12 @@ internal sealed partial class SettingsView : UserControl
         await page.ImportAsync(preview => new ImportDialog(preview, page.Appearance).ShowDialog<bool>(owner));
     }
 
+    private async void OnVersionButtonClick(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not SettingsViewModel page || TopLevel.GetTopLevel(this) is not Window owner) return;
+        await page.HostUpdate.PressAsync(question => new ConfirmDialog(question, page.Appearance).ShowDialog<bool>(owner));
+    }
+
     private async void OnAllowPluginFilesClick(object? sender, RoutedEventArgs e)
     {
         if (DataContext is not SettingsViewModel page || sender is not ToggleSwitch toggle || TopLevel.GetTopLevel(this) is not Window owner) return;

@@ -1,3 +1,4 @@
+using DeskKit.UI;
 using DeskKit.Updates;
 
 namespace DeskNotifier.App.Updates;
@@ -38,6 +39,8 @@ public sealed record HostUpdateLook(
     string? Line, string? Button, HostAction Action, bool CanPress, string? ButtonTip, bool ShowsProgress, double Progress, IReadOnlyList<string> Notes, bool ShowsAutoDownload)
 {
     private const string CheckText = "檢查更新";
+    private const string DownloadText = "下載並更新";
+    private const string AfterDownload = "下載好之後重新啟動就會更新。";
     private const string Retry = "再試一次";
     private const string RestartAndUpdate = "重新啟動並更新";
     private const double Megabyte = 1024 * 1024;
@@ -80,7 +83,7 @@ public sealed record HostUpdateLook(
         }
 
         if (status.NewerFormat) return Show("這一版沒辦法自動更新，請到 GitHub 下載新版", "打開下載頁", HostAction.OpenDownloadPage, []);
-        if (version is not null) return Show($"有新版 {version}", "下載並更新", HostAction.Download, notes);
+        if (version is not null) return Show($"有新版 {version}", DownloadText, HostAction.Download, notes);
         if (status.Checking) return new("檢查中…", CheckText, HostAction.Check, false, "正在檢查", false, 0, [], true);
         if (status.CheckProblem is { } problem) return Show($"檢查更新失敗：{problem}", CheckText, HostAction.Check, []);
         return Show(status.FoundNothing ? "已經是最新版" : null, CheckText, HostAction.Check, []);
@@ -104,7 +107,16 @@ public sealed record HostUpdateLook(
             return (section.Line!, section.Button, section.Action);
         }
 
-        return status.Latest is { } latest && !status.NewerFormat ? ($"有新版 {latest}", "下載並更新", HostAction.Download) : null;
+        return status.Latest is { } latest && !status.NewerFormat ? ($"有新版 {latest}", DownloadText, HostAction.Download) : null;
+    }
+
+    /// <summary>按「檢查更新」找到新版時，問要不要下載並更新。</summary>
+    /// <param name="version">新版的版本。</param>
+    /// <param name="notes">新版的說明，一行一件事。</param>
+    public static ConfirmViewModel AskToDownload(Version version, IReadOnlyList<string> notes)
+    {
+        var details = notes.Count == 0 ? AfterDownload : $"{AfterDownload}\n\n{string.Join('\n', notes.Select(note => $"· {note}"))}";
+        return new ConfirmViewModel($"有新版 {version}，要下載並更新嗎？", details, DownloadText);
     }
 
     /// <summary>常駐圖示選單「結束」上面那一項，只有下載好、等重新啟動時才有。</summary>

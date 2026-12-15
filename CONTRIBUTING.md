@@ -24,7 +24,7 @@
 
 推上任何分支或開 PR 時，GitHub Actions 在 Windows 和 macOS 各跑一次：
 
-1. 照 `Directory.Build.props` 的 `DeskKitVersion` 抓 `deskkit` 同一版的標籤，例如 `v0.2.3`。標籤還沒推上 `deskkit` 的話，這一步就失敗。
+1. 照 `Directory.Build.props` 的 `DeskKitVersion` 抓 `deskkit` 同一版的標籤，例如 `v0.3.0`。標籤還沒推上 `deskkit` 的話，這一步就失敗。
 2. 檢查版本號和 `CHANGELOG.md` 對得上，編譯，跑全部測試。
 3. 只有 Windows：打包安裝檔和 portable 版。
 

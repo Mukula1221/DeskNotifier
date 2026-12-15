@@ -61,7 +61,7 @@ Desk Notifier 還沒有程式碼簽章，第一次打開時 Windows 可能顯示
 
 主程式每天檢查一次有沒有新版，有新版就在背景下載，下次啟動時換上。換的時候不跳出任何視窗。
 
-- 「設定」畫面最下面的「版本」區塊看得到目前的版本，也可以按「檢查更新」。
+- 「設定」畫面最下面的「版本」區塊看得到目前的版本，也可以按「檢查更新」。找到新版時會先問你要不要下載並更新。
 - 新版下載好之後，「版本」區塊、主視窗上方和右下角常駐圖示的選單都會出現「重新啟動並更新」。按了馬上換，不想等下次開機就按這個。
 - 不想自動下載，取消勾選「版本」區塊的「自動下載新版」。有新版時只會顯示「有新版」，按「下載並更新」才下載。
 - 換版本之前，程式會先備份設定和通知，放在 `%LOCALAPPDATA%\DeskNotifier\backups`。新版把資料弄壞時，看[更新之後資料不見或打不開](#更新之後資料不見或打不開)。
@@ -170,10 +170,10 @@ git clone https://github.com/Mukula1221/DeskNotifier.git desk-notifier
 
 少了 `deskkit`，或那邊的版本太舊，編譯會馬上停下來，並說明要怎麼做。**不要改成從 nuget.org 安裝**，DeskKit 還沒有發布，那裡如果有同名的套件，不是我們放的。
 
-這一版用 DeskKit 0.2.3，寫在 `Directory.Build.props` 的 `DeskKitVersion`。`deskkit` 要 checkout 同一版的 tag：
+這一版用 DeskKit 0.3.0，寫在 `Directory.Build.props` 的 `DeskKitVersion`。`deskkit` 要 checkout 同一版的 tag：
 
 ```bash
-git -C ../deskkit checkout v0.2.3
+git -C ../deskkit checkout v0.3.0
 ```
 
 發布前的檢查 `check` 會比對兩邊的版本號，不一樣就不能發布。

@@ -244,12 +244,13 @@
         <TextBlock Classes="subheading" Text="版本" />
         <Border Classes="group">
           <StackPanel Margin="16,12" Spacing="8">
-            <TextBlock Text="{Binding CurrentText}" />
-            <!-- 第二行是狀態，按鈕在右邊 -->
+            <!-- 按鈕和「目前版本」同一列，狀態寫在「目前版本」下面 -->
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
-              <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" VerticalAlignment="Center"
-                         IsVisible="{Binding StatusText, Converter={x:Static ObjectConverters.IsNotNull}}" />
-              <Button Grid.Column="1" VerticalAlignment="Center" Content="{Binding ButtonText}" Command="{Binding PressCommand}"
+              <StackPanel Classes="label" VerticalAlignment="Center">
+                <TextBlock Text="{Binding CurrentText}" />
+                <TextBlock Text="{Binding StatusText}" IsVisible="{Binding StatusText, Converter={x:Static ObjectConverters.IsNotNull}}" />
+              </StackPanel>
+              <Button Grid.Column="1" VerticalAlignment="Center" Content="{Binding ButtonText}" Click="OnVersionButtonClick"
                       IsEnabled="{Binding CanPress}" IsVisible="{Binding ButtonText, Converter={x:Static ObjectConverters.IsNotNull}}"
                       ToolTip.Tip="{Binding ButtonTip}" ToolTip.ShowOnDisabled="True" />
             </Grid>

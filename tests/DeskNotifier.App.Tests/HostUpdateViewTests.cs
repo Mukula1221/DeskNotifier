@@ -86,6 +86,84 @@ public sealed partial class SettingsViewTests
         Assert.True(HasButton(page, "檢查更新"));
     });
 
+    // 使用者 2026-12-15 決定：按鈕和「目前版本」同一列，靠右
+    [Fact]
+    public Task Version_ButtonIsBesideTheCurrentVersion() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenInstalledAsync(new FakeHostInstaller(), new FakeReleases());
+        var window = desk.Window;
+        var page = ShowPage(window);
+        page.GetVisualDescendants().OfType<Control>().Single(c => c.Name == "VersionSection").BringIntoView();
+        window.UpdateLayout();
+
+        var current = page.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == $"目前版本 {Current}");
+        var button = ButtonWith(page, "檢查更新");
+        var text = current.TranslatePoint(default, window)!.Value;
+        var at = button.TranslatePoint(default, window)!.Value;
+        Assert.True(at.X >= text.X + current.Bounds.Width, "按鈕不在「目前版本」的右邊");
+        Assert.True(at.Y < text.Y + current.Bounds.Height && at.Y + button.Bounds.Height > text.Y, "按鈕和「目前版本」不在同一列");
+        HeadlessApp.SaveLook(window, "version-check.png");
+    });
+
+    // 使用者 2026-12-15 決定：按「檢查更新」找到新版，先問要不要下載並更新。「自動下載新版」打開也一樣
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task Version_CheckFindsANewVersion_AsksBeforeDownloading(bool agree) => HeadlessApp.RunAsync(async () =>
+    {
+        var releases = new FakeReleases();
+        PublishHost(releases, Next, HostNotes);
+        var host = new FakeHostInstaller();
+        await using var desk = await OpenInstalledAsync(host, releases);
+        var window = desk.Window;
+        var page = ShowPage(window);
+
+        Click(window, ButtonWith(page, "檢查更新"));
+
+        var dialog = await ConfirmDialogAsync(window);
+        Assert.Contains($"有新版 {Next}，要下載並更新嗎？", Texts(dialog));
+        Assert.Contains($"下載好之後重新啟動就會更新。\n\n· {HostNotes}", Texts(dialog));
+        Assert.Equal(["下載並更新", "取消"], dialog.GetVisualDescendants().OfType<Button>().Select(b => b.Content as string));
+        Assert.False(host.IsPreparing);
+        if (agree) HeadlessApp.SaveLook(dialog, "version-ask.png");
+
+        Click(dialog, ButtonWith(dialog, agree ? "下載並更新" : "取消"));
+        await HeadlessApp.Until(() => window.OwnedWindows.Count == 0, "確認視窗沒有關掉");
+
+        if (agree)
+        {
+            await HeadlessApp.Until(() => Texts(page).Contains($"新版 {Next} 已經下載好，重新啟動後更新"), "按了下載並更新，沒有下載");
+            return;
+        }
+
+        await HeadlessApp.Until(() => Texts(page).Contains($"有新版 {Next}"), "取消之後，「版本」區塊沒有說有新版");
+        Assert.True(HasButton(page, "下載並更新"));
+        Assert.False(host.IsPreparing);
+        page.GetVisualDescendants().OfType<Control>().Single(c => c.Name == "VersionSection").BringIntoView();
+        window.UpdateLayout();
+        HeadlessApp.SaveLook(window, "version-found.png");
+    });
+
+    // 「再試一次」是使用者自己按的下載，不用再問
+    [Fact]
+    public Task Version_Retry_DoesNotAsk() => HeadlessApp.RunAsync(async () =>
+    {
+        var releases = new FakeReleases();
+        PublishHost(releases, Next);
+        var host = new FakeHostInstaller { Failure = new IOException("測試用的寫入失敗") };
+        await using var desk = await OpenInstalledAsync(host, releases);
+        var window = desk.Window;
+        var page = ShowPage(window);
+        await desk.Services.HostUpdates!.CheckAsync(byUser: false);
+        await HeadlessApp.Until(() => HasButton(page, "再試一次"), "自動下載失敗，沒有「再試一次」");
+        host.Failure = null;
+
+        Click(window, ButtonWith(page, "再試一次"));
+
+        await HeadlessApp.Until(() => Texts(page).Contains($"新版 {Next} 已經下載好，重新啟動後更新"), "按了再試一次，沒有下載");
+        Assert.Empty(window.OwnedWindows);
+    });
+
     [Fact]
     public Task Version_AutoDownload_IsOnByDefault_AndSavesAtOnce() => HeadlessApp.RunAsync(async () =>
     {
