@@ -871,9 +871,10 @@ Mail2000 插件設計第 2 節「通知內文只放主旨」照舊成立：系�
 ### 13.3 選哪個段落、怎麼轉
 
 - 用 MailKit 的 `MessageSummaryItems.BodyStructure` 拿到每封信的結構。`TextBody` 是 `text/plain` 的段落，`HtmlBody` 是 `text/html` 的段落，`Attachments` 是附件。【已查證】[MailKit：MessageSummary 的 TextBody、HtmlBody、Attachments](https://deepwiki.com/jstedfast/MailKit/4-message-representation)
-- 有 `text/plain` 就用 `text/plain`。沒有才用 `text/html`。【已決定】
+- 有 `text/html` 就用 `text/html`，沒有才用 `text/plain`。Gmail 和電子報的純文字版本是程式自動轉出來的，粗體變成 `*字*`，連結變成一長串網址。【已決定】2026-12-17
 - 抓段落的前 N KB，用段落自己的 `Content-Transfer-Encoding`（base64、quoted-printable）解碼，再用段落的 charset 轉成文字。charset 看不懂時用 UTF-8，壞掉的字變成 U+FFFD。【未驗證】MailKit 5.0.0 抓「某段落的前 N bytes」的方法名稱和參數（可能是 `GetStreamAsync` 一類），以及 MimeKit 解碼和轉 charset 的做法。動手時查 5.0.0 的 API。
-- HTML 用 MimeKit 的 `HtmlToText` 轉成純文字：
+- HTML 轉成 Markdown，閱讀畫面顯示粗體、清單、表格和連結。做法和規則看插件 repo 的 `docs/superpowers/plans/2026-12-17-mail2000-html-markdown.md`。【已決定】2026-12-17
+- 轉 Markdown 失敗（巢狀超過 256 層）時，照下面的做法用 MimeKit 的 `HtmlToText`：
   - `OutputLinkUrls = true`：連結輸出成「文字 (網址)」，閱讀畫面會把網址變成可以點的連結。【未驗證】MimeKit 5.0.0 有沒有這個屬性。
   - `OutputImageAltText = true`：圖片輸出替代文字，不載入圖片。【未驗證】MimeKit 5.0.0 有沒有這個屬性。
   - script、style、隱藏元素不輸出，**不會去抓外部資源**。【已查證】[MimeKit README：HtmlToText](https://github.com/jstedfast/mimekit/blob/master/README.md)
@@ -913,7 +914,7 @@ Mail2000 插件設計第 2 節「通知內文只放主旨」照舊成立：系�
 ### 13.5 Mail2000 的測試
 
 - 假 IMAP 主機（`FakeImapServer` 的做法）準備：純文字信、只有 HTML 的信、兩種都有的信、有附件的信、內嵌圖片的信、big5 的信、base64 和 quoted-printable 的信、超過 256 KB 的信。
-- 兩種都有時用 `text/plain`。
+- 兩種都有時用 `text/html`。
 - HTML 裡的 script、style、`<img src="https://tracker.example/p.gif">` 不出現在 `Content.Text`，假主機和插件都沒有對外連線。
 - 用第 13.3 節的備案時：連結變成 `[文字](網址)`，一般文字裡的 `*`、`[`、`#` 被跳脫，隱藏元素不輸出，超過 256 層的巢狀不會讓插件當掉。
 - 超過上限時 `IsTruncated` 是 true，抓的 bytes 不超過上限。
