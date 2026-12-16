@@ -7,6 +7,7 @@ using CommunityToolkit.Mvvm.Input;
 using DeskKit.Core.Look;
 using DeskKit.Core.Storage;
 using DeskKit.Core.Text;
+using DeskKit.Forms;
 using DeskKit.UI;
 using DeskKit.UI.Look;
 using DeskNotifier.Core;
@@ -29,6 +30,7 @@ public sealed partial class NotificationsViewModel : ObservableObject, IDisposab
     private readonly JsonStore<AppSettings> _settings;
     private readonly TimeProvider _time;
     private readonly Action<Uri> _openLink;
+    private Uri? _website;
     private readonly Dictionary<PluginEntry, PluginLook> _looks = new(ReferenceEqualityComparer.Instance);
 
     // 選了「未讀」或「已讀」後，使用者在這個畫面自己改了已讀未讀的。先留在清單上，不然按下去那一則馬上不見，鍵盤的焦點也跟著跳走
@@ -87,6 +89,10 @@ public sealed partial class NotificationsViewModel : ObservableObject, IDisposab
         _time = time;
         _openLink = openLink ?? (_ => { });
         MarkAllReadCommand = new RelayCommand(MarkAllRead);
+        OpenWebsiteCommand = new RelayCommand(() =>
+        {
+            if (_website is { } website) _openLink(website);
+        });
 
         center.Changed += OnCenterChanged;
         plugins.Changed += OnPluginsChanged;
@@ -126,6 +132,25 @@ public sealed partial class NotificationsViewModel : ObservableObject, IDisposab
 
     /// <summary>清單的標題，就是 <see cref="Place"/> 的標題。</summary>
     public string Heading => _place.Title;
+
+    /// <summary>
+    /// 清單上方「打開網頁」打開的網址：這組連線設定裡第一個網址欄位，例如 Mail2000 的「信箱網址」、Mattermost 的「伺服器網址」。
+    /// 不是單一插件的地方、沒有網址欄位或還沒填的是 null。
+    /// </summary>
+    public Uri? Website
+    {
+        get => _website;
+        private set
+        {
+            if (SetProperty(ref _website, value)) OnPropertyChanged(nameof(HasWebsite));
+        }
+    }
+
+    /// <summary>有 <see cref="Website"/> 才顯示「打開網頁」。</summary>
+    public bool HasWebsite => _website is not null;
+
+    /// <summary>「打開網頁」：用瀏覽器打開 <see cref="Website"/>。</summary>
+    public IRelayCommand OpenWebsiteCommand { get; }
 
     /// <summary>「未讀」選項上的字，後面接這個地方全部的未讀數，例如「未讀 3」，不管篩選和搜尋。沒有未讀是「未讀」。</summary>
     public string UnreadText => _unreadHere > 0 ? $"未讀 {_unreadHere}" : "未讀";
@@ -287,6 +312,7 @@ public sealed partial class NotificationsViewModel : ObservableObject, IDisposab
         OnPropertyChanged(nameof(IsSnoozed));
         OnPropertyChanged(nameof(IsInbox));
         OnPropertyChanged(nameof(ShowsFilters));
+        Website = WebsiteOf(place);
         if (!isMoving) return;
 
         _kept.Clear();
@@ -642,9 +668,22 @@ public sealed partial class NotificationsViewModel : ObservableObject, IDisposab
 
     private void OnPluginsChanged() => Dispatcher.UIThread.Post(() =>
     {
+        if (_isDisposed) return;
+
+        // 使用者可能改了連線設定裡的網址
+        Website = WebsiteOf(_place);
+
         // 插件的狀態常常變，不用每次都重排。換了一批插件或改了顯示名稱時，分段的標題和圖示才會變
-        if (!_isDisposed && !Known(_plugins.Plugins).SequenceEqual(_knownPlugins)) Refresh();
+        if (!Known(_plugins.Plugins).SequenceEqual(_knownPlugins)) Refresh();
     });
+
+    // 插件沒有說哪個欄位是網站，所以用第一個網址欄位。Mail2000 和 Mattermost 都只有一個，就是伺服器的網址
+    private Uri? WebsiteOf(ListPlace place)
+    {
+        if (place.Kind != ListKind.Plugin || _plugins.Plugins.FirstOrDefault(p => p.ConnectionId == place.ConnectionId) is not { } entry) return null;
+        if (entry.Fields.FirstOrDefault(f => f.Kind == FieldKind.Url) is not { } field) return null;
+        return entry.Values.TryGetValue(field.Key, out var value) && RichLinks.TryCreate(value, out var link) ? link : null;
+    }
 
     private void OnSettingsChanged() => Dispatcher.UIThread.Post(() =>
     {

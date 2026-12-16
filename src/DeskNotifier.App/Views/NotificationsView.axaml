@@ -195,9 +195,13 @@
     <Grid x:Name="ListArea" RowDefinitions="Auto,Auto,Auto,*" IsVisible="{Binding !IsReading}">
       <!-- 有勾選時不能搜尋，不然清單換了，會刪到看不到的那幾則 -->
       <DockPanel x:Name="Header" Margin="0,0,0,8">
-        <TextBox x:Name="Search" DockPanel.Dock="Right" Classes="clearButton" Width="180" VerticalAlignment="Center"
-                 PlaceholderText="搜尋" AutomationProperties.Name="搜尋" IsEnabled="{Binding !HasSelection}"
-                 Text="{Binding SearchText}" KeyDown="OnSearchKeyDown" />
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <Button x:Name="OpenWebsite" Classes="flat accent" Content="打開網頁" VerticalAlignment="Center"
+                  Command="{Binding OpenWebsiteCommand}" IsVisible="{Binding HasWebsite}" />
+          <TextBox x:Name="Search" Classes="clearButton" Width="180" VerticalAlignment="Center"
+                   PlaceholderText="搜尋" AutomationProperties.Name="搜尋" IsEnabled="{Binding !HasSelection}"
+                   Text="{Binding SearchText}" KeyDown="OnSearchKeyDown" />
+        </StackPanel>
         <Border x:Name="HeadingFrame" Focusable="{Binding !HasItems}" HorizontalAlignment="Left" VerticalAlignment="Center">
           <TextBlock Classes="heading" Text="{Binding Heading}" />
         </Border>

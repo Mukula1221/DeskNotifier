@@ -1031,6 +1031,35 @@ public sealed partial class NotificationsViewTests : IDisposable
     });
 
     [Fact]
+    public Task PluginPage_OpenWebsite_OpensTheConnectionsAddress() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open(TwoPlugins());
+        var window = desk.Window;
+
+        await EnableDemoAsync(desk.Services);
+        ListOf(desk).Show(ListPlace.Plugin("demo", "示範插件"));
+        await HeadlessApp.Until(() => WebsiteButton(window).IsVisible, "示範插件沒有「打開網頁」");
+        HeadlessApp.SaveLook(window, "plugin-page-website.png");
+        Click(window, WebsiteButton(window));
+        Assert.Equal(new Uri("https://demo.example.com"), Assert.Single(_opened));
+
+        // 改了設定，按鈕跟著改
+        var values = new Dictionary<string, string>
+        {
+            ["server"] = "https://other.example.com/webmail", ["login"] = "password", ["account"] = "tester", ["scenario"] = "normal",
+        };
+        Assert.Empty(await desk.Services.Plugins.SaveAsync("demo", values, new Dictionary<string, string> { ["password"] = "not-a-real-password" }));
+        await HeadlessApp.Until(() => ListOf(desk).Website?.AbsoluteUri == "https://other.example.com/webmail", "網址沒有跟著設定改");
+
+        // 所有通知、回收桶和沒有網址欄位的插件都沒有
+        foreach (var place in new[] { ListPlace.All, ListPlace.Trash, ListPlace.Starred, ListPlace.Snoozed, ListPlace.Plugin("mail", "信箱"), ListPlace.Plugin(null, "還沒裝好的插件") })
+        {
+            ListOf(desk).Show(place);
+            await HeadlessApp.Until(() => !WebsiteButton(window).IsVisible, $"{place.Title}出現了「打開網頁」");
+        }
+    });
+
+    [Fact]
     public Task NewItemsWhileFiltering_FollowTheFilter() => HeadlessApp.RunAsync(async () =>
     {
         await using var desk = Open();
@@ -2554,6 +2583,8 @@ public sealed partial class NotificationsViewTests : IDisposable
     private static DeskKit.UI.MessageBar UndoBar(MainWindow window) => window.GetVisualDescendants().OfType<DeskKit.UI.MessageBar>().Single();
 
     private static NotificationsViewModel ListOf(Desk desk) => desk.Window.ViewModel.Notifications;
+
+    private static Button WebsiteButton(MainWindow window) => window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "OpenWebsite");
 
     private static Color Resource(Window window, string key)
     {
