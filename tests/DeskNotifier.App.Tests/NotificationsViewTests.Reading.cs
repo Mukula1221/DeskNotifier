@@ -431,6 +431,30 @@ public sealed partial class NotificationsViewTests
         HeadlessApp.SaveLook(window, "reading-two-lines.png");
     });
 
+    // 標題最後是寄件人的 email，切掉的話看不到真正的網域，認不出釣魚信
+    [Fact]
+    public Task Reading_LongTitle_IsNotCutOffAtTheMinimumWindowWidth() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open(seenWelcome: true);
+        var window = desk.Window;
+        const string Sender = "示範銀行信用卡服務中… <service@bank.example.com.verify-login.bad.example>";
+        Publish(desk, Mail, "1", Sender, "信用卡異常通知\n親愛的客戶您好", TimeSpan.FromMinutes(2));
+        await HeadlessApp.Until(() => Titles(window).Count == 1, "清單沒有那一則");
+        Click(window, Item(window, Sender));
+        await HeadlessApp.Until(() => ListOf(desk).Reading?.Blocks is { Count: > 0 }, "沒有打開閱讀畫面");
+
+        window.Width = window.MinWidth;
+        await HeadlessApp.Until(() => window.Bounds.Width == window.MinWidth, "視窗沒有縮小");
+        window.UpdateLayout();
+
+        var reading = ReadingOf(window);
+        var title = reading.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Classes.Contains("title") && t.IsEffectivelyVisible);
+        var right = title.TranslatePoint(new Point(title.TextLayout.Width, 0), reading)!.Value.X;
+        Assert.True(right <= reading.Bounds.Width, $"標題的右邊在 {right}，畫面只有 {reading.Bounds.Width} 寬");
+        Assert.DoesNotContain(title.TextLayout.TextLines, line => line.HasCollapsed);
+        HeadlessApp.SaveLook(window, "reading-long-title.png");
+    });
+
     [Fact]
     public Task Reading_EveryLook_IsDrawn() => HeadlessApp.RunAsync(async () =>
     {

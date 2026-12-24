@@ -95,16 +95,17 @@
         <!-- 打開時焦點放在這裡，螢幕報讀程式念標題 -->
         <Border x:Name="Header" Classes="readingHeader" Focusable="True" AutomationProperties.Name="{Binding Title}">
           <StackPanel Spacing="4">
-            <StackPanel Orientation="Horizontal" Spacing="10">
-              <Border Classes="tile">
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+              <Border Classes="tile" VerticalAlignment="Top">
                 <Viewbox MaxWidth="20" MaxHeight="20">
                   <Canvas Width="24" Height="24" ClipToBounds="True">
                     <Path Data="{Binding Icon}" Stroke="{Binding IconBrush}" />
                   </Canvas>
                 </Viewbox>
               </Border>
-              <TextBlock Classes="title" Text="{Binding Title}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-            </StackPanel>
+              <!-- 標題最後是寄件人的 email，換行才看得到網域的結尾。別的插件的標題可能很長，最多三行 -->
+              <TextBlock Grid.Column="1" Classes="title" Text="{Binding Title}" VerticalAlignment="Center" TextWrapping="Wrap" MaxLines="3" />
+            </Grid>
             <TextBlock Classes="preview" Text="{Binding Body}" MaxLines="2" />
             <TextBlock Classes="caption" Text="{Binding TimeText}" />
           </StackPanel>
