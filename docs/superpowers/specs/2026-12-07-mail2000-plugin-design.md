@@ -142,7 +142,7 @@
 
 | 項目 | 內容 |
 |---|---|
-| 標題 | 寄件人的顯示名稱，沒有就用寄件地址。主程式會在前面加「Mail2000：」，例如「Mail2000：王小明」（`NotificationCenter.cs`），插件不要自己加 |
+| 標題 | 寄件人的顯示名稱和 email，例如「王小明 <wang@example.com>」〔使用者定 12/24：固定顯示 email，用來判斷釣魚信〕，細節看 [2026-12-24-mail-sender-address-design.md](2026-12-24-mail-sender-address-design.md)。主程式會在前面加「Mail2000：」（`NotificationCenter.Toasts.cs`），插件不要自己加 |
 | 內文 | 主旨。信不在收件夾時，前面加資料夾的完整路徑，例如「[專案A] 測試環境好了」。沒有主旨就寫「（沒有主旨）」 |
 | 種類 | `NotificationKind("封", "新信")`。合併時主程式會寫成例如「你不在時有 5 封新信」 |
 | 時間 | 信件標頭的寄出時間（`Date`）。沒有或看不懂時用收到時間（`INTERNALDATE`） |
