@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Security.AccessControl;
 using System.Security.Principal;
@@ -166,6 +167,8 @@ public sealed class SandboxedPluginLauncherTests : IAsyncDisposable
         var closed = Path.Combine(_root.FullName, "closed");
         var registry = $@"Software\{test}";
         var instance = NewInstance();
+        var window = CreateWindowExW(0, "Static", test, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        Assert.NotEqual(0, FindWindowW(null, test));
         try
         {
             secrets.Write("password", "naughty-test");
@@ -179,6 +182,7 @@ public sealed class SandboxedPluginLauncherTests : IAsyncDisposable
                 new Dictionary<string, string>
                 {
                     ["credential"] = $"{test}/password", ["file"] = secretFile, ["folder"] = closed, ["registry"] = registry,
+                    ["window"] = test,
                 },
                 _ => null));
 
@@ -188,14 +192,30 @@ public sealed class SandboxedPluginLauncherTests : IAsyncDisposable
             Assert.Equal(["cred:denied", "read:denied", "write:denied", "registry:denied"], logs.Take(4));
             Assert.StartsWith("spawn:", logs[4], StringComparison.Ordinal);
             Assert.NotEqual("spawn:ok", logs[4]);
+            Assert.Equal("window:denied", logs[5]);
             Assert.Empty(Directory.GetFiles(closed));
         }
         finally
         {
+            // 換了執行緒的話關不掉，建立它的執行緒結束時 Windows 會關
+            DestroyWindow(window);
             secrets.Delete("password");
             Registry.CurrentUser.DeleteSubKeyTree(registry, throwOnMissingSubKey: false);
         }
     }
+
+    [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern nint CreateWindowExW(
+        uint extendedStyle, string className, string title, uint style, int x, int y, int width, int height, nint parent, nint menu, nint instance, nint parameter);
+
+    [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern nint FindWindowW(string? className, string title);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern bool DestroyWindow(nint window);
 
     internal static bool IsRegistered(SecurityIdentifier sid)
     {
