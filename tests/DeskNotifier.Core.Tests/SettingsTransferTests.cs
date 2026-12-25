@@ -330,15 +330,18 @@ public sealed class SettingsTransferTests : IAsyncDisposable
         Assert.True(Assert.Single(pc.Transfer.Preview(file).Plugins).ChangesAddress);
     }
 
-    [Fact]
-    public async Task Preview_MarksAChange_WhenTheStoredAddressCannotBeRead()
+    [Theory]
+    [InlineData("看不懂的網址")]
+    [InlineData("https://ü-.example/")]
+    [InlineData("//\u202E")]
+    public async Task Preview_MarksAChange_WhenTheStoredAddressCannotBeRead(string address)
     {
         var pc = await OpenWithDemoAsync();
 
         // 設定檔被改壞了。預覽不能因為這台電腦的設定檔丟例外，看不懂的網址當作不一樣
         pc.Settings.Update(s => s with
         {
-            Connections = [.. s.Connections.Select(c => c with { Values = new Dictionary<string, string>(c.Values) { ["server"] = "看不懂的網址" } })],
+            Connections = [.. s.Connections.Select(c => c with { Values = new Dictionary<string, string>(c.Values) { ["server"] = address } })],
         });
 
         Assert.True(Assert.Single(pc.Transfer.Preview(FileWith(Demo())).Plugins).ChangesAddress);

@@ -33,6 +33,35 @@ public class LinkCheckTests
         Assert.EndsWith($"{new Uri(target).Host}。", decision.Details);
     }
 
+    // 連結上寫的主機轉不成 xn-- 的寫法，就一定不是真正打開的那個
+    [Theory]
+    [InlineData("https://ü-.example", "ü-.example")]
+    [InlineData("ü-.example/login", "ü-.example")]
+    [InlineData("-a.аpple.example", "-a.аpple.example")]
+    public void TextShowingAHostThatCannotBeConverted_AsksFirst(string text, string shown)
+    {
+        var decision = LinkCheck.Check(text, new Uri("https://evil.example/"))!;
+
+        Assert.Equal($"連結上寫的是 {shown}，實際會打開 evil.example。", decision.Details);
+    }
+
+    [Fact]
+    public void TextThatBreaksUri_IsNotAnAddress() =>
+        Assert.False(LinkCheck.Check("//\u202E", new Uri("https://example.com/"))!.NeedsConfirmation);
+
+    // 真正會打開的網站寫在後面。前面太長的話，要捲好幾頁才看得到
+    [Fact]
+    public void LongHostInTheText_IsShortened()
+    {
+        var text = string.Concat(Enumerable.Repeat("bank.", 40)) + "example";
+
+        var decision = LinkCheck.Check(text, new Uri("https://evil.example/"))!;
+
+        Assert.StartsWith("連結上寫的是 bank.bank.", decision.Details);
+        Assert.EndsWith("…，實際會打開 evil.example。", decision.Details);
+        Assert.InRange(decision.Details!.Length, 1, 150);
+    }
+
     [Fact]
     public void Http_AlwaysAsks()
     {
@@ -67,5 +96,7 @@ public class LinkCheckTests
     [InlineData("file:///c:/x")]
     [InlineData("javascript:alert(1)")]
     [InlineData("ftp://example.com/")]
+    [InlineData("https://ü-.example/")]
+    [InlineData("https://-a.аpple.example/")]
     public void OtherAddresses_CannotBeOpened(string target) => Assert.Null(LinkCheck.Check("連結", new Uri(target)));
 }

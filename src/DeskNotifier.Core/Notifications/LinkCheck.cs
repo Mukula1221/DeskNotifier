@@ -19,6 +19,9 @@ public static class LinkCheck
 {
     private const string Unencrypted = "這個網址沒有加密，傳送的內容可能被別人看到或改掉。";
 
+    // 真正會打開的網站寫在後面，前面太長會把它推到看不見的地方
+    private const int MaxShownHost = 60;
+
     /// <summary>判斷一個連結。</summary>
     /// <param name="text">連結上顯示的文字。</param>
     /// <param name="target">連結真正的網址。</param>
@@ -31,13 +34,14 @@ public static class LinkCheck
 
         if (!RichLinks.TryCreate(target.OriginalString, out var link)) return null;
 
+        // TryCreate 收的網址，IdnHost 一定是 ASCII
         var realHost = link.IdnHost;
         var shownHost = ShownHost(text.Trim());
         var isDifferent = shownHost is not null && !SameHost(shownHost, realHost);
         var isPlain = link.Scheme == Uri.UriSchemeHttp;
 
         if (isDifferent)
-            return new LinkDecision(link, "要打開這個連結嗎？", $"連結上寫的是 {shownHost}，實際會打開 {realHost}。" + (isPlain ? Unencrypted : ""));
+            return new LinkDecision(link, "要打開這個連結嗎？", $"連結上寫的是 {DisplayText.Clean(shownHost!, MaxShownHost)}，實際會打開 {realHost}。" + (isPlain ? Unencrypted : ""));
         if (isPlain)
             return new LinkDecision(link, "要打開沒有加密的網址嗎？", $"會打開 {realHost}。{Unencrypted}");
         return new LinkDecision(link, null, null);
@@ -48,8 +52,8 @@ public static class LinkCheck
     {
         if (text.Length == 0 || text.Any(char.IsWhiteSpace)) return null;
 
-        if (Uri.TryCreate(text, UriKind.Absolute, out var full))
-            return full.Scheme is "http" or "https" && full.Host.Length > 0 ? full.IdnHost : null;
+        if (Parse(text) is { } full)
+            return full.Scheme is "http" or "https" && full.Host.Length > 0 ? HostOf(full) : null;
 
         var host = text.Split('/', '?', '#')[0];
         var labels = host.Split('.');
@@ -57,7 +61,33 @@ public static class LinkCheck
 
         // 最後一段要有字母，1.5 這種數字不算
         if (!labels[^1].Any(char.IsLetter)) return null;
-        return Uri.TryCreate("https://" + host, UriKind.Absolute, out var guessed) ? guessed.IdnHost : null;
+        return Parse("https://" + host) is { } guessed ? HostOf(guessed) : null;
+    }
+
+    private static Uri? Parse(string text)
+    {
+        try
+        {
+            return Uri.TryCreate(text, UriKind.Absolute, out var address) ? address : null;
+        }
+        catch (IndexOutOfRangeException)
+        {
+            // .NET 的 bug：// 後面接一個改變文字方向的字元會丟例外，不是回傳 false
+            return null;
+        }
+    }
+
+    // 有的主機轉不成 xn-- 的寫法，讀 IdnHost 會丟例外，照原樣回傳。真正的主機一定是 ASCII，所以會算成不一樣，先問過使用者
+    private static string HostOf(Uri address)
+    {
+        try
+        {
+            return address.IdnHost;
+        }
+        catch (UriFormatException)
+        {
+            return address.Host;
+        }
     }
 
     private static bool SameHost(string shown, string real) =>

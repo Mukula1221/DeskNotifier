@@ -198,8 +198,12 @@ public static class MarkdownBlocks
         {
             var spans = new List<RichSpan>();
             if (container is not null) Add(spans, container, RichStyle.None);
-            return spans;
+            return [.. spans.Select(Cleaned).Where(span => span is not RichTextSpan { Text.Length: 0 })];
         }
+
+        // 整篇原文先整理過了，但是 &#x202E; 這種寫法要等 Markdown 解開才變成真正的字元，所以解開之後再整理一次。
+        // 相鄰的文字併好才整理，不然一次寫一個組合符號就躲得過數量的上限
+        private static RichSpan Cleaned(RichSpan span) => span is RichTextSpan text ? text with { Text = DisplayText.CleanFragment(text.Text) } : span;
 
         private void Add(List<RichSpan> spans, ContainerInline container, RichStyle style)
         {
@@ -251,7 +255,9 @@ public static class MarkdownBlocks
 
         private void AddLink(List<RichSpan> spans, string text, string? target, RichStyle style)
         {
-            if (text.Length == 0) text = target ?? "";
+            // 看不見的字元留著的話，LinkCheck 認不出文字寫的是網址，打開別的網站之前就不會先問
+            text = DisplayText.CleanFragment(text);
+            if (string.IsNullOrWhiteSpace(text)) text = DisplayText.CleanFragment(target ?? "");
             if (_links < RichLinks.MaxLinks && RichLinks.TryCreate(target, out var link))
             {
                 spans.Add(new RichLink(text, link));

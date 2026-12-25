@@ -209,6 +209,52 @@ public class MarkdownBlocksTests
         Assert.Equal([new RichParagraph([new RichTextSpan("A & B © C")])], MarkdownBlocks.Parse("A &amp; B &copy; C"), Same);
     }
 
+    // 整篇原文整理過了也不夠：&#x202E; 解開之前是一般的文字，Markdown 解開之後才變成反過來顯示的字元
+    [Theory]
+    [InlineData("photo&#x202E;gpj.exe", "photogpj.exe")]
+    [InlineData("報價&#x200B;&#xAD;單&#7;", "報價單")]
+    [InlineData("第一段&#10;&#x2028;還是第一段", "第一段  還是第一段")]
+    [InlineData("**photo&#x202E;gpj**", "photogpj")]
+    public void HiddenCharacters_WrittenAsEntities_AreRemoved(string markdown, string shown)
+    {
+        var paragraph = Assert.IsType<RichParagraph>(Assert.Single(MarkdownBlocks.Parse(markdown)));
+
+        Assert.Equal(shown, Assert.IsType<RichTextSpan>(Assert.Single(paragraph.Spans)).Text);
+    }
+
+    [Theory]
+    [InlineData("[photo&#x202E;gpj.exe](https://docs.example.com/guide)", "photogpj.exe")]
+    [InlineData("[&#x200B;](https://docs.example.com/guide)", "https://docs.example.com/guide")]
+    [InlineData("[&#x3000;](https://docs.example.com/guide)", "https://docs.example.com/guide")]
+    [InlineData("![photo&#x202E;gpj](https://docs.example.com/guide)", "圖片：photogpj")]
+    public void HiddenCharacters_InLinkText_AreRemoved(string markdown, string shown)
+    {
+        var paragraph = Assert.IsType<RichParagraph>(Assert.Single(MarkdownBlocks.Parse(markdown)));
+
+        Assert.Equal(new RichLink(shown, Guide), Assert.Single(paragraph.Spans));
+    }
+
+    // 看不見的字元留在連結文字裡的話，LinkCheck 認不出寫的是網址，就不會先問
+    [Fact]
+    public void LinkTextWithHiddenCharacters_StillAsksBeforeOpeningAnotherSite()
+    {
+        var paragraph = Assert.IsType<RichParagraph>(Assert.Single(MarkdownBlocks.Parse("[bank.example&#x200B;](https://evil.example/)")));
+        var link = Assert.IsType<RichLink>(Assert.Single(paragraph.Spans));
+
+        Assert.True(LinkCheck.Check(link.Text, link.Target)!.NeedsConfirmation);
+    }
+
+    // 丟例外的話整則內文都看不到，只剩清單那一行預覽
+    [Theory]
+    [InlineData("[說明](//&#x202E;)")]
+    [InlineData("[說明](https://ü-.example/)")]
+    public void AddressesThatBreakUri_AreText(string markdown)
+    {
+        var paragraph = Assert.IsType<RichParagraph>(Assert.Single(MarkdownBlocks.Parse(markdown)));
+
+        Assert.Equal(new RichTextSpan("說明"), Assert.Single(paragraph.Spans));
+    }
+
     [Fact]
     public void LinkDefinitions_AreNotShown_ButUsed()
     {

@@ -284,7 +284,8 @@ public sealed class SettingsTransfer
             {
                 return Uri.TryCreate(values[f.Key], UriKind.Absolute, out var uri) ? Shown(uri) : values[f.Key];
             }
-            catch (UriFormatException)
+            // .NET 的 Uri 讀某些文字的時候，丟的是 IndexOutOfRangeException，例如 // 後面接一個改變文字方向的字元
+            catch (Exception ex) when (ex is UriFormatException or IndexOutOfRangeException)
             {
                 return values[f.Key];
             }
