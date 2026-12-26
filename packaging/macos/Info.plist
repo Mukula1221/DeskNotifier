@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- 和 PlatformServices.MacBundleId 一樣。發布之後不能改，改了 macOS 會當成另一支程式 -->
+  <key>CFBundleIdentifier</key>
+  <string>io.github.mukula1221.DeskNotifier</string>
+  <key>CFBundleName</key>
+  <string>Desk Notifier</string>
+  <key>CFBundleDisplayName</key>
+  <string>Desk Notifier</string>
+  <key>CFBundleExecutable</key>
+  <string>DeskNotifier</string>
+  <key>CFBundleIconFile</key>
+  <string>DeskNotifier.icns</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <!-- pack.sh 換成 Directory.Build.props 的版本 -->
+  <key>CFBundleShortVersionString</key>
+  <string>0.0.0</string>
+  <key>CFBundleVersion</key>
+  <string>0.0.0</string>
+  <!-- 畫面只有繁體中文，選檔案的視窗這些系統畫面也要跟著用中文 -->
+  <key>CFBundleDevelopmentRegion</key>
+  <string>zh-Hant</string>
+  <key>CFBundleLocalizations</key>
+  <array>
+    <string>zh-Hant</string>
+  </array>
+  <key>LSApplicationCategoryType</key>
+  <string>public.app-category.productivity</string>
+  <key>LSMinimumSystemVersion</key>
+  <string>14.0</string>
+  <key>NSHighResolutionCapable</key>
+  <true/>
+  <key>NSPrincipalClass</key>
+  <string>NSApplication</string>
+</dict>
+</plist>

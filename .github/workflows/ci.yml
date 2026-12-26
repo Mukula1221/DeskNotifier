@@ -1,6 +1,7 @@
 name: CI
 
-# 推上任何分支或開 PR：檢查版本號和 CHANGELOG.md、編譯、跑全部測試，Windows 那台再打包安裝檔和 portable 版。
+# 推上任何分支或開 PR：檢查版本號和 CHANGELOG.md、編譯、跑全部測試，再打包安裝檔。
+# macOS 那台還會裝起來，照使用者會做的事走一遍並截圖，因為開發的人沒有 Mac。
 # 打包檔放在這次執行頁面最下面的 Artifacts，給驗收用。沒有簽章、沒有主程式索引，正式版一律走 CONTRIBUTING.md 的「發布新版」。
 on:
   push:
@@ -101,6 +102,28 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           path: packed/DeskNotifierApp-win-Portable.zip
+          archive: false
+
+      # 簽章用的憑證用完就丟，這份安裝檔只給驗收用
+      - name: 打包 macOS 版
+        if: runner.os == 'macOS' && github.event_name != 'schedule'
+        shell: bash
+        run: |
+          bash packaging/macos/test-certificate.sh "$RUNNER_TEMP/test.keychain-db" "Desk Notifier Test"
+          bash packaging/macos/pack.sh packed "Desk Notifier Test"
+      - name: 打開 macOS 版，每一步檢查並截圖
+        if: runner.os == 'macOS' && github.event_name != 'schedule'
+        shell: bash
+        run: bash packaging/macos/try.sh packed screens
+      - if: always() && runner.os == 'macOS' && github.event_name != 'schedule'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-screens
+          path: screens
+      - if: runner.os == 'macOS' && github.event_name != 'schedule'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: packed/DeskNotifierApp-osx-Setup.pkg
           archive: false
 
       # 安裝檔自己帶著 .NET，編譯時的漏洞檢查看不到。這一步失敗代表微軟出了安全更新，要再發布一版
