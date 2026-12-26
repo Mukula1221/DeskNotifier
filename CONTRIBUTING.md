@@ -24,21 +24,26 @@
 
 推上任何分支或開 PR 時，GitHub Actions 在 Windows 和 macOS 各跑一次：
 
-1. 照 `Directory.Build.props` 的 `DeskKitVersion` 抓 `deskkit` 同一版的標籤，例如 `v0.4.0`。標籤還沒推上 `deskkit` 的話，這一步就失敗。
+1. 照 `Directory.Build.props` 的 `DeskKitVersion` 抓 `deskkit` 同一版的標籤，例如 `v0.5.1`。標籤還沒推上 `deskkit` 的話，這一步就失敗。
 2. 檢查版本號和 `CHANGELOG.md` 對得上，編譯，跑全部測試。
-3. 只有 Windows：打包安裝檔和 portable 版。
+3. 只有 Windows：查套件的作者有沒有公布新的漏洞，打包安裝檔和 portable 版。
 
 打包好的檔案在那次執行頁面最下面的「Artifacts」，名稱就是檔名，下載下來就能裝。這兩個檔沒有簽章、沒有主程式索引，只給驗收用，90 天後會被 GitHub 刪掉。正式版一律從 Releases 下載。
 
-CI 每天也會自己跑一次，不打包。沒有人改程式的時候，也會發現這兩種問題：
+CI 每天也會自己跑一次，不打包。沒有人改程式的時候，也會發現這三種問題：
 
 - **用到的套件公布了漏洞。** 編譯會失敗，錯誤代碼是 NU1901 到 NU1904，升級那個套件。
+- **套件的作者先公布了漏洞，GitHub 的漏洞資料庫還沒收。** 「套件的作者有沒有公布新的漏洞」會失敗，列出是哪個套件、修好的版本和說明的網址，升級那個套件。
 - **目前發布的版本少了 .NET 的安全更新。** 安裝檔自己帶著 .NET，使用者更新電腦上的 .NET 也換不到，編譯時的檢查也看不到。「目前發布的版本有沒有少 .NET 的安全更新」會失敗，照下面的步驟再發布一版。微軟通常每個月出一次。
 
 失敗時 GitHub 會寄信。公開的 repo 60 天沒有活動，GitHub 會停掉每天的檢查，要到 Actions 頁面重新打開。隨時想查的話，自己執行：
 
 ```powershell
 dotnet run --project src/DeskNotifier.Release -- check-runtime
+```
+
+```powershell
+dotnet run --project src/DeskNotifier.Release -- check-advisories src
 ```
 
 Dependabot 只檢查 GitHub Actions 的新版。NuGet 套件查不了，因為 Dependabot 看不到旁邊的 `deskkit`。想知道哪些套件有新版，自己執行：
