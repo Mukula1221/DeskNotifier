@@ -198,7 +198,9 @@ public sealed partial class SettingsViewTests
         Click(window, ButtonWith(Banner(window), "下載並更新"));
         var ready = $"新版 {Next} 已經下載好，重新啟動後更新";
         await HeadlessApp.Until(() => Texts(Banner(window)).Contains(ready), "下載好之後，橫條沒有說要重新啟動");
-        Assert.Contains(ready, Texts(page));
+
+        // 橫條看新版準備好了沒有，區塊先看下載工作。工作收尾會晚幾毫秒
+        await HeadlessApp.Until(() => Texts(page).Contains(ready), "下載好之後，「版本」區塊沒有說要重新啟動");
         Assert.True(HasButton(page, "重新啟動並更新"));
 
         Click(window, ButtonWith(Banner(window), "重新啟動並更新"));
