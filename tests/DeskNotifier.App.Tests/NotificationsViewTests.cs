@@ -27,7 +27,7 @@ namespace DeskNotifier.App.Tests;
 
 public sealed partial class NotificationsViewTests : IDisposable
 {
-    private const string Welcome = "圖示可能收在「^」裡面";
+    private static readonly string Welcome = OperatingSystem.IsMacOS() ? "程式會在畫面上方的選單列繼續執行" : "圖示可能收在「^」裡面";
     private const string StartsWithWindows = "開機時會自動啟動";
     private const string TrashNotice = "超過 30 天的通知會自動刪除";
 

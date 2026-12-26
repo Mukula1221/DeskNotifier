@@ -151,8 +151,8 @@ public sealed class AppServicesTests : IAsyncDisposable
         Assert.Equal(other.InstanceName, swapped.InstanceName);
         Assert.Equal("DeskNotifier", AppFolders.FromArguments(["--plugin-folder", plugins]).InstanceName);
 
-        // 同一個資料夾換成大寫，只有 Windows 上是同一份資料
-        Assert.Equal(OperatingSystem.IsWindows(), other.InstanceName == AppFolders.FromArguments(["--data-folder", trial.ToUpperInvariant() + Path.DirectorySeparatorChar]).InstanceName);
+        // 同一個資料夾換成大寫，在 Windows 和 macOS 上還是同一份資料
+        Assert.Equal(OperatingSystem.IsWindows() || OperatingSystem.IsMacOS(), other.InstanceName == AppFolders.FromArguments(["--data-folder", trial.ToUpperInvariant() + Path.DirectorySeparatorChar]).InstanceName);
         Assert.Equal("DeskNotifier", AppFolders.FromArguments(["--data-folder", normal.Data]).InstanceName);
     }
 
