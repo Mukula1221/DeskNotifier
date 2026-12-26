@@ -188,7 +188,8 @@ static ReleaseCommands Commands() => new(
     SigningKeys.Trusted,
     ProjectPacker.PackForRelease,
     TimeProvider.System,
-    Publisher());
+    Publisher(),
+    ThisComputer());
 
 static async Task<int> HostReleaseAsync(string[] rest)
 {
@@ -267,15 +268,17 @@ static async Task<int> CheckPublishedHostAsync(string[] rest)
     return 0;
 }
 
-// 帳號名稱、電腦名稱和家目錄不能出現在公開的程式裡（設計第 18.3 節第 7 步）
 static HostReleaseCommands HostCommands() => new(
     new Downloader(TimeProvider.System, $"DeskNotifier-Release/{PluginManager.HostVersion.ToString(3)}"),
     Console.Out,
     SigningKeys.Trusted,
     new ReleaseShell(),
     Publisher(),
-    [Environment.UserName, Environment.MachineName, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)],
+    ThisComputer(),
     TimeProvider.System);
+
+// 帳號名稱、電腦名稱和家目錄不能出現在公開的程式裡（主程式設計第 18.3 節第 7 步）
+static string[] ThisComputer() => [Environment.UserName, Environment.MachineName, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)];
 
 static GitHubPublisher Publisher() => new(new ReleaseShell(), Console.Out, Confirm, delay => Task.Delay(delay));
 

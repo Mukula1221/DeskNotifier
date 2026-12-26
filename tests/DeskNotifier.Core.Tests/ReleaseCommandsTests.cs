@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
@@ -16,6 +17,9 @@ public sealed class ReleaseCommandsTests : IDisposable
     // 測試用的假密碼
     private const string Password = "not-a-real-password";
 
+    // 維護者這台電腦的帳號名稱，不能出現在插件檔裡
+    private const string ThisComputer = "tester-account";
+
     // 維護者電腦上的今天，_time 的當地日期
     private const string Today = "2026.12.11";
 
@@ -23,6 +27,7 @@ public sealed class ReleaseCommandsTests : IDisposable
     private readonly FakeReleases _releases = new();
     private readonly StringWriter _output = new();
     private readonly Dictionary<string, (string Id, string Version)> _sources = [];
+    private string? _withBuildPath;
     private readonly FakePublisher _publisher = new();
     private readonly FakeTimeProvider _time = InUtcPlus8(new DateTimeOffset(2026, 12, 11, 1, 0, 0, TimeSpan.Zero));
 
@@ -326,6 +331,25 @@ public sealed class ReleaseCommandsTests : IDisposable
         Assert.False(Directory.Exists(Output));
     }
 
+    // .pdb 會記下編譯這台電腦的資料夾路徑。版本沒變的插件沿用上次發布的檔案，一樣會再公開一次，所以也要檢查
+    [Theory]
+    [InlineData("0.2.0")]
+    [InlineData("0.1.0")]
+    public async Task PluginContainingTheMaintainersAccount_StopsTheRelease(string version)
+    {
+        var publicKey = Commands().Keygen(KeyPath, Password);
+        _withBuildPath = "mattermost";
+        AddPlugin("Mattermost", "mattermost", version, "## 0.2.0\n修正私訊有時候不跳通知\n\n## 0.1.0\n第一版\n");
+        Publish(4, ("Mattermost", "mattermost", "0.1.0", "第一版"));
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands(trusted: [publicKey]).ReleaseAsync(Options(), Password));
+
+        Assert.Contains("這台電腦", error.Message);
+        Assert.Contains($"Mattermost-{version}.dnplugin", error.Message);
+        Assert.Contains("Mattermost.pdb", error.Message);
+        Assert.False(Directory.Exists(Output));
+    }
+
     [Fact]
     public async Task ReleaseFolderThatAlreadyExists_IsNotOverwritten()
     {
@@ -374,7 +398,8 @@ public sealed class ReleaseCommandsTests : IDisposable
         [.. (trusted ?? []).Select(k => (ReadOnlyMemory<byte>)k), .. _releases.Keys],
         Pack,
         _time,
-        _publisher);
+        _publisher,
+        [ThisComputer]);
 
     private ReleaseOptions Options(bool first = false, IReadOnlyList<string>? drop = null, bool publish = false) =>
         new(Repo, KeyPath, Output, FakeReleases.Source, first, drop ?? [], publish);
@@ -403,7 +428,19 @@ public sealed class ReleaseCommandsTests : IDisposable
     // 插件 repo 裡的資料夾名稱，也是插件檔名的開頭
     private static string Folder(string id) => id switch { "mattermost" => "Mattermost", "mail2000" => "Mail2000", _ => id };
 
-    private static byte[] Package(string id, string version, string name) => PluginInstallerTests.PackageBytes(version, id, name);
+    private byte[] Package(string id, string version, string name)
+    {
+        var package = PluginInstallerTests.PackageBytes(version, id, name);
+        if (id != _withBuildPath) return package;
+
+        using var stream = new MemoryStream();
+        stream.Write(package);
+        using (var zip = new ZipArchive(stream, ZipArchiveMode.Update, leaveOpen: true))
+        using (var writer = new StreamWriter(zip.CreateEntry("Mattermost.pdb").Open()))
+            writer.Write($$$"""{"documents":{"C:\\Users\\{{{ThisComputer}}}\\repo\\*":"https://example.com/*"}}""");
+
+        return stream.ToArray();
+    }
 
     /// <summary>發布一個已經存在的 Release，插件檔也放上去。</summary>
     /// <returns>最後一個插件檔。</returns>

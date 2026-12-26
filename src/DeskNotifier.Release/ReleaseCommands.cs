@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -38,13 +39,15 @@ internal sealed record PackedPlugin(string Path, string Description, string? Ico
 /// <param name="pack">打包一個插件專案：<c>.csproj</c> 的路徑和放插件檔的資料夾。</param>
 /// <param name="time">插件索引的 <c>published</c>。</param>
 /// <param name="publisher">加 <c>--publish</c> 時上傳到 GitHub。</param>
+/// <param name="thisComputer">這台電腦的帳號名稱、電腦名稱和家目錄，不能出現在插件檔裡。</param>
 internal sealed class ReleaseCommands(
     Downloader downloader,
     TextWriter output,
     IReadOnlyList<ReadOnlyMemory<byte>> trustedKeys,
     Func<string, string, PackedPlugin> pack,
     TimeProvider time,
-    IReleasePublisher publisher)
+    IReleasePublisher publisher,
+    IReadOnlyList<string> thisComputer)
 {
     private const string Untrusted = "這把金鑰的公鑰不在主程式的公鑰清單裡，簽出去主程式不會接受";
     private const int MaxNotesLength = 200;
@@ -233,7 +236,20 @@ internal sealed class ReleaseCommands(
         var duplicate = released.GroupBy(r => r.Entry.File, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1);
         if (duplicate is not null) throw new InvalidOperationException($"有兩個插件檔都叫 {duplicate.Key}。");
 
+        ScanContents(released, Path.Combine(work, "contents"));
         return [.. released.OrderBy(r => r.Entry.Id, StringComparer.Ordinal)];
+    }
+
+    // 沿用上次發布的插件檔也要掃，這次會再公開一次
+    private void ScanContents(List<Released> plugins, string folder)
+    {
+        foreach (var plugin in plugins)
+        {
+            using var zip = new ZipArchive(new MemoryStream(plugin.Bytes));
+            zip.ExtractToDirectory(Path.Combine(folder, plugin.Entry.File));
+        }
+
+        PublicFiles.Scan(folder, PublicFiles.ThisComputerWords(thisComputer));
     }
 
     private async Task<byte[]> DownloadAsync(Uri source, string tag, IndexedPlugin plugin, string work)

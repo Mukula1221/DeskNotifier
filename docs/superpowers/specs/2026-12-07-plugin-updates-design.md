@@ -650,20 +650,21 @@ dotnet run --project src/DeskNotifier.Release -- release --plugins ..\desk-notif
    - 版本一樣：不用新打包的檔案，改從目前的 Release 下載原本的插件檔，照原本插件索引的 SHA-256 驗過再放進來，那一筆原樣抄過去。zip 裡的檔案時間每次打包都不一樣，重新打包的檔案 SHA-256 會變，沿用原本的才不會讓「同一版」有兩種內容。
    - 版本變小：停下來。
    - 目前的 Release 有、這次沒有的插件：停下來，要加 `--drop <識別碼>` 才拿掉。
-6. 產生插件索引，`serial` 是原本的加一，`tag` 是維護者電腦上今天的日期，目前發布的那一次也是今天的話，加 `.2`、`.3`。`source` 是寫死的 Releases 網址。
-7. 簽章。寫出檔案前，用 `DeskNotifier.Core` 內建的公鑰清單驗一次剛簽好的插件索引，走的是和主程式同一段驗章程式。每個插件檔再用 `PluginPackage.Read` 讀一次。不另外提供換公鑰的參數。【已決定，由協調者決定，見第 25 節】
-8. 檔案寫到 `artifacts/releases/{tag}/`：`plugin-index.json`、`plugin-index.json.sig`、每個 `.dnplugin`、`release-notes.md`。
-9. 加 `--publish` 時上傳：
-   1. 建 Release 草稿，標籤打在第 2 步確認過的 commit。草稿還沒有標籤，改成正式時 GitHub 才打。
+6. 解開每個要上傳的插件檔，找這台電腦的 Windows 帳號名稱、電腦名稱和家目錄路徑，找到就停。沿用上次發布的插件檔也要找，因為會再公開一次。和主程式的發布指令用同一段程式（主程式設計第 18.3 節第 7 步）。〔Claude 定〕插件檔和主程式一樣是公開的。
+7. 產生插件索引，`serial` 是原本的加一，`tag` 是維護者電腦上今天的日期，目前發布的那一次也是今天的話，加 `.2`、`.3`。`source` 是寫死的 Releases 網址。
+8. 簽章。寫出檔案前，用 `DeskNotifier.Core` 內建的公鑰清單驗一次剛簽好的插件索引，走的是和主程式同一段驗章程式。每個插件檔再用 `PluginPackage.Read` 讀一次。不另外提供換公鑰的參數。【已決定，由協調者決定，見第 25 節】
+9. 檔案寫到 `artifacts/releases/{tag}/`：`plugin-index.json`、`plugin-index.json.sig`、每個 `.dnplugin`、`release-notes.md`。
+10. 加 `--publish` 時上傳：
+    1. 建 Release 草稿，標籤打在第 2 步確認過的 commit。草稿還沒有標籤，改成正式時 GitHub 才打。
 
-      ```text
-      gh release create 2026.12.20 --repo OWNER/desk-notifier-plugins --target <commit> --draft --title "插件 2026.12.20" --notes-file artifacts\releases\2026.12.20\release-notes.md artifacts\releases\2026.12.20\plugin-index.json …
-      ```
+       ```text
+       gh release create 2026.12.20 --repo OWNER/desk-notifier-plugins --target <commit> --draft --title "插件 2026.12.20" --notes-file artifacts\releases\2026.12.20\release-notes.md artifacts\releases\2026.12.20\plugin-index.json …
+       ```
 
-   2. 印出草稿的網址，問維護者「要把 2026.12.20 改成正式版嗎？」。預設是不要，打 `y` 才往下。不要的話草稿留著，印出改成正式和刪掉草稿的指令。
-   3. `gh release edit 2026.12.20 --repo OWNER/desk-notifier-plugins --draft=false --latest`
-   4. 跑 `check-published` 那一段確認。失敗的話等 10 秒再試，最多 3 次。
-10. 沒加 `--publish` 時只印出要跑的指令，由維護者自己執行，例如：
+    2. 印出草稿的網址，問維護者「要把 2026.12.20 改成正式版嗎？」。預設是不要，打 `y` 才往下。不要的話草稿留著，印出改成正式和刪掉草稿的指令。
+    3. `gh release edit 2026.12.20 --repo OWNER/desk-notifier-plugins --draft=false --latest`
+    4. 跑 `check-published` 那一段確認。失敗的話等 10 秒再試，最多 3 次。
+11. 沒加 `--publish` 時只印出要跑的指令，由維護者自己執行，例如：
 
 ```text
 gh release create 2026.12.20 --repo OWNER/desk-notifier-plugins --target main --latest --title "插件 2026.12.20" --notes-file artifacts\releases\2026.12.20\release-notes.md artifacts\releases\2026.12.20\*

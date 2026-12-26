@@ -571,6 +571,7 @@ dotnet run --project src/DeskNotifier.Release -- samples/DemoPlugin/DemoPlugin.c
 - 打包時會載入插件，用主程式安裝時的同一套檢查看過。識別碼格式不對、需要比現在新的主程式、載入不了，都不會產生插件檔，指令印出原因，結束碼不是 0。
 - 插件的識別碼、名稱、版本和 `MinimumHostVersion` 都從 `Info` 讀，不用另外寫說明檔。
 - 指令會在插件檔裡產生說明檔 `desk-notifier-plugin.json`。裡面的 `folder` 是主檔名稱，例如 `DemoPlugin` 代表主檔是 `DemoPlugin.dll`。主程式安裝時另外取一個隨機的資料夾名稱，跟 `folder` 無關。
+- 插件檔要公開的話，正式編譯不要產生 `.pdb`（除錯用的對照檔）。`.pdb` 會記下你電腦上的資料夾路徑，裡面有你的帳號名稱。在 `.csproj` 加 `<DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>`。
 
 使用者在「設定」最下面打開開發者選項「允許從檔案安裝沒有簽章的插件」，再到「插件」畫面按「從檔案安裝…」，選這個檔就好。
 
@@ -619,6 +620,7 @@ dotnet run --project src/DeskNotifier.Release -- keygen --out D:\keys\desk-notif
 - 第一次執行會問金鑰檔放在哪裡，之後記住不用再打。每次都會問金鑰的密碼。
 - 第一次發布、GitHub 上還沒有任何 Release 時，加 `--first`。
 - 版本沒變的插件，沿用目前已發布的插件檔。版本變大的插件，`CHANGELOG.md` 一定要有那一版的段落。版本變小會停下來。
+- 簽章前會解開每個插件檔，找這台電腦的 Windows 帳號名稱、電腦名稱和家目錄路徑。找到就停下來，訊息會寫是哪個檔案。
 - 目前發布的插件這次沒打包到，會停下來。真的要拿掉的話加 `--drop <識別碼>`。
 - 改成正式之後，會用主程式抓的網址重新下載一次，確認插件索引和插件檔都對。
 

@@ -54,7 +54,6 @@ internal sealed class HostReleaseCommands(
     private const string RuntimeConfigFile = "DeskNotifier.runtimeconfig.json";
     private const string PluginHostRuntimeConfigFile = "DeskNotifier.PluginHost.runtimeconfig.json";
     private const string Untrusted = "這把金鑰的公鑰不在主程式的公鑰清單裡，簽出去主程式不會接受";
-    private const string ThisComputerWords = "這台電腦的帳號名稱、電腦名稱或家目錄";
 
     // 設計第 16 節：full 套件現在約 50 MB，超過 60 MB 多半是多打包了東西
     private const long MaxFullBytes = 60L * 1024 * 1024;
@@ -123,7 +122,7 @@ internal sealed class HostReleaseCommands(
             CheckIncludedRuntime(publish, runtime);
 
             output.WriteLine("掃描要打包的檔案");
-            Scan(publish, words);
+            PublicFiles.Scan(publish, words);
 
             var packed = Directory.CreateDirectory(Path.Combine(work.FullName, "vpk")).FullName;
             if (previous is not null) await PutPreviousAsync(options.Source, previous, Path.Combine(work.FullName, "previous"), packed);
@@ -383,7 +382,7 @@ internal sealed class HostReleaseCommands(
             throw new InvalidOperationException($"找不到 --forbidden 的檔案：{path}", ex);
         }
 
-        var words = thisComputer.Where(word => word.Length > 0).Select(word => (word, ThisComputerWords)).ToList();
+        var words = PublicFiles.ThisComputerWords(thisComputer).ToList();
         for (var i = 0; i < lines.Length; i++)
         {
             var line = lines[i].Trim();
@@ -415,33 +414,6 @@ internal sealed class HostReleaseCommands(
         if (velopack is null) throw new InvalidOperationException("Directory.Packages.props 裡沒有 Velopack。");
         if (vpk != velopack)
             throw new InvalidOperationException($".config/dotnet-tools.json 的 vpk 是 {vpk}，Directory.Packages.props 的 Velopack 是 {velopack}，要改成同一版。");
-    }
-
-    // 執行檔裡的字串可能是 UTF-8 也可能是 UTF-16，兩種都找。英文字母不分大小寫，路徑常常大小寫不一樣
-    private static void Scan(string folder, List<(string Word, string What)> words)
-    {
-        var patterns = words
-            .SelectMany(word => new[] { Encoding.UTF8, Encoding.Unicode }.Select(encoding => (Bytes: Fold(encoding.GetBytes(word.Word)), word.What)))
-            .ToList();
-        foreach (var file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
-        {
-            var content = Fold(File.ReadAllBytes(file));
-            foreach (var (bytes, what) in patterns)
-            {
-                if (content.AsSpan().IndexOf(bytes) >= 0)
-                    throw new InvalidOperationException($"{Path.GetRelativePath(folder, file)} 裡找到{what}，沒有打包。這個字不該出現在公開的程式裡。");
-            }
-        }
-    }
-
-    private static byte[] Fold(byte[] bytes)
-    {
-        for (var i = 0; i < bytes.Length; i++)
-        {
-            if (bytes[i] is >= (byte)'A' and <= (byte)'Z') bytes[i] += 'a' - 'A';
-        }
-
-        return bytes;
     }
 
     // E9：vpk 只要輸出資料夾裡有上一版的 full 套件就算得出 delta。先下載到別的資料夾，下載用的暫存檔才不會混進 vpk 的輸出
