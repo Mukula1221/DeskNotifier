@@ -334,6 +334,29 @@ public sealed partial class NotificationsViewTests
         Assert.Equal([new Uri(text)], _opened);
     });
 
+    // 文字裡寫的網站不是真正打開的那個
+    [Fact]
+    public Task Reading_LinkThatMentionsAnotherSite_AsksFirst() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open();
+        var window = desk.Window;
+        PublishContent(desk, "1", "同事 A", new MessageContent("[登入 bank.example](https://evil.example/login)", ContentFormat.Markdown));
+        await HeadlessApp.Until(() => Titles(window).Count == 1, "清單沒有那一則");
+        Click(window, Item(window, "同事 A"));
+        await HeadlessApp.Until(() => ListOf(desk).Reading?.Blocks is { Count: > 0 }, "內文沒有讀出來");
+
+        var link = ReadingOf(window).GetVisualDescendants().OfType<SelectableTextBlock>().Single(IsLinkText);
+        link.Focus(NavigationMethod.Tab);
+        Press(window, PhysicalKey.Enter);
+
+        var dialog = await ConfirmDialogAsync(window);
+        Assert.Contains("連結上寫的是 bank.example，實際會打開 evil.example。", Texts(dialog));
+        Click(dialog, ButtonWith(dialog, "取消"));
+
+        await HeadlessApp.Until(() => window.OwnedWindows.Count == 0, "確認視窗沒有關掉");
+        Assert.Empty(_opened);
+    });
+
     // 點系統通知打開的那一則不在目前的清單上，換到「所有通知」
     [Fact]
     public Task ShowItem_FromAnotherPlace_SwitchesToAll_AndKeepsItWhenShowingUnread() => HeadlessApp.RunAsync(async () =>
