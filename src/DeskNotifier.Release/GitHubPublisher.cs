@@ -70,6 +70,9 @@ internal sealed class GitHubPublisher(IReleaseShell shell, TextWriter output, Fu
     // release-check.yml 每個系統最多跑 45 分鐘
     private const int WatchTimes = 120;
 
+    // GitHub 的電腦不夠時，等 15 分鐘沒分配到才會取消，所以重跑 3 次最久要再等 45 分鐘
+    private const int MaxReruns = 3;
+
     // 改成正式之後，GitHub 的 latest/download 要過幾分鐘才換過去。第一次馬上確認，再試 10 次剛好等 5 分鐘
     private const int CheckTimes = 11;
 
@@ -188,6 +191,32 @@ internal sealed class GitHubPublisher(IReleaseShell shell, TextWriter output, Fu
 
     private async Task WatchAsync(string folder, string repo, string tag, long id, string startOver)
     {
+        var attempt = 0;
+        for (var reruns = 0; ; reruns++)
+        {
+            var run = await CompletedAsync(folder, repo, tag, id, attempt, startOver);
+            if (run.Conclusion == "success") return;
+            if (run.WithoutMachine.Count == 0)
+                throw new InvalidOperationException(Lines($"Release check 沒過（{run.Conclusion}），沒有改成正式版。到 {run.Url} 看哪裡失敗。", startOver));
+
+            var machines = string.Join('、', run.WithoutMachine);
+            var goOn = Lines(
+                $"草稿和標籤都還能用，不要刪，也不用重新打包。晚一點跑第一行，等 {run.Url} 跑完而且都過了，再跑第二行：",
+                $"gh run rerun {id} --repo {repo} --failed",
+                Edit(tag, repo));
+            if (reruns == MaxReruns)
+                throw new InvalidOperationException(Lines($"重跑了 {MaxReruns} 次，GitHub 還是沒有電腦可以跑 {machines}，沒有改成正式版。", goOn));
+
+            output.WriteLine($"GitHub 沒有電腦可以跑 {machines}，還沒開始就取消了，不是測試沒過。重跑這一項，第 {reruns + 1} 次，最多 {MaxReruns} 次");
+            Run(folder, "gh", ["run", "rerun", id.ToString(CultureInfo.InvariantCulture), "--repo", repo, "--failed"], failure => Lines($"重跑失敗：{failure}", goOn));
+            attempt = run.Attempt;
+        }
+    }
+
+    /// <summary>等到跑完。</summary>
+    /// <param name="after">只看這一次之後的結果。剛要求重跑時，GitHub 會先回上一次的。</param>
+    private async Task<CheckRun> CompletedAsync(string folder, string repo, string tag, long id, int after, string startOver)
+    {
         var url = "";
         for (var time = 1; time <= WatchTimes; time++)
         {
@@ -204,12 +233,7 @@ internal sealed class GitHubPublisher(IReleaseShell shell, TextWriter output, Fu
             if (run is not null)
             {
                 url = run.Url;
-                if (run.Status == "completed")
-                {
-                    if (run.Conclusion == "success") return;
-                    throw new InvalidOperationException(Lines($"Release check 沒過（{run.Conclusion}），沒有改成正式版。到 {run.Url} 看哪裡失敗。", startOver));
-                }
-
+                if (run.Status == "completed" && run.Attempt > after) return run;
                 if (time % 10 == 0) output.WriteLine($"還在跑，等了 {time * WatchInterval.TotalMinutes:0} 分鐘：{run.Url}");
             }
 
@@ -263,7 +287,7 @@ internal sealed class GitHubPublisher(IReleaseShell shell, TextWriter output, Fu
 
     private CheckRun View(string folder, string repo, long id)
     {
-        var printed = Run(folder, "gh", ["run", "view", id.ToString(CultureInfo.InvariantCulture), "--repo", repo, "--json", "status,conclusion,url"], failure => failure);
+        var printed = Run(folder, "gh", ["run", "view", id.ToString(CultureInfo.InvariantCulture), "--repo", repo, "--json", "attempt,status,conclusion,url,jobs"], failure => failure);
         return Parse(printed, "gh run view", json => Read(json) with { Id = id });
     }
 
@@ -282,11 +306,22 @@ internal sealed class GitHubPublisher(IReleaseShell shell, TextWriter output, Fu
 
     private static CheckRun Read(JsonElement run) => new(
         run.TryGetProperty("databaseId", out var id) ? id.GetInt64() : 0,
+        run.TryGetProperty("attempt", out var attempt) ? attempt.GetInt32() : 0,
         Text(run, "headBranch"),
         Text(run, "headSha"),
         Text(run, "status"),
         Text(run, "conclusion"),
-        Text(run, "url"));
+        Text(run, "url"),
+        WithoutMachine(run));
+
+    // 沒過的每一項都一個步驟也沒跑，才是電腦不夠。有人自己取消時，整體的結果是 cancelled
+    private static IReadOnlyList<string> WithoutMachine(JsonElement run)
+    {
+        if (Text(run, "conclusion") != "failure" || !run.TryGetProperty("jobs", out var jobs)) return [];
+
+        var failed = jobs.EnumerateArray().Where(job => Text(job, "conclusion") is not ("success" or "skipped")).ToList();
+        return failed.All(job => job.GetProperty("steps").GetArrayLength() == 0) ? [.. failed.Select(job => Text(job, "name"))] : [];
+    }
 
     private static string Text(JsonElement run, string name) => run.TryGetProperty(name, out var value) ? value.GetString() ?? "" : "";
 
@@ -300,5 +335,6 @@ internal sealed class GitHubPublisher(IReleaseShell shell, TextWriter output, Fu
         return printed.Trim();
     }
 
-    private sealed record CheckRun(long Id, string HeadBranch, string HeadSha, string Status, string Conclusion, string Url);
+    private sealed record CheckRun(
+        long Id, int Attempt, string HeadBranch, string HeadSha, string Status, string Conclusion, string Url, IReadOnlyList<string> WithoutMachine);
 }

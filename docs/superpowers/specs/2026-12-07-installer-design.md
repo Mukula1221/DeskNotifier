@@ -802,7 +802,7 @@ gh release edit v0.5.1 --repo OWNER/desk-notifier --draft=false --latest
 dotnet run --project src/DeskNotifier.Release -- check-published --host --expect v0.5.1
 ```
 
-- 加 `--publish` 時，`gh run watch` 換成自己查：推標籤之前先記下 `release-check.yml` 已經有的 run，推完每 10 秒查一次新出現、而且是這個 commit 的 run，5 分鐘沒出現就停。找到之後每 30 秒查一次，最多 1 小時。刪標籤重推時同一個 commit 已經有上一次的結果，所以要排除推標籤之前就有的 run。
+- 加 `--publish` 時，`gh run watch` 換成自己查：推標籤之前先記下 `release-check.yml` 已經有的 run，推完每 10 秒查一次新出現、而且是這個 commit 的 run，5 分鐘沒出現就停。找到之後每 30 秒查一次，最多 1 小時。沒過的每一項都一個步驟也沒跑時，是 GitHub 沒有電腦可以跑，等 15 分鐘就取消了〔查過〕2026-12-27 發布 1.1.3 的紀錄。這時重跑那幾項，不當成測試沒過〔使用者定 12/27〕。最多重跑 3 次，再不行就停下來，印出之後接著做的兩行〔Claude 定〕最久多等 45 分鐘。有一項真的失敗，或有人自己取消，就不重跑。刪標籤重推時同一個 commit 已經有上一次的結果，所以要排除推標籤之前就有的 run。
 - Release check 過了之後，印出草稿的網址，問維護者「要把 v0.5.1 改成正式版嗎？」。預設是不要，打 `y` 才改成正式。不要的話草稿和標籤留著，印出改成正式和刪掉的指令。
 - 改成正式後的 `check-published` 失敗時，每 30 秒再試一次，最多等 5 分鐘。GitHub 的「最新版」網址要過一會才換成新的 Release：2026-12-26 發布插件時，過了 20 秒還是舊的，約 3 分鐘後已經換好。〔使用者定 12/26〕等待時間拉長。〔Claude 定〕30 秒和 5 分鐘，比實際遇到的多留一點。
 - 推標籤之後任何一步失敗，都印出第 19.2 節的處理方法和要跑的指令。
@@ -881,6 +881,7 @@ dotnet run --project src/DeskNotifier.Release -- check-published --host --expect
 | 標籤推上去、還沒建草稿 | 遠端的標籤 | 照印出來的指令建草稿。要重來就刪標籤：`git push origin :refs/tags/v0.5.1` 和 `git tag -d v0.5.1` |
 | 草稿建好、上傳到一半 | 檔案不齊的草稿 | `gh release upload v0.5.1 <缺的檔案>`。草稿看不到，不影響同事 |
 | Actions 沒過 | 草稿和標籤 | `gh release delete v0.5.1 --cleanup-tag`，修好、重跑 `host-release`。`serial` 照目前正式的那一份算，所以和上一次一樣 |
+| GitHub 沒有電腦可以跑，重跑 3 次還是一樣 | 草稿和標籤 | 不用刪，也不用重新打包。晚一點照印出來的兩行做：重跑那一項，過了再改成正式 |
 | 維護者回答不要改成正式 | 草稿和標籤 | 要發布就跑 `gh release edit v0.5.1 --draft=false --latest`。不發布就照上一列刪掉 |
 | 改成正式後 `check-published` 等了 5 分鐘還是失敗 | 正式的 Release | 過幾分鐘照印出來的指令再確認一次，多半是 GitHub 的「最新版」網址還沒換過去。檔案真的有問題時，同事會遇到下載失敗，照 3 次規則停下來。這時不能補檔案：repo 開了 immutable releases，正式版的檔案不能換〔查過〕[gh release create](https://cli.github.com/manual/gh_release_create)。修好後發 0.5.2，和下一列一樣〔Claude 定〕 |
 | 正式版有嚴重問題 | 已經有人換上 | 不刪 Release，也不退版。修好後發 0.5.2 |

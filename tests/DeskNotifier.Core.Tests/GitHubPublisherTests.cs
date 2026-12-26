@@ -10,6 +10,7 @@ public sealed class GitHubPublisherTests : IDisposable
     private const string DeskKitHead = "3f2a9c1e00000000000000000000000000000000";
     private const string RunList = $"gh run list --repo {HostRepo} --workflow release-check.yml --limit 20 --json databaseId,headBranch,headSha,status,conclusion,url";
     private const string Publish = $"gh release edit v0.5.1 --repo {HostRepo} --draft=false --latest";
+    private const string Rerun = $"gh run rerun 7 --repo {HostRepo} --failed";
     private const string CheckHost = "dotnet run --project src/DeskNotifier.Release -- check-published --host --expect v0.5.1";
     private const string CheckPlugins = "dotnet run --project src/DeskNotifier.Release -- check-published --expect 5";
 
@@ -54,8 +55,8 @@ public sealed class GitHubPublisherTests : IDisposable
                 "git push origin v0.5.1",
                 $"gh release create v0.5.1 --repo {HostRepo} --verify-tag --draft --title v0.5.1 --notes-file {Notes} {Uploaded(HostFiles)}",
                 RunList,
-                $"gh run view 7 --repo {HostRepo} --json status,conclusion,url",
-                $"gh run view 7 --repo {HostRepo} --json status,conclusion,url",
+                $"gh run view 7 --repo {HostRepo} --json attempt,status,conclusion,url,jobs",
+                $"gh run view 7 --repo {HostRepo} --json attempt,status,conclusion,url,jobs",
                 Publish,
             ],
             _shell.Commands);
@@ -91,6 +92,63 @@ public sealed class GitHubPublisherTests : IDisposable
         AssertStartOver(error.Message);
         Assert.DoesNotContain(Publish, _shell.Commands);
         Assert.Empty(_questions);
+    }
+
+    [Fact]
+    public async Task PublishHost_NoMachineForMacOS_RerunsIt_ThenPublishes()
+    {
+        _shell.Respond(RunList, (0, "[]"), (0, Runs(Run(7, "queued", ""))));
+
+        // 剛要求重跑時，GitHub 會先回上一次的結果
+        _shell.Respond("gh run view 7", (0, NoMachine(1)), (0, NoMachine(1)), (0, Run(7, "in_progress", "", attempt: 2)), (0, Run(7, attempt: 2)));
+
+        await Publisher().PublishHostAsync(Host());
+
+        Assert.Equal(1, _shell.Commands.Count(command => command == Rerun));
+        Assert.InRange(_shell.Commands.IndexOf(Rerun), 0, _shell.Commands.IndexOf(Publish));
+        Assert.Contains("macos-latest", _output.ToString());
+    }
+
+    [Fact]
+    public async Task PublishHost_StillNoMachineAfterThreeReruns_KeepsTheDraft_AndSaysHowToGoOn()
+    {
+        _shell.Respond(RunList, (0, "[]"), (0, Runs(Run(7, "queued", ""))));
+        _shell.Respond("gh run view 7", (0, NoMachine(1)), (0, NoMachine(2)), (0, NoMachine(3)), (0, NoMachine(4)));
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Publisher().PublishHostAsync(Host()));
+
+        Assert.Equal(3, _shell.Commands.Count(command => command == Rerun));
+        Assert.Contains("macos-latest", error.Message);
+        AssertGoOn(error.Message);
+        Assert.DoesNotContain(Publish, _shell.Commands);
+    }
+
+    [Fact]
+    public async Task PublishHost_CannotRerun_KeepsTheDraft_AndSaysHowToGoOn()
+    {
+        _shell.Respond(RunList, (0, "[]"), (0, Runs(Run(7, "queued", ""))));
+        _shell.Respond("gh run view 7", (0, NoMachine(1)));
+        _shell.Respond("gh run rerun 7", (1, "connection reset"));
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Publisher().PublishHostAsync(Host()));
+
+        Assert.Contains("connection reset", error.Message);
+        AssertGoOn(error.Message);
+    }
+
+    // 有一台真的沒過，或有人自己取消，都不是電腦不夠
+    [Theory]
+    [InlineData("failure", 15)]
+    [InlineData("cancelled", 0)]
+    public async Task PublishHost_CheckStopsForAnotherReason_DoesNotRerun(string conclusion, int steps)
+    {
+        _shell.Respond(RunList, (0, "[]"), (0, Runs(Run(7, "queued", ""))));
+        _shell.Respond("gh run view 7", (0, Run(7, conclusion: conclusion, jobs: [Job("windows-latest", conclusion, steps), Job("macos-latest", "cancelled", 0)])));
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Publisher().PublishHostAsync(Host()));
+
+        AssertStartOver(error.Message);
+        Assert.DoesNotContain(Rerun, _shell.Commands);
     }
 
     [Fact]
@@ -269,8 +327,15 @@ public sealed class GitHubPublisherTests : IDisposable
         Assert.Contains(expected, error.Message);
     }
 
-    private static string Run(long id, string status = "completed", string conclusion = "success") =>
-        $$"""{"databaseId":{{id}},"headBranch":"v0.5.1","headSha":"{{Head}}","status":"{{status}}","conclusion":"{{conclusion}}","url":"https://github.com/owner/desk-notifier/actions/runs/{{id}}"}""";
+    private static string Run(long id, string status = "completed", string conclusion = "success", int attempt = 1, params string[] jobs) =>
+        $$"""{"databaseId":{{id}},"attempt":{{attempt}},"headBranch":"v0.5.1","headSha":"{{Head}}","status":"{{status}}","conclusion":"{{conclusion}}","url":"https://github.com/owner/desk-notifier/actions/runs/{{id}}","jobs":[{{string.Join(',', jobs)}}]}""";
+
+    private static string Job(string name, string conclusion, int steps) =>
+        $$"""{"name":"{{name}}","conclusion":"{{conclusion}}","steps":[{{string.Join(',', Enumerable.Repeat("{}", steps))}}]}""";
+
+    // GitHub 的電腦不夠時，等 15 分鐘就取消，一個步驟都沒跑
+    private static string NoMachine(int attempt) =>
+        Run(7, conclusion: "failure", attempt: attempt, jobs: [Job("windows-latest", "success", 11), Job("macos-latest", "cancelled", 0)]);
 
     private static string Runs(params string[] runs) => $"[{string.Join(',', runs)}]";
 
@@ -282,6 +347,15 @@ public sealed class GitHubPublisherTests : IDisposable
         Assert.Contains("git push origin :refs/tags/v0.5.1", message);
         Assert.Contains("git tag -d v0.5.1", message);
         Assert.Contains(Released, message);
+    }
+
+    // 簽好的草稿還能用，接著做就好
+    private static void AssertGoOn(string message)
+    {
+        Assert.Contains(Rerun, message);
+        Assert.Contains(Publish, message);
+        Assert.DoesNotContain("gh release delete", message);
+        Assert.DoesNotContain("git tag -d", message);
     }
 
     private void RespondPushed()

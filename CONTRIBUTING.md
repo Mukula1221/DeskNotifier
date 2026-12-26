@@ -88,7 +88,7 @@ dotnet list package --outdated
    - 打包，產生主程式索引並簽章，寫出 Release 說明。做完的檔案在 `artifacts\releases\v0.5.1`。
    - 打標籤 `v0.5.1`，推上 GitHub。標籤訊息記著 `deskkit` 的 commit，GitHub Actions 照這個 commit 編譯 `deskkit`。
    - 建 Release 草稿，上傳主程式索引、安裝檔、portable 版和更新套件。草稿不會出現在「最新版」的下載網址，同事的主程式還看不到新版。
-   - 等 GitHub Actions 的 Release check 在 Windows 和 macOS 都跑完，大約 10 分鐘。沒過就停下來，不會改成正式。
+   - 等 GitHub Actions 的 Release check 在 Windows 和 macOS 都跑完，大約 10 分鐘。沒過就停下來，不會改成正式。GitHub 沒有電腦可以跑、還沒開始就取消的話，會自己重跑，最多 3 次。
    - 問「要把 v0.5.1 改成正式版嗎？」。打 `y` 才改成正式、標成最新版，同事的主程式下次檢查就會下載。直接按 Enter 或打其他字，草稿留著不改。
    - 用主程式抓的網址重新下載一次，確認簽章和每個檔案的 SHA-256 都對。GitHub 換成新版要一點時間，最多等 5 分鐘。印出「v0.5.1 發布好了：…」才算完成。5 分鐘還沒過的話，會印出之後再確認一次的指令。
 
@@ -97,7 +97,7 @@ dotnet list package --outdated
 
 ### 測試沒過時
 
-`release.ps1` 停下來時，會印出要跑哪幾行才能重來。還沒改成正式之前，刪掉草稿和標籤、修好、從第 3 步重來。刪的指令（以 `v0.5.1` 為例，說找不到的可以略過）：
+`release.ps1` 停下來時，會印出要跑哪幾行。重跑 3 次還是沒有電腦的話，草稿和標籤都還能用，照印出來的兩行接著做。真的有測試沒過、還沒改成正式之前，刪掉草稿和標籤、修好、從第 3 步重來。刪的指令（以 `v0.5.1` 為例，說找不到的可以略過）：
 
 ```powershell
 gh release delete v0.5.1 --repo Mukula1221/DeskNotifier --cleanup-tag --yes
