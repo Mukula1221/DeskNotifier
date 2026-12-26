@@ -638,7 +638,7 @@ dotnet run --project src/DeskNotifier.Release -- keygen --out D:\keys\desk-notif
 dotnet run --project src/DeskNotifier.Release -- release --plugins ..\desk-notifier-plugins --key D:\keys\desk-notifier-signing.pem --output artifacts\releases --publish
 ```
 
-維護者平常跑 `./release.ps1 plugins`，它記住金鑰的位置，一律加 `--publish`。依序做這些事，任何一步失敗就停，不留下半成品：
+維護者平常雙擊 `release.bat` 選插件，或跑 `./release.ps1 plugins`。`release.ps1` 記住金鑰的位置，一律加 `--publish`。依序做這些事，任何一步失敗就停，不留下半成品：
 
 1. 問私鑰的密碼，讀金鑰。
 2. 算出私鑰對應的公鑰，確認在 `DeskNotifier.Core` 內建的公鑰清單裡。不在就停下來，什麼都不簽。訊息寫明「這把金鑰的公鑰不在主程式的公鑰清單裡，簽出去主程式不會接受」。【已決定，由協調者決定，見第 25 節】

@@ -609,7 +609,7 @@ dotnet run --project src/DeskNotifier.Release -- keygen --out D:\keys\desk-notif
 
 ### 發布
 
-先把 desk-notifier-plugins 的 `main` 推上 GitHub，再到旁邊 desk-notifier 的根目錄執行：
+先把 desk-notifier-plugins 的 `main` 推上 GitHub，再雙擊旁邊 desk-notifier 根目錄的 `release.bat`，打 2 選插件。在終端機跑也可以，macOS 用這個方式：
 
 ```powershell
 ./release.ps1 plugins

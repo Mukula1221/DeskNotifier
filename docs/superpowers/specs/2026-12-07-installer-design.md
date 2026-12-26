@@ -776,7 +776,7 @@ dotnet vpk pack --packId DeskNotifierApp --packVersion 0.5.1 --packDir <publish 
 dotnet run --project src/DeskNotifier.Release -- host-release --key D:\keys\desk-notifier-signing.pem --forbidden D:\keys\forbidden-words.txt --output artifacts\releases --publish
 ```
 
-維護者平常跑 `./release.ps1 host`，它記住金鑰和 `--forbidden` 檔案的位置，一律加 `--publish`。任何一步失敗就停，不留下半成品（輸出寫到暫時資料夾，最後才改名）：
+維護者平常雙擊 `release.bat` 選主程式，或跑 `./release.ps1 host`。`release.ps1` 記住金鑰和 `--forbidden` 檔案的位置，一律加 `--publish`。PATH 裡的 `dotnet` 找不到 `global.json` 指定的 SDK 時，改用使用者資料夾裡的（`%LOCALAPPDATA%\Microsoft\dotnet` 或 `~/.dotnet`，微軟安裝腳本的預設位置）。〔使用者定 12/27〕雙擊就能跑，SDK 自己找。任何一步失敗就停，不留下半成品（輸出寫到暫時資料夾，最後才改名）：
 
 1. **檢查 git**：`desk-notifier` 在 `main`、沒有沒 commit 的改動、和 `origin/main` 一樣。標籤 `v{版本}` 本機和遠端都還不存在。旁邊的 `../deskkit` 也沒有沒 commit 的改動，而且目前的 commit 已經在 `deskkit` 的 `origin/main` 上。加 `--publish` 時，接著確認 `gh` 登入了，不用等測試跑完才發現。
 2. **檢查版本**：跑 `check`。
