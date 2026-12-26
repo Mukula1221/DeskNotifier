@@ -66,13 +66,12 @@ internal sealed class GitHubPublisher(IReleaseShell shell, TextWriter output, Fu
     // release-check.yml 每個系統最多跑 45 分鐘
     private const int WatchTimes = 120;
 
-    private const int CheckTimes = 3;
+    // 改成正式之後，GitHub 的 latest/download 要過幾分鐘才換過去。第一次馬上確認，再試 10 次剛好等 5 分鐘
+    private const int CheckTimes = 11;
 
     private static readonly TimeSpan FindInterval = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan WatchInterval = TimeSpan.FromSeconds(30);
-
-    // 改成正式之後 latest/download 會不會馬上換過去沒有驗證過，失敗先等一下再試
-    private static readonly TimeSpan CheckInterval = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan CheckInterval = TimeSpan.FromSeconds(30);
 
     public void CheckSignedIn()
     {
@@ -224,7 +223,7 @@ internal sealed class GitHubPublisher(IReleaseShell shell, TextWriter output, Fu
         output.WriteLine($"把 {tag} 改成正式版");
         Run(folder, "gh", ["release", "edit", tag, "--repo", repo, "--draft=false", "--latest"], failure => Lines($"改成正式版失敗：{failure}", "草稿還在，再跑一次：", Edit(tag, repo)));
 
-        output.WriteLine("用主程式抓的網址重新下載一次，確認簽章和檔案");
+        output.WriteLine("用主程式抓的網址重新下載一次，確認簽章和檔案。GitHub 換成新版要一點時間，最多等 5 分鐘");
         for (var time = 1; ; time++)
         {
             try
@@ -234,7 +233,7 @@ internal sealed class GitHubPublisher(IReleaseShell shell, TextWriter output, Fu
             }
             catch (InvalidOperationException ex) when (time < CheckTimes)
             {
-                output.WriteLine($"還沒確認到：{ex.Message}{Environment.NewLine}10 秒後再試一次");
+                output.WriteLine($"還沒確認到：{ex.Message}{Environment.NewLine}{CheckInterval.TotalSeconds:0} 秒後再試一次");
                 await wait(CheckInterval);
             }
             catch (InvalidOperationException ex)
@@ -242,7 +241,7 @@ internal sealed class GitHubPublisher(IReleaseShell shell, TextWriter output, Fu
                 // 雜湊寫在簽過章的索引裡，重新打包的檔案會對不上，只能補上同一份（主程式設計第 19.2 節）
                 throw new InvalidOperationException(
                     Lines(
-                        $"{tag} 已經改成正式版了，但下載確認沒過：{ex.Message}",
+                        $"{tag} 已經改成正式版了，但等了 5 分鐘，下載確認還是沒過：{ex.Message}",
                         $"不要重新打包。用 {released} 裡同一份檔案補上，再到 Releases 確認：",
                         $"gh release upload {tag} <檔案> --repo {repo} --clobber"),
                     ex);

@@ -20,7 +20,7 @@ public sealed class GitHubPublisherTests : IDisposable
     private readonly List<TimeSpan> _waits = [];
     private bool _answer = true;
     private int _checks;
-    private int _checkFailures;
+    private TimeSpan _switchesAfter;
 
     public GitHubPublisherTests()
     {
@@ -32,6 +32,8 @@ public sealed class GitHubPublisherTests : IDisposable
     private static string Released => Path.Combine(Local, "artifacts", "releases", "v0.5.1");
 
     private static string Notes => Path.Combine(Released, "release-notes.md");
+
+    private TimeSpan Waited => _waits.Aggregate(TimeSpan.Zero, (sum, wait) => sum + wait);
 
     public void Dispose() => _output.Dispose();
 
@@ -146,27 +148,28 @@ public sealed class GitHubPublisherTests : IDisposable
     [Fact]
     public async Task PublishHost_CheckPublishedFailsOnce_TriesAgain()
     {
-        _checkFailures = 1;
+        _switchesAfter = TimeSpan.FromSeconds(1);
         _shell.Respond(RunList, (0, "[]"), (0, Runs(Run(7))));
         _shell.Respond("gh run view 7", (0, Run(7)));
 
         await Publisher().PublishHostAsync(Host());
 
         Assert.Equal(2, _checks);
-        Assert.Equal(TimeSpan.FromSeconds(10), _waits[^1]);
+        Assert.Contains($"{Waited.TotalSeconds:0} 秒後再試一次", _output.ToString());
     }
 
     [Fact]
     public async Task PublishHost_CheckPublishedAlwaysFails_SaysTheReleaseIsAlreadyPublic()
     {
-        _checkFailures = int.MaxValue;
+        _switchesAfter = TimeSpan.MaxValue;
         _shell.Respond(RunList, (0, "[]"), (0, Runs(Run(7))));
         _shell.Respond("gh run view 7", (0, Run(7)));
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Publisher().PublishHostAsync(Host()));
 
-        Assert.Equal(3, _checks);
+        Assert.Equal(TimeSpan.FromMinutes(5), Waited);
         Assert.Contains("已經改成正式版", error.Message);
+        Assert.Contains("等了 5 分鐘", error.Message);
         Assert.Contains("目前發布的是 v0.5.0", error.Message);
         Assert.Contains($"gh release upload v0.5.1", error.Message);
         Assert.Contains("--clobber", error.Message);
@@ -189,6 +192,16 @@ public sealed class GitHubPublisherTests : IDisposable
             _shell.Commands);
         Assert.Equal(1, _checks);
         Assert.Contains("2026.12.11", Assert.Single(_questions));
+    }
+
+    [Fact]
+    public async Task PublishPlugins_LatestAddressSwitchesAfterThreeMinutes_StillSucceeds()
+    {
+        _switchesAfter = TimeSpan.FromMinutes(3);
+
+        await Publisher().PublishPluginsAsync(Plugins());
+
+        Assert.Contains("最多等 5 分鐘", _output.ToString());
     }
 
     [Fact]
@@ -292,7 +305,7 @@ public sealed class GitHubPublisherTests : IDisposable
     private Task CheckPublishedAsync()
     {
         _checks++;
-        if (_checks <= _checkFailures) throw new InvalidOperationException("目前發布的是 v0.5.0，不是 v0.5.1。");
+        if (Waited < _switchesAfter) throw new InvalidOperationException("目前發布的是 v0.5.0，不是 v0.5.1。");
         return Task.CompletedTask;
     }
 

@@ -663,7 +663,7 @@ dotnet run --project src/DeskNotifier.Release -- release --plugins ..\desk-notif
 
     2. 印出草稿的網址，問維護者「要把 2026.12.20 改成正式版嗎？」。預設是不要，打 `y` 才往下。不要的話草稿留著，印出改成正式和刪掉草稿的指令。
     3. `gh release edit 2026.12.20 --repo OWNER/desk-notifier-plugins --draft=false --latest`
-    4. 跑 `check-published` 那一段確認。失敗的話等 10 秒再試，最多 3 次。
+    4. 跑 `check-published` 那一段確認。失敗的話每 30 秒再試一次，最多等 5 分鐘。和主程式的發布指令用同一段程式（主程式設計第 18.3 節）。
 11. 沒加 `--publish` 時只印出要跑的指令，由維護者自己執行，例如：
 
 ```text
@@ -673,7 +673,7 @@ gh release create 2026.12.20 --repo OWNER/desk-notifier-plugins --target main --
 - 任何一步失敗都印出要跑哪幾行才能重來。
 - `release-notes.md` 列出每個插件的版本和 `notes`，這次有變的插件排前面。
 - 提醒：GitHub 的「最新版」照 Release 對應的 commit 時間排。標籤要打在 `main` 最新的 commit 上，不然「最新版」可能指到舊的 Release。印出來的指令用 `--target main`，`--publish` 用確認過和 `origin/main` 一樣的 commit，都是為了這個。來源：[Get the latest release](https://docs.github.com/en/rest/releases/releases#get-the-latest-release)。
-- 另外加 `--latest`，明確把這個 Release 標成「最新版」。`gh` 的說明寫 `--latest` 是「Mark this release as "Latest"」，沒加時預設是「automatic based on date and version」。`--target` 決定新標籤打在哪個分支或 commit，預設是 main 分支。來源：[gh release create](https://cli.github.com/manual/gh_release_create)。【未驗證：沒實際跑過，`latest/download/` 會不會馬上跟著換】
+- 另外加 `--latest`，明確把這個 Release 標成「最新版」。`gh` 的說明寫 `--latest` 是「Mark this release as "Latest"」，沒加時預設是「automatic based on date and version」。`--target` 決定新標籤打在哪個分支或 commit，預設是 main 分支。來源：[gh release create](https://cli.github.com/manual/gh_release_create)。`latest/download/` 不會馬上跟著換：2026-12-26 發布時，過了 20 秒還是舊的，約 3 分鐘後已經換好。〔查過〕發布指令當時印的訊息。
 
 ### `check-published`：確認上傳成功
 

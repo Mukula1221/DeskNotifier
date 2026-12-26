@@ -90,7 +90,7 @@ dotnet list package --outdated
    - 建 Release 草稿，上傳主程式索引、安裝檔、portable 版和更新套件。草稿不會出現在「最新版」的下載網址，同事的主程式還看不到新版。
    - 等 GitHub Actions 的 Release check 在 Windows 和 macOS 都跑完，大約 10 分鐘。沒過就停下來，不會改成正式。
    - 問「要把 v0.5.1 改成正式版嗎？」。打 `y` 才改成正式、標成最新版，同事的主程式下次檢查就會下載。直接按 Enter 或打其他字，草稿留著不改。
-   - 用主程式抓的網址重新下載一次，確認簽章和每個檔案的 SHA-256 都對。印出「v0.5.1 發布好了：…」才算完成。
+   - 用主程式抓的網址重新下載一次，確認簽章和每個檔案的 SHA-256 都對。GitHub 換成新版要一點時間，最多等 5 分鐘。印出「v0.5.1 發布好了：…」才算完成。
 
    不用 `gh` 的話，直接執行發布指令、不加 `--publish`：`dotnet run --project src/DeskNotifier.Release -- host-release --key <金鑰檔> --forbidden <清單> --output artifacts\releases`。指令做到寫出檔案為止，最後印出要自己跑的指令。
 5. 在自己的安裝版打開「設定」的「版本」區塊，按「檢查更新」，看得到新版。

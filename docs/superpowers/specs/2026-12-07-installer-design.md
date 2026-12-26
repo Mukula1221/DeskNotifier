@@ -804,7 +804,7 @@ dotnet run --project src/DeskNotifier.Release -- check-published --host --expect
 
 - 加 `--publish` 時，`gh run watch` 換成自己查：推標籤之前先記下 `release-check.yml` 已經有的 run，推完每 10 秒查一次新出現、而且是這個 commit 的 run，5 分鐘沒出現就停。找到之後每 30 秒查一次，最多 1 小時。刪標籤重推時同一個 commit 已經有上一次的結果，所以要排除推標籤之前就有的 run。
 - Release check 過了之後，印出草稿的網址，問維護者「要把 v0.5.1 改成正式版嗎？」。預設是不要，打 `y` 才改成正式。不要的話草稿和標籤留著，印出改成正式和刪掉的指令。
-- 改成正式後的 `check-published` 失敗時，等 10 秒再試，最多 3 次。
+- 改成正式後的 `check-published` 失敗時，每 30 秒再試一次，最多等 5 分鐘。GitHub 的「最新版」網址要過一會才換成新的 Release：2026-12-26 發布插件時，過了 20 秒還是舊的，約 3 分鐘後已經換好。〔使用者定 12/26〕等待時間拉長。〔Claude 定〕30 秒和 5 分鐘，比實際遇到的多留一點。
 - 推標籤之後任何一步失敗，都印出第 19.2 節的處理方法和要跑的指令。
 - 標籤用 annotated tag，訊息寫 `deskkit` 的 commit。Actions 讀這一行，checkout 同一個 `deskkit` commit 來編譯和測試，和維護者打包的是同一份程式。【提案】
 - `--verify-tag`：標籤不存在時失敗，不會讓 `gh` 自己從預設分支建一個（PasswordKeeperExtension `release.yml` 的註解）。
