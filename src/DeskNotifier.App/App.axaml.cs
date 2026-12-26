@@ -20,6 +20,8 @@ namespace DeskNotifier.App;
 
 internal sealed partial class App : Application
 {
+    internal const string NotSupported = "Desk Notifier 只有 Windows 版和 macOS 版。";
+
     private const string Title = "Desk Notifier";
 
     private static readonly object StartGate = new();
@@ -88,16 +90,17 @@ internal sealed partial class App : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             Dispatcher.UIThread.UnhandledException += OnUnhandledException;
-            if (StartProblem is null && Folders is not null && OperatingSystem.IsWindows())
+            if (StartProblem is null && Folders is not null && (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()))
                 Start(desktop, Folders);
             else
-                ShowProblemAndExit(desktop, StartProblem ?? "macOS 版還沒開放");
+                ShowProblemAndExit(desktop, StartProblem ?? NotSupported);
         }
 
         base.OnFrameworkInitializationCompleted();
     }
 
     [SupportedOSPlatform("windows")]
+    [SupportedOSPlatform("macos")]
     private void Start(IClassicDesktopStyleApplicationLifetime desktop, AppFolders folders)
     {
         // 關掉視窗之後還要常駐，只有選「結束」才結束
@@ -120,6 +123,7 @@ internal sealed partial class App : Application
     }
 
     [SupportedOSPlatform("windows")]
+    [SupportedOSPlatform("macos")]
     private void StartServices(IClassicDesktopStyleApplicationLifetime desktop, AppFolders folders)
     {
         AppServices? services = null;
@@ -128,7 +132,7 @@ internal sealed partial class App : Application
         var toasts = new ToastService();
         var watch = new ToastWatch(toasts, toasts.IsAvailable, action => Dispatcher.UIThread.Post(action), (call, error) => services?.ReportToast(call, error));
         toasts.Failed += watch.OnFailed;
-        var platform = PlatformServices.ForWindows(folders, watch, Environment.ProcessPath!, out var wakeProblem) with { HostInstaller = Host };
+        var platform = PlatformServices.ForThisSystem(folders, watch, Environment.ProcessPath!, out var wakeProblem) with { HostInstaller = Host };
 
         // 選了「結束」或說明視窗關掉之後才會到這裡。插件和通知中心不會等畫面執行緒，所以在這裡同步等不會卡死，最久 10 秒左右
         desktop.Exit += (_, _) =>
@@ -187,6 +191,15 @@ internal sealed partial class App : Application
         services.Notifications.ListRequested += () => Dispatcher.UIThread.Post(() => ShowWindow(page => page.ShowListOnRequest()));
         services.Notifications.ReadRequested += (connectionId, itemId) => Dispatcher.UIThread.Post(() => ShowWindow(page => page.ShowItem(connectionId, itemId)));
         services.Notifications.StatusRequested += connectionId => Dispatcher.UIThread.Post(() => ShowWindow(page => page.ShowConnection(connectionId)));
+
+        // 已經打開時再點一次程式的圖示，macOS 不會啟動第二份，只通知正在執行的這一份
+        if (this.TryGetFeature<IActivatableLifetime>() is { } activation)
+        {
+            activation.Activated += (_, e) =>
+            {
+                if (e.Kind == ActivationKind.Reopen) ShowWindow();
+            };
+        }
 
         services.Start();
         UpdateTray();

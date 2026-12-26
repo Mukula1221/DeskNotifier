@@ -38,10 +38,9 @@ internal static class Program
         velopack.Run();
         UpdateLaunch.LogElapsed("VelopackApp.Run()", velopackStarted, updateLog, TimeProvider.System);
 
-        // SingleInstance 和 WakeMonitor 只有 Windows 能用，macOS 的系統功能還沒做
-        if (!OperatingSystem.IsWindows())
+        if (!OperatingSystem.IsWindows() && !OperatingSystem.IsMacOS())
         {
-            App.StartProblem = "macOS 版還沒開放";
+            App.StartProblem = App.NotSupported;
             return Run(args, folders: null);
         }
 
@@ -86,7 +85,8 @@ internal static class Program
             return Run(args, folders: null);
         }
 
-        var updates = host is not null && HostUpdatePolicy.IsEnabled(host.IsInstalled, folders);
+        // 主程式索引只有 Windows 的安裝檔，macOS 還不能自己更新
+        var updates = host is not null && OperatingSystem.IsWindows() && HostUpdatePolicy.IsEnabled(host.IsInstalled, folders);
         int exitCode;
         using (instance)
         {

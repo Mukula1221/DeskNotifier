@@ -24,6 +24,20 @@ public sealed class AppFoldersTests
         Assert.Equal(PluginReleases.Default, test.PluginReleases);
     }
 
+    // macOS 的開機啟動一項一個寫進設定檔，加了引號的話，引號會變成路徑的一部分
+    [Fact]
+    public void StartupArgumentList_IsTheSameWithoutQuotes()
+    {
+        var spaced = Trial + " 2";
+        var folders = AppFolders.FromArguments(["--data-folder", spaced, "--plugin-folder", Trial, "--plugin-releases", "https://github.com/someone/plugins/releases"]);
+
+        Assert.Equal(
+            ["--background", "--data-folder", spaced, "--plugin-folder", Trial, "--plugin-releases", "https://github.com/someone/plugins/releases"],
+            folders.StartupArgumentList);
+        Assert.Equal(folders, AppFolders.FromArguments([.. folders.StartupArgumentList]));
+        Assert.Equal(["--background"], AppFolders.FromArguments([]).StartupArgumentList);
+    }
+
     [Theory]
     [InlineData("http://github.com/someone/test/releases")]
     [InlineData("https://user:secret@github.com/someone/test/releases")]
@@ -46,8 +60,8 @@ public sealed class AppFoldersTests
     public void IsDefaultData_OnlyForTheUsualFolder()
     {
         Assert.True(AppFolders.FromArguments([]).IsDefaultData);
-        // Windows 的路徑不分大小寫
-        Assert.Equal(OperatingSystem.IsWindows(), AppFolders.FromArguments(["--data-folder", AppFolders.FromArguments([]).Data.ToUpperInvariant()]).IsDefaultData);
+        // Windows 和 macOS 的路徑平常不分大小寫，換個寫法還是同一個資料夾
+        Assert.Equal(OperatingSystem.IsWindows() || OperatingSystem.IsMacOS(), AppFolders.FromArguments(["--data-folder", AppFolders.FromArguments([]).Data.ToUpperInvariant()]).IsDefaultData);
         Assert.True(AppFolders.FromArguments(["--host-releases", "https://github.com/someone/test/releases"]).IsDefaultData);
         Assert.False(AppFolders.FromArguments(["--data-folder", Trial]).IsDefaultData);
     }

@@ -30,6 +30,6 @@ internal static class InstallPlace
     private static string Comparable(string path)
     {
         var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
-        return OperatingSystem.IsWindows() ? full.ToUpperInvariant() : full;
+        return OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? full.ToUpperInvariant() : full;
     }
 }

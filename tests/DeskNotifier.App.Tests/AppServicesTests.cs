@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO.Compression;
 using System.Runtime.Versioning;
 using System.Text;
+using System.Xml.Linq;
 using DeskKit.Core.Secrets;
 using DeskKit.Core.Storage;
 using DeskKit.Updates;
@@ -1026,6 +1027,33 @@ public sealed class AppServicesTests : IAsyncDisposable
             using var run = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run");
             Assert.Equal($"\"{executable}\" {folders.StartupArguments}", run?.GetValue(folders.InstanceName));
             Assert.Contains("--data-folder", folders.StartupArguments);
+        }
+        finally
+        {
+            platform.Startup.Set(false);
+            platform.Wake.Dispose();
+        }
+    }
+
+    // 和上面一樣，換成 macOS 的登入項目。會寫進這個使用者的 LaunchAgents，名稱跟著資料夾是亂數，做完就刪掉
+    [Fact]
+    [SupportedOSPlatform("macos")]
+    public void MacPlatform_StartsAtLogin_WithTheFolderArguments()
+    {
+        Assert.SkipUnless(OperatingSystem.IsMacOS(), "登入項目只有 macOS 版");
+        var folders = AppFolders.FromArguments(["--data-folder", Path.Combine(_root.FullName, Guid.NewGuid().ToString("N"))]);
+        const string executable = "/Applications/Desk Notifier Test.app/Contents/MacOS/DeskNotifier";
+
+        var platform = PlatformServices.ForMac(folders, _toasts, executable, out var wakeProblem);
+        try
+        {
+            Assert.Null(wakeProblem);
+            platform.Startup.Set(true);
+
+            var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            var agent = XDocument.Load(Path.Combine(home, "Library", "LaunchAgents", $"io.github.mukula1221.{folders.InstanceName}.plist"));
+            Assert.Equal([executable, .. folders.StartupArgumentList], agent.Descendants("array").Single().Elements("string").Select(e => e.Value));
+            Assert.Contains("--data-folder", folders.StartupArgumentList);
         }
         finally
         {

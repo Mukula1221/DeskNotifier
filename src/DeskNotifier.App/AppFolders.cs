@@ -74,24 +74,29 @@ public sealed record AppFolders(string Data, string Plugins)
     public bool IsDefaultData => IsDefault(Data);
 
     /// <summary>
-    /// 只開一個、Windows 認證管理員、開機啟動和系統通知用的名稱。預設的資料夾是 <c>DeskNotifier</c>，
+    /// 只開一個、存密碼、開機啟動和系統通知用的名稱。預設的資料夾是 <c>DeskNotifier</c>，
     /// 換了資料夾就加上路徑的 SHA-256 前 8 個字，所以試用的那一份不會動到平常用的密碼和設定，兩份也可以同時執行。
     /// </summary>
     public string InstanceName => IsDefault(Data) ? AppName : $"{AppName}-{Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(Comparable(Data))))[..8]}";
 
-    /// <summary>開機啟動要帶的參數：<c>--background</c>，換過的資料夾和 Releases 也要帶上，不然開機啟動的會是平常那一份。</summary>
-    public string StartupArguments
+    /// <summary>
+    /// 開機啟動要帶的參數，一項一個，沒有引號：<c>--background</c>，換過的資料夾和 Releases 也要帶上，不然開機啟動的會是平常那一份。
+    /// </summary>
+    public IReadOnlyList<string> StartupArgumentList
     {
         get
         {
-            var arguments = new StringBuilder("--background");
-            if (!IsDefault(Data)) arguments.Append($" {DataArgument} {Quote(Data)}");
-            if (Comparable(Plugins) != Comparable(Path.Combine(Data, "plugins"))) arguments.Append($" {PluginsArgument} {Quote(Plugins)}");
-            if (PluginReleases != Core.Updates.PluginReleases.Default) arguments.Append($" {ReleasesArgument} \"{PluginReleases.AbsoluteUri}\"");
-            if (HostReleases != Core.Updates.DeskNotifierReleases.Host) arguments.Append($" {HostReleasesArgument} \"{HostReleases.AbsoluteUri}\"");
-            return arguments.ToString();
+            List<string> arguments = ["--background"];
+            if (!IsDefault(Data)) arguments.AddRange([DataArgument, Data]);
+            if (Comparable(Plugins) != Comparable(Path.Combine(Data, "plugins"))) arguments.AddRange([PluginsArgument, Plugins]);
+            if (PluginReleases != Core.Updates.PluginReleases.Default) arguments.AddRange([ReleasesArgument, PluginReleases.AbsoluteUri]);
+            if (HostReleases != Core.Updates.DeskNotifierReleases.Host) arguments.AddRange([HostReleasesArgument, HostReleases.AbsoluteUri]);
+            return arguments;
         }
     }
+
+    /// <summary><see cref="StartupArgumentList"/> 接成一行，資料夾和網址加上引號。Windows 的開機啟動用。</summary>
+    public string StartupArguments => string.Join(' ', StartupArgumentList.Select(a => a.StartsWith("--", StringComparison.Ordinal) ? a : Quote(a)));
 
     private static string FullPath(string argument, string folder)
     {
@@ -111,11 +116,11 @@ public sealed record AppFolders(string Data, string Plugins)
 
     private static bool IsDefault(string data) => Comparable(data) == Comparable(DefaultData);
 
-    // Windows 的路徑不分大小寫，同一個資料夾換個寫法也要算同一份資料
+    // Windows 和 macOS 的路徑平常不分大小寫，同一個資料夾換個寫法也要算同一份資料
     private static string Comparable(string folder)
     {
         var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
-        return OperatingSystem.IsWindows() ? full.ToUpperInvariant() : full;
+        return OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? full.ToUpperInvariant() : full;
     }
 
     // 引號前面的反斜線會被當成跳脫字元，所以結尾的反斜線要多一個，例如 D:\ 寫成 "D:\\"

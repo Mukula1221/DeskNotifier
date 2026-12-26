@@ -10,7 +10,7 @@ namespace DeskNotifier.App.Updates;
 internal static class OtherCopy
 {
     /// <summary>舊的那一份還開著時給使用者看的說明。portable 版沒有開始功能表的捷徑，所以不寫「從開始功能表」。</summary>
-    internal const string Problem = "另一份 Desk Notifier 還開著。請在右下角的圖示按右鍵選「結束」，再打開一次 Desk Notifier。";
+    internal static string Problem => $"另一份 Desk Notifier 還開著。請{SystemText.Current.QuitFromTray}，再打開一次 Desk Notifier。";
 
     /// <summary>另一份程式的路徑不在 <paramref name="root"/> 裡面。讀不到路徑時不算。</summary>
     /// <param name="processPath">另一份程式的完整路徑，讀不到是 null。</param>

@@ -1,7 +1,8 @@
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="DeskNotifier.App.App"
-             x:ClassModifier="internal">
+             x:ClassModifier="internal"
+             Name="Desk Notifier">
   <Application.Resources>
     <!-- 24x24 的線條。清單的「刪除」按鈕和左側選單的「回收桶」用同一個，看得出是同一件事 -->
     <StreamGeometry x:Key="ClockIcon">M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17z M12 7.5V12l3 2</StreamGeometry>

@@ -22,7 +22,7 @@ using DeskNotifier.Core.Updates;
 
 namespace DeskNotifier.App;
 
-/// <summary>作業系統的功能。從外面傳進來，測試用假的，以後 macOS 換一組就好。</summary>
+/// <summary>作業系統的功能。從外面傳進來，測試用假的。</summary>
 /// <param name="Secrets">存密碼和金鑰的地方。</param>
 /// <param name="Toasts">跳系統通知的地方。</param>
 /// <param name="Startup">開機啟動。</param>
@@ -31,6 +31,11 @@ namespace DeskNotifier.App;
 public sealed record PlatformServices(
     ISecretStore Secrets, IToastService Toasts, IStartupRegistration Startup, IWakeMonitor Wake, IPluginProcessLauncher PluginLauncher)
 {
+    /// <summary>
+    /// macOS 認這支程式用的名稱（bundle identifier），和打包用的 Info.plist 一樣。發布之後不能改，改了 macOS 會當成另一支程式，要重新問能不能跳通知。
+    /// </summary>
+    internal const string MacBundleId = "io.github.mukula1221.DeskNotifier";
+
     /// <summary>用預設的瀏覽器打開網址。丟例外的話，<see cref="AppServices"/> 記到 log 並讓使用者看得到。</summary>
     public Action<Uri> OpenBrowser { get; init; } = OpenInDefaultBrowser;
 
@@ -42,6 +47,15 @@ public sealed record PlatformServices(
 
     /// <summary>程式的 log。null 的話 <see cref="AppServices"/> 自己建一份。同一個資料夾有兩個 <see cref="FileLog"/> 同時寫的話，其中一筆會寫不進去，所以系統功能要寫 log 時共用這一份。</summary>
     public FileLog? Log { get; init; }
+
+    /// <summary>現在這個系統的功能。</summary>
+    /// <inheritdoc cref="ForWindows" />
+    [SupportedOSPlatform("windows")]
+    [SupportedOSPlatform("macos")]
+    internal static PlatformServices ForThisSystem(AppFolders folders, IToastService toasts, string executablePath, out Exception? wakeProblem) =>
+        OperatingSystem.IsWindows() ? ForWindows(folders, toasts, executablePath, out wakeProblem)
+        : OperatingSystem.IsMacOS() ? ForMac(folders, toasts, executablePath, out wakeProblem)
+        : throw new PlatformNotSupportedException(App.NotSupported);
 
     /// <summary>Windows 的系統功能。名稱都用 <see cref="AppFolders.InstanceName"/>，開機啟動帶著換過的資料夾。</summary>
     /// <param name="folders">程式的資料夾。</param>
@@ -57,23 +71,42 @@ public sealed record PlatformServices(
         // 先建立會檢查參數的，丟例外時才不用收掉已經開始聽的 WakeMonitor
         var startup = new WindowsStartup(folders.InstanceName, executablePath, folders.StartupArguments);
         var secrets = new WindowsSecretStore(folders.InstanceName);
-
-        IWakeMonitor wake;
-        try
-        {
-            wake = new WakeMonitor(TimeProvider.System);
-            wakeProblem = null;
-        }
-        catch (NetworkInformationException ex)
-        {
-            wake = new NoWakeMonitor();
-            wakeProblem = ex;
-        }
-
-        var log = new FileLog(Path.Combine(folders.Data, "logs"), TimeProvider.System);
+        var wake = StartListening(out wakeProblem);
+        var log = LogIn(folders);
         var launcher = new SandboxedPluginLauncher(folders.InstanceName, AppContext.BaseDirectory, folders.Data, log, TimeProvider.System);
         return new PlatformServices(secrets, toasts, startup, wake, launcher) { Log = log };
     }
+
+    /// <summary>macOS 的系統功能。名稱都用 <see cref="AppFolders.InstanceName"/>，開機啟動帶著換過的資料夾。</summary>
+    /// <inheritdoc cref="ForWindows" />
+    [SupportedOSPlatform("macos")]
+    internal static PlatformServices ForMac(AppFolders folders, IToastService toasts, string executablePath, out Exception? wakeProblem)
+    {
+        var startup = new MacStartup($"io.github.mukula1221.{folders.InstanceName}", executablePath, folders.StartupArgumentList, MacBundleId);
+        var secrets = new MacSecretStore(folders.InstanceName);
+        var wake = StartListening(out wakeProblem);
+
+        // 插件還沒有關進沙箱，只是在另一支程式裡執行
+        return new PlatformServices(secrets, toasts, startup, wake, new ChildPluginLauncher(AppContext.BaseDirectory, TimeProvider.System)) { Log = LogIn(folders) };
+    }
+
+    [SupportedOSPlatform("windows")]
+    [SupportedOSPlatform("macos")]
+    private static IWakeMonitor StartListening(out Exception? problem)
+    {
+        try
+        {
+            problem = null;
+            return new WakeMonitor(TimeProvider.System);
+        }
+        catch (NetworkInformationException ex)
+        {
+            problem = ex;
+            return new NoWakeMonitor();
+        }
+    }
+
+    private static FileLog LogIn(AppFolders folders) => new(Path.Combine(folders.Data, "logs"), TimeProvider.System);
 
     private static void OpenInDefaultBrowser(Uri address)
     {
@@ -172,7 +205,7 @@ public sealed class AppServices : IAsyncDisposable
         var storeFile = Path.Combine(folders.Data, "notifications.dat");
         _store = Open(
             () => new NotificationStore(storeFile, platform.Secrets, time),
-            reason => $"讀不到通知清單，或加密用的金鑰存不進 Windows 認證管理員，所以沒有啟動。再啟動一次試試看。\n\n{storeFile}\n\n{reason}");
+            reason => $"讀不到通知清單，或加密用的金鑰存不進{SystemText.Current.SecretPlace}，所以沒有啟動。再啟動一次試試看。\n\n{storeFile}\n\n{reason}");
         if (_store.WasBroken) Log.Write(StoreLogSource, "通知清單壞掉了，或金鑰不見了，已經改名留著，從空的清單開始");
 
         // 插件、timer、關程式和背景存檔的執行緒都可能觸發。FileLog 和 ShowProblem 不會丟例外，在哪個執行緒呼叫都可以
@@ -186,7 +219,7 @@ public sealed class AppServices : IAsyncDisposable
         // 金鑰和通知清單是同一把，通知清單讀得到的話這裡也拿得到
         var contents = Open(
             () => new ContentStore(Path.Combine(folders.Data, "contents"), platform.Secrets, _store, Log),
-            reason => $"加密用的金鑰存不進 Windows 認證管理員，所以沒有啟動。再啟動一次試試看。\n\n{reason}");
+            reason => $"加密用的金鑰存不進{SystemText.Current.SecretPlace}，所以沒有啟動。再啟動一次試試看。\n\n{reason}");
         Notifications = new NotificationCenter(_store, platform.Toasts, time, contents);
         Notifications.Failed += OnNotificationsFailed;
         Notifications.OpenRequested += OpenInBrowser;
