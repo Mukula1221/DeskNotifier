@@ -106,8 +106,8 @@ dotnet run --project ../desk-notifier/src/DeskNotifier.Release -- src/Mail2000/M
    - 結果：
 
 8. **要先確認的連結**
-   - 做：請同事私訊你 `http://www.example.com`，再私訊 `[www.example.com](https://www.example.org)`。打開兩則，分別點裡面的連結。
-   - 預期：第一則跳出「要打開沒有加密的網址嗎？」。第二則跳出「要打開這個連結嗎？」，說明寫「連結上寫的是 www.example.com，實際會打開 www.example.org。」。兩個都按「取消」不會開，按「打開」才開。`https` 而且文字和網址是同一個主機的連結（例如第 1 項的「說明」），點了直接開。
+   - 做：請同事私訊你 `http://www.example.com`，再私訊 `[www.example.com](https://www.example.org)` 和 `[請到 www.example.com 登入](https://www.example.org)`。打開三則，分別點裡面的連結。
+   - 預期：第一則跳出「要打開沒有加密的網址嗎？」。第二、三則跳出「要打開這個連結嗎？」，說明寫「連結上寫的是 www.example.com，實際會打開 www.example.org。」。三個都按「取消」不會開，按「打開」才開。`https` 而且文字沒有寫別的網站的連結（例如第 1 項的「說明」），點了直接開。
    - 結果：
 
 9. **沒網路也看得到**
