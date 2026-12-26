@@ -155,7 +155,7 @@ internal sealed class HostReleaseCommands(
         {
             await publisher.PublishHostAsync(new HostUpload(
                 OwnerAndName(options.Source), repo, tag, head, deskKitCommit, folder, Path.Combine(folder, ReleaseNotesFileName), upload,
-                () => CheckPublishedAsync(options.Source, tag)));
+                () => CheckPublishedAsync(options.Source, tag), CheckCommand(options.Source, tag)));
         }
         else
         {
@@ -581,7 +581,6 @@ internal sealed class HostReleaseCommands(
     private void PrintNext(Uri source, string tag, string deskKitCommit, string folder, IReadOnlyList<string> upload)
     {
         var repo = OwnerAndName(source);
-        var testSource = source == DeskNotifierReleases.Host ? "" : $" --host-releases {source.AbsoluteUri}";
 
         // 每個檔案都列出來，不用 *：PowerShell 不會幫外部程式展開萬用字元
         output.WriteLine($"{tag} 準備好了：{folder}");
@@ -594,7 +593,13 @@ internal sealed class HostReleaseCommands(
         output.WriteLine($"gh run watch --repo {repo}");
         output.WriteLine("Actions 在 Windows 和 macOS 都過了，再改成正式：");
         output.WriteLine($"gh release edit {tag} --repo {repo} --draft=false --latest");
-        output.WriteLine($"dotnet run --project src/DeskNotifier.Release -- check-published --host --expect {tag}{testSource}");
+        output.WriteLine(CheckCommand(source, tag));
+    }
+
+    private static string CheckCommand(Uri source, string tag)
+    {
+        var testSource = source == DeskNotifierReleases.Host ? "" : $" --host-releases {source.AbsoluteUri}";
+        return $"dotnet run --project src/DeskNotifier.Release -- check-published --host --expect {tag}{testSource}";
     }
 
     private static string Quote(string path) => path.Contains(' ', StringComparison.Ordinal) ? $"\"{path}\"" : path;

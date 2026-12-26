@@ -180,6 +180,9 @@ public sealed class ReleaseCommandsTests : IDisposable
 
         await upload.CheckPublished();
         Assert.Contains($"{Today} 發布好了", _output.ToString());
+        Assert.Equal(
+            "dotnet run --project src/DeskNotifier.Release -- check-published --expect 1 --plugin-releases https://github.com/owner/desk-notifier-plugins/releases",
+            upload.CheckCommand);
     }
 
     [Fact]

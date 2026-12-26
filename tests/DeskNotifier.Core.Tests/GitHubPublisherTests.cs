@@ -10,6 +10,8 @@ public sealed class GitHubPublisherTests : IDisposable
     private const string DeskKitHead = "3f2a9c1e00000000000000000000000000000000";
     private const string RunList = $"gh run list --repo {HostRepo} --workflow release-check.yml --limit 20 --json databaseId,headBranch,headSha,status,conclusion,url";
     private const string Publish = $"gh release edit v0.5.1 --repo {HostRepo} --draft=false --latest";
+    private const string CheckHost = "dotnet run --project src/DeskNotifier.Release -- check-published --host --expect v0.5.1";
+    private const string CheckPlugins = "dotnet run --project src/DeskNotifier.Release -- check-published --expect 5";
 
     private static readonly string[] HostFiles = ["host-index.json", "host-index.json.sig", "DeskNotifierApp-win-Setup.exe"];
     private static readonly string[] PluginFiles = ["plugin-index.json", "plugin-index.json.sig", "Mattermost-0.4.1.dnplugin", "release-notes.md"];
@@ -171,9 +173,8 @@ public sealed class GitHubPublisherTests : IDisposable
         Assert.Contains("已經改成正式版", error.Message);
         Assert.Contains("等了 5 分鐘", error.Message);
         Assert.Contains("目前發布的是 v0.5.0", error.Message);
-        Assert.Contains($"gh release upload v0.5.1", error.Message);
-        Assert.Contains("--clobber", error.Message);
-        Assert.Contains(Released, error.Message);
+        Assert.Contains(CheckHost, error.Message);
+        Assert.DoesNotContain("gh release upload", error.Message);
         Assert.DoesNotContain("gh release delete", error.Message);
     }
 
@@ -202,6 +203,16 @@ public sealed class GitHubPublisherTests : IDisposable
         await Publisher().PublishPluginsAsync(Plugins());
 
         Assert.Contains("最多等 5 分鐘", _output.ToString());
+    }
+
+    [Fact]
+    public async Task PublishPlugins_CheckPublishedAlwaysFails_PrintsTheCommandToCheckAgain()
+    {
+        _switchesAfter = TimeSpan.MaxValue;
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Publisher().PublishPluginsAsync(Plugins()));
+
+        Assert.Contains(CheckPlugins, error.Message);
     }
 
     [Fact]
@@ -294,12 +305,12 @@ public sealed class GitHubPublisherTests : IDisposable
             return Task.CompletedTask;
         });
 
-    private HostUpload Host() => new(HostRepo, Local, "v0.5.1", Head, DeskKitHead, Released, Notes, HostFiles, CheckPublishedAsync);
+    private HostUpload Host() => new(HostRepo, Local, "v0.5.1", Head, DeskKitHead, Released, Notes, HostFiles, CheckPublishedAsync, CheckHost);
 
     private PluginUpload Plugins()
     {
         var released = Path.Combine(Local, "artifacts", "releases", "2026.12.11");
-        return new(PluginsRepo, Local, "2026.12.11", Head, released, Path.Combine(released, "release-notes.md"), PluginFiles, CheckPublishedAsync);
+        return new(PluginsRepo, Local, "2026.12.11", Head, released, Path.Combine(released, "release-notes.md"), PluginFiles, CheckPublishedAsync, CheckPlugins);
     }
 
     private Task CheckPublishedAsync()

@@ -882,7 +882,7 @@ dotnet run --project src/DeskNotifier.Release -- check-published --host --expect
 | 草稿建好、上傳到一半 | 檔案不齊的草稿 | `gh release upload v0.5.1 <缺的檔案>`。草稿看不到，不影響同事 |
 | Actions 沒過 | 草稿和標籤 | `gh release delete v0.5.1 --cleanup-tag`，修好、重跑 `host-release`。`serial` 照目前正式的那一份算，所以和上一次一樣 |
 | 維護者回答不要改成正式 | 草稿和標籤 | 要發布就跑 `gh release edit v0.5.1 --draft=false --latest`。不發布就照上一列刪掉 |
-| 改成正式後 `check-published` 失敗 | 正式的 Release，檔案有問題 | 用本機 `artifacts/releases/v0.5.1` 的同一份檔案 `gh release upload --clobber` 補上。不能重新打包，雜湊會和索引對不上。補上之前同事會遇到下載失敗，照 3 次規則停下來，補好後下一次檢查就好 |
+| 改成正式後 `check-published` 等了 5 分鐘還是失敗 | 正式的 Release | 過幾分鐘照印出來的指令再確認一次，多半是 GitHub 的「最新版」網址還沒換過去。檔案真的有問題時，同事會遇到下載失敗，照 3 次規則停下來。這時不能補檔案：repo 開了 immutable releases，正式版的檔案不能換〔查過〕[gh release create](https://cli.github.com/manual/gh_release_create)。修好後發 0.5.2，和下一列一樣〔Claude 定〕 |
 | 正式版有嚴重問題 | 已經有人換上 | 不刪 Release，也不退版。修好後發 0.5.2 |
 
 ## 20. 效能
@@ -1114,7 +1114,7 @@ dotnet run --project src/DeskNotifier.Release -- check-published --host --expect
 33. 發布指令先跑完整的測試才打包，並自動掃描帳號名稱、家目錄、電腦名稱和 `--forbidden` 清單。
 34. annotated tag 的訊息記 `deskkit` 的 commit，Actions 用同一個 commit 編譯和測試。
 35. Actions 檔名是 `release-check.yml`，Windows 和 macOS 都跑，沒有寫入權限。平常 push 的 CI 不在這次範圍。
-36. 發布出錯時的處理方式（第 19.2 節），包含「改成正式後缺檔只能補上同一份檔案」。
+36. 發布出錯時的處理方式（第 19.2 節），包含「改成正式後檔案有問題就發下一個版本，不補檔案」。
 37. `vpk` 產生的 `releases.win.json`、`assets.win.json` 不上傳。
 38. `--host-releases` 的那一份，開機啟動和換版本後都帶同一個參數。驗收在另一台沒裝過 Desk Notifier 的電腦做（使用者 2026-12-08 決定）。
 39. 新加 `desk-notifier/CONTRIBUTING.md` 放發布流程。

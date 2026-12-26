@@ -13,8 +13,10 @@ namespace DeskNotifier.Release;
 /// <param name="Notes"><c>release-notes.md</c> 的完整路徑。</param>
 /// <param name="Files">要上傳的檔名，都在 <paramref name="Released"/> 裡。</param>
 /// <param name="CheckPublished">改成正式之後，用主程式抓的網址確認下載得到。</param>
+/// <param name="CheckCommand">之後想再確認一次時，維護者自己跑的那一行。</param>
 internal sealed record HostUpload(
-    string GitHubRepo, string Repo, string Tag, string Commit, string DeskKitCommit, string Released, string Notes, IReadOnlyList<string> Files, Func<Task> CheckPublished);
+    string GitHubRepo, string Repo, string Tag, string Commit, string DeskKitCommit, string Released, string Notes, IReadOnlyList<string> Files,
+    Func<Task> CheckPublished, string CheckCommand);
 
 /// <summary>插件的 Release 要上傳什麼。</summary>
 /// <param name="GitHubRepo">GitHub 上的 repo，例如 <c>Mukula1221/DeskNotifierPlugins</c>。</param>
@@ -25,8 +27,10 @@ internal sealed record HostUpload(
 /// <param name="Notes"><c>release-notes.md</c> 的完整路徑。</param>
 /// <param name="Files">要上傳的檔名，都在 <paramref name="Released"/> 裡。</param>
 /// <param name="CheckPublished">改成正式之後，用主程式抓的網址確認下載得到。</param>
+/// <param name="CheckCommand">之後想再確認一次時，維護者自己跑的那一行。</param>
 internal sealed record PluginUpload(
-    string GitHubRepo, string Repo, string Tag, string Commit, string Released, string Notes, IReadOnlyList<string> Files, Func<Task> CheckPublished);
+    string GitHubRepo, string Repo, string Tag, string Commit, string Released, string Notes, IReadOnlyList<string> Files,
+    Func<Task> CheckPublished, string CheckCommand);
 
 /// <summary>發布指令加 <c>--publish</c> 時，在 GitHub 上做的事。測試換成假的，不會真的上傳。</summary>
 internal interface IReleasePublisher
@@ -119,7 +123,7 @@ internal sealed class GitHubPublisher(IReleaseShell shell, TextWriter output, Fu
         if (!confirm($"Release check 都過了。要把 {tag} 改成正式版嗎？改了之後，同事的主程式下次檢查就會下載。"))
             throw new InvalidOperationException(Lines($"沒有改成正式版，草稿留在 GitHub 上。要改成正式的話跑：", Edit(tag, repo), startOver));
 
-        await PublishAsync(upload.Repo, repo, tag, upload.Released, upload.CheckPublished);
+        await PublishAsync(upload.Repo, repo, tag, upload.CheckPublished, upload.CheckCommand);
     }
 
     public async Task PublishPluginsAsync(PluginUpload upload)
@@ -139,7 +143,7 @@ internal sealed class GitHubPublisher(IReleaseShell shell, TextWriter output, Fu
         if (!confirm($"要把 {tag} 改成正式版嗎？改了之後，同事的 Desk Notifier 下次檢查就會看到新的插件。"))
             throw new InvalidOperationException(Lines($"沒有改成正式版，草稿留在 GitHub 上。要改成正式的話跑：", Edit(tag, repo), startOver));
 
-        await PublishAsync(upload.Repo, repo, tag, upload.Released, upload.CheckPublished);
+        await PublishAsync(upload.Repo, repo, tag, upload.CheckPublished, upload.CheckCommand);
     }
 
     private static string HostStartOver(HostUpload upload) => Lines(
@@ -218,7 +222,7 @@ internal sealed class GitHubPublisher(IReleaseShell shell, TextWriter output, Fu
             startOver));
     }
 
-    private async Task PublishAsync(string folder, string repo, string tag, string released, Func<Task> checkPublished)
+    private async Task PublishAsync(string folder, string repo, string tag, Func<Task> checkPublished, string checkCommand)
     {
         output.WriteLine($"把 {tag} 改成正式版");
         Run(folder, "gh", ["release", "edit", tag, "--repo", repo, "--draft=false", "--latest"], failure => Lines($"改成正式版失敗：{failure}", "草稿還在，再跑一次：", Edit(tag, repo)));
@@ -238,12 +242,13 @@ internal sealed class GitHubPublisher(IReleaseShell shell, TextWriter output, Fu
             }
             catch (InvalidOperationException ex)
             {
-                // 雜湊寫在簽過章的索引裡，重新打包的檔案會對不上，只能補上同一份（主程式設計第 19.2 節）
+                // repo 開了 immutable releases，正式版的檔案不能補也不能換（主程式設計第 19.2 節）
                 throw new InvalidOperationException(
                     Lines(
                         $"{tag} 已經改成正式版了，但等了 5 分鐘，下載確認還是沒過：{ex.Message}",
-                        $"不要重新打包。用 {released} 裡同一份檔案補上，再到 Releases 確認：",
-                        $"gh release upload {tag} <檔案> --repo {repo} --clobber"),
+                        "不要刪掉這一版，也不要重新打包。過幾分鐘再確認一次：",
+                        checkCommand,
+                        "一直沒過的話，正式版的檔案不能再換，修好之後發下一個版本。"),
                     ex);
             }
         }

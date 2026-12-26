@@ -114,7 +114,7 @@ internal sealed class ReleaseCommands(
         {
             await publisher.PublishPluginsAsync(new PluginUpload(
                 OwnerAndName(options.Source), pluginsRepo, tag, commit, folder, Path.Combine(folder, ReleaseNotesFileName), Uploaded(plugins),
-                () => CheckPublishedAsync(options.Source, serial)));
+                () => CheckPublishedAsync(options.Source, serial), CheckCommand(options.Source, serial)));
         }
         else
         {
@@ -417,8 +417,13 @@ internal sealed class ReleaseCommands(
             + string.Join(' ', files.Select(file => Quote(Path.Combine(folder, file)))));
         output.WriteLine("GitHub 的「最新版」照 Release 對應的 commit 時間排，標籤要打在 main 最新的 commit 上，所以指令用 --target main。");
         output.WriteLine("上傳之後確認：");
+        output.WriteLine(CheckCommand(source, serial));
+    }
+
+    private static string CheckCommand(Uri source, long serial)
+    {
         var testSource = source == PluginReleases.Default ? "" : $" --plugin-releases {source.AbsoluteUri}";
-        output.WriteLine($"dotnet run --project src/DeskNotifier.Release -- check-published --expect {serial}{testSource}");
+        return $"dotnet run --project src/DeskNotifier.Release -- check-published --expect {serial}{testSource}";
     }
 
     private static string Quote(string path) => path.Contains(' ', StringComparison.Ordinal) ? $"\"{path}\"" : path;

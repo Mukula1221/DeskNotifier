@@ -213,6 +213,9 @@ public sealed class HostReleaseCommandsTests : IDisposable
         ServeReleased("v0.5.1");
         await upload.CheckPublished();
         Assert.Contains("v0.5.1 發布好了", _output.ToString());
+        Assert.Equal(
+            "dotnet run --project src/DeskNotifier.Release -- check-published --host --expect v0.5.1 --host-releases https://github.com/owner/desk-notifier/releases",
+            upload.CheckCommand);
     }
 
     [Fact]
