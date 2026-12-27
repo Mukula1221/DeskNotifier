@@ -51,7 +51,7 @@
 - **程式裡的「這一版有什麼新功能」畫面。** 版本紀錄只寫在 `CHANGELOG.md` 和 Release 說明。下載前在「版本」區塊顯示這一版改了什麼，更新後不另外跳。【已決定，決定 8】
 - **Windows 程式碼簽章（Authenticode）。** 第一版不簽，README 說明 SmartScreen 怎麼過。發布第一版後再申請 SignPath Foundation。【已決定，決定 6】
 - **全電腦安裝（Program Files、MSI）。** 【已決定，決定 2】
-- **macOS 的安裝檔和自我更新。** macOS 版還沒開放（`Program.cs` 第 23–27 行）。程式結構不擋以後加。【提案】
+- **macOS 的安裝檔和自我更新。** 寫在[macOS 版的設計](2026-12-27-macos-design.md#安裝更新和發布)，這份只寫 Windows 的。
 - **「跳過這一版」。** 研究報告第 3 節查到幾乎沒有程式做。要不想更新，改成「只提示」。【提案】
 - **取消下載的按鈕。** 背景下載不擋任何操作，取消沒有好處。【提案】
 
@@ -265,7 +265,7 @@
 
 ## 9. 主程式索引的格式
 
-欄位規則沿用插件更新設計第 10 節，下面只寫不一樣的地方。主程式寫死三個網址的樣子：
+欄位規則沿用插件更新設計第 10 節，下面只寫不一樣的地方。macOS 有自己的一份 `host-index-macos.json`，看[macOS 版的設計](2026-12-27-macos-design.md#安裝更新和發布)。主程式寫死三個網址的樣子：
 
 ```text
 主程式索引：https://github.com/OWNER/desk-notifier/releases/latest/download/host-index.json

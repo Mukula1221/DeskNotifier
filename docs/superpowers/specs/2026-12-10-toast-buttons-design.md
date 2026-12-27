@@ -33,7 +33,7 @@
 - 最多 5 個按鈕，超過丟 `ArgumentException`。5 是 Windows 的上限。
 - 按鈕是 null、`Id` 或 `Text` 是 null，丟 `ArgumentNullException`。`Id` 是空字串、`Text` 只有空白，丟 `ArgumentException`。
 - 按鈕的文字和標題一樣先整理：一行，最多 40 字，避開 `ms-resource:` 開頭。
-- 只在 Windows 顯示按鈕。其他系統照樣跳通知，但是沒有按鈕，因為還沒有 Mac 可以試。
+- Windows 和 macOS 都顯示按鈕，macOS 要把滑鼠移到通知上才看得到。其他系統照樣跳通知，但是沒有按鈕。
 - 同一個 `Id` 再跳一次時，按鈕換成新的。新的那則沒有按鈕的話，原本的按鈕拿掉。
 - 使用者按了按鈕：先收掉那則通知，再在畫面執行緒觸發 `ButtonClicked`。
 - 程式重新啟動之後，按上次留下的通知上的按鈕，也會觸發 `ButtonClicked`。`Id` 超過 200 字的例外，和 `Clicked` 一樣。

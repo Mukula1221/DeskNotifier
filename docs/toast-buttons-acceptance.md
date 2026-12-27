@@ -79,4 +79,4 @@ dotnet vpk pack --packId DeskNotifierApp --packVersion 0.8.0 --packDir artifacts
 
 ## 已知限制
 
-- 只有 Windows 顯示按鈕。macOS 照樣跳通知，但沒有按鈕。
+- macOS 要把滑鼠移到通知上，才看得到按鈕。

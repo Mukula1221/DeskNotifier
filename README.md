@@ -1,6 +1,6 @@
 # Desk Notifier
 
-Desk Notifier 是常駐在桌面右下角的小程式，把各個服務的新內容變成系統通知，例如新信和團隊聊天的訊息。不用一直開著網頁，也不會漏掉。
+Desk Notifier 是常駐在桌面右下角（macOS 是畫面上方的選單列）的小程式，把各個服務的新內容變成系統通知，例如新信和團隊聊天的訊息。不用一直開著網頁，也不會漏掉。
 
 - 每個服務是一個插件，要用哪些自己選。
 - 電腦關機、睡眠或斷網的時候漏掉的，恢復後會補上，合併成一則通知。
@@ -8,11 +8,11 @@ Desk Notifier 是常駐在桌面右下角的小程式，把各個服務的新內
 
 > 主程式有常駐圖示、系統通知，以及「通知」「插件」「設定」三個畫面。信箱和聊天的插件放在 `desk-notifier-plugins`，在「插件」畫面就能安裝和更新。從 [Releases](https://github.com/Mukula1221/DeskNotifier/releases) 下載，照下面的步驟安裝。
 >
-> 先做 Windows 11，之後才做 macOS。
+> Windows 11 是正式版。macOS 是試用版，還沒有在真的 Mac 上測過，看 [macOS 試用版](#macos-試用版)。
 
 ## 安裝
 
-有兩種：
+這一節和下面幾節寫的是 Windows。有兩種：
 
 - **安裝版**：跑安裝檔，裝好後開始功能表有「Desk Notifier」。大部分人用這個。
 - **portable 版**：解壓縮就能用，不會出現在開始功能表和「安裝的應用程式」。寫在下一節。
@@ -57,14 +57,50 @@ Desk Notifier 還沒有程式碼簽章，第一次打開時 Windows 可能顯示
 - 電腦開著「智慧型應用程式控制」(Smart App Control) 的話，沒簽章的程式完全不能執行，也沒有「仍要執行」。要等程式有簽章才能用。
 - 公司的防毒或防護軟體擋下來時，找公司的 IT。不要自己關掉防護。
 
+## macOS 試用版
+
+macOS 版還沒有在真的 Mac 上測過，只在 GitHub 的 Mac 上自動裝起來、照步驟點過一遍，所以先當試用版。要 macOS 14 以上、Apple 晶片（M1 以後）的 Mac。
+
+1. 到 [Releases](https://github.com/Mukula1221/DeskNotifier/releases/latest) 下載 `DeskNotifierApp-osx-Setup.pkg`。最新的一版沒有這個檔的話，說明裡會寫要到哪一版下載。
+2. 點兩下打開。macOS 會擋下來，照[macOS 擋下來的時候](#macos-擋下來的時候)做。
+3. 照畫面安裝。問要裝在哪裡時選「只為我安裝」，之後更新就不用輸入電腦的密碼。
+4. 裝好後 Desk Notifier 會自己打開，圖示在畫面上方的選單列。右上角問能不能跳通知時，按「允許」。
+
+- 第一次打開和每次更新之後，macOS 會跳一則「DeskNotifier」可以在背景執行的通知，那是「開機時自動啟動」，不用處理。
+- 平常只有選單列的圖示，視窗打開時才會出現在 Dock。圖示被瀏海或其他圖示擋住時，從「應用程式」再打開一次 Desk Notifier，視窗就會出來。
+- 按了「不允許」，或沒有按到就消失的話，到「系統設定 > 通知 > Desk Notifier」打開。
+- 設定、通知和插件放在 `~/Library/Application Support/DeskNotifier`，密碼存在鑰匙圈。
+- 也可以下載 `DeskNotifierApp-osx-Portable.zip`，解開後把「Desk Notifier」拖到「應用程式」再打開。留在「下載」資料夾的話，程式會請你先移過去。
+
+移除：
+
+1. 到「設定」畫面取消勾選「開機時自動啟動」，再按選單列的圖示，選「結束」。
+2. 把「應用程式」裡的「Desk Notifier」丟到垃圾桶。
+3. 要連設定、通知和密碼一起刪掉，在「終端機」執行下面兩行。刪了就救不回來：
+
+   ```bash
+   rm -rf ~/Library/"Application Support"/DeskNotifier ~/Library/Caches/velopack/DeskNotifierApp
+   while security delete-generic-password -s DeskNotifier >/dev/null 2>&1; do :; done
+   ```
+
+## macOS 擋下來的時候
+
+Desk Notifier 沒有加入 Apple 的開發者方案，所以第一次打開安裝檔時，macOS 會說沒辦法確認有沒有惡意軟體。
+
+1. 按「完成」，不要按「丟到垃圾桶」。
+2. 打開「系統設定 > 隱私權與安全性」，往下捲到「安全性」，找到 `DeskNotifierApp-osx-Setup.pkg`，按「強制打開」。
+3. 再按一次「強制打開」，輸入電腦的密碼。
+
+公司管理的 Mac 可能不給按。這時候找公司的 IT，不要自己關掉防護。
+
 ## 更新
 
 主程式每天檢查一次有沒有新版，有新版就在背景下載，下次啟動時換上。換的時候不跳出任何視窗。
 
 - 「設定」畫面最下面的「版本」區塊看得到目前的版本，也可以按「檢查更新」。找到新版時會先問你要不要下載並更新。
-- 新版下載好之後，「版本」區塊、主視窗上方和右下角常駐圖示的選單都會出現「重新啟動並更新」。按了馬上換，不想等下次開機就按這個。
+- 新版下載好之後，「版本」區塊、主視窗上方和常駐圖示的選單都會出現「重新啟動並更新」。按了馬上換，不想等下次開機就按這個。
 - 不想自動下載，取消勾選「版本」區塊的「自動下載新版」。有新版時只會顯示「有新版」，按「下載並更新」才下載。
-- 換版本之前，程式會先備份設定和通知，放在 `%LOCALAPPDATA%\DeskNotifier\backups`。新版把資料弄壞時，看[更新之後資料不見或打不開](#更新之後資料不見或打不開)。
+- 換版本之前，程式會先備份設定和通知，放在 `%LOCALAPPDATA%\DeskNotifier\backups`（macOS 是 `~/Library/Application Support/DeskNotifier/backups`）。新版把資料弄壞時，看[更新之後資料不見或打不開](#更新之後資料不見或打不開)。
 - 不會換回舊版。
 
 ## 從解壓縮版換過來
@@ -170,10 +206,10 @@ git clone https://github.com/Mukula1221/DeskNotifier.git desk-notifier
 
 少了 `deskkit`，或那邊的版本太舊，編譯會馬上停下來，並說明要怎麼做。**不要改成從 nuget.org 安裝**，DeskKit 還沒有發布，那裡如果有同名的套件，不是我們放的。
 
-這一版用 DeskKit 0.5.1，寫在 `Directory.Build.props` 的 `DeskKitVersion`。`deskkit` 要 checkout 同一版的 tag：
+這一版用 DeskKit 0.7.0，寫在 `Directory.Build.props` 的 `DeskKitVersion`。`deskkit` 要 checkout 同一版的 tag：
 
 ```bash
-git -C ../deskkit checkout v0.5.1
+git -C ../deskkit checkout v0.7.0
 ```
 
 發布前的檢查 `check` 會比對兩邊的版本號，不一樣就不能發布。
@@ -194,6 +230,7 @@ dotnet test --solution DeskNotifier.slnx
 | `src/DeskNotifier.PluginSdk` | 主程式和插件之間的約定，以及寫插件用的基底類別 |
 | `src/DeskNotifier.PluginSdk.Testing` | 檢查插件有沒有遵守約定的工具 |
 | `src/DeskNotifier.Release` | 發布指令：打包插件、產生金鑰、發布主程式和插件 |
+| `packaging/macos` | 打包 macOS 版的腳本，和在 Mac 上自動試用的腳本 |
 | `samples/DemoPlugin` | 示範插件，送假的通知，不連到任何主機 |
 | `tests` | 測試。`Architecture.Tests` 檢查專案之間的依賴和安全相關的編譯設定 |
 | `docs` | 文件 |

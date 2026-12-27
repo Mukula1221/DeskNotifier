@@ -27,8 +27,11 @@
 1. 照 `Directory.Build.props` 的 `DeskKitVersion` 抓 `deskkit` 同一版的標籤，例如 `v0.5.1`。標籤還沒推上 `deskkit` 的話，這一步就失敗。
 2. 檢查版本號和 `CHANGELOG.md` 對得上，編譯，跑全部測試。
 3. 只有 Windows：查套件的作者有沒有公布新的漏洞，打包安裝檔和 portable 版。
+4. 只有 macOS：打包，裝起來照使用者會做的事走一遍，例如打開、關掉視窗、跳通知、點通知。再讓它從假的下載網站更新自己。每一步檢查結果並截圖，截圖在 Artifacts 的 `macos-screens`。步驟寫在 `packaging/macos/try.sh` 和 `try-update.sh`。改了 macOS 的畫面要打開截圖來看。
 
-打包好的檔案在那次執行頁面最下面的「Artifacts」，名稱就是檔名，下載下來就能裝。這兩個檔沒有簽章、沒有主程式索引，只給驗收用，90 天後會被 GitHub 刪掉。正式版一律從 Releases 下載。
+打包好的 Windows 版在那次執行頁面最下面的「Artifacts」，名稱就是檔名，下載下來就能裝。這兩個檔沒有主程式索引，也沒有簽章，只給驗收用，90 天後會被 GitHub 刪掉。正式版一律從 Releases 下載。
+
+合併到 `main` 時，另外一個流程 `package-macos.yml` 會打包要發布的 macOS 版。Velopack 只能在 Mac 上打包，所以不在維護者的電腦做。
 
 CI 每天也會自己跑一次，不打包。沒有人改程式的時候，也會發現這三種問題：
 
@@ -73,10 +76,10 @@ dotnet list package --outdated
    ```
 
 3. 合併到 `main`，推上 GitHub。旁邊的 `deskkit` 目前的 commit 也要已經推上 `deskkit` 的 `main`。等 CI 跑完，從 Artifacts 下載安裝檔，在另一台電腦照這一版的驗收清單（`docs/` 底下的 `*-acceptance.md`）驗過，才做第 4 步。發布當天和 `CHANGELOG.md` 寫的日期不一樣的話，先改日期、commit、推上去。
-4. 在 `main` 上，雙擊 `desk-notifier` 根目錄的 `release.bat`，打 1 選主程式。在終端機跑也可以，macOS 用這個方式：
+4. 在 `main` 上，雙擊 `desk-notifier` 根目錄的 `release.bat`，打 1 選主程式。接著問要不要一起發布 macOS 試用版，打 `y` 就一起，直接按 Enter 只發布 Windows 版。在終端機跑也可以，macOS 用這個方式，要一起發布 macOS 版就加 `--macos`：
 
    ```powershell
-   ./release.ps1 host
+   ./release.ps1 host --macos
    ```
 
    第一次發布、GitHub 上還沒有任何主程式的 Release 時，加 `--first`：`./release.ps1 host --first`。
@@ -87,10 +90,11 @@ dotnet list package --outdated
    - 確認 `gh` 登入了。
    - 抓目前發布的主程式索引，確認新的版本號比較大。主程式索引是一份簽過章的清單，主程式靠它知道最新版是哪一版、每個檔案的 SHA-256。
    - 查微軟最新的 .NET 10 是哪一版。
+   - 有選 macOS 版的話，抓 GitHub 從這個 commit 打包好的 macOS 版，還在打包就等它做完。驗過來源證明，再檢查 .NET 版本和不能出現的字。沒有打包好的話，到 [Package macOS](https://github.com/Mukula1221/DeskNotifier/actions/workflows/package-macos.yml) 按「Run workflow」。
    - 跑全部的測試，要幾分鐘。測試用的是這台電腦裝的 .NET。
    - 編譯，安裝檔裡帶著最新的 .NET 10，這台電腦的 SDK 比較舊也一樣。編譯完檢查檔案裡寫的 .NET 版本，不對就停下來。
    - 掃描編譯結果裡有沒有這台電腦的 Windows 帳號名稱、電腦名稱、家目錄路徑和第 2 步清單裡的字。
-   - 打包，產生主程式索引並簽章，寫出 Release 說明。做完的檔案在 `artifacts\releases\v0.5.1`。
+   - 打包，產生主程式索引並簽章，寫出 Release 說明。macOS 版有自己的主程式索引 `host-index-macos.json`，放在同一個 Release。做完的檔案在 `artifacts\releases\v0.5.1`。
    - 打標籤 `v0.5.1`，推上 GitHub。標籤訊息記著 `deskkit` 的 commit，GitHub Actions 照這個 commit 編譯 `deskkit`。
    - 建 Release 草稿，上傳主程式索引、安裝檔、portable 版和更新套件。草稿不會出現在「最新版」的下載網址，同事的主程式還看不到新版。
    - 等 GitHub Actions 的 Release check 在 Windows 和 macOS 都跑完，大約 10 分鐘。沒過就停下來，不會改成正式。GitHub 沒有電腦可以跑、還沒開始就取消的話，會自己重跑，最多 3 次。

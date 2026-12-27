@@ -87,12 +87,13 @@ Desk Notifier 是常駐在 Windows 右下角、macOS 上方選單列的小工具
 
 ### macOS 的限制
 
-- 系統通知只有包成 `.app` 的程式能用。直接執行一般執行檔時，選用的通知套件不會啟動，也不會報錯（從套件原始碼看到）。
+- 系統通知只有包成 `.app` 的程式能用。
 - 第一次要跳通知時，macOS 會問使用者允不允許。
 - 沒有經過 Apple 公證（notarization）的程式，第一次會被系統擋下來。使用者要到「系統設定 > 隱私權與安全性」按「強制打開」。公證需要付費加入 Apple Developer Program。
 - 點選單列的圖示會打開選單，不會直接打開視窗。
+- 沒有 Apple 正式簽章的程式，更新之後讀不到自己存在鑰匙圈的密碼，macOS 會問使用者。所以改由系統內建的 `security` 指令存。
 
-【未驗證】沒有 Apple 正式簽章的程式，更新後 macOS 可能會再問一次「允不允許讀取密碼」或「允不允許通知」。
+macOS 版怎麼做，看[macOS 版的設計](2026-12-27-macos-design.md)。
 
 ### 發布
 
@@ -344,7 +345,7 @@ Mattermost 的 `@channel`、`@all`、`@here` 和自訂關鍵字算不算 @自己
 
 ### 具體做法
 
-- **密碼和 token** 在 Windows 存進認證管理員，在 macOS 存進鑰匙圈。主程式只把插件自己的密碼交給插件。Windows 上插件關在沙箱裡，讀不到其他密碼。macOS 還擋不住，要靠簽章限制插件來源。見[插件獨立程序與沙箱的設計](2026-12-09-plugin-sandbox-design.md)。
+- **密碼和 token** 在 Windows 存進認證管理員，在 macOS 存進鑰匙圈。主程式只把插件自己的密碼交給插件。插件關在沙箱裡，讀不到其他密碼。見[插件獨立程序與沙箱的設計](2026-12-09-plugin-sandbox-design.md)。
 - **設定檔**只放網址、帳號、選項這類內容，存在使用者自己的設定資料夾。
 - **log** 不記錄密碼、token、信件主旨、訊息內容。
 - **「通知」清單**會把寄件人和主旨或訊息開頭存在本機，因為重開程式後還要看得到。存檔要加密，金鑰和密碼放在同一個地方（認證管理員或鑰匙圈）。已讀的狀態和回收桶裡的通知也放在同一個加密檔，不另外開沒加密的檔案，改看[收件夾和回收桶的設計](2026-12-07-inbox-and-trash-design.md)第 14 節。完整內文一則一個加密檔，存在 `contents` 資料夾，跟著通知一起刪。【提案】
@@ -470,13 +471,13 @@ Mail2000、Mattermost 插件 ──> DeskNotifier.PluginSdk
 
 ## 11. 發布與更新
 
-- 主程式安裝檔放在 `desk-notifier` 的 GitHub Releases。Windows 用 Velopack 產生的 `Setup.exe`，每個帳號自己裝在 `%LOCALAPPDATA%\DeskNotifierApp`，另外有解壓縮就能用的 portable 版。不用另外裝 .NET，不需要系統管理員權限。macOS 之後再做。
+- 主程式安裝檔放在 `desk-notifier` 的 GitHub Releases。Windows 用 Velopack 產生的 `Setup.exe`，每個帳號自己裝在 `%LOCALAPPDATA%\DeskNotifierApp`，另外有解壓縮就能用的 portable 版。不用另外裝 .NET，不需要系統管理員權限。macOS 是 `.pkg`，看[macOS 版的設計](2026-12-27-macos-design.md)。
 - 主程式每天檢查一次有沒有新版，在背景自動下載，下次啟動或按「重新啟動並更新」時換上。設定裡可以改成只提示，按了才下載。不退回舊版。細節看[安裝檔與主程式自我更新的設計](2026-12-07-installer-design.md)第 11 節。【已決定】
 - 插件索引和插件檔放在 `desk-notifier-plugins` 的 GitHub Releases，不呼叫 REST API。每次發布一個新的 Release，插件索引從 `latest/download/` 抓，插件檔用插件索引裡的 `tag` 組網址。打開「插件」畫面時抓一次，平常每天抓一次。細節看[插件更新的設計](2026-12-07-plugin-updates-design.md)第 10 節。
 - 維護者用一個指令完成打包、簽章、產生插件索引和上傳：`DeskNotifier.Release` 的 `release`，看[插件更新的設計](2026-12-07-plugin-updates-design.md)第 16 節。上傳時先建 Release 草稿，問過維護者才改成正式。主程式用 `host-release`：在維護者的電腦打包、簽章，先建 Release 草稿，GitHub Actions 在 Windows 和 macOS 都測過、問過維護者才改成正式，看[安裝檔與主程式自我更新的設計](2026-12-07-installer-design.md)第 18 節。兩個都從 `desk-notifier` 根目錄的 `release.ps1` 執行。
 - 第一版不購買 Windows 程式碼簽章憑證，發布第一版後申請 SignPath Foundation。同事第一次執行時 SmartScreen 可能擋下來，README 說明怎麼處理。【已決定】
-- macOS 第一版不加入 Apple Developer Program，第一次執行時可能擋下來，README 要說明怎麼處理。【提案】
-- macOS 版要包成 `.app`，這一步需要 Mac，或使用 GitHub 提供的 macOS 主機。
+- macOS 不加入 Apple Developer Program，第一次執行時會擋下來，README 說明怎麼處理。【已決定】
+- macOS 版在 GitHub 提供的 macOS 主機上打包。
 
 ## 12. 技術選擇
 
@@ -503,7 +504,7 @@ Avalonia 由使用者決定【已決定】，其他是【提案】：
 先做 Windows 版，因為使用者沒有 Mac。【已決定】macOS 的驗證分兩步補上：
 
 - 推上 GitHub 後，用 GitHub 提供的 macOS 主機自動編譯和跑測試。
-- 請一位有 Mac 的同事實際測過通知和常駐圖示。沒有人測過之前，macOS 版不發布。
+- 先發試用版，請有 Mac 的同事照[驗收項目](../../macos-acceptance.md)實際測過，才改成正式版。【已決定】
 
 通知、常駐圖示、存密碼、開機啟動要獨立出來，Windows 和 macOS 各一份。macOS 的做法要換時，才不會動到畫面和插件。
 

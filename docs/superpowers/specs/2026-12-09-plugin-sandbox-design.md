@@ -31,7 +31,7 @@
 
 ### 不做的事
 
-- macOS 的沙箱。macOS 也改成獨立程序，但不關進沙箱，等有 Mac 能測再做。【提案】
+- macOS 的沙箱寫在[macOS 版的設計](2026-12-27-macos-design.md#插件沙箱)，這份只寫 Windows 的。
 - 限制插件只能連特定主機。Windows 要系統管理員權限才能設防火牆規則。
 - 讓插件自己宣告要哪些權限。所有插件拿到一樣的權限。【提案】
 - 防範已經在這台電腦上用使用者帳號跑的其他惡意程式。那種程式本來就讀得到認證管理員。
@@ -71,8 +71,6 @@
 跟現在一樣。「插件」畫面的名稱、說明、設定欄位、「測試連線」、Mattermost 的頻道清單，都照常運作。
 
 ### 沙箱開不起來
-
-只有 Windows。macOS 本來就不加沙箱，見第 6.6 節。
 
 【已決定】那個插件不執行，在「插件」畫面的狀態顯示原因，不退回在主程式裡跑。原因的寫法【提案】：
 
@@ -122,7 +120,7 @@ DeskNotifier.PluginHost（插件執行程式，每個插件一支，關在沙箱
 | `DeskNotifier.PluginProtocol` | 新專案 | 主程式和插件執行程式之間的訊息種類。兩邊都用這一份。 |
 | `DeskNotifier.PluginHost` | 新專案，執行檔 | 連上 named pipe、載入一個插件、照主程式的要求呼叫插件，把插件的回報轉回主程式。 |
 | `RemotePlugin` | `DeskNotifier.Core` | 實作 `INotifierPlugin`。主程式其他部分照舊呼叫 `INotifierPlugin`，不知道插件在別的程式裡。 |
-| `IPluginProcessLauncher` | `DeskNotifier.Core` 定義，`DeskNotifier.App` 實作 | 開一支插件執行程式，回傳和它溝通的資料流。Windows 用 `AppContainerSandbox`，macOS 開一般的子程式，測試用假的。 |
+| `IPluginProcessLauncher` | `DeskNotifier.Core` 定義，`DeskNotifier.App` 實作 | 開一支插件執行程式，回傳和它溝通的資料流。Windows 用 `AppContainerSandbox`，macOS 用 `SeatbeltSandbox`，測試用假的。 |
 
 - `AppContainerSandbox` 和 `MessageChannel` 跟通知無關，別的工具也用得到，所以放 deskkit。【提案】
 - `DeskNotifier.Core` 不能用 `DeskKit.Platform`，所以用 `IPluginProcessLauncher` 隔開，跟 `ISecretStore` 的做法一樣。
@@ -209,9 +207,7 @@ DeskNotifier.PluginHost（插件執行程式，每個插件一支，關在沙箱
 
 ### 6.6 macOS
 
-插件執行程式照樣是獨立的程式，用 .NET 的 named pipe（macOS 上底層是 Unix domain socket），但不關進沙箱。macOS 版還沒做，這部分只要編譯得過、在 GitHub 的 macOS 主機上測試能過。【提案】
-
-啟動器（`ChildPluginLauncher`）先做好、在 Windows 上測過，還沒接到啟動流程。App 現在只在 Windows 啟動服務，等 macOS 版做的時候再接。【已決定，見實作計畫「跟設計不一樣的地方」第 4 點】
+插件執行程式照樣是獨立的程式，用 .NET 的 named pipe（macOS 上底層是 Unix domain socket），關進 macOS 內建的沙箱。啟動器是 `MacPluginLauncher`，規則看[macOS 版的設計](2026-12-27-macos-design.md#插件沙箱)。
 
 ## 7. 安全
 
@@ -237,9 +233,9 @@ DeskNotifier.PluginHost（插件執行程式，每個插件一支，關在沙箱
 
 | 主設計的位置 | 原本寫的 | 改成 |
 |---|---|---|
-| 第 5 節，A 和 B 的比較 | 插件和主程式用同一個系統帳號，擋不住惡意插件，只能靠簽章限制來源。 | Windows 上插件關進沙箱，擋得住讀密碼和讀檔。簽章仍然要用來擋「偷自己那組密碼」。 |
+| 第 5 節，A 和 B 的比較 | 插件和主程式用同一個系統帳號，擋不住惡意插件，只能靠簽章限制來源。 | 插件關進沙箱，擋得住讀密碼和讀檔。簽章仍然要用來擋「偷自己那組密碼」。 |
 | 第 9 節，「惡意插件」那一列 | 從檔案安裝時跳警告，使用者確認就安裝。 | 插件在沙箱裡執行。從檔案安裝預設不能用，要打開開發者選項。 |
-| 第 9 節，「密碼和 token」 | 擋不住惡意插件自己去讀其他密碼。 | Windows 上擋得住。macOS 還擋不住。 |
+| 第 9 節，「密碼和 token」 | 擋不住惡意插件自己去讀其他密碼。 | 擋得住。 |
 | 第 9 節，「可以從檔案安裝插件」 | 可以從檔案安裝，沒有簽章的跳警告。 | 預設不能從檔案安裝，打開開發者選項才可以。插件檔簽章的子專案做好之後，再決定有簽章的插件檔要不要不用開發者選項就能裝。 |
 
 ## 9. 對現有程式的影響

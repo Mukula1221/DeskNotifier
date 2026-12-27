@@ -530,7 +530,7 @@ public static class PostItems
 
 ## 插件在沙箱裡執行
 
-Windows 上，每個插件在自己的程式（`DeskNotifier.PluginHost.exe`）裡跑，關在 Windows 的沙箱（AppContainer）裡。插件的寫法不用改，主程式和插件之間怎麼傳話由主程式處理。
+每個插件在自己的程式（`DeskNotifier.PluginHost`）裡跑，關在作業系統的沙箱裡：Windows 用 AppContainer，macOS 用內建的 `sandbox-exec`。插件的寫法不用改，主程式和插件之間怎麼傳話由主程式處理。
 
 做得到的：
 
@@ -541,11 +541,12 @@ Windows 上，每個插件在自己的程式（`DeskNotifier.PluginHost.exe`）�
 做不到的：
 
 - 讀使用者的檔案，以及別的插件的資料夾、設定和密碼。
-- 讀使用者電腦上的環境變數，因為裡面可能有密碼或 token。只拿得到 Windows 和 .NET 執行需要的，以及 `HTTP_PROXY`、`HTTPS_PROXY`、`ALL_PROXY`、`NO_PROXY`。
-- 讀認證管理員。插件要用的密碼由主程式交給插件，只有使用者在這個插件填的那幾個。
+- 讀使用者電腦上的環境變數，因為裡面可能有密碼或 token。只拿得到作業系統和 .NET 執行需要的，以及 `HTTP_PROXY`、`HTTPS_PROXY`、`ALL_PROXY`、`NO_PROXY`。
+- 讀認證管理員或鑰匙圈。插件要用的密碼由主程式交給插件，只有使用者在這個插件填的那幾個。
 - 開別的程式、改登錄。
-- 看使用者的畫面、別的視窗、剪貼簿和按鍵。插件有自己的桌面，開的視窗使用者看不到。
+- 看使用者的畫面、別的視窗、剪貼簿和按鍵。插件開的視窗使用者看不到。
 - 連這台電腦上的服務（`127.0.0.1`）。
+- 在 macOS 上用 IPv6。.NET 會自動改用 IPv4，不要自己指定 `AddressFamily.InterNetworkV6`。
 
 限制：
 
@@ -553,7 +554,7 @@ Windows 上，每個插件在自己的程式（`DeskNotifier.PluginHost.exe`）�
 - 停止時有 10 秒可以收尾，超過就被結束。所以要把 `CancellationToken` 傳給每一個連線和等待的呼叫。
 - 插件的程式開起來之後，10 秒內要載入好、讀完 `Info` 和 `Fields`，不然也會被結束。建構式、`Info`、`Fields` 不要連線，也不要做很久的事。
 
-檢查工具和 `DeskNotifier.PluginSdk.Testing` 的測試在一般的程式裡跑，沒有沙箱。要確認插件在沙箱裡跑得起來，打包之後裝進 Desk Notifier 試。macOS 上插件還沒有沙箱。
+檢查工具和 `DeskNotifier.PluginSdk.Testing` 的測試在一般的程式裡跑，沒有沙箱。要確認插件在沙箱裡跑得起來，打包之後裝進 Desk Notifier 試。
 
 ## 打包
 
