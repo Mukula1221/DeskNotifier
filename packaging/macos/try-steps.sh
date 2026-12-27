@@ -40,6 +40,8 @@ readable_by_others() { perl -e 'alarm 15; exec @ARGV' security find-generic-pass
 is_version() { [ "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$1" ]; }
 in_dock() { osascript -e 'tell application "System Events" to get name of every UI element of list 1 of process "Dock"' | grep -q 'Desk Notifier'; }
 not_in_dock() { ! in_dock; }
+# 登出、重新開機、關機時 macOS 也是這樣請程式結束，多帶一個原因。程式回答取消（-128）的話，登出會被擋住。平常的結束一定會回答取消，再自己關掉
+quit_for_logout() { local answer; answer="$(osascript -e 'tell application id "io.github.mukula1221.DeskNotifier" to «event aevtquit» given «class why?»:«constant ****rlgo»' 2>&1)"; echo "程式回答：${answer:-可以結束}"; ! grep -qF -- '-128' <<< "$answer"; }
 # 最前面的是 Desk Notifier，使用者打的字會進來
 in_front() { local front; front="$(lsappinfo info -only bundleid "$(lsappinfo front)")"; echo "最前面的是 ${front}"; grep -qF io.github.mukula1221.DeskNotifier <<< "$front"; }
 not_in_front() { ! in_front; }

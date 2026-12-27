@@ -11,7 +11,7 @@ source "$here/try-steps.sh"
 install_app
 sleep 2; shot opened
 check "視窗上看得到「所有通知」" has_text 所有通知
-osascript -e 'tell application id "io.github.mukula1221.DeskNotifier" to quit'
+check "登出時請程式結束，不會擋住登出" quit_for_logout
 check "關得掉" within 20 none_running
 # 第一次打開、沒有事要記的話，不會有 log 檔
 if ls "$data"/logs/* > /dev/null 2>&1; then check "log 沒有錯誤" clean_log; else echo "沒有 log 檔"; fi

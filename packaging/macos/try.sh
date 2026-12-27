@@ -131,7 +131,7 @@ open "$app"
 check "新版打得開，讀得到原本存的金鑰" within 40 has_window
 check "新版的畫面沒有說不允許跳通知" within 5 no_text 沒有允許
 sleep 1; shot 6-updated; cat "$data"/logs/* | grep -F 通知清單壞掉 && failed=$((failed + 1))
-osascript -e 'tell application id "io.github.mukula1221.DeskNotifier" to quit'
+check "登出時請程式結束，不會擋住登出" quit_for_logout
 check "新版也關得掉" within 20 none_running
 check "log 沒有錯誤" clean_log
 cat "$data"/logs/* > "$out/log.txt" 2>/dev/null
