@@ -20,7 +20,7 @@ log_in() { launchctl bootout "gui/$(id -u)/$(basename "$agent" .plist)" 2>/dev/n
 downloaded() { ui dump | grep -F 重新啟動並更新 && return 0; ui press 下載並更新 || ui press 檢查更新; return 1; }
 
 dotnet build "$root/tests/TryRelease" -c Release --nologo -v q | tail -3
-rm -rf "$app"; ditto -xk "$packed/DeskNotifierApp-osx-Portable.zip" ~/Applications
+rm -rf "$app"; ditto -xk "$packed/DeskNotifierApp-macOS-Portable.zip" ~/Applications
 rm -rf ~/Library/Caches/velopack/DeskNotifierApp
 
 echo "== 登入時啟動，按「重新啟動並更新」 =="

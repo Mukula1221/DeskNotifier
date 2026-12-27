@@ -17,6 +17,7 @@ Desk Notifier 的 macOS 版和 Windows 版用同一套程式，只有作業系�
 - 〔Claude 定〕密碼用系統內建的 `security` 指令存，同一個使用者的其他程式也讀得到，原因在[密碼](#密碼)。
 - 〔Claude 定〕只用臨時簽章，不另外產生憑證，原因在[簽章](#簽章)。
 - 〔Claude 定〕bundle identifier 是 `io.github.mukula1221.DeskNotifier`。發布之後不能改，改了 macOS 會當成另一支程式。
+- 〔Claude 定・使用者看過 12/27〕更新用的套件維持 Velopack 取的 `osx`，例如 `DeskNotifierApp-1.2.0-osx-full.nupkg`。只有程式會抓，使用者不用認得。
 - 〔沒查〕macOS 14。GitHub 的 Mac 只有 15 和 26。
 - 〔沒查〕真人用的 Mac 上，睡眠醒來、多個螢幕、專注模式、公司管理的 Mac 會怎樣。
 
@@ -24,6 +25,7 @@ Desk Notifier 的 macOS 版和 Windows 版用同一套程式，只有作業系�
 
 - 〔使用者定 12/27〕先發試用版，下載的地方寫明還沒有在真的 Mac 上測過。有 Mac 的同事照清單測過，才改成正式版。
 - 〔使用者定 12/27〕先不加入 Apple 的開發者方案。第一次打開會被 macOS 擋下來，README 寫怎麼放行。
+- 〔使用者定 12/27〕給人下載的安裝檔和 zip，檔名寫 `macOS`，例如 `DeskNotifierApp-macOS-Setup.pkg`。
 
 ## 兩個系統各自的做法
 

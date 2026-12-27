@@ -125,7 +125,7 @@ public sealed class HostReleaseCommandsTests : IDisposable
         Assert.Equal(5, mac.Serial);
         Assert.Null(mac.Delta);
         Assert.Equal(
-            ["DeskNotifierApp-0.5.1-osx-full.nupkg", "DeskNotifierApp-osx-Setup.pkg", "DeskNotifierApp-osx-Portable.zip"],
+            ["DeskNotifierApp-0.5.1-osx-full.nupkg", "DeskNotifierApp-macOS-Setup.pkg", "DeskNotifierApp-macOS-Portable.zip"],
             [mac.Full.File, mac.Setup!.File, mac.Portable!.File]);
         AssertListed(mac.Full.File, mac.Full.Size, mac.Full.Sha256);
         AssertListed(mac.Setup.File, mac.Setup.Size, mac.Setup.Sha256);
@@ -133,7 +133,7 @@ public sealed class HostReleaseCommandsTests : IDisposable
         // 要抓的是這次發布的 commit 打包的，上傳的檔案兩個系統都有
         Assert.Equal(("owner/desk-notifier", Head), (_publisher.Mac!.GitHubRepo, _publisher.Mac.Commit));
         Assert.Contains("host-index-macos.json", _publisher.Host!.Files);
-        Assert.Contains("DeskNotifierApp-osx-Setup.pkg", _publisher.Host.Files);
+        Assert.Contains("DeskNotifierApp-macOS-Setup.pkg", _publisher.Host.Files);
         Assert.Contains("DeskNotifierApp-win-Setup.exe", _publisher.Host.Files);
         Assert.EndsWith("--expect v0.5.1 --macos --host-releases https://github.com/owner/desk-notifier/releases", _publisher.Host.CheckCommand);
 
@@ -170,7 +170,7 @@ public sealed class HostReleaseCommandsTests : IDisposable
         HostIndex.Read(previous, File.ReadAllBytes(Path.Combine(Released, "host-index-macos.json.sig")), Source, HostSystem.MacOS, _releases.Keys);
         Assert.Contains("host-index-macos.json", _publisher.Host!.Files);
         Assert.Contains("host-index-macos.json.sig", _publisher.Host.Files);
-        Assert.DoesNotContain(_publisher.Host.Files, file => file.Contains("osx", StringComparison.Ordinal));
+        Assert.DoesNotContain(_publisher.Host.Files, file => file.Contains("osx", StringComparison.Ordinal) || file.Contains("macOS", StringComparison.Ordinal));
 
         // 裝 macOS 版的人會先看到最新的 Release，要告訴他去哪裡找
         var notes = File.ReadAllText(Path.Combine(Released, "release-notes.md"));
@@ -218,9 +218,9 @@ public sealed class HostReleaseCommandsTests : IDisposable
         await Commands().CheckPublishedAsync(Source, "v0.5.1", mac: true);
         Assert.Contains("6 個檔案", _output.ToString());
 
-        _releases.Serve(HostReleases.FileAddress(Source, "v0.5.1", "DeskNotifierApp-osx-Setup.pkg"), "被換掉的安裝檔"u8.ToArray());
+        _releases.Serve(HostReleases.FileAddress(Source, "v0.5.1", "DeskNotifierApp-macOS-Setup.pkg"), "被換掉的安裝檔"u8.ToArray());
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().CheckPublishedAsync(Source, "v0.5.1", mac: true));
-        Assert.Contains("DeskNotifierApp-osx-Setup.pkg", error.Message);
+        Assert.Contains("DeskNotifierApp-macOS-Setup.pkg", error.Message);
     }
 
     [Fact]
@@ -681,14 +681,14 @@ public sealed class HostReleaseCommandsTests : IDisposable
         HostSystem.Windows,
         [_publicKey]);
 
-    // GitHub 打包好的 macOS 版，檔名是 Velopack 取的
+    // GitHub 打包好的 macOS 版，檔名和 packaging/macos/pack.sh 產生的一樣
     private void PackMac(string runtime = "10.0.16", string? extra = null)
     {
         List<string> entries = ["lib/app/Contents/MacOS/DeskNotifier", "lib/app/Contents/Info.plist"];
         if (extra is not null) entries.Add(extra);
         _publisher.MacFiles["DeskNotifierApp-0.5.1-osx-full.nupkg"] = FakeShell.MacPackage(entries, "0.5.1", runtime);
-        _publisher.MacFiles["DeskNotifierApp-osx-Setup.pkg"] = Encoding.UTF8.GetBytes("macOS 安裝檔");
-        _publisher.MacFiles["DeskNotifierApp-osx-Portable.zip"] = Encoding.UTF8.GetBytes("macOS zip");
+        _publisher.MacFiles["DeskNotifierApp-macOS-Setup.pkg"] = Encoding.UTF8.GetBytes("macOS 安裝檔");
+        _publisher.MacFiles["DeskNotifierApp-macOS-Portable.zip"] = Encoding.UTF8.GetBytes("macOS zip");
     }
 
     private void AssertListed(string file, long size, string sha256)

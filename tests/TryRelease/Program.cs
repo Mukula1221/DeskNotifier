@@ -58,8 +58,8 @@ static Dictionary<string, byte[]> Release(string folder, string packages, string
         ["version"] = version,
         ["notes"] = new JsonArray("自動試用的新版。"),
         ["packages"] = new JsonArray(Listed(packages, $"DeskNotifierApp-{version}-osx-full.nupkg", "full")),
-        ["setup"] = Listed(packages, "DeskNotifierApp-osx-Setup.pkg"),
-        ["portable"] = Listed(packages, "DeskNotifierApp-osx-Portable.zip"),
+        ["setup"] = Listed(packages, "DeskNotifierApp-macOS-Setup.pkg"),
+        ["portable"] = Listed(packages, "DeskNotifierApp-macOS-Portable.zip"),
         ["system"] = "macos",
     };
     var json = Encoding.UTF8.GetBytes(index.ToJsonString());

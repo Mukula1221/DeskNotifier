@@ -32,3 +32,7 @@ xargs -0 codesign --options runtime --entitlements "$here/DeskNotifier.entitleme
 dotnet vpk pack --packId DeskNotifierApp --packVersion "$version" --packDir "$work/Desk Notifier.app" --runtime osx-arm64 \
   --packTitle "Desk Notifier" --mainExe DeskNotifier \
   --signAppIdentity=- --signEntitlements "$here/DeskNotifier.entitlements" --outputDir "$output"
+
+# Velopack 取的檔名寫舊名稱 osx。給人下載的兩個改寫 macOS，更新用的套件只有程式會抓，不改
+mv "$output/DeskNotifierApp-osx-Setup.pkg" "$output/DeskNotifierApp-macOS-Setup.pkg"
+mv "$output/DeskNotifierApp-osx-Portable.zip" "$output/DeskNotifierApp-macOS-Portable.zip"

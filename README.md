@@ -61,7 +61,7 @@ Desk Notifier 還沒有程式碼簽章，第一次打開時 Windows 可能顯示
 
 macOS 版還沒有在真的 Mac 上測過，只在 GitHub 的 Mac 上自動裝起來、照步驟點過一遍，所以先當試用版。要 macOS 14 以上、Apple 晶片（M1 以後）的 Mac。
 
-1. 到 [Releases](https://github.com/Mukula1221/DeskNotifier/releases/latest) 下載 `DeskNotifierApp-osx-Setup.pkg`。最新的一版沒有這個檔的話，說明裡會寫要到哪一版下載。
+1. 到 [Releases](https://github.com/Mukula1221/DeskNotifier/releases/latest) 下載結尾是 `Setup.pkg` 的檔案。最新的一版沒有這個檔的話，說明裡會寫要到哪一版下載。
 2. 點兩下打開。macOS 會擋下來，照[macOS 擋下來的時候](#macos-擋下來的時候)做。
 3. 照畫面安裝。問要裝在哪裡時選「只為我安裝」，之後更新就不用輸入電腦的密碼。
 4. 裝好後 Desk Notifier 會自己打開，圖示在畫面上方的選單列。右上角問能不能跳通知時，按「允許」。
@@ -70,7 +70,7 @@ macOS 版還沒有在真的 Mac 上測過，只在 GitHub 的 Mac 上自動裝�
 - 平常只有選單列的圖示，視窗打開時才會出現在 Dock。圖示被瀏海或其他圖示擋住時，從「應用程式」再打開一次 Desk Notifier，視窗就會出來。
 - 按了「不允許」，或沒有按到就消失的話，到「系統設定 > 通知 > Desk Notifier」打開。
 - 設定、通知和插件放在 `~/Library/Application Support/DeskNotifier`，密碼存在鑰匙圈。
-- 也可以下載 `DeskNotifierApp-osx-Portable.zip`，解開後把「Desk Notifier」拖到「應用程式」再打開。留在「下載」資料夾的話，程式會請你先移過去。
+- 也可以下載 portable 版，說明的表格裡寫著「macOS 試用版，解壓縮就能用」。解開後把「Desk Notifier」拖到「應用程式」再打開。留在「下載」資料夾的話，程式會請你先移過去。
 
 移除：
 
@@ -88,7 +88,7 @@ macOS 版還沒有在真的 Mac 上測過，只在 GitHub 的 Mac 上自動裝�
 Desk Notifier 沒有加入 Apple 的開發者方案，所以第一次打開安裝檔時，macOS 會說沒辦法確認有沒有惡意軟體。
 
 1. 按「完成」，不要按「丟到垃圾桶」。
-2. 打開「系統設定 > 隱私權與安全性」，往下捲到「安全性」，找到 `DeskNotifierApp-osx-Setup.pkg`，按「強制打開」。
+2. 打開「系統設定 > 隱私權與安全性」，往下捲到「安全性」，找到剛才下載的 `.pkg`，按「強制打開」。
 3. 再按一次「強制打開」，輸入電腦的密碼。
 
 公司管理的 Mac 可能不給按。這時候找公司的 IT，不要自己關掉防護。

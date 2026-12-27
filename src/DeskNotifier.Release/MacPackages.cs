@@ -4,7 +4,7 @@ namespace DeskNotifier.Release;
 
 /// <summary>
 /// macOS 版的安裝檔。Velopack 只能在 Mac 上打包，所以由 GitHub Actions 的 <see cref="Workflow"/> 打包，發布時抓回來檢查、簽主程式索引。
-/// 檔名是 Velopack 取的，和 packaging/macos/pack.sh 產生的一樣。
+/// 檔名和 packaging/macos/pack.sh 產生的一樣。
 /// </summary>
 internal static class MacPackages
 {
@@ -15,11 +15,11 @@ internal static class MacPackages
     public const string Artifact = "macos-packages";
 
     /// <summary>安裝檔。</summary>
-    public const string Setup = DeskNotifierReleases.PackageId + "-osx-Setup.pkg";
+    public const string Setup = DeskNotifierReleases.PackageId + "-macOS-Setup.pkg";
 
     /// <summary>zip，解開就是程式。</summary>
-    public const string Portable = DeskNotifierReleases.PackageId + "-osx-Portable.zip";
+    public const string Portable = DeskNotifierReleases.PackageId + "-macOS-Portable.zip";
 
-    /// <summary>更新用的套件。</summary>
+    /// <summary>更新用的套件，檔名是 Velopack 取的。</summary>
     public static string Full(Version version) => $"{DeskNotifierReleases.PackageId}-{version}-osx-full.nupkg";
 }

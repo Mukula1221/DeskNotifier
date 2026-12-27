@@ -49,7 +49,7 @@ not_in_front() { ! in_front; }
 # 和使用者一樣用安裝檔裝，選「只為我安裝」
 install_app() {
   sw_vers; mkdir -p ~/Applications; rm -rf "$app"
-  check "安裝檔裝得起來" installer -pkg "$packed/DeskNotifierApp-osx-Setup.pkg" -target CurrentUserHomeDirectory
+  check "安裝檔裝得起來" installer -pkg "$packed/DeskNotifierApp-macOS-Setup.pkg" -target CurrentUserHomeDirectory
   check "簽章完整" codesign --verify --deep --strict --verbose=2 "$app"
   check "裝好之後自己打開，看得到主視窗" within 40 has_window
   has_window || { open "$app"; within 20 has_window; }
