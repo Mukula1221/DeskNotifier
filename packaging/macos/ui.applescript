@@ -59,7 +59,6 @@ on doCenter(argv)
 	if theMode is "center-all" then
 		my clickClock()
 		delay 2
-		my showMore()
 		do shell script "screencapture -x " & quoted form of (item 2 of argv)
 		set theReport to my doCenter({"center"})
 		my clickClock()
@@ -119,29 +118,6 @@ on doCenter(argv)
 	if theMode is "center" then return theReport
 	error "通知中心沒有「" & (item 2 of argv) & "」"
 end doCenter
-
--- macOS 15 的通知中心放不下時，比較舊的收在「2 more notifications」裡
-on showMore()
-	tell application "System Events"
-		repeat with theWindow in (windows of (first process whose bundle identifier is "com.apple.notificationcenterui"))
-			set theElements to {}
-			try
-				set theElements to entire contents of theWindow
-			end try
-			repeat with theElement in theElements
-				set theText to my elementName(theElement)
-				try
-					set theText to theText & (value of theElement)
-				end try
-				if theText ends with "more notifications" then
-					my pressElement(theElement)
-					delay 1
-					return
-				end if
-			end repeat
-		end repeat
-	end tell
-end showMore
 
 -- 按選單列的時間會打開通知中心，再按一次關掉
 on clickClock()
