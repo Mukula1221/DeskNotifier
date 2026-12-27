@@ -193,6 +193,9 @@ public sealed partial class PluginsViewTests
         Assert.Contains("已安裝", Texts(page));
         Assert.Contains("可以安裝", Texts(page));
         Assert.Equal(["示範插件", "Alpha", "Zeta"], PluginNames(page));
+
+        // 報讀軟體念的是這個名稱
+        Assert.Equal(["示範插件", "Alpha", "Zeta"], PluginButtons(page).Select(AutomationProperties.GetName));
         var caption = Assert.Single(page.GetVisualDescendants().OfType<TextBlock>(), t => t.IsEffectivelyVisible && t.Text == "可以安裝");
         Assert.True(Area(caption, page).Top >= Area(PluginButton(page, "示範插件"), page).Bottom, "「可以安裝」不在已安裝的插件下面");
         Assert.True(Area(caption, page).Bottom <= Area(PluginButton(page, "Alpha"), page).Top, "「可以安裝」不在 Alpha 上面");

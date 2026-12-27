@@ -115,7 +115,7 @@
               <ItemsControl ItemsSource="{Binding Items}" ToggleButton.IsCheckedChanged="OnPluginCheckedChanged">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:PluginItemViewModel">
-                    <RadioButton Classes="chip nav plugin" GroupName="plugin" IsChecked="{Binding IsSelected}">
+                    <RadioButton Classes="chip nav plugin" GroupName="plugin" IsChecked="{Binding IsSelected}" AutomationProperties.Name="{Binding Name}">
                       <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
                         <Viewbox Width="16" Height="16" VerticalAlignment="Center">
                           <!--
@@ -159,7 +159,7 @@
               <ItemsControl ItemsSource="{Binding Available}" ToggleButton.IsCheckedChanged="OnPluginCheckedChanged">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:PluginItemViewModel">
-                    <RadioButton Classes="chip nav plugin" GroupName="plugin" IsChecked="{Binding IsSelected}">
+                    <RadioButton Classes="chip nav plugin" GroupName="plugin" IsChecked="{Binding IsSelected}" AutomationProperties.Name="{Binding Name}">
                       <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
                         <Viewbox Width="16" Height="16" VerticalAlignment="Center">
                           <Canvas Width="24" Height="24" ClipToBounds="True">
