@@ -20,6 +20,7 @@ launchctl kickstart -k "gui/$(id -u)/com.apple.notificationcenterui.agent"
 echo "== 安裝，第一次打開 =="
 install_app
 check "視窗打開時出現在 Dock" within 5 in_dock
+check "第一次打開，Desk Notifier 在最前面" within 5 in_front
 check "問能不能跳通知，按「允許」" within 30 pressed center-press "Desk Notifier" Allow
 check "按了允許，畫面不再說沒有允許" within 10 no_text 沒有允許
 shot 1-first-start; ui dump > "$out/1-first-start.txt"
@@ -37,6 +38,7 @@ ui tray | tee "$out/2-tray.txt"; shot 2-tray; osascript -e 'tell application "Sy
 echo "只剩圖示時的記憶體：$(footprint -p "$(pgrep -x DeskNotifier)" 2>/dev/null | grep -oE 'Footprint: [0-9]+ [KMG]B')"
 open "$app"
 check "再點一次程式，視窗回來" within 10 has_window
+check "再點一次程式，Desk Notifier 在最前面" within 5 in_front
 ui close; within 10 no_window
 "$program" & second=$!
 check "直接執行第二份，視窗回來" within 10 has_window
@@ -45,6 +47,7 @@ wait "$second"
 ui close; within 10 no_window
 check "選單列的「打開」，視窗回來" pressed tray-press 打開
 check "選單列的「打開」，看得到視窗" within 10 has_window
+check "選單列的「打開」，Desk Notifier 在最前面" within 5 in_front
 check "選單列的「結束」" pressed tray-press 結束
 check "結束後程式關掉" within 20 none_running
 
@@ -99,6 +102,7 @@ check "按「重新啟動」" pressed press 重新啟動
 sleep 5
 check "重新啟動之後視窗回來" within 30 has_window
 check "重新啟動之後只有一份" within 10 one_running
+check "重新啟動之後，Desk Notifier 在最前面" within 5 in_front
 check "打得開「插件」" pressed press 插件
 for page in Mail2000:信箱網址 Mattermost:伺服器網址; do
   check "「${page%:*}」載入好了" within 10 pressed press-last "${page%:*}"
