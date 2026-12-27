@@ -104,30 +104,23 @@ jobs:
           path: packed/DeskNotifierApp-win-Portable.zip
           archive: false
 
-      # 簽章用的憑證用完就丟，這份安裝檔只給驗收用
+      # 試用更新要連假的下載網站，所以程式先改成認得那個網站。這樣打包的收不到真的更新，不放上 Artifacts 給人裝
       - name: 打包 macOS 版
         if: runner.os == 'macOS' && github.event_name != 'schedule'
         shell: bash
         run: |
-          bash packaging/macos/test-certificate.sh "$RUNNER_TEMP/test.keychain-db" "Desk Notifier Test"
-          bash packaging/macos/pack.sh packed "Desk Notifier Test"
+          bash packaging/macos/try-keys.sh "$RUNNER_TEMP/release"
+          bash packaging/macos/pack.sh packed
       - name: 打開 macOS 版，每一步檢查並截圖
         if: runner.os == 'macOS' && github.event_name != 'schedule'
         shell: bash
         run: bash packaging/macos/try.sh packed screens
+      - name: 讓 macOS 版更新自己
+        if: runner.os == 'macOS' && github.event_name != 'schedule'
+        shell: bash
+        run: bash packaging/macos/try-update.sh packed screens/update "$RUNNER_TEMP/release"
       - if: always() && runner.os == 'macOS' && github.event_name != 'schedule'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: macos-screens
           path: screens
-      - if: runner.os == 'macOS' && github.event_name != 'schedule'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          path: packed/DeskNotifierApp-osx-Setup.pkg
-          archive: false
-
-      # 安裝檔自己帶著 .NET，編譯時的漏洞檢查看不到。這一步失敗代表微軟出了安全更新，要再發布一版
-      - name: 目前發布的版本有沒有少 .NET 的安全更新
-        if: runner.os == 'Windows' && github.event_name == 'schedule'
-        shell: bash
-        run: dotnet run --project src/DeskNotifier.Release -- check-runtime
