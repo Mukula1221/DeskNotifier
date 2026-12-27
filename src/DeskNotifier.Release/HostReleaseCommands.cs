@@ -219,32 +219,48 @@ internal sealed class HostReleaseCommands(
     }
 
     /// <summary>
-    /// <c>check-runtime</c>：看目前發布的主程式帶著哪一版 .NET，之後微軟有沒有出安全更新。有的話丟 <see cref="InvalidOperationException"/>，要再發布一版。
+    /// <c>check-runtime</c>：看目前發布的 Windows 版和 macOS 版帶著哪一版 .NET，之後微軟有沒有出安全更新。有的話丟 <see cref="InvalidOperationException"/>，要再發布一版。
     /// </summary>
     public async Task CheckRuntimeAsync(Uri source)
     {
         var releases = await DotNetReleases.GetAsync(downloader);
-        var index = await PublishedAsync(source, HostSystem.Windows, "Release 可能還是草稿。");
+        var windows = await PublishedAsync(source, HostSystem.Windows, "Release 可能還是草稿。");
+        // 只發布 Windows 版的時候，macOS 版留在更早的那一份，帶的 .NET 可能比較舊
+        var mac = (await FindPublishedAsync(source, HostSystem.MacOS))?.Index;
+
+        var problems = await MissingUpdatesAsync("Windows 版", windows);
+        var macProblems = mac is null ? [] : await MissingUpdatesAsync("macOS 版", mac);
+        if (problems.Count + macProblems.Count == 0) return;
+
+        throw new InvalidOperationException(string.Join(Environment.NewLine,
+        [
+            .. problems,
+            .. macProblems,
+            "照 CONTRIBUTING.md 的「發布新版」再發一版，打包時會用最新的 .NET。" + (macProblems.Count > 0 ? "要一起發布 macOS 版。" : ""),
+        ]));
+
+        async Task<IReadOnlyList<string>> MissingUpdatesAsync(string name, HostIndex index)
+        {
+            var included = await IncludedRuntimeAsync(source, index);
+            var missing = releases.SecurityUpdatesAfter(included);
+            if (missing.Count > 0) return [$"目前發布的 {name} {index.Tag} 帶的是 .NET {included}，少了 {string.Join('、', missing)} 的安全更新。"];
+
+            output.WriteLine($"目前發布的 {name} {index.Tag} 帶的是 .NET {included}，沒有少安全更新。");
+            return [];
+        }
+    }
+
+    private async Task<Version> IncludedRuntimeAsync(Uri source, HostIndex index)
+    {
         var work = Directory.CreateTempSubdirectory("desk-notifier-check-");
-        Version included;
         try
         {
-            included = IncludedRuntime(await DownloadAsync(source, index.Tag, index.Full.File, index.Full.Size, index.Full.Sha256, work.FullName));
+            return IncludedRuntime(await DownloadAsync(source, index.Tag, index.Full.File, index.Full.Size, index.Full.Sha256, work.FullName));
         }
         finally
         {
             work.Delete(recursive: true);
         }
-
-        var missing = releases.SecurityUpdatesAfter(included);
-        if (missing.Count > 0)
-        {
-            throw new InvalidOperationException(
-                $"目前發布的 {index.Tag} 帶的是 .NET {included}，少了 {string.Join('、', missing)} 的安全更新。"
-                + "照 CONTRIBUTING.md 的「發布新版」再發一版，打包時會用最新的 .NET。");
-        }
-
-        output.WriteLine($"目前發布的 {index.Tag} 帶的是 .NET {included}，沒有少安全更新。");
     }
 
     // GitHub 打包好的 macOS 版：確認來源，再和 Windows 版做一樣的檢查
@@ -284,7 +300,8 @@ internal sealed class HostReleaseCommands(
         try
         {
             using var zip = ZipFile.OpenRead(package);
-            var entry = zip.GetEntry($"lib/app/{RuntimeConfigFile}")
+            // 兩個系統的套件把程式放在不同的資料夾，所以只看檔名
+            var entry = zip.Entries.FirstOrDefault(entry => entry.Name == RuntimeConfigFile)
                 ?? throw new InvalidOperationException($"{Path.GetFileName(package)} 裡沒有 {RuntimeConfigFile}，看不出帶著哪一版 .NET。");
             using var content = entry.Open();
             return DotNetReleases.Included(content, RuntimeConfigFile);

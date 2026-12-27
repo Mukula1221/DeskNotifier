@@ -539,6 +539,46 @@ public sealed class HostReleaseCommandsTests : IDisposable
         Assert.Contains("10.0.16", _output.ToString());
     }
 
+    // 只發布 Windows 版時，macOS 版留在更早的那一份，要分開看
+    [Fact]
+    public async Task CheckRuntime_OlderMacVersionMissesSecurityUpdates_Fails()
+    {
+        PublishPrevious("0.5.0", serial: 4, runtime: "10.0.16");
+        ServeMacIndex("0.4.0", serial: 3, runtime: "10.0.14");
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().CheckRuntimeAsync(Source));
+
+        Assert.Contains("macOS 版 v0.4.0", error.Message);
+        Assert.Contains("10.0.14", error.Message);
+        Assert.Contains("10.0.15、10.0.16", error.Message);
+        Assert.Contains("一起發布 macOS 版", error.Message);
+        Assert.DoesNotContain("v0.5.0", error.Message);
+    }
+
+    [Fact]
+    public async Task CheckRuntime_BothMissSecurityUpdates_ListsBoth()
+    {
+        PublishPrevious("0.5.0", serial: 4, runtime: "10.0.15");
+        ServeMacIndex("0.4.0", serial: 3, runtime: "10.0.14");
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().CheckRuntimeAsync(Source));
+
+        Assert.Contains("Windows 版 v0.5.0", error.Message);
+        Assert.Contains("macOS 版 v0.4.0", error.Message);
+    }
+
+    [Fact]
+    public async Task CheckRuntime_BothHaveTheLatest_Passes()
+    {
+        PublishPrevious("0.5.0", serial: 4, runtime: "10.0.16");
+        ServeMacIndex("0.5.0", serial: 4, runtime: "10.0.16");
+
+        await Commands().CheckRuntimeAsync(Source);
+
+        Assert.Contains("Windows 版 v0.5.0", _output.ToString());
+        Assert.Contains("macOS 版 v0.5.0", _output.ToString());
+    }
+
     // 只修一般問題的新版不用急著再發布一次
     [Fact]
     public async Task CheckRuntime_NewerDotNetHasNoSecurityUpdate_Passes()
@@ -761,9 +801,11 @@ public sealed class HostReleaseCommandsTests : IDisposable
     }
 
     // 目前最新的 Release 裡的 macOS 索引，可能是更早的一版
-    private byte[] ServeMacIndex(string version, long serial)
+    private byte[] ServeMacIndex(string version, long serial, string runtime = "10.0.16")
     {
         var tag = $"v{version}";
+        var full = FakeShell.MacPackage(["lib/app/Contents/MacOS/DeskNotifier"], version, runtime);
+        var file = $"DeskNotifierApp-{version}-osx-full.nupkg";
         var json = Encoding.UTF8.GetBytes(new JsonObject
         {
             ["format"] = 1,
@@ -774,14 +816,15 @@ public sealed class HostReleaseCommandsTests : IDisposable
             ["packages"] = new JsonArray(new JsonObject
             {
                 ["kind"] = "full",
-                ["file"] = $"DeskNotifierApp-{version}-osx-full.nupkg",
-                ["size"] = 100,
-                ["sha256"] = new string('a', 64),
+                ["file"] = file,
+                ["size"] = full.LongLength,
+                ["sha256"] = Convert.ToHexStringLower(SHA256.HashData(full)),
             }),
             ["system"] = "macos",
         }.ToJsonString());
         _releases.Serve(HostReleases.IndexAddress(Source, HostSystem.MacOS), json);
         _releases.Serve(HostReleases.SignatureAddress(Source, tag, HostSystem.MacOS), _releases.Sign(json));
+        _releases.Serve(HostReleases.FileAddress(Source, tag, file), full);
         return json;
     }
 

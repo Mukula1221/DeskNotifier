@@ -26,6 +26,7 @@ Desk Notifier 的 macOS 版和 Windows 版用同一套程式，只有作業系�
 - 〔使用者定 12/27〕先發試用版，下載的地方寫明還沒有在真的 Mac 上測過。有 Mac 的同事照清單測過，才改成正式版。
 - 〔使用者定 12/27〕先不加入 Apple 的開發者方案。第一次打開會被 macOS 擋下來，README 寫怎麼放行。
 - 〔使用者定 12/27〕給人下載的安裝檔和 zip，檔名寫 `macOS`，例如 `DeskNotifierApp-macOS-Setup.pkg`。
+- 〔使用者定 12/27〕每天檢查 .NET 的安全更新時，macOS 版也要查。只發布 Windows 版的話，macOS 版會留在更早的那一份。
 
 ## 兩個系統各自的做法
 
