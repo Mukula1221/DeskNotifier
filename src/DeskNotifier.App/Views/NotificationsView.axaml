@@ -351,6 +351,6 @@
     </Panel>
 
     <ui:MessageBar x:Name="UndoBar" Margin="0,0,0,16" MaxWidth="480" MinWidth="280"
-                   HorizontalAlignment="Center" VerticalAlignment="Bottom" ActionTip="Ctrl+Z" />
+                   HorizontalAlignment="Center" VerticalAlignment="Bottom" />
   </Grid>
 </UserControl>

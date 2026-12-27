@@ -433,7 +433,7 @@ public sealed partial class NotificationsViewTests : IDisposable
         Assert.Equal("i3", Assert.Single(center.Trash).Item.Id);
         Assert.True(UndoBar(window).IsOpen);
 
-        Press(window, PhysicalKey.Z, RawInputModifiers.Control);
+        Press(window, PhysicalKey.Z, Command);
 
         await HeadlessApp.Until(() => IsItem(Focused(window), "i3"), "按了 Ctrl+Z，焦點沒有移到移回來的那一則");
         Assert.False(UndoBar(window).IsOpen);
@@ -443,7 +443,7 @@ public sealed partial class NotificationsViewTests : IDisposable
         Assert.True(IsRead(window, "同事 i3"));
         Assert.Contains(":focus-visible", Item(window, "同事 i3").Classes);
         Assert.True(IsInView(Item(window, "同事 i3")), "移回來的那一則沒有捲進來");
-        Assert.Equal("Ctrl+Z", UndoBar(window).ActionTip);
+        Assert.Equal(SystemText.Current.UndoKeys, UndoBar(window).ActionTip);
     });
 
     // 插件可以讓內文分兩行，清單上還是一行
@@ -491,7 +491,7 @@ public sealed partial class NotificationsViewTests : IDisposable
         await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 B"]), "刪除的那一則還在清單裡");
 
         Search(window, "同事");
-        Press(window, PhysicalKey.Z, RawInputModifiers.Control);
+        Press(window, PhysicalKey.Z, Command);
         Avalonia.Threading.Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Background);
 
         Assert.True(UndoBar(window).IsOpen);
@@ -762,18 +762,18 @@ public sealed partial class NotificationsViewTests : IDisposable
         await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 B"]), "搜尋之後不是只有一則");
 
         Item(window, "同事 B").Focus(NavigationMethod.Tab);
-        Press(window, PhysicalKey.F, RawInputModifiers.Control);
+        Press(window, PhysicalKey.F, Command);
         Assert.Same(SearchBox(window), Focused(window));
         Assert.Equal("會議", SearchBox(window).SelectedText);
 
         NavRow(window, "所有通知").Focus(NavigationMethod.Tab);
-        Press(window, PhysicalKey.F, RawInputModifiers.Control);
+        Press(window, PhysicalKey.F, Command);
         Assert.Same(SearchBox(window), Focused(window));
 
         // 有勾選時搜尋框不能用
         Click(window, window.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Name == "ListSelectAll"));
         var focused = Focused(window);
-        Press(window, PhysicalKey.F, RawInputModifiers.Control);
+        Press(window, PhysicalKey.F, Command);
         Assert.Same(focused, Focused(window));
         ListOf(desk).ClearSelection();
 
@@ -781,13 +781,13 @@ public sealed partial class NotificationsViewTests : IDisposable
         Click(window, Item(window, "同事 B"));
         await HeadlessApp.Until(() => ListOf(desk).IsReading, "沒有打開閱讀畫面");
         focused = Focused(window);
-        Press(window, PhysicalKey.F, RawInputModifiers.Control);
+        Press(window, PhysicalKey.F, Command);
         Assert.Same(focused, Focused(window));
 
         // 在別的畫面不做事
         Click(window, NavRow(window, "設定"));
         focused = Focused(window);
-        Press(window, PhysicalKey.F, RawInputModifiers.Control);
+        Press(window, PhysicalKey.F, Command);
         Assert.Same(focused, Focused(window));
     });
 
@@ -2671,6 +2671,9 @@ public sealed partial class NotificationsViewTests : IDisposable
         window.KeyTextInput(text);
         _time.Advance(TimeSpan.FromSeconds(0.2));
     }
+
+    // 快速鍵在 macOS 用 ⌘，其他系統用 Ctrl
+    private static RawInputModifiers Command => OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control;
 
     private static void Press(Window window, PhysicalKey key, RawInputModifiers modifiers = RawInputModifiers.None)
     {

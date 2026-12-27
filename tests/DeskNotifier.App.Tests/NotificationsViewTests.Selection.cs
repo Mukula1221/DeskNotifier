@@ -55,7 +55,7 @@ public sealed partial class NotificationsViewTests
         await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 B"]), "搜尋之後不是只有一則");
 
         Item(window, "同事 B").Focus(NavigationMethod.Tab);
-        Press(window, PhysicalKey.A, RawInputModifiers.Control);
+        Press(window, PhysicalKey.A, Command);
         Assert.Equal(["同事 B"], Selected(desk));
 
         // 搜尋清掉之後，原本看不到的不會自動勾起，「全選」是半勾
@@ -270,7 +270,7 @@ public sealed partial class NotificationsViewTests
         Click(window, ButtonWith(SelectionBar(window), "刪除"));
         await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 C"]), "勾選的兩則沒有從清單拿掉");
 
-        Press(window, PhysicalKey.Z, RawInputModifiers.Control);
+        Press(window, PhysicalKey.Z, Command);
 
         await HeadlessApp.Until(() => Titles(window).Count == 3, "按 Ctrl+Z 沒有全部回來");
         Assert.Empty(desk.Services.Notifications.Trash);
@@ -410,11 +410,11 @@ public sealed partial class NotificationsViewTests
 
         // 搜尋框裡的 Ctrl+A 是選取打的字
         SearchBox(window).Focus(NavigationMethod.Tab);
-        Press(window, PhysicalKey.A, RawInputModifiers.Control);
+        Press(window, PhysicalKey.A, Command);
         Assert.Empty(Selected(desk));
 
         Item(window, "同事 A").Focus(NavigationMethod.Tab);
-        Press(window, PhysicalKey.A, RawInputModifiers.Control);
+        Press(window, PhysicalKey.A, Command);
         Assert.Equal(Three, Selected(desk));
         Press(window, PhysicalKey.Escape);
         Assert.Empty(Selected(desk));
@@ -426,7 +426,7 @@ public sealed partial class NotificationsViewTests
         await HeadlessApp.Until(() => Focused(window) == Item(window, "同事 B"), "焦點沒有移到下一則");
 
         // 有勾選時，Delete 刪勾選的
-        Press(window, PhysicalKey.A, RawInputModifiers.Control);
+        Press(window, PhysicalKey.A, Command);
         Press(window, PhysicalKey.Delete);
         await HeadlessApp.Until(() => Titles(window).Count == 0, "按 Delete 沒有刪掉勾選的");
         Assert.Contains("已將 2 則移到回收桶", Texts(UndoBar(window)));

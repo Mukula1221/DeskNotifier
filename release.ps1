@@ -4,7 +4,7 @@
 發布主程式或插件，一個指令做完：打包、簽章、上傳到 GitHub、等檢查過、問過你再改成正式版。
 
 .DESCRIPTION
-在 desk-notifier 的根目錄執行，步驟寫在 CONTRIBUTING.md「發布新版」。Windows 上雙擊旁邊的 release.bat 也可以，會問要發布哪一個。
+在 desk-notifier 的根目錄執行，步驟寫在 CONTRIBUTING.md「發布新版」。Windows 上雙擊旁邊的 release.bat 也可以，會問要做哪一件。
 第一次執行會問金鑰檔和「不能出現在程式裡的字」清單放在哪裡，記在這台電腦的使用者設定資料夾，不放進 repo。
 金鑰的密碼每次都要自己輸入。
 Windows 內建的 PowerShell 5.1 和 PowerShell 7 都能跑。
@@ -14,6 +14,9 @@ Windows 內建的 PowerShell 5.1 和 PowerShell 7 都能跑。
 
 .EXAMPLE
 ./release.ps1 host --first
+
+.EXAMPLE
+./release.ps1 host --macos
 
 .EXAMPLE
 ./release.ps1 plugins --drop mail2000
@@ -96,6 +99,12 @@ while (-not $What) {
         '1' { $What = 'host' }
         '2' { $What = 'plugins' }
     }
+}
+
+# 自己加了參數的人知道要什麼，不用再問
+if ($What -eq 'host' -and $Rest.Count -eq 0) {
+    $answer = (Read-Host '要一起發布 macOS 試用版嗎？要的話打 y，只發布 Windows 版直接按 Enter').Trim()
+    if ($answer -in 'y', 'yes') { $Rest = @('--macos') }
 }
 
 if (-not (Get-Command gh -ErrorAction SilentlyContinue)) {

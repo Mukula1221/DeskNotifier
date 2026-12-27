@@ -473,7 +473,7 @@ public sealed partial class NotificationsViewTests
         Click(window, SnoozeMenuItem(OpenSnoozeMenu(window), "明天上班時"));
         await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 A", "同事 B"]), "那一則沒有離開清單");
         Assert.Contains("會在 明天 09:00 提醒", Texts(UndoBar(window)));
-        Press(window, PhysicalKey.Z, RawInputModifiers.Control);
+        Press(window, PhysicalKey.Z, Command);
         await HeadlessApp.Until(() => Titles(window).SequenceEqual(Three), "Ctrl+Z 沒有放回來");
         Assert.Empty(notifications.Snoozed);
     });

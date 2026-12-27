@@ -5,6 +5,7 @@ using Avalonia;
 using Avalonia.Labs.Notifications;
 using DeskKit.Core.Storage;
 using DeskKit.Platform;
+using DeskKit.UI;
 using DeskKit.Updates;
 using DeskNotifier.App.Updates;
 using DeskNotifier.Core;
@@ -41,6 +42,12 @@ internal static class Program
         if (!OperatingSystem.IsWindows() && !OperatingSystem.IsMacOS())
         {
             App.StartProblem = App.NotSupported;
+            return Run(args, folders: null);
+        }
+
+        if (InstallPlace.IsTemporaryCopy(AppContext.BaseDirectory))
+        {
+            App.StartProblem = InstallPlace.MoveFirst;
             return Run(args, folders: null);
         }
 
@@ -85,8 +92,7 @@ internal static class Program
             return Run(args, folders: null);
         }
 
-        // 主程式索引只有 Windows 的安裝檔，macOS 還不能自己更新
-        var updates = host is not null && OperatingSystem.IsWindows() && HostUpdatePolicy.IsEnabled(host.IsInstalled, folders);
+        var updates = host is not null && HostUpdatePolicy.IsEnabled(host.IsInstalled, folders);
         int exitCode;
         using (instance)
         {
@@ -127,7 +133,12 @@ internal static class Program
     }
 
     // Avalonia 的設計工具用這個方法建立程式
-    public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<App>().UsePlatformDetect();
+    public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<App>().UsePlatformDetect().With(new MacOSPlatformOptions
+    {
+        // 視窗打開時才出現在 Dock，由 App 決定。選單的英文項目換成 MacMenu
+        ShowInDock = false,
+        DisableDefaultApplicationMenuItems = true,
+    });
 
     /// <summary>
     /// 這次啟動要不要打開視窗。開機啟動帶 <c>--background</c>，只常駐。程式當掉後使用者點舊的通知，Windows 用 <c>-Embedding</c> 啟動，
@@ -345,7 +356,7 @@ internal static class Program
         // 不能啟動的時候只顯示原因，不要登記系統通知
         if (folders is not null)
         {
-            builder = builder.WithAppNotifications(new AppNotificationOptions
+            builder = builder.WithToasts(new AppNotificationOptions
             {
                 AppName = "Desk Notifier",
                 // Windows 用這個名稱認程式，換了資料夾的那一份要是另一支程式，通知才不會混在一起

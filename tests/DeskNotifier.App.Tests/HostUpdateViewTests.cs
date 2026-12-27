@@ -12,6 +12,7 @@ using DeskKit.Core.Look;
 using DeskKit.UI.Look;
 using DeskKit.Updates;
 using DeskNotifier.App.Views;
+using DeskNotifier.App.Updates;
 using DeskNotifier.Core.Plugins;
 using DeskNotifier.Core.Tests;
 
@@ -348,6 +349,7 @@ public sealed partial class SettingsViewTests
             ["serial"] = 1,
             ["tag"] = tag,
             ["version"] = version,
+            ["system"] = HostUpdatePolicy.ThisSystem == HostSystem.MacOS ? "macos" : null,
             ["notes"] = notes is null ? new JsonArray() : new JsonArray(notes),
             ["packages"] = new JsonArray(new JsonObject
             {
@@ -358,8 +360,8 @@ public sealed partial class SettingsViewTests
             }),
         };
         var json = Encoding.UTF8.GetBytes(index.ToJsonString());
-        releases.Serve(HostReleases.IndexAddress(HostSource), json);
-        releases.Serve(HostReleases.SignatureAddress(HostSource, tag), releases.Sign(json));
+        releases.Serve(HostReleases.IndexAddress(HostSource, HostUpdatePolicy.ThisSystem), json);
+        releases.Serve(HostReleases.SignatureAddress(HostSource, tag, HostUpdatePolicy.ThisSystem), releases.Sign(json));
         releases.Serve(HostReleases.FileAddress(HostSource, tag, file), content);
     }
 

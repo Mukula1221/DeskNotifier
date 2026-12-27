@@ -12,6 +12,7 @@ using DeskKit.Core.Updates;
 using DeskKit.Platform;
 using DeskKit.Updates;
 using DeskNotifier.App.Plugins;
+using DeskNotifier.App.Updates;
 using DeskNotifier.Core;
 using DeskNotifier.Core.Notifications;
 using DeskNotifier.Core.Plugins;
@@ -27,7 +28,7 @@ namespace DeskNotifier.App;
 /// <param name="Toasts">跳系統通知的地方。</param>
 /// <param name="Startup">開機啟動。</param>
 /// <param name="Wake">電腦醒來或網路恢復時通知。<see cref="AppServices"/> 只訂閱，由建立的人負責 Dispose。</param>
-/// <param name="PluginLauncher">開插件執行程式。Windows 上把它關進沙箱。插件一定在插件執行程式裡跑，沒有在主程式裡跑的選項。</param>
+/// <param name="PluginLauncher">開插件執行程式，把它關進沙箱。插件一定在插件執行程式裡跑，沒有在主程式裡跑的選項。</param>
 public sealed record PlatformServices(
     ISecretStore Secrets, IToastService Toasts, IStartupRegistration Startup, IWakeMonitor Wake, IPluginProcessLauncher PluginLauncher)
 {
@@ -85,9 +86,9 @@ public sealed record PlatformServices(
         var startup = new MacStartup($"io.github.mukula1221.{folders.InstanceName}", executablePath, folders.StartupArgumentList, MacBundleId);
         var secrets = new MacSecretStore(folders.InstanceName);
         var wake = StartListening(out wakeProblem);
-
-        // 插件還沒有關進沙箱，只是在另一支程式裡執行
-        return new PlatformServices(secrets, toasts, startup, wake, new ChildPluginLauncher(AppContext.BaseDirectory, TimeProvider.System)) { Log = LogIn(folders) };
+        var log = LogIn(folders);
+        var launcher = new MacPluginLauncher(AppContext.BaseDirectory, folders.Data, log, TimeProvider.System);
+        return new PlatformServices(secrets, toasts, startup, wake, launcher) { Log = log };
     }
 
     [SupportedOSPlatform("windows")]
@@ -243,7 +244,7 @@ public sealed class AppServices : IAsyncDisposable
         {
             var hostFile = Path.Combine(folders.Data, HostUpdates.StateFileName);
             HostUpdates = Open(
-                () => new HostUpdates(folders.Data, folders.HostReleases, signingKeys, PluginManager.HostVersion, Downloader, hostInstaller, () => Settings.Current.AutoDownloadHostUpdates, Log, time),
+                () => new HostUpdates(folders.Data, folders.HostReleases, HostUpdatePolicy.ThisSystem, signingKeys, PluginManager.HostVersion, Downloader, hostInstaller, () => Settings.Current.AutoDownloadHostUpdates, Log, time),
                 reason => $"讀不到主程式更新的紀錄，所以沒有啟動。可能有別的程式正開著這個檔案，關掉之後再啟動一次。\n\n{hostFile}\n\n{reason}");
         }
 
@@ -256,6 +257,7 @@ public sealed class AppServices : IAsyncDisposable
     private enum Problem
     {
         Unavailable,
+        NotAllowed,
         NotShown,
         CenterFailed,
         NotSaved,
@@ -361,6 +363,23 @@ public sealed class AppServices : IAsyncDisposable
     {
         Log.Write(LogSource, "系統通知不能用");
         ShowProblem(Problem.Unavailable, "系統通知不能用");
+    }
+
+    /// <summary>
+    /// 使用者有沒有在系統設定允許這支程式跳通知，macOS 才會問。沒有允許的話，通知都不會出現，只看得到清單，所以要讓使用者知道。
+    /// </summary>
+    /// <param name="allowed">有允許是 true，會拿掉之前的問題。</param>
+    public void ReportToastPermission(bool allowed)
+    {
+        if (allowed)
+        {
+            Solve(Problem.NotAllowed);
+            return;
+        }
+
+        // 使用者每次回到視窗都會看一次，log 只記第一次
+        if (ShowProblem(Problem.NotAllowed, "系統設定沒有允許跳通知，請到系統設定的「通知」打開"))
+            Log.Write(LogSource, "系統設定沒有允許跳通知");
     }
 
     /// <summary>
@@ -564,15 +583,17 @@ public sealed class AppServices : IAsyncDisposable
         ShowProblem(Problem.CenterFailed, "通知中心出錯，可能漏掉新訊息");
     }
 
-    private void ShowProblem(Problem problem, string text)
+    // 已經在顯示一樣的，回傳 false
+    private bool ShowProblem(Problem problem, string text)
     {
         lock (_gate)
         {
-            if (_problems.TryGetValue(problem, out var shown) && shown == text) return;
+            if (_problems.TryGetValue(problem, out var shown) && shown == text) return false;
             _problems[problem] = text;
         }
 
         ToastProblemChanged?.Invoke();
+        return true;
     }
 
     private void Solve(Problem problem)

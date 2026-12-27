@@ -111,14 +111,127 @@ public sealed class HostReleaseCommandsTests : IDisposable
     }
 
     [Fact]
+    public async Task HostRelease_WithMac_SignsAnIndexForEachSystem()
+    {
+        PublishPrevious("0.5.0", serial: 4);
+        PackMac();
+
+        await Commands().HostReleaseAsync(Options(publish: true, mac: true), Password);
+
+        var mac = HostIndex.Read(
+            File.ReadAllBytes(Path.Combine(Released, "host-index-macos.json")), File.ReadAllBytes(Path.Combine(Released, "host-index-macos.json.sig")), Source, HostSystem.MacOS, [_publicKey]);
+        var windows = ReadIndex();
+        Assert.Equal((windows.Serial, windows.Tag), (mac.Serial, mac.Tag));
+        Assert.Equal(5, mac.Serial);
+        Assert.Null(mac.Delta);
+        Assert.Equal(
+            ["DeskNotifierApp-0.5.1-osx-full.nupkg", "DeskNotifierApp-osx-Setup.pkg", "DeskNotifierApp-osx-Portable.zip"],
+            [mac.Full.File, mac.Setup!.File, mac.Portable!.File]);
+        AssertListed(mac.Full.File, mac.Full.Size, mac.Full.Sha256);
+        AssertListed(mac.Setup.File, mac.Setup.Size, mac.Setup.Sha256);
+
+        // 要抓的是這次發布的 commit 打包的，上傳的檔案兩個系統都有
+        Assert.Equal(("owner/desk-notifier", Head), (_publisher.Mac!.GitHubRepo, _publisher.Mac.Commit));
+        Assert.Contains("host-index-macos.json", _publisher.Host!.Files);
+        Assert.Contains("DeskNotifierApp-osx-Setup.pkg", _publisher.Host.Files);
+        Assert.Contains("DeskNotifierApp-win-Setup.exe", _publisher.Host.Files);
+        Assert.EndsWith("--expect v0.5.1 --macos --host-releases https://github.com/owner/desk-notifier/releases", _publisher.Host.CheckCommand);
+
+        var notes = File.ReadAllText(Path.Combine(Released, "release-notes.md"));
+        Assert.Contains("macOS 試用版", notes);
+        Assert.Contains("還沒有在真的 Mac 上測過", notes);
+    }
+
+    // 平常發布的內容和沒有 macOS 版的時候一樣
+    [Fact]
+    public async Task HostRelease_WithoutMac_DoesNotMentionIt()
+    {
+        PublishPrevious("0.5.0", serial: 4);
+
+        await Commands().HostReleaseAsync(Options(publish: true), Password);
+
+        Assert.Null(_publisher.Mac);
+        Assert.DoesNotContain(Directory.GetFiles(Released), path => Path.GetFileName(path).Contains("macos", StringComparison.Ordinal));
+        Assert.DoesNotContain("macOS", File.ReadAllText(Path.Combine(Released, "release-notes.md")));
+        Assert.DoesNotContain("system", File.ReadAllText(Path.Combine(Released, "host-index.json")));
+        Assert.DoesNotContain("--macos", _publisher.Host!.CheckCommand);
+    }
+
+    // macOS 的主程式從最新的 Release 抓自己的索引。這次沒有發布 macOS 版的話，要把上一份帶過來，不然檢查更新會說找不到
+    [Fact]
+    public async Task HostRelease_WithoutMac_CarriesThePreviousMacIndex()
+    {
+        PublishPrevious("0.5.0", serial: 4);
+        var previous = ServeMacIndex("0.4.0", serial: 3);
+
+        await Commands().HostReleaseAsync(Options(publish: true), Password);
+
+        Assert.Equal(previous, File.ReadAllBytes(Path.Combine(Released, "host-index-macos.json")));
+        HostIndex.Read(previous, File.ReadAllBytes(Path.Combine(Released, "host-index-macos.json.sig")), Source, HostSystem.MacOS, _releases.Keys);
+        Assert.Contains("host-index-macos.json", _publisher.Host!.Files);
+        Assert.Contains("host-index-macos.json.sig", _publisher.Host.Files);
+        Assert.DoesNotContain(_publisher.Host.Files, file => file.Contains("osx", StringComparison.Ordinal));
+
+        // 裝 macOS 版的人會先看到最新的 Release，要告訴他去哪裡找
+        var notes = File.ReadAllText(Path.Combine(Released, "release-notes.md"));
+        Assert.Contains("macOS 試用版這次沒有更新，到 [v0.4.0](https://github.com/owner/desk-notifier/releases/tag/v0.4.0) 下載", notes);
+        Assert.DoesNotContain("--macos", _publisher.Host.CheckCommand);
+    }
+
+    [Fact]
+    public async Task HostRelease_WithoutMac_PreviousMacIndexIsNotOurs_ReleasesNothing()
+    {
+        PublishPrevious("0.5.0", serial: 4);
+        ServeMacIndex("0.4.0", serial: 3);
+        _releases.Serve(HostReleases.SignatureAddress(Source, "v0.4.0", HostSystem.MacOS), _releases.Sign("別的內容"u8.ToArray()));
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().HostReleaseAsync(Options(publish: true), Password));
+
+        Assert.Contains("驗不過", error.Message);
+        Assert.Null(_publisher.Host);
+        Assert.False(Directory.Exists(Released));
+    }
+
+    [Theory]
+    [InlineData("10.0.15", null, "10.0.15")]
+    [InlineData("10.0.16", "lib/app/Contents/MacOS/DeskNotifier.pdb", "DeskNotifier.pdb")]
+    [InlineData("10.0.16", "lib/app/Contents/MacOS/example-corp.txt", "--forbidden 第 2 行")]
+    public async Task HostRelease_MacPackageHasAProblem_ReleasesNothing(string runtime, string? extra, string expected)
+    {
+        PublishPrevious("0.5.0", serial: 4);
+        PackMac(runtime, extra);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().HostReleaseAsync(Options(publish: true, mac: true), Password));
+
+        Assert.Contains(expected, error.Message);
+        Assert.Null(_publisher.Host);
+        Assert.False(Directory.Exists(Released));
+    }
+
+    [Fact]
+    public async Task CheckPublished_WithMac_ChecksBothIndexes()
+    {
+        PublishPrevious("0.5.0", serial: 4);
+        PackMac();
+        await Commands().HostReleaseAsync(Options(mac: true), Password);
+        ServeReleased("v0.5.1");
+        await Commands().CheckPublishedAsync(Source, "v0.5.1", mac: true);
+        Assert.Contains("6 個檔案", _output.ToString());
+
+        _releases.Serve(HostReleases.FileAddress(Source, "v0.5.1", "DeskNotifierApp-osx-Setup.pkg"), "被換掉的安裝檔"u8.ToArray());
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().CheckPublishedAsync(Source, "v0.5.1", mac: true));
+        Assert.Contains("DeskNotifierApp-osx-Setup.pkg", error.Message);
+    }
+
+    [Fact]
     public async Task HostRelease_First_WritesASignedIndexTheHostAccepts()
     {
-        _releases.Fail(HostReleases.IndexAddress(Source), HttpStatusCode.NotFound);
+        _releases.Fail(HostReleases.IndexAddress(Source, HostSystem.Windows), HttpStatusCode.NotFound);
 
         await Commands().HostReleaseAsync(Options(first: true), Password);
 
-        var json = File.ReadAllBytes(Path.Combine(Released, HostReleases.IndexFileName));
-        var index = HostIndex.Read(json, File.ReadAllBytes(Path.Combine(Released, HostReleases.SignatureFileName)), Source, [_publicKey]);
+        var json = File.ReadAllBytes(Path.Combine(Released, HostReleases.IndexFileName(HostSystem.Windows)));
+        var index = HostIndex.Read(json, File.ReadAllBytes(Path.Combine(Released, HostReleases.SignatureFileName(HostSystem.Windows))), Source, HostSystem.Windows, [_publicKey]);
         Assert.Equal(1, index.Serial);
         Assert.Equal("v0.5.1", index.Tag);
         Assert.Equal(new Version(0, 5, 1), index.Version);
@@ -136,7 +249,7 @@ public sealed class HostReleaseCommandsTests : IDisposable
     [Fact]
     public async Task HostRelease_RunsTheTestsBeforePublishing_AndPacksWithTheDesignedArguments()
     {
-        _releases.Fail(HostReleases.IndexAddress(Source), HttpStatusCode.NotFound);
+        _releases.Fail(HostReleases.IndexAddress(Source, HostSystem.Windows), HttpStatusCode.NotFound);
 
         await Commands().HostReleaseAsync(Options(first: true), Password);
 
@@ -153,7 +266,7 @@ public sealed class HostReleaseCommandsTests : IDisposable
     [Fact]
     public async Task HostRelease_ReleaseNotes_HaveTheNoticesAndTheInstallerHashes()
     {
-        _releases.Fail(HostReleases.IndexAddress(Source), HttpStatusCode.NotFound);
+        _releases.Fail(HostReleases.IndexAddress(Source, HostSystem.Windows), HttpStatusCode.NotFound);
         File.WriteAllText(Path.Combine(Repo, "CHANGELOG.md"), Changelog("0.5.1", "### 要注意\n\n- 用解壓縮版的人，先按「結束」。\n"));
 
         await Commands().HostReleaseAsync(Options(first: true), Password);
@@ -174,7 +287,7 @@ public sealed class HostReleaseCommandsTests : IDisposable
     [Fact]
     public async Task HostRelease_PrintsTheNextCommands_WithoutRunningThem()
     {
-        _releases.Fail(HostReleases.IndexAddress(Source), HttpStatusCode.NotFound);
+        _releases.Fail(HostReleases.IndexAddress(Source, HostSystem.Windows), HttpStatusCode.NotFound);
 
         await Commands().HostReleaseAsync(Options(first: true), Password);
 
@@ -191,7 +304,7 @@ public sealed class HostReleaseCommandsTests : IDisposable
     [Fact]
     public async Task HostRelease_Publish_ChecksGhBeforeBuilding_AndHandsOverWhatWasBuilt()
     {
-        _releases.Fail(HostReleases.IndexAddress(Source), HttpStatusCode.NotFound);
+        _releases.Fail(HostReleases.IndexAddress(Source, HostSystem.Windows), HttpStatusCode.NotFound);
 
         await Commands().HostReleaseAsync(Options(first: true, publish: true), Password);
 
@@ -204,7 +317,7 @@ public sealed class HostReleaseCommandsTests : IDisposable
             ("owner/desk-notifier", Repo, "v0.5.1", Head, DeskKitHead, Released, Path.Combine(Released, "release-notes.md")),
             (upload.GitHubRepo, upload.Repo, upload.Tag, upload.Commit, upload.DeskKitCommit, upload.Released, upload.Notes));
         Assert.Equal(
-            [HostReleases.IndexFileName, HostReleases.SignatureFileName, "DeskNotifierApp-win-Setup.exe", "DeskNotifierApp-win-Portable.zip", "DeskNotifierApp-0.5.1-full.nupkg"],
+            [HostReleases.IndexFileName(HostSystem.Windows), HostReleases.SignatureFileName(HostSystem.Windows), "DeskNotifierApp-win-Setup.exe", "DeskNotifierApp-win-Portable.zip", "DeskNotifierApp-0.5.1-full.nupkg"],
             upload.Files);
         Assert.All(upload.Files, file => Assert.True(File.Exists(Path.Combine(Released, file))));
         Assert.DoesNotContain("gh release create", _output.ToString());
@@ -286,7 +399,7 @@ public sealed class HostReleaseCommandsTests : IDisposable
     [MemberData(nameof(GitProblems))]
     public async Task HostRelease_GitNotReady_Stops(string repo, string command, string output, int exitCode, string expected)
     {
-        _releases.Fail(HostReleases.IndexAddress(Source), HttpStatusCode.NotFound);
+        _releases.Fail(HostReleases.IndexAddress(Source, HostSystem.Windows), HttpStatusCode.NotFound);
         _shell.Respond(command, output, Path.Combine(_root.FullName, repo), exitCode);
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().HostReleaseAsync(Options(first: true), Password));
@@ -310,7 +423,7 @@ public sealed class HostReleaseCommandsTests : IDisposable
     [Fact]
     public async Task HostRelease_KeyNotTrusted_SignsNothing()
     {
-        _releases.Fail(HostReleases.IndexAddress(Source), HttpStatusCode.NotFound);
+        _releases.Fail(HostReleases.IndexAddress(Source, HostSystem.Windows), HttpStatusCode.NotFound);
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands(trustMaintainer: false).HostReleaseAsync(Options(first: true), Password));
 
@@ -321,7 +434,7 @@ public sealed class HostReleaseCommandsTests : IDisposable
     [Fact]
     public async Task HostRelease_VpkAndVelopackVersionsDiffer_Stops()
     {
-        _releases.Fail(HostReleases.IndexAddress(Source), HttpStatusCode.NotFound);
+        _releases.Fail(HostReleases.IndexAddress(Source, HostSystem.Windows), HttpStatusCode.NotFound);
         File.WriteAllText(Path.Combine(Repo, ".config", "dotnet-tools.json"), ToolManifest("1.2.158"));
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().HostReleaseAsync(Options(first: true), Password));
@@ -334,7 +447,7 @@ public sealed class HostReleaseCommandsTests : IDisposable
     [Fact]
     public async Task HostRelease_TestsFail_Stops()
     {
-        _releases.Fail(HostReleases.IndexAddress(Source), HttpStatusCode.NotFound);
+        _releases.Fail(HostReleases.IndexAddress(Source, HostSystem.Windows), HttpStatusCode.NotFound);
         _shell.Respond("dotnet test --solution DeskNotifier.slnx", "測試失敗 1 個\n", Repo, exitCode: 1);
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().HostReleaseAsync(Options(first: true), Password));
@@ -348,7 +461,7 @@ public sealed class HostReleaseCommandsTests : IDisposable
     [Fact]
     public async Task HostRelease_PacksTheLatestDotNet()
     {
-        _releases.Fail(HostReleases.IndexAddress(Source), HttpStatusCode.NotFound);
+        _releases.Fail(HostReleases.IndexAddress(Source, HostSystem.Windows), HttpStatusCode.NotFound);
 
         await Commands().HostReleaseAsync(Options(first: true), Password);
 
@@ -360,7 +473,7 @@ public sealed class HostReleaseCommandsTests : IDisposable
     [InlineData("DeskNotifier.PluginHost.runtimeconfig.json")]
     public async Task HostRelease_PublishContainsAnotherDotNet_Stops(string file)
     {
-        _releases.Fail(HostReleases.IndexAddress(Source), HttpStatusCode.NotFound);
+        _releases.Fail(HostReleases.IndexAddress(Source, HostSystem.Windows), HttpStatusCode.NotFound);
         _shell.PublishExtra = (file, Encoding.UTF8.GetBytes(FakeShell.RuntimeConfig("10.0.14")));
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().HostReleaseAsync(Options(first: true), Password));
@@ -374,7 +487,7 @@ public sealed class HostReleaseCommandsTests : IDisposable
     [Fact]
     public async Task HostRelease_DotNetVersionsNotAvailable_Stops()
     {
-        _releases.Fail(HostReleases.IndexAddress(Source), HttpStatusCode.NotFound);
+        _releases.Fail(HostReleases.IndexAddress(Source, HostSystem.Windows), HttpStatusCode.NotFound);
         _releases.Fail(DotNetReleases.Address, HttpStatusCode.ServiceUnavailable);
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().HostReleaseAsync(Options(first: true), Password));
@@ -395,7 +508,7 @@ public sealed class HostReleaseCommandsTests : IDisposable
     [InlineData("""{ "latest-runtime": "10.0.16" }""")]
     public async Task HostRelease_DotNetVersionsUnreadable_Stops(string json)
     {
-        _releases.Fail(HostReleases.IndexAddress(Source), HttpStatusCode.NotFound);
+        _releases.Fail(HostReleases.IndexAddress(Source, HostSystem.Windows), HttpStatusCode.NotFound);
         _releases.Serve(DotNetReleases.Address, Encoding.UTF8.GetBytes(json));
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().HostReleaseAsync(Options(first: true), Password));
@@ -454,7 +567,7 @@ public sealed class HostReleaseCommandsTests : IDisposable
     [InlineData(ThisComputer, true, "這台電腦")]
     public async Task HostRelease_PublishContainsAForbiddenWord_StopsAndWritesNothing(string word, bool wide, string expected)
     {
-        _releases.Fail(HostReleases.IndexAddress(Source), HttpStatusCode.NotFound);
+        _releases.Fail(HostReleases.IndexAddress(Source, HostSystem.Windows), HttpStatusCode.NotFound);
         _shell.PublishExtra = ("Plugins/Default/Leaked.dll", (wide ? Encoding.Unicode : Encoding.UTF8).GetBytes($"build at {word} done"));
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().HostReleaseAsync(Options(first: true), Password));
@@ -468,7 +581,7 @@ public sealed class HostReleaseCommandsTests : IDisposable
     [Fact]
     public async Task HostRelease_ForbiddenListInsideARepository_IsRefused()
     {
-        _releases.Fail(HostReleases.IndexAddress(Source), HttpStatusCode.NotFound);
+        _releases.Fail(HostReleases.IndexAddress(Source, HostSystem.Windows), HttpStatusCode.NotFound);
         var inside = Path.Combine(Repo, "forbidden.txt");
         File.Copy(ForbiddenPath, inside);
         Directory.CreateDirectory(Path.Combine(Repo, ".git"));
@@ -483,7 +596,7 @@ public sealed class HostReleaseCommandsTests : IDisposable
     [Fact]
     public async Task HostRelease_FullPackageWithAPdb_Stops()
     {
-        _releases.Fail(HostReleases.IndexAddress(Source), HttpStatusCode.NotFound);
+        _releases.Fail(HostReleases.IndexAddress(Source, HostSystem.Windows), HttpStatusCode.NotFound);
         _shell.FullEntries = ["lib/app/DeskNotifier.dll", "lib/app/DeskNotifier.pdb"];
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().HostReleaseAsync(Options(first: true), Password));
@@ -495,7 +608,7 @@ public sealed class HostReleaseCommandsTests : IDisposable
     [Fact]
     public async Task HostRelease_FullPackageOver60MB_Stops()
     {
-        _releases.Fail(HostReleases.IndexAddress(Source), HttpStatusCode.NotFound);
+        _releases.Fail(HostReleases.IndexAddress(Source, HostSystem.Windows), HttpStatusCode.NotFound);
         _shell.FullSize = 60L * 1024 * 1024 + 1;
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().HostReleaseAsync(Options(first: true), Password));
@@ -510,7 +623,7 @@ public sealed class HostReleaseCommandsTests : IDisposable
     [InlineData("DeskNotifierApp-0.5.1-full.nupkg")]
     public async Task HostRelease_VpkDidNotMakeAFile_Stops(string missing)
     {
-        _releases.Fail(HostReleases.IndexAddress(Source), HttpStatusCode.NotFound);
+        _releases.Fail(HostReleases.IndexAddress(Source, HostSystem.Windows), HttpStatusCode.NotFound);
         _shell.Skip = missing;
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().HostReleaseAsync(Options(first: true), Password));
@@ -522,7 +635,7 @@ public sealed class HostReleaseCommandsTests : IDisposable
     [Fact]
     public async Task HostRelease_OutputAlreadyThere_IsNotOverwritten()
     {
-        _releases.Fail(HostReleases.IndexAddress(Source), HttpStatusCode.NotFound);
+        _releases.Fail(HostReleases.IndexAddress(Source, HostSystem.Windows), HttpStatusCode.NotFound);
         Directory.CreateDirectory(Released);
         File.WriteAllText(Path.Combine(Released, "keep.txt"), "原本的");
 
@@ -535,18 +648,18 @@ public sealed class HostReleaseCommandsTests : IDisposable
     [Fact]
     public async Task CheckPublished_DownloadsEveryFile_AndChecksTheTag()
     {
-        _releases.Fail(HostReleases.IndexAddress(Source), HttpStatusCode.NotFound);
+        _releases.Fail(HostReleases.IndexAddress(Source, HostSystem.Windows), HttpStatusCode.NotFound);
         await Commands().HostReleaseAsync(Options(first: true), Password);
         ServeReleased("v0.5.1");
 
-        await Commands().CheckPublishedAsync(Source, "v0.5.1");
+        await Commands().CheckPublishedAsync(Source, "v0.5.1", mac: false);
         Assert.Contains("v0.5.1 發布好了", _output.ToString());
 
-        var wrong = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().CheckPublishedAsync(Source, "v0.5.2"));
+        var wrong = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().CheckPublishedAsync(Source, "v0.5.2", mac: false));
         Assert.Contains("v0.5.1", wrong.Message);
 
         _releases.Serve(HostReleases.FileAddress(Source, "v0.5.1", "DeskNotifierApp-win-Setup.exe"), [1, 2, 3]);
-        var broken = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().CheckPublishedAsync(Source, "v0.5.1"));
+        var broken = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().CheckPublishedAsync(Source, "v0.5.1", mac: false));
         Assert.Contains("DeskNotifierApp-win-Setup.exe", broken.Message);
     }
 
@@ -559,13 +672,24 @@ public sealed class HostReleaseCommandsTests : IDisposable
         [ThisComputer],
         _time);
 
-    private HostReleaseOptions Options(bool first = false, bool publish = false) => new(Repo, KeyPath, ForbiddenPath, Output, Source, first, publish);
+    private HostReleaseOptions Options(bool first = false, bool publish = false, bool mac = false) => new(Repo, KeyPath, ForbiddenPath, Output, Source, first, publish, mac);
 
     private HostIndex ReadIndex() => HostIndex.Read(
-        File.ReadAllBytes(Path.Combine(Released, HostReleases.IndexFileName)),
-        File.ReadAllBytes(Path.Combine(Released, HostReleases.SignatureFileName)),
+        File.ReadAllBytes(Path.Combine(Released, HostReleases.IndexFileName(HostSystem.Windows))),
+        File.ReadAllBytes(Path.Combine(Released, HostReleases.SignatureFileName(HostSystem.Windows))),
         Source,
+        HostSystem.Windows,
         [_publicKey]);
+
+    // GitHub 打包好的 macOS 版，檔名是 Velopack 取的
+    private void PackMac(string runtime = "10.0.16", string? extra = null)
+    {
+        List<string> entries = ["lib/app/Contents/MacOS/DeskNotifier", "lib/app/Contents/Info.plist"];
+        if (extra is not null) entries.Add(extra);
+        _publisher.MacFiles["DeskNotifierApp-0.5.1-osx-full.nupkg"] = FakeShell.MacPackage(entries, "0.5.1", runtime);
+        _publisher.MacFiles["DeskNotifierApp-osx-Setup.pkg"] = Encoding.UTF8.GetBytes("macOS 安裝檔");
+        _publisher.MacFiles["DeskNotifierApp-osx-Portable.zip"] = Encoding.UTF8.GetBytes("macOS zip");
+    }
 
     private void AssertListed(string file, long size, string sha256)
     {
@@ -630,10 +754,35 @@ public sealed class HostReleaseCommandsTests : IDisposable
             }),
         };
         var json = Encoding.UTF8.GetBytes(index.ToJsonString());
-        _releases.Serve(HostReleases.IndexAddress(Source), json);
-        _releases.Serve(HostReleases.SignatureAddress(Source, tag), _releases.Sign(json));
+        _releases.Serve(HostReleases.IndexAddress(Source, HostSystem.Windows), json);
+        _releases.Serve(HostReleases.SignatureAddress(Source, tag, HostSystem.Windows), _releases.Sign(json));
         _releases.Serve(HostReleases.FileAddress(Source, tag, file), full);
         return full;
+    }
+
+    // 目前最新的 Release 裡的 macOS 索引，可能是更早的一版
+    private byte[] ServeMacIndex(string version, long serial)
+    {
+        var tag = $"v{version}";
+        var json = Encoding.UTF8.GetBytes(new JsonObject
+        {
+            ["format"] = 1,
+            ["source"] = Source.AbsoluteUri,
+            ["serial"] = serial,
+            ["tag"] = tag,
+            ["version"] = version,
+            ["packages"] = new JsonArray(new JsonObject
+            {
+                ["kind"] = "full",
+                ["file"] = $"DeskNotifierApp-{version}-osx-full.nupkg",
+                ["size"] = 100,
+                ["sha256"] = new string('a', 64),
+            }),
+            ["system"] = "macos",
+        }.ToJsonString());
+        _releases.Serve(HostReleases.IndexAddress(Source, HostSystem.MacOS), json);
+        _releases.Serve(HostReleases.SignatureAddress(Source, tag, HostSystem.MacOS), _releases.Sign(json));
+        return json;
     }
 
     // 格式照微軟的 releases.json，只留用得到的欄位
@@ -654,7 +803,9 @@ public sealed class HostReleaseCommandsTests : IDisposable
         foreach (var path in Directory.GetFiles(Released))
         {
             var name = Path.GetFileName(path);
-            var address = name == HostReleases.IndexFileName ? HostReleases.IndexAddress(Source) : HostReleases.FileAddress(Source, tag, name);
+            var address = name == HostReleases.IndexFileName(HostSystem.Windows) ? HostReleases.IndexAddress(Source, HostSystem.Windows)
+                : name == HostReleases.IndexFileName(HostSystem.MacOS) ? HostReleases.IndexAddress(Source, HostSystem.MacOS)
+                : HostReleases.FileAddress(Source, tag, name);
             _releases.Serve(address, File.ReadAllBytes(path));
         }
     }
@@ -698,6 +849,21 @@ public sealed class HostReleaseCommandsTests : IDisposable
                 {
                     using var writer = new StreamWriter(zip.CreateEntry("lib/app/DeskNotifier.runtimeconfig.json").Open());
                     writer.Write(RuntimeConfig(runtime));
+                }
+            }
+
+            return stream.ToArray();
+        }
+
+        public static byte[] MacPackage(IEnumerable<string> entries, string version, string runtime)
+        {
+            using var stream = new MemoryStream();
+            using (var zip = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
+            {
+                foreach (var entry in entries.Append("lib/app/Contents/MacOS/DeskNotifier.runtimeconfig.json").Append("lib/app/Contents/MacOS/DeskNotifier.PluginHost.runtimeconfig.json"))
+                {
+                    using var writer = new StreamWriter(zip.CreateEntry(entry).Open());
+                    writer.Write(entry.EndsWith("runtimeconfig.json", StringComparison.Ordinal) ? RuntimeConfig(runtime) : $"{entry} {version}");
                 }
             }
 

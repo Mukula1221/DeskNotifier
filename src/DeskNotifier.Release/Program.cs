@@ -11,12 +11,14 @@ const string Usage = """
       發布插件        dotnet run --project src/DeskNotifier.Release -- release --plugins <插件 repo> --key <金鑰檔> --output <資料夾> [--first] [--drop <識別碼>]... [--publish] [--plugin-releases <https 網址>]
       確認插件上傳    dotnet run --project src/DeskNotifier.Release -- check-published --expect <serial> [--plugin-releases <https 網址>]
       檢查版本紀錄    dotnet run --project src/DeskNotifier.Release -- check [--tag v0.5.1]
-      發布主程式      dotnet run --project src/DeskNotifier.Release -- host-release --key <金鑰檔> --forbidden <檔案> --output <資料夾> [--first] [--publish] [--host-releases <https 網址>]
-      確認主程式上傳  dotnet run --project src/DeskNotifier.Release -- check-published --host --expect v0.5.1 [--host-releases <https 網址>]
+      發布主程式      dotnet run --project src/DeskNotifier.Release -- host-release --key <金鑰檔> --forbidden <檔案> --output <資料夾> [--first] [--publish] [--macos] [--host-releases <https 網址>]
+      確認主程式上傳  dotnet run --project src/DeskNotifier.Release -- check-published --host --expect v0.5.1 [--macos] [--host-releases <https 網址>]
       檢查 .NET 版本  dotnet run --project src/DeskNotifier.Release -- check-runtime [--host-releases <https 網址>]
       查套件的漏洞    dotnet run --project src/DeskNotifier.Release -- check-advisories <編譯過的資料夾>
+      最新的 .NET     dotnet run --project src/DeskNotifier.Release -- latest-runtime
     主程式的指令要在 desk-notifier 的資料夾執行。
     加 --publish 會接著用 gh 上傳，改成正式版之前會問你。沒加的話只印出要自己跑的指令。
+    加 --macos 會把 GitHub 打包好的 macOS 版抓回來，檢查、簽章，和 Windows 版一起發布。
     """;
 
 // 金鑰密碼最短幾個字。金鑰檔外流時，只剩密碼擋著
@@ -51,6 +53,9 @@ try
             return 0;
         case ["check-advisories", var folder]:
             new PackageAdvisories(new ReleaseShell(), Console.Out).Check(folder);
+            return 0;
+        case ["latest-runtime"]:
+            Console.WriteLine((await DotNetReleases.GetAsync(NewDownloader())).Latest);
             return 0;
         case ["check-published", .. var rest] when rest.Contains("--host"):
             return await CheckPublishedHostAsync(rest);
@@ -101,7 +106,6 @@ static int Keygen(string path)
     var password = ReadPassword("設定金鑰的密碼：");
     if (password.Length < MinPasswordLength) throw new InvalidOperationException($"密碼至少要 {MinPasswordLength} 個字。");
     if (ReadPassword("再輸入一次：") != password) throw new InvalidOperationException("兩次輸入的密碼不一樣。");
-
     Commands().Keygen(path, password);
     return 0;
 }
@@ -187,7 +191,7 @@ static async Task<int> CheckPublishedAsync(string[] rest)
 }
 
 static ReleaseCommands Commands() => new(
-    new Downloader(TimeProvider.System, $"DeskNotifier-Release/{PluginManager.HostVersion.ToString(3)}"),
+    NewDownloader(),
     Console.Out,
     SigningKeys.Trusted,
     ProjectPacker.PackForRelease,
@@ -200,6 +204,7 @@ static async Task<int> HostReleaseAsync(string[] rest)
     string? key = null, forbidden = null, output = null;
     var first = false;
     var publish = false;
+    var mac = false;
     var source = DeskNotifierReleases.Host;
     for (var i = 0; i < rest.Length; i++)
     {
@@ -220,6 +225,9 @@ static async Task<int> HostReleaseAsync(string[] rest)
             case "--publish":
                 publish = true;
                 break;
+            case "--macos":
+                mac = true;
+                break;
             case "--host-releases" when i + 1 < rest.Length:
                 source = Https(rest[++i], "--host-releases");
                 break;
@@ -236,19 +244,23 @@ static async Task<int> HostReleaseAsync(string[] rest)
     }
 
     var password = ReadPassword("金鑰的密碼：");
-    await HostCommands().HostReleaseAsync(new HostReleaseOptions(Directory.GetCurrentDirectory(), key, forbidden, output, source, first, publish), password);
+    await HostCommands().HostReleaseAsync(new HostReleaseOptions(Directory.GetCurrentDirectory(), key, forbidden, output, source, first, publish, mac), password);
     return 0;
 }
 
 static async Task<int> CheckPublishedHostAsync(string[] rest)
 {
     string? expect = null;
+    var mac = false;
     var source = DeskNotifierReleases.Host;
     for (var i = 0; i < rest.Length; i++)
     {
         switch (rest[i])
         {
             case "--host":
+                break;
+            case "--macos":
+                mac = true;
                 break;
             case "--expect" when i + 1 < rest.Length && rest[i + 1].StartsWith('v'):
                 expect = rest[++i];
@@ -268,12 +280,14 @@ static async Task<int> CheckPublishedHostAsync(string[] rest)
         return 2;
     }
 
-    await HostCommands().CheckPublishedAsync(source, expect);
+    await HostCommands().CheckPublishedAsync(source, expect, mac);
     return 0;
 }
 
+static Downloader NewDownloader() => new(TimeProvider.System, $"DeskNotifier-Release/{PluginManager.HostVersion.ToString(3)}");
+
 static HostReleaseCommands HostCommands() => new(
-    new Downloader(TimeProvider.System, $"DeskNotifier-Release/{PluginManager.HostVersion.ToString(3)}"),
+    NewDownloader(),
     Console.Out,
     SigningKeys.Trusted,
     new ReleaseShell(),

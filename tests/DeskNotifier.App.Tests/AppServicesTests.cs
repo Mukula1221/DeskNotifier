@@ -8,6 +8,7 @@ using System.Xml.Linq;
 using DeskKit.Core.Secrets;
 using DeskKit.Core.Storage;
 using DeskKit.Updates;
+using DeskNotifier.App.Updates;
 using DeskNotifier.Core.Notifications;
 using DeskNotifier.Core.Plugins;
 using DeskNotifier.Core.Plugins.Packages;
@@ -245,7 +246,7 @@ public sealed class AppServicesTests : IAsyncDisposable
 
         _wake.ComeBack();
 
-        await Until(() => network.Requests.Contains(HostReleases.IndexAddress(DeskNotifierReleases.Host)), "電腦醒來後沒有抓主程式索引");
+        await Until(() => network.Requests.Contains(HostReleases.IndexAddress(DeskNotifierReleases.Host, HostUpdatePolicy.ThisSystem)), "電腦醒來後沒有抓主程式索引");
     }
 
     [Theory]
@@ -1033,6 +1034,22 @@ public sealed class AppServicesTests : IAsyncDisposable
             platform.Startup.Set(false);
             platform.Wake.Dispose();
         }
+    }
+
+    // 使用者按了不允許的話，通知都不會出現，不說的話會以為沒有新訊息
+    [Fact]
+    public void ToastPermission_IsAProblem_UntilTheUserAllowsIt()
+    {
+        var services = Create();
+        services.Start();
+
+        // 使用者每次回到視窗都會看一次，log 只記一筆
+        for (var i = 0; i < 3; i++) services.ReportToastPermission(allowed: false);
+        Assert.Contains("沒有允許跳通知", services.ToastProblem, StringComparison.Ordinal);
+        Assert.Single(LogText.Split('\n'), line => line.Contains("沒有允許跳通知", StringComparison.Ordinal));
+
+        services.ReportToastPermission(allowed: true);
+        Assert.Null(services.ToastProblem);
     }
 
     // 和上面一樣，換成 macOS 的登入項目。會寫進這個使用者的 LaunchAgents，名稱跟著資料夾是亂數，做完就刪掉

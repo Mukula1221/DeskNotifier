@@ -1,0 +1,77 @@
+name: Package macOS
+
+# 打包要發布的 macOS 版。Velopack 只能在 Mac 上打包，所以在這裡做，合併到 main 就跑。
+# 發布主程式的指令會抓這裡的結果回去檢查、簽主程式索引，再和 Windows 版一起上傳。簽主程式索引的私鑰不在 GitHub 上。
+on:
+  push:
+    branches: [main]
+  # 微軟出了新的 .NET，不用改程式也要重新打包時，自己到 Actions 頁面按
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: package-macos-${{ github.sha }}
+
+jobs:
+  package:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      # 下面三個是產生來源證明要的
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: 取得 deskkit
+        run: |
+          version=$(sed -n 's:.*<DeskKitVersion>\(.*\)</DeskKitVersion>.*:\1:p' Directory.Build.props)
+          git clone --quiet --depth 1 --branch "v${version}" https://github.com/Mukula1221/DeskKit.git ../deskkit
+          echo "deskkit $(git -C ../deskkit rev-parse HEAD)"
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+
+      # 沒指定的話帶的是這台電腦的 SDK 那一版，可能少了安全更新。發布時會再檢查一次
+      - name: 打包，帶著最新的 .NET
+        run: |
+          runtime=$(dotnet run --project src/DeskNotifier.Release -- latest-runtime)
+          bash packaging/macos/pack.sh packed "$runtime"
+
+      - name: 裝起來，確認打得開
+        run: bash packaging/macos/try-open.sh packed screens
+
+      # 寫著是哪個 repo、哪個 workflow、哪個 commit 打包的，發布時會驗
+      - name: 來源證明
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            packed/DeskNotifierApp-*-osx-full.nupkg
+            packed/DeskNotifierApp-osx-Setup.pkg
+            packed/DeskNotifierApp-osx-Portable.zip
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-packages
+          path: |
+            packed/DeskNotifierApp-*-osx-full.nupkg
+            packed/DeskNotifierApp-osx-Setup.pkg
+            packed/DeskNotifierApp-osx-Portable.zip
+          if-no-files-found: error
+
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-screens
+          path: screens

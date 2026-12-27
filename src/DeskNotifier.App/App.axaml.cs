@@ -34,6 +34,7 @@ internal sealed partial class App : Application
     private IDisposable? _trayLook;
     private Window? _window;
     private Window? _errorWindow;
+    private Action? _windowActivated;
 
     /// <summary>不能啟動的原因，由 <see cref="Program"/> 在畫面準備好之前設定。有的話只顯示原因，關掉視窗就結束。</summary>
     public static string? StartProblem { get; set; }
@@ -83,13 +84,20 @@ internal sealed partial class App : Application
         if (app is not null) Dispatcher.UIThread.Post(app.ShowWindow);
     }
 
-    public override void Initialize() => AvaloniaXamlLoader.Load(this);
+    public override void Initialize()
+    {
+        AvaloniaXamlLoader.Load(this);
+
+        // macOS 啟動時就要有選單，晚一點才放的話不會出現
+        if (OperatingSystem.IsMacOS()) NativeMenu.SetMenu(this, MacMenu.ForApp(this, ShowSettings, Quit));
+    }
 
     public override void OnFrameworkInitializationCompleted()
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             Dispatcher.UIThread.UnhandledException += OnUnhandledException;
+            if (OperatingSystem.IsMacOS()) FollowWindowsOnMac(desktop);
             if (StartProblem is null && Folders is not null && (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()))
                 Start(desktop, Folders);
             else
@@ -166,6 +174,10 @@ internal sealed partial class App : Application
 
         // 通知跳不出來的時候，使用者要從圖示看得出來，不然會以為沒有新訊息
         if (!toasts.IsAvailable) services.ReportToastsUnavailable();
+        else if (OperatingSystem.IsMacOS()) WatchToastPermission(toasts, services);
+
+        // 關掉視窗之後 macOS 會把計時器放慢，新信會晚很多才跳
+        if (OperatingSystem.IsMacOS()) MacApp.KeepTimersOnTime("定時檢查新信和新訊息");
 
         _tray = new Tray(this, ShowWindow, () => desktop.Shutdown(), RequestUpdate, () => services.Notifications.Pause(TimeSpan.FromHours(1)), services.Notifications.Resume);
 
@@ -212,6 +224,51 @@ internal sealed partial class App : Application
         }
 
         if (OpensWindow || startedAgain) ShowWindow();
+    }
+
+    // 啟動時問使用者能不能跳通知。之後跳不出來，或使用者回到視窗時再看一次，他可能剛到系統設定改過
+    private void WatchToastPermission(ToastService toasts, AppServices services)
+    {
+        async void Check() => services.ReportToastPermission(await toasts.RequestPermissionAsync());
+
+        toasts.Failed += _ => Check();
+        _windowActivated += Check;
+        Check();
+    }
+
+    // 視窗打開時才出現在 Dock 和 ⌘Tab。都關掉之後只留選單列的圖示，換使用者原本在用的程式到最前面
+    [SupportedOSPlatform("macos")]
+    private void FollowWindowsOnMac(IClassicDesktopStyleApplicationLifetime desktop)
+    {
+        var activation = this.TryGetFeature<IActivatableLifetime>();
+        var focus = new MacFocus(() => desktop.Windows.Any(w => w.IsVisible), GiveBack, TimeProvider.System);
+        if (activation is not null)
+        {
+            activation.Activated += (_, e) =>
+            {
+                if (e.Kind == ActivationKind.Background) focus.OnActivated();
+            };
+        }
+
+        Visual.IsVisibleProperty.Changed.AddClassHandler<Window>((window, _) =>
+        {
+            var isShown = window.IsVisible || desktop.Windows.Any(w => w.IsVisible);
+            if (!isShown) GiveBack();
+            MacApp.ShowInDock(isShown);
+        });
+
+        void GiveBack() => activation?.TryEnterBackground();
+    }
+
+    private void ShowSettings()
+    {
+        // 不能啟動時只有說明視窗，沒有設定可以看
+        if (_services is not null) ShowWindow(page => page.ShowSettings());
+    }
+
+    private void Quit()
+    {
+        if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop) desktop.Shutdown();
     }
 
     // 每一步都要做到，前面失敗也一樣，不然常駐圖示會留在工作列，或 WakeMonitor 一直留在記憶體裡
@@ -296,6 +353,7 @@ internal sealed partial class App : Application
             if (_services is not { } services) return;
             var window = _window = new MainWindow(services, TimeProvider.System, effects: true);
             window.Closed += (_, _) => _window = null;
+            window.Activated += (_, _) => _windowActivated?.Invoke();
         }
 
         // 不能啟動時 _window 是說明視窗，沒有頁可以換

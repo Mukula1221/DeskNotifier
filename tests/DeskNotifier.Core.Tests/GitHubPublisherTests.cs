@@ -17,7 +17,10 @@ public sealed class GitHubPublisherTests : IDisposable
     private static readonly string[] HostFiles = ["host-index.json", "host-index.json.sig", "DeskNotifierApp-win-Setup.exe"];
     private static readonly string[] PluginFiles = ["plugin-index.json", "plugin-index.json.sig", "Mattermost-0.4.1.dnplugin", "release-notes.md"];
 
+    private const string MacRunList = $"gh run list --repo {HostRepo} --workflow package-macos.yml --limit 20 --json databaseId,headBranch,headSha,status,conclusion,url";
+
     private readonly ScriptedShell _shell = new();
+    private readonly DirectoryInfo _downloads = Directory.CreateTempSubdirectory("desk-notifier-mac-");
     private readonly StringWriter _output = new();
     private readonly List<string> _questions = [];
     private readonly List<TimeSpan> _waits = [];
@@ -38,7 +41,83 @@ public sealed class GitHubPublisherTests : IDisposable
 
     private TimeSpan Waited => _waits.Aggregate(TimeSpan.Zero, (sum, wait) => sum + wait);
 
-    public void Dispose() => _output.Dispose();
+    public void Dispose()
+    {
+        _output.Dispose();
+        _downloads.Delete(recursive: true);
+    }
+
+    // 證明要對得上 repo、workflow、main 和這次發布的 commit，少一項別人打包的檔案就混得進來
+    [Fact]
+    public async Task DownloadMac_WaitsForThePackages_AndVerifiesWhereEachCameFrom()
+    {
+        File.WriteAllText(Path.Combine(_downloads.FullName, "a.pkg"), "a");
+        File.WriteAllText(Path.Combine(_downloads.FullName, "b.zip"), "b");
+        _shell.Respond(MacRunList, (0, Runs(Run(7, "in_progress", ""))));
+        _shell.Respond("gh run view 7", (0, Run(7, "in_progress", "")), (0, Run(7)));
+
+        await Publisher().DownloadMacAsync(Mac("a.pkg", "b.zip"));
+
+        Assert.Equal(
+            [
+                MacRunList,
+                $"gh run view 7 --repo {HostRepo} --json attempt,status,conclusion,url,jobs",
+                $"gh run view 7 --repo {HostRepo} --json attempt,status,conclusion,url,jobs",
+                $"gh run download 7 --repo {HostRepo} --name macos-packages --dir {_downloads.FullName}",
+                Verify("a.pkg"),
+                Verify("b.zip"),
+            ],
+            _shell.Commands);
+    }
+
+    [Fact]
+    public async Task DownloadMac_FromSomewhereElse_Stops()
+    {
+        File.WriteAllText(Path.Combine(_downloads.FullName, "a.pkg"), "a");
+        _shell.Respond(MacRunList, (0, Runs(Run(7))));
+        _shell.Respond("gh run view 7", (0, Run(7)));
+        _shell.Respond("gh attestation verify", (1, "no attestations found"));
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Publisher().DownloadMacAsync(Mac("a.pkg")));
+
+        Assert.Contains("a.pkg", error.Message);
+        Assert.Contains("no attestations found", error.Message);
+    }
+
+    [Fact]
+    public async Task DownloadMac_FileMissing_Stops()
+    {
+        _shell.Respond(MacRunList, (0, Runs(Run(7))));
+        _shell.Respond("gh run view 7", (0, Run(7)));
+
+        Assert.Contains("a.pkg", (await Assert.ThrowsAsync<InvalidOperationException>(() => Publisher().DownloadMacAsync(Mac("a.pkg")))).Message);
+    }
+
+    // 每次合併都會打包，只有別的 commit 的話，不能拿來用
+    [Fact]
+    public async Task DownloadMac_OnlyAnotherCommitWasPackaged_SaysHowToPackageThisOne()
+    {
+        _shell.Respond(MacRunList, (0, Runs(Run(7).Replace(Head, DeskKitHead, StringComparison.Ordinal))));
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Publisher().DownloadMacAsync(Mac("a.pkg")));
+
+        Assert.Contains("package-macos.yml", error.Message);
+        Assert.Contains("--macos", error.Message);
+        Assert.DoesNotContain(_shell.Commands, command => command.StartsWith("gh run download", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task DownloadMac_PackagingFailed_Stops_AndNoMachine_Reruns()
+    {
+        _shell.Respond(MacRunList, (0, Runs(Run(7))));
+        _shell.Respond("gh run view 7", (0, NoMachine(1)), (0, Run(7, conclusion: "failure", attempt: 2)));
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Publisher().DownloadMacAsync(Mac("a.pkg")));
+
+        Assert.Equal(1, _shell.Commands.Count(command => command == Rerun));
+        Assert.Contains("https://github.com/owner/desk-notifier/actions/runs/7", error.Message);
+        Assert.DoesNotContain("正式版", error.Message);
+    }
 
     [Fact]
     public async Task PublishHost_RunsTheStepsInOrder_AndPublishesAfterTheCheckPasses()
@@ -378,6 +457,11 @@ public sealed class GitHubPublisherTests : IDisposable
             _waits.Add(delay);
             return Task.CompletedTask;
         });
+
+    private MacDownload Mac(params string[] files) => new(HostRepo, Local, Head, _downloads.FullName, files);
+
+    private string Verify(string file) =>
+        $"gh attestation verify {Path.Combine(_downloads.FullName, file)} --repo {HostRepo} --signer-workflow {HostRepo}/.github/workflows/package-macos.yml --source-ref refs/heads/main --source-digest {Head} --deny-self-hosted-runners";
 
     private HostUpload Host() => new(HostRepo, Local, "v0.5.1", Head, DeskKitHead, Released, Notes, HostFiles, CheckPublishedAsync, CheckHost);
 

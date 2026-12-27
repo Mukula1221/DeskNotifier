@@ -51,4 +51,10 @@ public sealed class InstallPlaceTests
         Assert.True(InstallPlace.Overlaps(@"D:\", @"D:\DeskNotifier"));
         Assert.False(InstallPlace.Overlaps(@"D:\", @"E:\DeskNotifier"));
     }
+
+    [Theory]
+    [InlineData("/private/var/folders/q2/p1t6/T/AppTranslocation/2F0D/d/Desk Notifier.app/Contents/MacOS/", true)]
+    [InlineData("/Applications/Desk Notifier.app/Contents/MacOS/", false)]
+    [InlineData("/Users/someone/Applications/Desk Notifier.app/Contents/MacOS/", false)]
+    public void TemporaryCopyMadeByMacOS_IsRecognized(string folder, bool temporary) => Assert.Equal(temporary, InstallPlace.IsTemporaryCopy(folder));
 }

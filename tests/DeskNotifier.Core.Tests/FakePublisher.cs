@@ -20,6 +20,11 @@ internal sealed class FakePublisher(List<string>? log = null) : IReleasePublishe
 
     public PluginUpload? Plugins { get; private set; }
 
+    public MacDownload? Mac { get; private set; }
+
+    /// <summary>下載時放進資料夾的檔案。</summary>
+    public Dictionary<string, byte[]> MacFiles { get; } = [];
+
     public void CheckSignedIn()
     {
         Calls.Add($"{Prefix}CheckSignedIn");
@@ -31,6 +36,15 @@ internal sealed class FakePublisher(List<string>? log = null) : IReleasePublishe
         Calls.Add($"{Prefix}PushedCommit {repo}");
         if (PushedFailure is not null) throw PushedFailure;
         return Commit;
+    }
+
+    public Task DownloadMacAsync(MacDownload download)
+    {
+        Calls.Add($"{Prefix}DownloadMac");
+        Mac = download;
+        Directory.CreateDirectory(download.Folder);
+        foreach (var (file, content) in MacFiles) File.WriteAllBytes(Path.Combine(download.Folder, file), content);
+        return Task.CompletedTask;
     }
 
     public Task PublishHostAsync(HostUpload upload)

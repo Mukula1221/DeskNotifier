@@ -11,8 +11,7 @@ internal static class PluginHostConnection
     /// <summary>插件執行程式的檔名，和主程式放在同一個資料夾。</summary>
     public static string ProgramName => OperatingSystem.IsWindows() ? "DeskNotifier.PluginHost.exe" : "DeskNotifier.PluginHost";
 
-    // macOS 的通道是暫存資料夾裡的 socket 檔，完整路徑最多 103 字，名稱要短
-    /// <summary>每開一支插件執行程式就用一個新的通道名稱。</summary>
+    /// <summary>每開一支插件執行程式就用一個新的通道名稱。Windows 用，macOS 的名稱由沙箱決定。</summary>
     public static string NewPipeName() => $"DN.{Guid.NewGuid():N}";
 
     /// <summary>插件執行程式的參數。</summary>

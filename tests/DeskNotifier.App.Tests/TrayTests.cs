@@ -37,7 +37,7 @@ public sealed class TrayTests
     [Fact]
     public Task EveryItem_HasAnIcon() => HeadlessApp.RunAsync(() =>
     {
-        using var tray = new Tray(Application.Current!, () => { }, () => { }, () => { });
+        using var tray = new Tray(Application.Current!, () => { }, () => { }, () => { }, isMac: false);
         var menu = TrayIcon.GetIcons(Application.Current!)![0].Menu!;
         tray.ShowUpdate("重新啟動並更新到 0.5.1");
 
@@ -55,7 +55,7 @@ public sealed class TrayTests
     [Fact]
     public Task UseColors_RedrawsTheIcons() => HeadlessApp.RunAsync(() =>
     {
-        using var tray = new Tray(Application.Current!, () => { }, () => { }, () => { });
+        using var tray = new Tray(Application.Current!, () => { }, () => { }, () => { }, isMac: false);
         var menu = TrayIcon.GetIcons(Application.Current!)![0].Menu!;
         tray.ShowUpdate("重新啟動並更新到 0.5.1");
         var text = Color.Parse("#F0F0F0");
@@ -105,7 +105,7 @@ public sealed class TrayTests
     [Fact]
     public Task Pause_HasAnIcon_InTheMenuColor() => HeadlessApp.RunAsync(() =>
     {
-        using var tray = new Tray(Application.Current!, () => { }, () => { }, () => { }, () => { }, () => { });
+        using var tray = new Tray(Application.Current!, () => { }, () => { }, () => { }, () => { }, () => { }, isMac: false);
         var menu = TrayIcon.GetIcons(Application.Current!)![0].Menu!;
         tray.ShowPause(null);
         var text = Color.Parse("#F0F0F0");
@@ -125,7 +125,7 @@ public sealed class TrayTests
     [Fact]
     public Task ShowPause_SameState_KeepsTheIcon() => HeadlessApp.RunAsync(() =>
     {
-        using var tray = new Tray(Application.Current!, () => { }, () => { }, () => { }, () => { }, () => { });
+        using var tray = new Tray(Application.Current!, () => { }, () => { }, () => { }, () => { }, () => { }, isMac: false);
         var menu = TrayIcon.GetIcons(Application.Current!)![0].Menu!;
         tray.ShowPause(null);
         var icon = Items(menu).ElementAt(1).Icon;
@@ -134,6 +134,47 @@ public sealed class TrayTests
 
         Assert.Same(icon, Items(menu).ElementAt(1).Icon);
         return Task.CompletedTask;
+    });
+
+    // macOS 的選單跟著系統的深淺，圖示照設定的外觀畫的話，淺色選單上可能是白線
+    [Fact]
+    public Task Mac_MenuHasNoIcons() => HeadlessApp.RunAsync(() =>
+    {
+        using var tray = new Tray(Application.Current!, () => { }, () => { }, () => { }, () => { }, () => { }, isMac: true);
+        var menu = TrayIcon.GetIcons(Application.Current!)![0].Menu!;
+        tray.ShowUpdate("重新啟動並更新到 0.5.1");
+        tray.ShowPause(null);
+        tray.UseColors(Color.Parse("#F0F0F0"), Color.Parse("#C5A3F5"));
+        tray.ShowPause(new DateTimeOffset(2026, 12, 9, 15, 30, 0, TimeSpan.FromHours(8)));
+
+        Assert.Equal(4, Items(menu).Count());
+        Assert.All(Items(menu), item => Assert.Null(item.Icon));
+        return Task.CompletedTask;
+    });
+
+    // macOS 的圖示只有一個顏色，由系統照選單列的深淺填，所以未讀數寫在旁邊，出問題時換形狀
+    [Fact]
+    public Task Mac_IconIsATemplate_WithTheCountBeside() => HeadlessApp.RunAsync(() =>
+    {
+        using var tray = new Tray(Application.Current!, () => { }, () => { }, () => { }, isMac: true);
+        Assert.True(MacOSProperties.GetIsTemplateIcon(TrayIcon.GetIcons(Application.Current!)![0]));
+
+        var (normal, normalWidth) = Look(new TrayAppearance(null, false, "沒有未讀"));
+        var (_, countWidth) = Look(new TrayAppearance("3", false, "3 則未讀"));
+        var (problem, problemWidth) = Look(new TrayAppearance(null, true, "連不上"));
+
+        Assert.True(countWidth > normalWidth, "未讀數要寫在圖案旁邊");
+        Assert.Equal(normalWidth, problemWidth);
+        Assert.NotEqual(normal, problem);
+        return Task.CompletedTask;
+
+        static (byte[] Png, int Width) Look(TrayAppearance appearance)
+        {
+            using var picture = Tray.Draw(appearance, isMac: true);
+            using var file = new MemoryStream();
+            picture.Save(file, PngBitmapEncoderOptions.Default);
+            return (file.ToArray(), picture.PixelSize.Width);
+        }
     });
 
     private static List<string?> Headers(NativeMenu menu) =>

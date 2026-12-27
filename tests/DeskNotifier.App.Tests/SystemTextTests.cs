@@ -8,10 +8,10 @@ public sealed class SystemTextTests
     [Fact]
     public void Mac_DoesNotMentionPlacesThatOnlyWindowsHas()
     {
-        var text = string.Join('\n', SystemText.Mac.SecretPlace, SystemText.Mac.Tray, SystemText.Mac.QuitFromTray);
+        var text = string.Join('\n', SystemText.Mac.SecretPlace, SystemText.Mac.Tray, SystemText.Mac.QuitFromTray, SystemText.Mac.UndoKeys);
 
-        Assert.All(["Windows", "工作列", "右下角", "右鍵", "認證管理員", "^"], word => Assert.DoesNotContain(word, text));
-        Assert.All(["鑰匙圈", "選單列"], word => Assert.Contains(word, text));
+        Assert.All(["Windows", "工作列", "右下角", "右鍵", "認證管理員", "^", "Ctrl"], word => Assert.DoesNotContain(word, text));
+        Assert.All(["鑰匙圈", "選單列", "「允許」", "⌘Z"], word => Assert.Contains(word, text));
     }
 
     [Fact]

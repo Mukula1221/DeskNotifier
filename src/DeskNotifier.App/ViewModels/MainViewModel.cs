@@ -204,6 +204,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     /// <summary>選到「所有通知」，例如點了合併的通知。</summary>
     public void ShowList() => SelectedNav = AllNotificationsNav;
 
+    /// <summary>換到「設定」。</summary>
+    public void ShowSettings() => SelectedNav = SettingsNav;
+
     /// <summary>
     /// 通知中心要使用者看通知清單，例如點了合併的通知，或要打開的那一則網址不能用。
     /// 視窗看得到，而且已經在看通知（所有通知、一個插件或回收桶）的話，留在原地，搜尋也不清掉。其他時候和 <see cref="ShowList"/> 一樣。

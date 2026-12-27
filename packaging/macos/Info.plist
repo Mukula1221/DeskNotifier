@@ -31,6 +31,12 @@
   <string>public.app-category.productivity</string>
   <key>LSMinimumSystemVersion</key>
   <string>14.0</string>
+  <!-- 只留選單列的圖示。視窗打開時才出現在 Dock，由程式決定 -->
+  <key>LSUIElement</key>
+  <true/>
+  <!-- 公司的伺服器和這台 Mac 在同一個網路時，macOS 會問能不能連，這是給使用者看的原因 -->
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>公司的信箱或聊天伺服器和這台 Mac 在同一個網路時，要允許才收得到通知。</string>
   <key>NSHighResolutionCapable</key>
   <true/>
   <key>NSPrincipalClass</key>

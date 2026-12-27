@@ -43,6 +43,7 @@ internal sealed partial class NotificationsView : UserControl
     public NotificationsView()
     {
         InitializeComponent();
+        UndoBar.ActionTip = SystemText.Current.UndoKeys;
         SnoozeMenu.Fill((MenuFlyout)SnoozeSelectedButton.Flyout!, () => _list?.SnoozeChoices(), choice => SnoozeSelected(choice.At), CustomSnoozeSelected);
 
         // Tunnel 才會在按鈕之前收到
@@ -351,7 +352,7 @@ internal sealed partial class NotificationsView : UserControl
         if (_list is not { IsReading: false } list) return;
 
         var fromBar = ReferenceEquals(sender, SelectionBar);
-        if (e.Key == Key.A && e.KeyModifiers == KeyModifiers.Control)
+        if (e.Key == Key.A && e.KeyModifiers == Shortcuts.Command)
         {
             e.Handled = true;
             list.SelectAll();
@@ -362,7 +363,7 @@ internal sealed partial class NotificationsView : UserControl
             if (fromBar) ClearSelectionFromBar(NavigationMethod.Tab);
             else list.ClearSelection();
         }
-        else if (e.Key == Key.Delete && e.KeyModifiers == KeyModifiers.None
+        else if (Shortcuts.IsDelete(e.Key) && e.KeyModifiers == KeyModifiers.None
                  && TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is Control focused)
         {
             e.Handled = true;
@@ -467,7 +468,7 @@ internal sealed partial class NotificationsView : UserControl
     // 焦點在左側選單時也要能用，所以掛在整個視窗上
     private void OnUndoKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Key != Key.Z || e.KeyModifiers != KeyModifiers.Control || !UndoBar.IsOpen || !IsEffectivelyVisible
+        if (e.Key != Key.Z || e.KeyModifiers != Shortcuts.Command || !UndoBar.IsOpen || !IsEffectivelyVisible
             || _undoable is not (var undo, var back)) return;
 
         // 搜尋框自己的 Ctrl+Z 是復原打的字
@@ -482,7 +483,7 @@ internal sealed partial class NotificationsView : UserControl
     // 焦點在左側選單時也要能用，所以和 Ctrl+Z 一樣掛在整個視窗上。閱讀畫面開著或有勾選時搜尋框不能用，不做事
     private void OnFindKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Key != Key.F || e.KeyModifiers != KeyModifiers.Control || !Search.IsEffectivelyVisible || !Search.IsEffectivelyEnabled) return;
+        if (e.Key != Key.F || e.KeyModifiers != Shortcuts.Command || !Search.IsEffectivelyVisible || !Search.IsEffectivelyEnabled) return;
 
         Search.Focus(NavigationMethod.Tab);
         Search.SelectAll();

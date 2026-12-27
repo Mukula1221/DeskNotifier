@@ -15,6 +15,9 @@ internal sealed class Tray : IDisposable
     internal const string Bell = "M6 17V11a6 6 0 0 1 12 0v6l2 2H4z M10 21.5h4";
     private const string Exclamation = "M12 4.5v10 M12 19.5h.01";
 
+    // macOS 選單列的圖示只有一個顏色，由系統照深淺填上，所以出問題時換形狀：三角形的驚嘆號
+    private const string Warning = "M12 4L21.5 20H2.5z M12 10v4.5 M12 17.2h.01";
+
     // 設計文件第 6 節配色表的綠和橘，和畫面上的圖示同一個顏色
     internal static readonly Color Normal = Color.Parse("#0F6E56");
     private static readonly Color Problem = Color.Parse("#993C1D");
@@ -27,6 +30,7 @@ internal sealed class Tray : IDisposable
     // 鈴鐺加一條斜線。暫停中的那一項是「恢復通知」，用沒有斜線的鈴鐺
     private const string PauseShape = Bell + " M4 4l16 16";
 
+    private readonly bool _isMac;
     private readonly TrayIcon _icon;
     private readonly NativeMenu _menu;
     private readonly NativeMenuItem _openItem;
@@ -45,8 +49,9 @@ internal sealed class Tray : IDisposable
     /// <param name="update">選「重新啟動並更新到 …」。</param>
     /// <param name="pause">選「暫停通知 1 小時」。</param>
     /// <param name="resume">暫停中選「恢復通知」。</param>
-    public Tray(Application app, Action open, Action exit, Action update, Action? pause = null, Action? resume = null)
+    public Tray(Application app, Action open, Action exit, Action update, Action? pause = null, Action? resume = null, bool? isMac = null)
     {
+        _isMac = isMac ?? OperatingSystem.IsMacOS();
         _openItem = new NativeMenuItem("打開");
         _openItem.Click += (_, _) => open();
         _exitItem = new NativeMenuItem("結束");
@@ -66,6 +71,7 @@ internal sealed class Tray : IDisposable
 
         // 還沒有圖案，等第一次 Show 才出現
         _icon = new TrayIcon { Menu = _menu, IsVisible = false };
+        MacOSProperties.SetIsTemplateIcon(_icon, true);
         _icon.Clicked += (_, _) => open();
         TrayIcon.SetIcons(app, new TrayIcons { _icon });
     }
@@ -75,7 +81,7 @@ internal sealed class Tray : IDisposable
     {
         if (appearance == _shown) return;
 
-        using (var picture = BadgeIcon.Draw(appearance.HasProblem ? Problem : Normal, appearance.HasProblem ? Exclamation : Bell, appearance.Badge))
+        using (var picture = Draw(appearance, _isMac))
             _icon.Icon = new WindowIcon(picture);
         _icon.ToolTipText = appearance.ToolTip;
         _icon.IsVisible = true;
@@ -108,7 +114,7 @@ internal sealed class Tray : IDisposable
         _shownPause = pausedUntil;
         _isPaused = pausedUntil is not null;
         _pauseItem.Header = pausedUntil is { } until ? $"恢復通知（暫停到 {until:HH:mm}）" : "暫停通知 1 小時";
-        if (_colors is { } colors) _pauseItem.Icon = LineIcon(_isPaused ? Bell : PauseShape, colors.Text);
+        if (_colors is { } colors && !_isMac) _pauseItem.Icon = LineIcon(_isPaused ? Bell : PauseShape, colors.Text);
         if (!isShown) _menu.Items.Insert(_menu.Items.IndexOf(_openItem) + 1, _pauseItem);
     }
     /// <summary>
@@ -118,7 +124,8 @@ internal sealed class Tray : IDisposable
     /// <param name="accent">選單的主題色。</param>
     public void UseColors(Color text, Color accent)
     {
-        if (_colors == (text, accent)) return;
+        // macOS 的選單跟著系統的深淺，不跟著設定裡的外觀，圖示的顏色會對不上，所以不放
+        if (_colors == (text, accent) || _isMac) return;
 
         // 舊的圖不 Dispose：選單開著的話還在畫，交給 GC 收
         _openItem.Icon = LineIcon(WindowShape, text);
@@ -127,6 +134,11 @@ internal sealed class Tray : IDisposable
         _pauseItem.Icon = LineIcon(_isPaused ? Bell : PauseShape, text);
         _colors = (text, accent);
     }
+
+    /// <summary>畫常駐圖示。用完由呼叫端處理掉。</summary>
+    internal static Bitmap Draw(TrayAppearance appearance, bool isMac) => isMac
+        ? MenuBarIcon.Draw(appearance.HasProblem ? Warning : Bell, appearance.Badge)
+        : BadgeIcon.Draw(appearance.HasProblem ? Problem : Normal, appearance.HasProblem ? Exclamation : Bell, appearance.Badge);
 
     // 選單把圖示縮成 16 點顯示。用 32 個像素畫，螢幕放大 200% 時才不會糊。
     // 不用 192 DPI 標成 16 點：Avalonia 12.2.1 畫這種圖時只取左上角四分之一再放大

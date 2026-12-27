@@ -58,6 +58,12 @@ internal sealed partial class MainWindow : Window
             _look.Motion = animation.IsOn;
             animation.Changed += on => Dispatcher.UIThread.Post(() => _look.Motion = on);
         }
+        if (effects && OperatingSystem.IsMacOS())
+        {
+            NativeMenu.SetMenu(this, MacMenu.ForWindow(this));
+            _look.Motion = !MacApp.ReducesMotion;
+        }
+
         ViewModel.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(MainViewModel.Appearance)) ShowLook();
