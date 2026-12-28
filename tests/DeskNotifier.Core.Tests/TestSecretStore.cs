@@ -17,6 +17,9 @@ internal sealed class TestSecretStore : ISecretStore
     /// <summary>超過這個長度就丟 <see cref="ArgumentException"/>，訊息裡故意放密碼，看主程式會不會顯示出來。</summary>
     public int MaxLength { get; set; } = int.MaxValue;
 
+    /// <summary>寫這些名稱的密碼時丟 <see cref="IOException"/>，像密碼庫出錯。</summary>
+    public Func<string, bool> FailsToWrite { get; set; } = _ => false;
+
     /// <summary>
     /// 刪這些名稱的密碼時丟 <see cref="IOException"/>，像密碼庫出錯。
     /// <see cref="DeleteStartingWith"/> 一筆一筆刪，刪到這些名稱時丟，前面的已經刪掉，和 Windows 認證管理員一樣。
@@ -45,6 +48,7 @@ internal sealed class TestSecretStore : ISecretStore
         ArgumentNullException.ThrowIfNull(name);
         ArgumentNullException.ThrowIfNull(value);
         if (value.Length > MaxLength) throw new ArgumentException($"密碼太長：{value}", nameof(value));
+        if (FailsToWrite(name)) throw new IOException("密碼庫寫不進去");
         lock (_gate) _values[name] = value;
     }
 

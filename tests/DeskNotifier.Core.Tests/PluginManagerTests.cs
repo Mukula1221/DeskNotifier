@@ -1200,6 +1200,34 @@ public sealed class PluginManagerTests : IAsyncDisposable
         Assert.Equal("new-pw", _secrets.Read(DemoSecretName(manager, moved)!));
     }
 
+    // 密碼庫出錯時要告訴使用者密碼沒有存好，不能說已儲存
+    [Fact]
+    public async Task PasswordThatCannotBeWritten_IsExplained()
+    {
+        var manager = LoadDemo();
+        _secrets.FailsToWrite = _ => true;
+
+        var problem = Assert.Single(await manager.SaveAsync("demo", DemoValues(), Password("s3cret-pw")));
+
+        Assert.Contains("密碼存不進去，詳細內容在 log", problem.Message);
+        Assert.Contains("密碼庫寫不進去", LogText);
+        Assert.DoesNotContain("s3cret-pw", LogText);
+    }
+
+    // 換了伺服器，舊密碼刪不掉。新的設定還是要存好，舊密碼之後不會再拿出來用
+    [Fact]
+    public async Task OldPasswordThatCannotBeDeleted_DoesNotStopTheSave()
+    {
+        var manager = LoadDemo();
+        Assert.Empty(await manager.SaveAsync("demo", DemoValues(), Password("old-pw")));
+        _secrets.FailsToDelete = _ => true;
+
+        Assert.Empty(await manager.SaveAsync("demo", DemoValues(server: "https://new.example.com"), Password("new-pw")));
+
+        Assert.Equal("https://new.example.com", Demo(manager).Values["server"]);
+        Assert.Contains("密碼庫刪不掉這個密碼", LogText);
+    }
+
     [Fact]
     public async Task SaveThatFails_IsExplained_AndKeepsTheOldSettings()
     {
