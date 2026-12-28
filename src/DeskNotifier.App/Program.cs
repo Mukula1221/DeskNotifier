@@ -150,17 +150,7 @@ internal static class Program
     /// 重新啟動時給新的那一份的參數：拿掉 <c>-Embedding</c> 和 <c>--background</c>，打開視窗。
     /// 上一次重新啟動帶的 <c>--after</c> 和它的值也拿掉，其他照舊。
     /// </summary>
-    internal static string[] RestartArguments(string[] args)
-    {
-        var kept = new List<string>();
-        for (var i = 0; i < args.Length; i++)
-        {
-            if (args[i] == AfterArgument) i++;
-            else if (!HidesWindow(args[i])) kept.Add(args[i]);
-        }
-
-        return [.. kept];
-    }
+    internal static string[] RestartArguments(string[] args) => [.. UpdateLaunch.StartArguments(args).Where(a => !HidesWindow(a))];
 
     /// <summary>啟動新的一份要用的設定：<see cref="RestartArguments"/> 再加上 <c>--after</c> 和這一份的 process id。</summary>
     /// <param name="executable">程式的完整路徑。</param>

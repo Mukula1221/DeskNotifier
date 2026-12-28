@@ -1,11 +1,20 @@
 using System.IO.Pipes;
+using System.Security.Cryptography;
+using System.Text;
+using DeskKit.Core.Storage;
 using DeskNotifier.Core.Plugins.Remote;
 
 namespace DeskNotifier.App.Plugins;
 
-/// <summary>兩種插件啟動器共用的部分：插件執行程式的檔名和參數，以及等它連上通道。</summary>
+/// <summary>兩種插件啟動器共用的部分：插件執行程式的檔名、參數和記憶體上限，等它連上通道，以及沙箱的名稱和錯誤。</summary>
 internal static class PluginHostConnection
 {
+    /// <summary>兩種插件啟動器寫進 log 的來源。</summary>
+    public const string LogSource = "插件沙箱";
+
+    /// <summary>一支插件執行程式最多用多少記憶體。</summary>
+    public const long MemoryLimit = 512L * 1024 * 1024;
+
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
 
     /// <summary>插件執行程式的檔名，和主程式放在同一個資料夾。</summary>
@@ -13,6 +22,19 @@ internal static class PluginHostConnection
 
     /// <summary>每開一支插件執行程式就用一個新的通道名稱。Windows 用，macOS 的名稱由沙箱決定。</summary>
     public static string NewPipeName() => $"DN.{Guid.NewGuid():N}";
+
+    /// <summary>一個插件的沙箱用的短名稱：插件鍵的 SHA-256 前 16 個小寫十六進位字，插件鍵有什麼字都可以。改了的話，開過的沙箱會找不到。</summary>
+    public static string ShortName(string pluginKey) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(pluginKey)))[..16];
+
+    /// <summary>把沙箱開不起來的原因寫進 log，換成呼叫的人看得懂的例外。</summary>
+    public static PluginSandboxException Failed(FileLog log, PluginHostRequest request, SandboxProblem problem, Exception error)
+    {
+        log.Write(SourceOf(request), error);
+        return new PluginSandboxException(problem, error);
+    }
+
+    /// <summary>一個插件的沙箱寫進 log 的來源。</summary>
+    public static string SourceOf(PluginHostRequest request) => $"{LogSource} {request.PluginKey}";
 
     /// <summary>插件執行程式的參數。</summary>
     public static string[] Arguments(string pipeName, PluginHostRequest request) =>

@@ -3,8 +3,6 @@ using System.Diagnostics;
 using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
-using System.Security.Cryptography;
-using System.Text;
 using DeskKit.Core.Storage;
 using DeskKit.Platform.Sandbox;
 using DeskNotifier.Core.Plugins.Remote;
@@ -22,20 +20,17 @@ namespace DeskNotifier.App.Plugins;
 [SupportedOSPlatform("macos")]
 internal sealed class MacPluginLauncher(string appFolder, string dataFolder, FileLog log, TimeProvider time) : IPluginProcessLauncher
 {
-    private const string LogSource = "插件沙箱";
     private const string Sandboxes = "plugin-sandboxes";
-    private const long MemoryLimit = 512L * 1024 * 1024;
 
     private static readonly Dictionary<string, string> NoEnvironmentChanges = [];
 
     /// <summary>一個插件自己的資料夾。名稱是插件鍵的 SHA-256 前 16 個小寫十六進位字，插件鍵有什麼字都可以。</summary>
     internal static string FolderOf(string dataFolder, string pluginKey) =>
-        Path.Combine(dataFolder, Sandboxes, Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(pluginKey)))[..16]);
+        Path.Combine(dataFolder, Sandboxes, PluginHostConnection.ShortName(pluginKey));
 
     public async Task<IPluginProcess> StartAsync(PluginHostRequest request, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var source = $"{LogSource} {request.PluginKey}";
         SeatbeltSandbox sandbox;
         try
         {
@@ -46,7 +41,7 @@ internal sealed class MacPluginLauncher(string appFolder, string dataFolder, Fil
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
         {
-            throw Failed(source, SandboxProblem.FolderAccess, ex);
+            throw PluginHostConnection.Failed(log, request, SandboxProblem.FolderAccess, ex);
         }
 
         NamedPipeServerStream pipe;
@@ -57,21 +52,21 @@ internal sealed class MacPluginLauncher(string appFolder, string dataFolder, Fil
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
         {
-            throw Failed(source, SandboxProblem.HostFailed, ex);
+            throw PluginHostConnection.Failed(log, request, SandboxProblem.HostFailed, ex);
         }
 
         Process process;
         try
         {
             process = sandbox.Start(
-                Path.Combine(appFolder, PluginHostConnection.ProgramName), PluginHostConnection.Arguments(pipeName, request), NoEnvironmentChanges, MemoryLimit);
+                Path.Combine(appFolder, PluginHostConnection.ProgramName), PluginHostConnection.Arguments(pipeName, request), NoEnvironmentChanges, PluginHostConnection.MemoryLimit);
         }
         catch (Exception ex) when (ex is Win32Exception or IOException)
         {
             await pipe.DisposeAsync().ConfigureAwait(false);
 
             // Win32Exception 是 sandbox-exec 開不起來。這時候不能改成不關沙箱
-            throw Failed(source, ex is Win32Exception ? SandboxProblem.NotAllowed : SandboxProblem.HostFailed, ex);
+            throw PluginHostConnection.Failed(log, request, ex is Win32Exception ? SandboxProblem.NotAllowed : SandboxProblem.HostFailed, ex);
         }
 
         var host = new HostProcess(pipe, process);
@@ -81,7 +76,7 @@ internal sealed class MacPluginLauncher(string appFolder, string dataFolder, Fil
         }
         catch (Exception ex)
         {
-            if (ex is PluginSandboxException { InnerException: { } reason }) log.Write(source, reason);
+            if (ex is PluginSandboxException { InnerException: { } reason }) log.Write(PluginHostConnection.SourceOf(request), reason);
             await host.DisposeAsync().ConfigureAwait(false);
             throw;
         }
@@ -102,7 +97,7 @@ internal sealed class MacPluginLauncher(string appFolder, string dataFolder, Fil
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // 插件照樣能用，只是移除的插件留下了自己的檔案。下次啟動再試
-            log.Write(LogSource, ex);
+            log.Write(PluginHostConnection.LogSource, ex);
         }
     }
 
@@ -111,12 +106,6 @@ internal sealed class MacPluginLauncher(string appFolder, string dataFolder, Fil
     {
         var runtime = Path.TrimEndingDirectorySeparator(RuntimeEnvironment.GetRuntimeDirectory());
         return string.Equals(runtime, Path.TrimEndingDirectorySeparator(appFolder), StringComparison.Ordinal) ? null : Path.GetFullPath(Path.Combine(runtime, "..", "..", ".."));
-    }
-
-    private PluginSandboxException Failed(string source, SandboxProblem problem, Exception error)
-    {
-        log.Write(source, error);
-        return new PluginSandboxException(problem, error);
     }
 
     private sealed class HostProcess : IPluginProcess

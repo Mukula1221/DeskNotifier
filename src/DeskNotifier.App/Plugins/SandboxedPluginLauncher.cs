@@ -1,8 +1,6 @@
 using System.ComponentModel;
 using System.IO.Pipes;
 using System.Runtime.Versioning;
-using System.Security.Cryptography;
-using System.Text;
 using DeskKit.Core.Storage;
 using DeskKit.Platform.Sandbox;
 using DeskNotifier.Core.Plugins.Remote;
@@ -20,8 +18,6 @@ namespace DeskNotifier.App.Plugins;
 internal sealed class SandboxedPluginLauncher(string instanceName, string appFolder, string dataFolder, FileLog log, TimeProvider time)
     : IPluginProcessLauncher
 {
-    private const string LogSource = "插件沙箱";
-    private const ulong MemoryLimit = 512UL * 1024 * 1024;
 
     // 只能連外網。公司內部的主機要再加 PrivateNetwork，等公司的主機測過再決定
     private static readonly SandboxCapability[] Capabilities = [SandboxCapability.InternetClient];
@@ -33,7 +29,7 @@ internal sealed class SandboxedPluginLauncher(string instanceName, string appFol
 
     /// <summary>AppContainer 的名稱：<c>{instanceName}.Plugin.{SHA-256(插件鍵) 的前 16 個小寫十六進位字}</c>。</summary>
     internal static string ContainerName(string instanceName, string pluginKey) =>
-        $"{instanceName}.Plugin.{Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(pluginKey)))[..16]}";
+        $"{instanceName}.Plugin.{PluginHostConnection.ShortName(pluginKey)}";
 
     /// <summary>刪掉記錄裡的每個 AppContainer。解除安裝時用，刪不掉的寫進 log。</summary>
     internal static void DeleteAll(string dataFolder, FileLog? log)
@@ -47,7 +43,6 @@ internal sealed class SandboxedPluginLauncher(string instanceName, string appFol
     public async Task<IPluginProcess> StartAsync(PluginHostRequest request, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var source = $"{LogSource} {request.PluginKey}";
         var name = ContainerName(instanceName, request.PluginKey);
 
         // 先記再建，建到一半程式結束的話，下次啟動也找得到它
@@ -59,7 +54,7 @@ internal sealed class SandboxedPluginLauncher(string instanceName, string appFol
         }
         catch (Win32Exception ex)
         {
-            throw Failed(source, SandboxProblem.NotAllowed, ex);
+            throw PluginHostConnection.Failed(log, request, SandboxProblem.NotAllowed, ex);
         }
 
         // 主程式更新後換了資料夾，新資料夾還沒開放，所以每次開之前都檢查
@@ -70,7 +65,7 @@ internal sealed class SandboxedPluginLauncher(string instanceName, string appFol
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
         {
-            throw Failed(source, SandboxProblem.FolderAccess, ex);
+            throw PluginHostConnection.Failed(log, request, SandboxProblem.FolderAccess, ex);
         }
 
         var pipeName = PluginHostConnection.NewPipeName();
@@ -81,7 +76,7 @@ internal sealed class SandboxedPluginLauncher(string instanceName, string appFol
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            throw Failed(source, SandboxProblem.HostFailed, ex);
+            throw PluginHostConnection.Failed(log, request, SandboxProblem.HostFailed, ex);
         }
 
         SandboxedProcess process;
@@ -89,12 +84,12 @@ internal sealed class SandboxedPluginLauncher(string instanceName, string appFol
         {
             process = sandbox.Start(
                 Path.Combine(appFolder, PluginHostConnection.ProgramName), PluginHostConnection.Arguments(pipeName, request),
-                NoEnvironmentChanges, new SandboxLimits(MemoryLimit));
+                NoEnvironmentChanges, new SandboxLimits((ulong)PluginHostConnection.MemoryLimit));
         }
         catch (Win32Exception ex)
         {
             await pipe.DisposeAsync().ConfigureAwait(false);
-            throw Failed(source, SandboxProblem.HostFailed, ex);
+            throw PluginHostConnection.Failed(log, request, SandboxProblem.HostFailed, ex);
         }
 
         try
@@ -103,7 +98,7 @@ internal sealed class SandboxedPluginLauncher(string instanceName, string appFol
         }
         catch (Exception ex)
         {
-            if (ex is PluginSandboxException { InnerException: { } reason }) log.Write(source, reason);
+            if (ex is PluginSandboxException { InnerException: { } reason }) log.Write(PluginHostConnection.SourceOf(request), reason);
             process.Kill();
             process.Dispose();
             await pipe.DisposeAsync().ConfigureAwait(false);
@@ -133,7 +128,7 @@ internal sealed class SandboxedPluginLauncher(string instanceName, string appFol
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // 插件照樣能執行，只是移除插件之後它的 AppContainer 會留著
-            log.Write(LogSource, ex);
+            log.Write(PluginHostConnection.LogSource, ex);
             return null;
         }
     }
@@ -148,7 +143,7 @@ internal sealed class SandboxedPluginLauncher(string instanceName, string appFol
         }
         catch (Exception ex) when (ex is Win32Exception or IOException or UnauthorizedAccessException)
         {
-            log?.Write(LogSource, ex);
+            log?.Write(PluginHostConnection.LogSource, ex);
         }
     }
 
@@ -161,14 +156,8 @@ internal sealed class SandboxedPluginLauncher(string instanceName, string appFol
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // 插件照樣能執行，只是移除插件之後它的 AppContainer 會留著
-            log.Write(LogSource, ex);
+            log.Write(PluginHostConnection.LogSource, ex);
         }
-    }
-
-    private PluginSandboxException Failed(string source, SandboxProblem problem, Exception error)
-    {
-        log.Write(source, error);
-        return new PluginSandboxException(problem, error);
     }
 
     private sealed class HostProcess(NamedPipeServerStream pipe, SandboxedProcess process) : IPluginProcess
