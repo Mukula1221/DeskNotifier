@@ -65,7 +65,7 @@ public sealed class PluginRemoverTests : IAsyncDisposable
         var run = await StartNoteAsync(manager, plugin);
         run.Context.Publish(NewItem("1"));
         run.Context.Publish(NewItem("2"));
-        await WaitUntilAsync(() => _center.UnreadCount == 2);
+        await Eventually.Until(() => _center.UnreadCount == 2);
         var remover = new PluginRemover(installer, manager, _log);
 
         using (new FileStream(PluginListPath, FileMode.Open, FileAccess.Read, FileShare.None))
@@ -135,7 +135,7 @@ public sealed class PluginRemoverTests : IAsyncDisposable
         var (_, first) = Start(folder.Path);
         var run = await StartNoteAsync(first, plugin);
         run.Context.Publish(NewItem("1"));
-        await WaitUntilAsync(() => _center.UnreadCount == 1);
+        await Eventually.Until(() => _center.UnreadCount == 1);
         await first.DisposeAsync();
 
         var (installer, manager) = Start(folder.Path);
@@ -163,7 +163,7 @@ public sealed class PluginRemoverTests : IAsyncDisposable
         var (_, first) = Start(folder.Path);
         var run = await StartNoteAsync(first, plugin);
         run.Context.Publish(NewItem("1"));
-        await WaitUntilAsync(() => _center.UnreadCount == 1);
+        await Eventually.Until(() => _center.UnreadCount == 1);
         await first.DisposeAsync();
 
         var (installer, manager) = Start(folder.Path);
@@ -289,16 +289,6 @@ public sealed class PluginRemoverTests : IAsyncDisposable
         Assert.Empty(await manager.SaveAsync("note", new Dictionary<string, string> { ["note"] = "a" }, new Dictionary<string, string> { ["password"] = "note-pw" }));
         await manager.SetEnabledAsync("note", true);
         return await plugin.NextRunAsync();
-    }
-
-    private static async Task WaitUntilAsync(Func<bool> condition)
-    {
-        var waited = System.Diagnostics.Stopwatch.StartNew();
-        while (!condition())
-        {
-            Assert.True(waited.Elapsed < Patience, "等不到預期的結果。");
-            await Task.Delay(TimeSpan.FromMilliseconds(20), TestToken);
-        }
     }
 
     // 照 AppServices.Start 的順序整理插件資料夾、載入、更新插件清單。每呼叫一次就是重開一次程式

@@ -59,6 +59,24 @@ public sealed partial class NotificationCenterTests
         Assert.Equal(Start + Hour, Assert.Single(_center.Inbox).RemindedAt);
     }
 
+    // 取消之後沒有要提醒的，倒數會停掉。再設一個更晚的，要重新開始倒數
+    [Fact]
+    public void SnoozedAgainForLonger_AfterCancelling_StillReminds()
+    {
+        _center.StartReminders();
+        PublishMail(1);
+        SnoozeMail(1, Hour);
+        _center.CancelSnooze([.. _center.Snoozed]);
+        _center.MarkRead("mail", "1");
+        SnoozeMail(1, 2 * Hour);
+
+        _time.Advance(Hour);
+        Assert.Empty(_toasts.Visible);
+        _time.Advance(Hour);
+
+        Assert.Equal(["item|mail|1"], VisibleIds);
+    }
+
     [Fact]
     public void TwoDueTogether_AreMerged_AndClickOpensTheList()
     {

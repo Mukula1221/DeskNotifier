@@ -61,7 +61,7 @@ public sealed class PluginUpdatesJobTests : IDisposable
         };
 
         updates.Download("mattermost");
-        await updates.LastWork;
+        await Eventually.Done(updates.LastWork);
 
         Assert.True(IsStaged("mattermost", "0.2.0"));
         Assert.Null(JobOf(updates));
@@ -79,7 +79,7 @@ public sealed class PluginUpdatesJobTests : IDisposable
         var updates = await _harness.CreateCheckedAsync();
 
         updates.Download("mail2000");
-        await updates.LastWork;
+        await Eventually.Done(updates.LastWork);
 
         Assert.Contains(_harness.Installer!.Pending, p => p is { Id: "mail2000", IsNew: true });
     }
@@ -96,7 +96,7 @@ public sealed class PluginUpdatesJobTests : IDisposable
         Assert.Equal(new DownloadJob("mattermost", JobKind.Update, new Version(0, 2, 0), FakeReleases.TagOf(5), "mattermost-0.2.0.dnplugin",
             job.Size, job.Sha256, 0, null), job);
         _harness.Releases.Hold.SetResult();
-        await updates.LastWork;
+        await Eventually.Done(updates.LastWork);
     }
 
     [Fact]
@@ -108,7 +108,7 @@ public sealed class PluginUpdatesJobTests : IDisposable
 
         updates.Download("mattermost");
         updates.Download("not-in-the-index");
-        await updates.LastWork;
+        await Eventually.Done(updates.LastWork);
 
         Assert.Empty(updates.State.Jobs);
         Assert.Equal(0, FileRequests(version: "0.3.0"));
@@ -127,9 +127,9 @@ public sealed class PluginUpdatesJobTests : IDisposable
         updates.Changed += () => Interlocked.Increment(ref told);
 
         updates.Download("mattermost");
-        await updates.LastWork;
+        await Eventually.Done(updates.LastWork);
         updates.Download("mail2000");
-        await updates.LastWork;
+        await Eventually.Done(updates.LastWork);
 
         Assert.True(IsStaged("mattermost", "0.2.0"));
         Assert.True(IsStaged("mail2000", "0.2.0"));
@@ -163,7 +163,7 @@ public sealed class PluginUpdatesJobTests : IDisposable
         }
 
         updates.Download("mattermost");
-        await updates.LastWork;
+        await Eventually.Done(updates.LastWork);
 
         var installed = Assert.Single(_harness.Installer!.Installed);
         Assert.Equal(new Version(0, 1, 0), installed.Current!.Version);
@@ -181,12 +181,12 @@ public sealed class PluginUpdatesJobTests : IDisposable
         var updates = await UpdatableAsync();
         _harness.Releases.Fail(UpdatesHarness.FileAddress(5, FakeReleases.Plugin("mattermost", "0.2.0")), HttpStatusCode.ServiceUnavailable);
         updates.Download("mattermost");
-        await updates.LastWork;
+        await Eventually.Done(updates.LastWork);
 
         _harness.Publish(6, ("mattermost", "0.3.0"));
         await updates.CheckAsync(byUser: false);
         updates.Download("mattermost");
-        await updates.LastWork;
+        await Eventually.Done(updates.LastWork);
 
         Assert.True(IsStaged("mattermost", "0.3.0"));
         Assert.Null(JobOf(updates));
@@ -198,12 +198,12 @@ public sealed class PluginUpdatesJobTests : IDisposable
         var updates = await UpdatableAsync();
         _harness.Releases.Fail(UpdatesHarness.FileAddress(5, FakeReleases.Plugin("mattermost", "0.2.0")), HttpStatusCode.ServiceUnavailable);
         updates.Download("mattermost");
-        await updates.LastWork;
+        await Eventually.Done(updates.LastWork);
         _harness.Publish(6, Array.Empty<System.Text.Json.Nodes.JsonObject>());
         await updates.CheckAsync(byUser: false);
 
         updates.CameBack();
-        await updates.LastWork;
+        await Eventually.Done(updates.LastWork);
 
         Assert.Null(JobOf(updates));
         Assert.Equal(1, FileRequests());
@@ -215,14 +215,14 @@ public sealed class PluginUpdatesJobTests : IDisposable
         var updates = await UpdatableAsync();
         _harness.Releases.Fail(UpdatesHarness.FileAddress(5, FakeReleases.Plugin("mattermost", "0.2.0")), HttpStatusCode.ServiceUnavailable);
         updates.Download("mattermost");
-        await updates.LastWork;
+        await Eventually.Done(updates.LastWork);
         Directory.CreateDirectory(_harness.DownloadsFolder);
         File.WriteAllBytes(Path.Combine(_harness.DownloadsFolder, "mattermost-0.2.0.dnplugin.part"), [1, 2, 3]);
 
         _harness.Publish(6, _harness.Plugin(6, "mattermost", "0.2.0", content: PluginInstallerTests.PackageBytes("0.2.0", "mattermost", name: "重新打包")));
         await updates.CheckAsync(byUser: false);
         updates.Download("mattermost");
-        await updates.LastWork;
+        await Eventually.Done(updates.LastWork);
 
         Assert.True(IsStaged("mattermost", "0.2.0"));
     }
@@ -236,7 +236,7 @@ public sealed class PluginUpdatesJobTests : IDisposable
         for (var i = 0; i < 4; i++)
         {
             updates.Download("mattermost");
-            await updates.LastWork;
+            await Eventually.Done(updates.LastWork);
         }
 
         Assert.Equal(0, JobOf(updates)!.Failures);
@@ -249,29 +249,29 @@ public sealed class PluginUpdatesJobTests : IDisposable
         var updates = await UpdatableAsync();
         _harness.Releases.Fail(UpdatesHarness.FileAddress(5, FakeReleases.Plugin("mattermost", "0.2.0")), HttpStatusCode.ServiceUnavailable);
         updates.Download("mattermost");
-        await updates.LastWork;
+        await Eventually.Done(updates.LastWork);
 
         for (var i = 1; i <= 2; i++)
         {
             updates.CameBack();
-            await updates.LastWork;
+            await Eventually.Done(updates.LastWork);
             Assert.Equal(i, JobOf(updates)!.Failures);
             Assert.Equal(OfferState.Failed, OfferOf(updates).State);
         }
 
         updates.CameBack();
-        await updates.LastWork;
+        await Eventually.Done(updates.LastWork);
         Assert.Equal(3, JobOf(updates)!.Failures);
         Assert.Equal(OfferState.StoppedRetrying, OfferOf(updates).State);
         Assert.Equal("GitHub 回應錯誤（503）", OfferOf(updates).Problem);
 
         updates.CameBack();
-        await updates.LastWork;
+        await Eventually.Done(updates.LastWork);
         Assert.Equal(4, FileRequests());
 
         // 使用者再試一次又失敗，還是停止自動再試
         updates.Download("mattermost");
-        await updates.LastWork;
+        await Eventually.Done(updates.LastWork);
         Assert.Equal(5, FileRequests());
         Assert.Equal(3, JobOf(updates)!.Failures);
         Assert.Equal(OfferState.StoppedRetrying, OfferOf(updates).State);
@@ -283,12 +283,12 @@ public sealed class PluginUpdatesJobTests : IDisposable
         var updates = await UpdatableAsync();
         _harness.Releases.Throw(UpdatesHarness.FileAddress(5, FakeReleases.Plugin("mattermost", "0.2.0")), new HttpRequestException("連不上"));
         updates.Download("mattermost");
-        await updates.LastWork;
+        await Eventually.Done(updates.LastWork);
 
         for (var i = 0; i < 4; i++)
         {
             updates.CameBack();
-            await updates.LastWork;
+            await Eventually.Done(updates.LastWork);
         }
 
         Assert.Equal(0, JobOf(updates)!.Failures);
@@ -303,16 +303,16 @@ public sealed class PluginUpdatesJobTests : IDisposable
         var plugin = FakeReleases.Plugin("mattermost", "0.2.0");
         _harness.Releases.Fail(UpdatesHarness.FileAddress(5, plugin), HttpStatusCode.ServiceUnavailable);
         updates.Download("mattermost");
-        await updates.LastWork;
+        await Eventually.Done(updates.LastWork);
         for (var i = 0; i < 3; i++)
         {
             updates.CameBack();
-            await updates.LastWork;
+            await Eventually.Done(updates.LastWork);
         }
 
         _harness.Publish(5, ("mattermost", "0.2.0"));
         updates.Download("mattermost");
-        await updates.LastWork;
+        await Eventually.Done(updates.LastWork);
 
         Assert.Null(JobOf(updates));
         Assert.True(IsStaged("mattermost", "0.2.0"));
@@ -326,14 +326,14 @@ public sealed class PluginUpdatesJobTests : IDisposable
         first.Download("mattermost");
         first.Dispose();
         _harness.Releases.Hold.SetResult();
-        await first.LastWork;
+        await Eventually.Done(first.LastWork);
         _harness.Releases.Hold = null;
 
         var restarted = _harness.Create();
         restarted.Start();
         Assert.NotNull(JobOf(restarted));
         _harness.Time.Advance(TimeSpan.FromMinutes(2));
-        await restarted.LastWork;
+        await Eventually.Done(restarted.LastWork);
 
         Assert.True(IsStaged("mattermost", "0.2.0"));
     }
@@ -344,15 +344,15 @@ public sealed class PluginUpdatesJobTests : IDisposable
         var updates = await UpdatableAsync();
         _harness.Releases.Fail(UpdatesHarness.FileAddress(5, FakeReleases.Plugin("mattermost", "0.2.0")), HttpStatusCode.ServiceUnavailable);
         updates.Download("mattermost");
-        await updates.LastWork;
+        await Eventually.Done(updates.LastWork);
         updates.Start();
 
         _harness.Time.Advance(TimeSpan.FromMinutes(2));
-        await updates.LastWork;
+        await Eventually.Done(updates.LastWork);
         Assert.Equal(2, FileRequests());
 
         _harness.Time.Advance(TimeSpan.FromHours(3));
-        await updates.LastWork;
+        await Eventually.Done(updates.LastWork);
         Assert.Equal(2, FileRequests());
     }
 
@@ -364,7 +364,7 @@ public sealed class PluginUpdatesJobTests : IDisposable
         first.Download("mattermost");
         first.Dispose();
         _harness.Releases.Hold.SetResult();
-        await first.LastWork;
+        await Eventually.Done(first.LastWork);
         _harness.Releases.Hold = null;
         // 上次 Stage 寫好了 plugins.json，工作紀錄還沒拿掉就關掉了
         _harness.Installer!.Stage(PluginPackage.Read(PluginInstallerTests.PackageBytes("0.2.0", "mattermost"), UpdatesHarness.Host));
@@ -373,7 +373,7 @@ public sealed class PluginUpdatesJobTests : IDisposable
         var restarted = _harness.Create();
         restarted.Start();
         _harness.Time.Advance(TimeSpan.FromMinutes(2));
-        await restarted.LastWork;
+        await Eventually.Done(restarted.LastWork);
 
         Assert.Null(JobOf(restarted));
         Assert.Equal(requests, FileRequests());
@@ -385,7 +385,7 @@ public sealed class PluginUpdatesJobTests : IDisposable
         var first = await UpdatableAsync();
         _harness.Releases.Fail(UpdatesHarness.FileAddress(5, FakeReleases.Plugin("mattermost", "0.2.0")), HttpStatusCode.ServiceUnavailable);
         first.Download("mattermost");
-        await first.LastWork;
+        await Eventually.Done(first.LastWork);
         Directory.CreateDirectory(_harness.DownloadsFolder);
         File.WriteAllBytes(Path.Combine(_harness.DownloadsFolder, "mattermost-0.2.0.dnplugin.part"), [1]);
         File.WriteAllBytes(Path.Combine(_harness.DownloadsFolder, "mail2000-0.1.0.dnplugin.part"), [1]);
@@ -415,12 +415,12 @@ public sealed class PluginUpdatesJobTests : IDisposable
         var updates = await UpdatableAsync();
         _harness.Releases.Hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         updates.Download("mattermost");
-        while (FileRequests() == 0) await Task.Delay(10, TestContext.Current.CancellationToken);
+        await Eventually.Until(() => FileRequests() > 0);
 
         using (await _harness.ChangeLock.EnterAsync(TestContext.Current.CancellationToken))
             updates.Forget("mattermost");
         _harness.Releases.Hold.SetResult();
-        await updates.LastWork;
+        await Eventually.Done(updates.LastWork);
 
         Assert.Null(JobOf(updates));
         Assert.Empty(_harness.Installer!.Pending);
@@ -440,7 +440,7 @@ public sealed class PluginUpdatesJobTests : IDisposable
 
         Assert.Equal(OfferState.Waiting, OfferOf(updates, "mail2000").State);
         _harness.Releases.Hold.SetResult();
-        await updates.LastWork;
+        await Eventually.Done(updates.LastWork);
         Assert.True(IsStaged("mattermost", "0.2.0"));
         Assert.True(IsStaged("mail2000", "0.2.0"));
     }

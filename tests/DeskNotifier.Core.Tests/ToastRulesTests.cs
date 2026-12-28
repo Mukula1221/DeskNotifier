@@ -78,8 +78,11 @@ public sealed class ToastRulesTests
     {
         var rules = Quiet with { WorkStartHour = 22, WorkEndHour = 6 };
 
-        Assert.True(rules.Allows("陳大華", "交班", Tuesday(23)));
+        // 從 22 點整算到 5 點 59 分
+        Assert.False(rules.Allows("陳大華", "交班", Tuesday(21)));
+        Assert.True(rules.Allows("陳大華", "交班", Tuesday(22)));
         Assert.True(rules.Allows("陳大華", "交班", Tuesday(5)));
+        Assert.False(rules.Allows("陳大華", "交班", Tuesday(6)));
         Assert.False(rules.Allows("陳大華", "交班", Tuesday(12)));
     }
 

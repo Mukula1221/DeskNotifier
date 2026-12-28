@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Threading.Channels;
 using DeskKit.Core.Secrets;
 using DeskKit.Core.Storage;
@@ -120,6 +121,24 @@ public sealed class PluginRunnerTests : IAsyncDisposable
         Assert.Equal("需要重新登入：帳號或密碼錯誤", signIn.Text);
         Assert.Equal(1, plugin.Runs);
         Assert.Equal(signIn, runner.State);
+    }
+
+    // 使用者重新輸入密碼之後會再開始一次，不能還卡在上一次的登入失敗
+    [Fact]
+    public async Task Start_AfterASignInProblem_RunsThePluginAgain()
+    {
+        var plugin = new FakePlugin { FailsAtOnce = number => number == 1 ? new PluginSignInException("帳號或密碼錯誤") : null };
+        var runner = Create(plugin);
+        var states = new StateLog(runner);
+        runner.Start();
+        await plugin.NextRunAsync();
+        await states.WaitForAsync(PluginCondition.SignInNeeded);
+
+        runner.Start();
+        (await plugin.NextRunAsync()).Context.ReportConnected();
+        await states.WaitForAsync(PluginCondition.Ok);
+
+        Assert.Equal(2, plugin.Runs);
     }
 
     [Fact]
@@ -331,6 +350,26 @@ public sealed class PluginRunnerTests : IAsyncDisposable
 
         Assert.Equal("帳號或密碼錯誤", signIn.Reason);
         Assert.Equal(1, plugin.Runs);
+    }
+
+    // 重新連線是停掉再開始。中間那一下不能讓使用者看到「已停用」
+    [Fact]
+    public async Task Reconnect_NeverLooksDisabled()
+    {
+        var plugin = new FakePlugin();
+        var runner = Create(plugin);
+        var states = new StateLog(runner);
+        runner.Start();
+        (await plugin.NextRunAsync()).Context.ReportConnected();
+        await states.WaitForAsync(PluginCondition.Ok);
+        var seen = new ConcurrentQueue<PluginCondition>();
+        runner.StateChanged += r => seen.Enqueue(r.State.Condition);
+
+        Assert.True(runner.Reconnect());
+        (await plugin.NextRunAsync()).Context.ReportConnected();
+        await states.WaitForAsync(PluginCondition.Ok);
+
+        Assert.DoesNotContain(PluginCondition.Disabled, seen);
     }
 
     [Fact]

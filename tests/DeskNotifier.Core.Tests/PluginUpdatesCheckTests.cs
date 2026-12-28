@@ -58,7 +58,7 @@ public sealed class PluginUpdatesCheckTests : IDisposable
     private async Task AdvanceAsync(PluginUpdates updates, TimeSpan by)
     {
         _time.Advance(by);
-        await updates.LastCheck;
+        await Eventually.Done(updates.LastCheck);
     }
 
     // 主程式關好之後，背景的檢查不能再寫檔
@@ -148,12 +148,12 @@ public sealed class PluginUpdatesCheckTests : IDisposable
 
         _time.Advance(TimeSpan.FromMinutes(9));
         updates.PageOpened();
-        await updates.LastCheck;
+        await Eventually.Done(updates.LastCheck);
         Assert.Equal(1, _releases.IndexRequests);
 
         _time.Advance(TimeSpan.FromMinutes(1));
         updates.PageOpened();
-        await updates.LastCheck;
+        await Eventually.Done(updates.LastCheck);
         Assert.Equal(2, _releases.IndexRequests);
     }
 
@@ -164,7 +164,7 @@ public sealed class PluginUpdatesCheckTests : IDisposable
         var updates = Create();
 
         updates.PageOpened();
-        await updates.LastCheck;
+        await Eventually.Done(updates.LastCheck);
 
         Assert.Equal(1, _releases.IndexRequests);
     }
@@ -190,12 +190,12 @@ public sealed class PluginUpdatesCheckTests : IDisposable
 
         _time.Advance(TimeSpan.FromHours(23));
         updates.CameBack();
-        await updates.LastCheck;
+        await Eventually.Done(updates.LastCheck);
         Assert.Equal(1, _releases.IndexRequests);
 
         _time.Advance(TimeSpan.FromHours(1));
         updates.CameBack();
-        await updates.LastCheck;
+        await Eventually.Done(updates.LastCheck);
         Assert.Equal(2, _releases.IndexRequests);
     }
 
@@ -210,7 +210,7 @@ public sealed class PluginUpdatesCheckTests : IDisposable
 
         _time.Advance(TimeSpan.FromMinutes(1));
         updates.CameBack();
-        await updates.LastCheck;
+        await Eventually.Done(updates.LastCheck);
 
         Assert.Equal(5, updates.Index!.Serial);
     }
@@ -226,13 +226,13 @@ public sealed class PluginUpdatesCheckTests : IDisposable
         var restarted = Create(earlier);
         restarted.Start();
         restarted.CameBack();
-        await restarted.LastCheck;
+        await Eventually.Done(restarted.LastCheck);
         earlier.Advance(TimeSpan.FromHours(23));
-        await restarted.LastCheck;
+        await Eventually.Done(restarted.LastCheck);
         Assert.Equal(1, _releases.IndexRequests);
 
         earlier.Advance(TimeSpan.FromHours(1) + TimeSpan.FromMinutes(2));
-        await restarted.LastCheck;
+        await Eventually.Done(restarted.LastCheck);
         Assert.Equal(2, _releases.IndexRequests);
     }
 

@@ -307,7 +307,7 @@ public sealed class RemotePluginTests : IAsyncDisposable
         await Task.Delay(100, Ct);
         Assert.Equal(0, _inProcess.Kills);
         _time.Advance(TimeSpan.FromSeconds(0.1));
-        await WaitUntilAsync(() => _inProcess.Kills == 1);
+        await Eventually.Until(() => _inProcess.Kills == 1);
 
         await plugin.TestConnectionAsync(Values(), Ct);
         Assert.Equal(2, _inProcess.Started);
@@ -321,7 +321,7 @@ public sealed class RemotePluginTests : IAsyncDisposable
         await first.SendAsync(new Done((await first.NextAsync<TestRequest>()).Id, null, null));
         await testing.WaitAsync(Patience, Ct);
         _time.Advance(TimeSpan.FromSeconds(30));
-        await WaitUntilAsync(() => first.Kills == 1);
+        await Eventually.Until(() => first.Kills == 1);
         var second = await _scripted.AddHostAsync();
 
         var again = plugin.TestConnectionAsync(Values(), Ct);
@@ -337,16 +337,6 @@ public sealed class RemotePluginTests : IAsyncDisposable
 
     private static NotificationItem Item(string id) =>
         new(id, "王小明", "明天開會", DateTimeOffset.UnixEpoch, new Uri("https://mail.example.com/read/1"), new NotificationKind("封", "新信"), false);
-
-    private static async Task WaitUntilAsync(Func<bool> condition)
-    {
-        var watch = System.Diagnostics.Stopwatch.StartNew();
-        while (!condition())
-        {
-            Assert.True(watch.Elapsed < Patience, "一直等不到。");
-            await Task.Delay(10, Ct);
-        }
-    }
 
     private async Task<LoadedPlugin<INotifierPlugin>> LoadAsync(IPluginProcessLauncher launcher, string folder, string mainName)
     {

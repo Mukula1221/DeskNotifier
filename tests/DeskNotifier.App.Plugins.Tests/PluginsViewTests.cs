@@ -2317,6 +2317,7 @@ public sealed partial class PluginsViewTests : IDisposable
         Replace(window, Input<TextBox>(page, "信箱網址（必填）"), "https://other.example.com");
         var detail = window.ViewModel.Plugins.Detail!;
         var messages = new List<string>();
+        var pressable = new List<string>();
         var again = new List<Task>();
         detail.PropertyChanged += (_, e) =>
         {
@@ -2326,7 +2327,7 @@ public sealed partial class PluginsViewTests : IDisposable
             // 存的時候，和存好之後、啟用之前的空檔，又按一次
             if (message is "儲存中…" or "啟用中…")
             {
-                Assert.False(detail.CanPrimary, $"「{message}」的時候主按鈕還能按");
+                if (detail.CanPrimary) pressable.Add(message);
                 again.Add(detail.SaveOrEnableAsync());
             }
         };
@@ -2334,6 +2335,8 @@ public sealed partial class PluginsViewTests : IDisposable
         Click(window, ButtonWith(page, "儲存並啟用"));
         await HeadlessApp.Until(() => Texts(page).Contains("已儲存並啟用"), "沒有說存好並啟用了");
         await Task.WhenAll(again);
+        Assert.Equal(2, again.Count);
+        Assert.Empty(pressable);
 
         await mail.NextRunAsync();
         await mail.ExpectNoNewRunAsync();
@@ -2725,7 +2728,7 @@ public sealed partial class PluginsViewTests : IDisposable
 
         // 有主程式安裝器時，新的資料夾算「第一次啟動新版」，Start 會在背景抓插件索引。
         // 不等它的話，之後發布的版本可能被這次檢查蓋掉：測試的 CheckedAsync 會等到這一次的結果，裡面還沒有新發布的
-        await services.Updates.LastCheck;
+        await Eventually.Done(services.Updates.LastCheck);
         if (seenWelcome) services.Settings.Update(s => s with { HasSeenWelcome = true });
 
         // 「從檔案安裝…」要打開開發者選項才看得到，這一頁的測試大多會用到

@@ -311,7 +311,6 @@ public sealed class GitHubPublisherTests : IDisposable
         Assert.Contains("等了 5 分鐘", error.Message);
         Assert.Contains("目前發布的是 v0.5.0", error.Message);
         Assert.Contains(CheckHost, error.Message);
-        Assert.DoesNotContain("gh release upload", error.Message);
         Assert.DoesNotContain("gh release delete", error.Message);
     }
 

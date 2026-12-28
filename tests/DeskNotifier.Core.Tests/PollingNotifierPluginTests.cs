@@ -121,6 +121,25 @@ public sealed class PollingNotifierPluginTests : IDisposable
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(Patience, TestContext.Current.CancellationToken));
     }
 
+    // 舊的主程式沒有已讀變動，給的是已經結束的通道。還是要等到時間才查下一次
+    [Fact]
+    public async Task HostWithoutReadChanges_IsStillPolledOnTime()
+    {
+        var plugin = new FakePolling(_time, new PollResult("11", []), new PollResult("12", []));
+        using var stop = new CancellationTokenSource();
+        var run = plugin.RunAsync(new OldHostContext(new RecordingContext(Values, checkpoint: "10")), stop.Token);
+
+        await _time.WhenWaitingAsync();
+        Assert.Equal(["10"], plugin.Checkpoints);
+        Assert.Equal(plugin.Interval, _time.Waits[^1]);
+        _time.Advance(plugin.Interval);
+        await _time.WhenWaitingAsync();
+        Assert.Equal(["10", "11"], plugin.Checkpoints);
+
+        await stop.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(Patience, TestContext.Current.CancellationToken));
+    }
+
     [Fact]
     public async Task SyncReadFails_LogsAndKeepsPolling()
     {
@@ -598,5 +617,25 @@ public sealed class PollingNotifierPluginTests : IDisposable
             Checkpoints.Add(request.Checkpoint);
             return Poll(Checkpoints.Count, request);
         }
+    }
+
+    // 沒有改寫 ReadChanges，拿到的是介面預設的那一個
+    private sealed class OldHostContext(RecordingContext context) : IPluginContext
+    {
+        public FieldValues Values => context.Values;
+
+        public string? LoadCheckpoint() => context.LoadCheckpoint();
+
+        public void SaveCheckpoint(string value) => context.SaveCheckpoint(value);
+
+        public void ReportConnected() => context.ReportConnected();
+
+        public void Publish(NotificationItem item) => context.Publish(item);
+
+        public void MarkRead(string itemId) => context.MarkRead(itemId);
+
+        public void CatchUpFinished() => context.CatchUpFinished();
+
+        public void Log(string message) => context.Log(message);
     }
 }

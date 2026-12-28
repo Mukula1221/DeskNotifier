@@ -77,7 +77,7 @@ public sealed class PluginManagerTests : IAsyncDisposable
 
         // 一個一個等介紹的話，第一個沒送介紹之前，第二個不會開起來
         var loading = Task.Run(() => manager.LoadAll(PluginFolder.Candidates(hosts.Folder)), TestToken);
-        await WaitUntilAsync(() => launcher.Started == 3);
+        await Eventually.Until(() => launcher.Started == 3);
         for (var i = 0; i < hosts.Hosts.Length; i++) await hosts.Hosts[i].SendAsync(new Loaded(Info($"fake-{i}"), []));
 
         await loading.WaitAsync(Patience, TestToken);
@@ -106,13 +106,34 @@ public sealed class PluginManagerTests : IAsyncDisposable
         var hosts = await AddHostsAsync(launcher, "First", "Second");
         var manager = Create(launcher);
         var loading = Task.Run(() => manager.LoadAll(PluginFolder.Candidates(hosts.Folder)), TestToken);
-        await WaitUntilAsync(() => launcher.Started == 2);
+        await Eventually.Until(() => launcher.Started == 2);
         for (var i = 0; i < hosts.Hosts.Length; i++) await hosts.Hosts[i].SendAsync(new Loaded(Info($"fake-{i}"), []));
         await loading.WaitAsync(Patience, TestToken);
 
         await manager.DisposeAsync().AsTask().WaitAsync(Patience, TestToken);
 
         Assert.All(hosts.Hosts, host => Assert.True(host.Exited.IsCompleted));
+    }
+
+    // 直接關掉連線的話，插件收不到取消，沒有機會好好結束
+    [Fact]
+    public async Task Dispose_AsksTheRunningPluginToStop_BeforeClosingItsHost()
+    {
+        await using var launcher = new ScriptedLauncher();
+        var hosts = await AddHostsAsync(launcher, "Note");
+        var host = Assert.Single(hosts.Hosts);
+        var manager = Create(launcher);
+        var loading = Task.Run(() => manager.LoadAll(PluginFolder.Candidates(hosts.Folder)), TestToken);
+        await host.SendAsync(new Loaded(Info("note"), []));
+        await loading.WaitAsync(Patience, TestToken);
+        await manager.SetEnabledAsync("note", true);
+        var run = await host.NextAsync<RunRequest>();
+
+        var closing = manager.DisposeAsync().AsTask();
+
+        Assert.Equal(run.Id, (await host.NextAsync<CancelRequest>()).Id);
+        await host.SendAsync(new Done(run.Id, null, null));
+        await closing.WaitAsync(Patience, TestToken);
     }
 
     [Fact]
@@ -156,6 +177,38 @@ public sealed class PluginManagerTests : IAsyncDisposable
         Assert.DoesNotContain("detail-42", Problem(manager, "Throws"));
         Assert.Contains("detail-42", LogText);
         Assert.Contains("欄位", Problem(manager, "BadFields"));
+    }
+
+    private static readonly Dictionary<string, (SettingField? Field, string Problem)> BrokenFields = new()
+    {
+        ["欄位是 null"] = (null, "有欄位缺少內容"),
+        ["key 是空的"] = (new("", "備註", FieldKind.Text), "有欄位缺少內容"),
+        ["名稱是 null"] = (new("note", null!, FieldKind.Text), "有欄位缺少內容"),
+        ["預設值是 null"] = (new("note", "備註", FieldKind.Text) { Default = null! }, "有欄位缺少內容"),
+        ["選項清單是 null"] = (new("room", "聊天室", FieldKind.Choice) { Choices = null! }, "有欄位缺少內容"),
+        ["選項是 null"] = (new("room", "聊天室", FieldKind.Choice) { Choices = [null!] }, "有選項缺少內容"),
+        ["選項的值是 null"] = (new("room", "聊天室", FieldKind.Choice) { Choices = [new(null!, "甲")] }, "有選項缺少內容"),
+        ["選項的名稱是 null"] = (new("room", "聊天室", FieldKind.Choice) { Choices = [new("a", null!)] }, "有選項缺少內容"),
+        ["顯示條件沒有 key"] = (new("note", "備註", FieldKind.Text) { VisibleWhen = new(null!, "a") }, "顯示條件缺少內容"),
+        ["顯示條件沒有值"] = (new("note", "備註", FieldKind.Text) { VisibleWhen = new("room", null!) }, "顯示條件缺少內容"),
+    };
+
+    public static TheoryData<string> BrokenFieldNames => [.. BrokenFields.Keys];
+
+    // 主程式拿欄位算密碼的名稱和檢查表單，寫壞的插件要在載入時就擋下來，不能等到那時候才出錯
+    [Theory]
+    [MemberData(nameof(BrokenFieldNames))]
+    public void FieldWithMissingContent_IsExplained(string name)
+    {
+        var (field, problem) = BrokenFields[name];
+        var folder = new PluginFolder();
+        folder.Add("Bad", () => new FakePlugin { Info = Info("bad"), Fields = [field!] });
+
+        var manager = Create();
+        manager.LoadAll(PluginFolder.Candidates(folder.Path));
+
+        Assert.Empty(manager.Plugins);
+        Assert.Contains(problem, Problem(manager, "Bad"));
     }
 
     [Fact]
@@ -633,14 +686,14 @@ public sealed class PluginManagerTests : IAsyncDisposable
     {
         var manager = LoadDemo();
         await StartDemoAsync(manager, "catch-up");
-        await WaitUntilAsync(() => _center.UnreadCount == 7);
+        await Eventually.Until(() => _center.UnreadCount == 7);
         _center.MarkAllRead(_center.Inbox);
-        await WaitUntilAsync(() => DemoCheckpointText() == "7");
+        await Eventually.Until(() => DemoCheckpointText() == "7");
 
         Assert.Empty(await manager.SaveAsync("demo", DemoValues(account: "hua", scenario: "catch-up"), Password("another-pw")));
 
         // checkpoint 不在了，所以從 1 開始編號；通知中心忘了舊的 Id，所以一樣的 Id 又出現在清單
-        await WaitUntilAsync(() => _center.UnreadCount == 7);
+        await Eventually.Until(() => _center.UnreadCount == 7);
         Assert.Equal(Enumerable.Range(1, 7).Select(n => $"demo-{n}").Order(), _center.Inbox.Where(i => !i.IsRead).Select(i => i.Item.Id).Order());
     }
 
@@ -649,7 +702,7 @@ public sealed class PluginManagerTests : IAsyncDisposable
     {
         var manager = LoadDemo();
         await StartDemoAsync(manager, "catch-up");
-        await WaitUntilAsync(() => _center.UnreadCount == 7);
+        await Eventually.Until(() => _center.UnreadCount == 7);
         _center.MarkAllRead(_center.Inbox);
 
         var changed = DemoValues(scenario: "catch-up");
@@ -657,9 +710,9 @@ public sealed class PluginManagerTests : IAsyncDisposable
         Assert.Empty(await manager.SaveAsync("demo", changed, new Dictionary<string, string>()));
 
         // 接著上次的位置，所以是 8 到 14，而且沒有忘記收過的 Id
-        await WaitUntilAsync(() => _center.UnreadCount == 7);
+        await Eventually.Until(() => _center.UnreadCount == 7);
         Assert.Equal(Enumerable.Range(8, 7).Select(n => $"demo-{n}").Order(), _center.Inbox.Where(i => !i.IsRead).Select(i => i.Item.Id).Order());
-        await WaitUntilAsync(() => DemoCheckpointText() == "14");
+        await Eventually.Until(() => DemoCheckpointText() == "14");
     }
 
     [Fact]
@@ -1206,7 +1259,7 @@ public sealed class PluginManagerTests : IAsyncDisposable
         var manager = LoadDemo();
         manager.StartEnabled();
         await StartDemoAsync(manager, "catch-up");
-        await WaitUntilAsync(() => manager.Plugins.Single().State.Condition == PluginCondition.Ok);
+        await Eventually.Until(() => manager.Plugins.Single().State.Condition == PluginCondition.Ok);
         var state = manager.Plugins.Single().State;
         var changed = 0;
         manager.Changed += () => changed++;
@@ -1261,7 +1314,7 @@ public sealed class PluginManagerTests : IAsyncDisposable
     {
         var manager = LoadDemo();
         await StartDemoAsync(manager, "catch-up");
-        await WaitUntilAsync(() => _center.UnreadCount == 7);
+        await Eventually.Until(() => _center.UnreadCount == 7);
         _center.MarkAllRead(_center.Inbox);
 
         // 像匯入設定檔一樣：設定直接被換掉，新帳號的密碼也準備好了
@@ -1271,7 +1324,7 @@ public sealed class PluginManagerTests : IAsyncDisposable
         await manager.ReloadAsync();
 
         Assert.Equal("hua", Demo(manager).Values["account"]);
-        await WaitUntilAsync(() => _center.UnreadCount == 7);
+        await Eventually.Until(() => _center.UnreadCount == 7);
         Assert.Equal(Enumerable.Range(1, 7).Select(n => $"demo-{n}").Order(), _center.Inbox.Where(i => !i.IsRead).Select(i => i.Item.Id).Order());
     }
 
@@ -1371,14 +1424,14 @@ public sealed class PluginManagerTests : IAsyncDisposable
         await manager.SetEnabledAsync("note", true);
         var context = (await plugin.NextRunAsync()).Context;
         context.Publish(Note("1"));
-        await WaitUntilAsync(() => _toasts.Visible.Any(t => t.Id == "item|note|1"));
+        await Eventually.Until(() => _toasts.Visible.Any(t => t.Id == "item|note|1"));
         Assert.Equal("筆記：寄件人", _toasts.Visible.Single(t => t.Id == "item|note|1").Title);
 
         // 改名稱不會重新開始，同一次執行送的下一則就要用新的名稱
         Assert.Empty(await manager.SaveAsync("note", values, new Dictionary<string, string>(), "工作筆記"));
         context.Publish(Note("2"));
 
-        await WaitUntilAsync(() => _toasts.Visible.Any(t => t.Id == "item|note|2"));
+        await Eventually.Until(() => _toasts.Visible.Any(t => t.Id == "item|note|2"));
         Assert.StartsWith("工作筆記：", _toasts.Visible.Single(t => t.Id == "item|note|2").Title);
 
         static NotificationItem Note(string id) => new(
@@ -1412,10 +1465,12 @@ public sealed class PluginManagerTests : IAsyncDisposable
         var plugin = new FakePlugin { Info = Info("note", "筆記"), Fields = NoteFields };
         var folder = new PluginFolder();
         folder.Add("Note", () => plugin);
+        folder.Add("Other", () => new FakePlugin { Info = Info("other", "別的"), Fields = NoteFields });
         var manager = Create();
         manager.LoadAll(PluginFolder.Candidates(folder.Path));
         var values = new Dictionary<string, string> { ["note"] = "a" };
         Assert.Empty(await manager.SaveAsync("note", values, new Dictionary<string, string>()));
+        Assert.Empty(await manager.SaveAsync("other", values, new Dictionary<string, string>()));
         await manager.SetEnabledAsync("note", true);
         var run = await plugin.NextRunAsync();
 
@@ -1424,8 +1479,18 @@ public sealed class PluginManagerTests : IAsyncDisposable
         await plugin.ExpectNoNewRunAsync();
         Assert.Equal(1, plugin.Runs);
         Assert.False(run.Token.IsCancellationRequested);
-        Assert.Equal("工作筆記", manager.Plugins.Single().DisplayName);
-        Assert.Equal("工作筆記", _settings.Current.Connections.Single().DisplayName);
+        Assert.Equal("工作筆記", manager.Plugins.Single(p => p.ConnectionId == "note").DisplayName);
+        Assert.Equal("工作筆記", _settings.Current.Connections.Single(c => c.ConnectionId == "note").DisplayName);
+    }
+
+    [Theory]
+    [InlineData("nobody")] // 沒有這個欄位
+    [InlineData("server")] // 有，但是不用載入選項
+    public async Task LoadChoicesAsync_FieldWithNothingToLoad_Throws(string field)
+    {
+        var manager = LoadDemo();
+
+        await Assert.ThrowsAsync<ArgumentException>(() => manager.LoadChoicesAsync("demo", field, DemoValues(), Password("pw"), TestToken));
     }
 
     [Fact]
@@ -1453,7 +1518,7 @@ public sealed class PluginManagerTests : IAsyncDisposable
         var run = await StartWithPasswordAsync(manager, "note", plugin);
         run.Context.Publish(NewItem("1"));
         run.Context.Publish(NewItem("2"));
-        await WaitUntilAsync(() => _center.UnreadCount == 2);
+        await Eventually.Until(() => _center.UnreadCount == 2);
         Assert.Single(_secrets.Names);
 
         Assert.True(await manager.ForgetPluginAsync("note"));
@@ -1498,7 +1563,7 @@ public sealed class PluginManagerTests : IAsyncDisposable
         (await StartWithPasswordAsync(manager, "demo", demo)).Context.Publish(NewItem("1"));
         var run2 = await StartWithPasswordAsync(manager, "demo2", demo2);
         run2.Context.Publish(NewItem("1"));
-        await WaitUntilAsync(() => _center.UnreadCount == 2);
+        await Eventually.Until(() => _center.UnreadCount == 2);
 
         Assert.True(await manager.ForgetPluginAsync("demo"));
 
@@ -1519,7 +1584,7 @@ public sealed class PluginManagerTests : IAsyncDisposable
         var manager = LoadOne("Note", plugin);
         var run = await StartWithPasswordAsync(manager, "note", plugin);
         run.Context.Publish(NewItem("1"));
-        await WaitUntilAsync(() => _center.UnreadCount == 1);
+        await Eventually.Until(() => _center.UnreadCount == 1);
         _secrets.FailsToDelete = name => name.StartsWith("connection/note/", StringComparison.Ordinal);
 
         Assert.False(await manager.ForgetPluginAsync("note"));
@@ -1541,7 +1606,7 @@ public sealed class PluginManagerTests : IAsyncDisposable
         var manager = LoadOne("Note", plugin);
         var run = await StartWithPasswordAsync(manager, "note", plugin);
         run.Context.Publish(NewItem("1"));
-        await WaitUntilAsync(() => _center.UnreadCount == 1);
+        await Eventually.Until(() => _center.UnreadCount == 1);
         var file = File.ReadAllText(SettingsPath);
 
         // 換掉被鎖住的檔案時，Windows 回報的是沒有權限，不是 IOException
@@ -1641,7 +1706,7 @@ public sealed class PluginManagerTests : IAsyncDisposable
         var second = await StartWithPasswordAsync(manager, id, plugin);
         first.Context.Publish(NewItem("1"));
         second.Context.Publish(NewItem("1"));
-        await WaitUntilAsync(() => _center.UnreadCount == 2);
+        await Eventually.Until(() => _center.UnreadCount == 2);
 
         Assert.Equal("note-pw", first.Context.Values.Secret("password"));
         Assert.Equal($"{id}-pw", second.Context.Values.Secret("password"));
@@ -1682,7 +1747,7 @@ public sealed class PluginManagerTests : IAsyncDisposable
         var second = await StartWithPasswordAsync(manager, id, plugin);
         first.Context.Publish(NewItem("1"));
         second.Context.Publish(NewItem("1"));
-        await WaitUntilAsync(() => _center.UnreadCount == 2);
+        await Eventually.Until(() => _center.UnreadCount == 2);
 
         Assert.True(await manager.ForgetConnectionAsync(id));
 
@@ -1727,7 +1792,7 @@ public sealed class PluginManagerTests : IAsyncDisposable
         await StartWithPasswordAsync(manager, "note", plugin);
         var run = await StartWithPasswordAsync(manager, id, plugin);
         run.Context.Publish(NewItem("1"));
-        await WaitUntilAsync(() => _center.UnreadCount == 1);
+        await Eventually.Until(() => _center.UnreadCount == 1);
         var file = File.ReadAllText(SettingsPath);
 
         Exception? error;
@@ -1903,16 +1968,6 @@ public sealed class PluginManagerTests : IAsyncDisposable
     private static void WriteManifest(PluginFolder folder, string pluginFolder, string json) =>
         File.WriteAllText(Path.Combine(folder.Path, pluginFolder, PluginManifest.FileName), json);
 
-    private static async Task WaitUntilAsync(Func<bool> condition)
-    {
-        var waited = System.Diagnostics.Stopwatch.StartNew();
-        while (!condition())
-        {
-            Assert.True(waited.Elapsed < Patience, "等不到預期的結果。");
-            await Task.Delay(TimeSpan.FromMilliseconds(20), TestToken);
-        }
-    }
-
     // 假插件的下一次執行送一則漏掉的信，然後說補完了
     // 插件的回報經過插件執行程式送到主程式，晚一點才會處理。回報照順序處理，最後送的記號出現在 log，前面的就都處理好了
     private async Task CatchUpAsync(FakePlugin plugin, string itemId)
@@ -1925,7 +1980,7 @@ public sealed class PluginManagerTests : IAsyncDisposable
         run.Context.CatchUpFinished();
         var marker = $"補完了 {itemId}";
         run.Context.Log(marker);
-        await WaitUntilAsync(() => LogText.Contains(marker, StringComparison.Ordinal));
+        await Eventually.Until(() => LogText.Contains(marker, StringComparison.Ordinal));
     }
 
     private async Task StartDemoAsync(PluginManager manager, string scenario)

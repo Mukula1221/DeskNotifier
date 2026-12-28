@@ -253,7 +253,7 @@ public sealed class PluginUpdatesOfferTests : IDisposable
         updates.RecordLoadResults([Result("mattermost", "0.2.0", firstLoaded: false, "插件建立時出錯", loadedVersion: "0.1.0")]);
 
         updates.Download("mattermost");
-        await updates.LastWork;
+        await Eventually.Done(updates.LastWork);
 
         Assert.Empty(updates.State.FailedVersions);
         Assert.Contains(_harness.Installer!.Pending, p => p.Id == "mattermost" && p.Version == new Version(0, 2, 0));

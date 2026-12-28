@@ -65,19 +65,19 @@ public sealed class AppServicesTests : IAsyncDisposable
         services.Start();
 
         await EnableDemoAsync(services, "burst");
-        await Until(() => services.Notifications.UnreadCount == 5, "示範插件的 5 則沒有進清單");
+        await Eventually.Until(() => services.Notifications.UnreadCount == 5, "示範插件的 5 則沒有進清單");
         Assert.Contains("show item|demo|demo-1", _toasts.Calls);
 
         _toasts.Click("item|demo|demo-1");
 
-        await Until(() => !read.IsEmpty, "點了通知沒有要打開閱讀畫面");
+        await Eventually.Until(() => !read.IsEmpty, "點了通知沒有要打開閱讀畫面");
         Assert.Equal(["demo demo-1"], read);
         Assert.Equal(4, services.Notifications.UnreadCount);
         Assert.Empty(_opened);
 
         // 閱讀畫面的「打開網頁」
         services.Notifications.Open("demo", "demo-1");
-        await Until(() => !_opened.IsEmpty, "打開網頁沒有打開瀏覽器");
+        await Eventually.Until(() => !_opened.IsEmpty, "打開網頁沒有打開瀏覽器");
         Assert.Equal([new Uri("https://demo.example.com/messages/1")], _opened);
     }
 
@@ -90,7 +90,7 @@ public sealed class AppServicesTests : IAsyncDisposable
         Assert.Equal(["demo"], services.Notifications.MutedConnections);
 
         await EnableDemoAsync(services, "burst");
-        await Until(() => services.Notifications.UnreadCount == 5, "示範插件的 5 則沒有進清單");
+        await Eventually.Until(() => services.Notifications.UnreadCount == 5, "示範插件的 5 則沒有進清單");
         Assert.DoesNotContain(_toasts.Calls, call => call.StartsWith("show ", StringComparison.Ordinal));
 
         await services.Plugins.SetToastsMutedAsync("demo", false);
@@ -103,14 +103,14 @@ public sealed class AppServicesTests : IAsyncDisposable
         var services = Create();
         services.Start();
         await EnableDemoAsync(services, "burst");
-        await Until(() => services.Notifications.UnreadCount == 5, "示範插件的 5 則沒有進清單");
+        await Eventually.Until(() => services.Notifications.UnreadCount == 5, "示範插件的 5 則沒有進清單");
         var first = services.Notifications.Inbox.Single(i => i.Item.Id == "demo-1");
 
         services.Notifications.Snooze([first], _time.GetUtcNow() + TimeSpan.FromHours(1));
         Assert.Equal(4, services.Notifications.UnreadCount);
         _time.Advance(TimeSpan.FromHours(1));
 
-        await Until(() => services.Notifications.UnreadCount == 5, "稍後提醒到時間沒有回到收件夾");
+        await Eventually.Until(() => services.Notifications.UnreadCount == 5, "稍後提醒到時間沒有回到收件夾");
         Assert.Equal(2, _toasts.Calls.Count(c => c == "show item|demo|demo-1"));
     }
 
@@ -120,13 +120,13 @@ public sealed class AppServicesTests : IAsyncDisposable
         var services = Create();
         services.Start();
         await EnableDemoAsync(services, "catch-up");
-        await Until(() => services.Notifications.UnreadCount == 7 && CatchUpToasts() == 1, "第一次連上沒有補上漏掉的");
+        await Eventually.Until(() => services.Notifications.UnreadCount == 7 && CatchUpToasts() == 1, "第一次連上沒有補上漏掉的");
         Assert.Equal(PluginCondition.Ok, PluginStateOfDemo(services));
 
         _wake.ComeBack();
 
         // 示範插件每次連上都會補 7 則，所以多了 7 則就是重新連線過，而且補漏的通知又跳了一次
-        await Until(() => services.Notifications.UnreadCount == 14 && CatchUpToasts() == 2, "醒來之後沒有重新連線並補上漏掉的");
+        await Eventually.Until(() => services.Notifications.UnreadCount == 14 && CatchUpToasts() == 2, "醒來之後沒有重新連線並補上漏掉的");
     }
 
     [Fact]
@@ -199,7 +199,7 @@ public sealed class AppServicesTests : IAsyncDisposable
         Assert.Empty(network.Requests);
 
         _time.Advance(TimeSpan.FromSeconds(1));
-        await Until(() => network.Requests.Count > 0, "啟動 2 分鐘後沒有檢查插件更新");
+        await Eventually.Until(() => network.Requests.Count > 0, "啟動 2 分鐘後沒有檢查插件更新");
         Assert.Equal(PluginReleases.IndexAddress(PluginReleases.Default), network.Requests[0]);
         Assert.Equal($"DeskNotifier/{PluginManager.HostVersion.ToString(3)}", network.UserAgents[0]);
     }
@@ -233,7 +233,7 @@ public sealed class AppServicesTests : IAsyncDisposable
         var services = Create(network: network, host: new FakeHostInstaller());
         services.Start();
 
-        await Until(() => network.Requests.Count > 0, "新版第一次啟動沒有馬上抓插件索引");
+        await Eventually.Until(() => network.Requests.Count > 0, "新版第一次啟動沒有馬上抓插件索引");
         Assert.Equal(PluginReleases.IndexAddress(PluginReleases.Default), network.Requests[0]);
     }
 
@@ -246,7 +246,7 @@ public sealed class AppServicesTests : IAsyncDisposable
 
         _wake.ComeBack();
 
-        await Until(() => network.Requests.Contains(HostReleases.IndexAddress(DeskNotifierReleases.Host, HostUpdatePolicy.ThisSystem)), "電腦醒來後沒有抓主程式索引");
+        await Eventually.Until(() => network.Requests.Contains(HostReleases.IndexAddress(DeskNotifierReleases.Host, HostUpdatePolicy.ThisSystem)), "電腦醒來後沒有抓主程式索引");
     }
 
     [Theory]
@@ -808,7 +808,7 @@ public sealed class AppServicesTests : IAsyncDisposable
 
         // 使用者停用一個卡住的插件，等不到它停下來就按「結束」。插件管理要先等停用做完，才會開始停別的
         var disabling = services.Plugins.SetEnabledAsync("hangs", false);
-        await Until(() => firstRun.Token.IsCancellationRequested, "停用沒有要求插件停下來");
+        await Eventually.Until(() => firstRun.Token.IsCancellationRequested, "停用沒有要求插件停下來");
         _time.Advance(TimeSpan.FromSeconds(5));
 
         var closing = services.DisposeAsync().AsTask();
@@ -818,7 +818,7 @@ public sealed class AppServicesTests : IAsyncDisposable
         _time.Advance(TimeSpan.FromSeconds(0.1));
 
         await closing.WaitAsync(Patience, TestToken);
-        await Until(() => secondRun.Token.IsCancellationRequested, "關閉時沒有要求插件停下來");
+        await Eventually.Until(() => secondRun.Token.IsCancellationRequested, "關閉時沒有要求插件停下來");
         await disabling.WaitAsync(Patience, TestToken);
     }
 
@@ -847,7 +847,7 @@ public sealed class AppServicesTests : IAsyncDisposable
 
         services.Notifications.Publish("demo", Demo.Name, Mail("1", "機密標題"));
 
-        await Until(() => services.ToastProblem is not null, "通知中心出錯，使用者看不出來");
+        await Eventually.Until(() => services.ToastProblem is not null, "通知中心出錯，使用者看不出來");
         Assert.Equal(1, Volatile.Read(ref changes));
         Assert.Contains(nameof(InvalidOperationException), LogText);
         Assert.DoesNotContain("機密", LogText);
@@ -1226,16 +1226,6 @@ public sealed class AppServicesTests : IAsyncDisposable
 
     private NotificationItem Mail(string id, string title) =>
         new(id, title, "內文", _time.GetUtcNow(), new Uri($"https://demo.example.com/messages/{id}"), new NotificationKind("封", "新信"), IsCatchUp: false);
-
-    private static async Task Until(Func<bool> condition, string because)
-    {
-        var giveUp = Environment.TickCount64 + (long)Patience.TotalMilliseconds;
-        while (!condition())
-        {
-            Assert.True(Environment.TickCount64 < giveUp, because);
-            await Task.Delay(TimeSpan.FromMilliseconds(20), TestToken);
-        }
-    }
 
     // 寫進去的東西讀不回來，像 Windows 認證管理員同時被別的程式寫入時漏掉
     private sealed class ForgetfulSecretStore : ISecretStore

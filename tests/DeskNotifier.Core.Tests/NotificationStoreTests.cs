@@ -1822,7 +1822,7 @@ public sealed class NotificationStoreTests : IDisposable
         Assert.True(store.MoveToTrash("mail", "trashed"));
 
         Assert.True(Find(store, "trashed").IsInTrash);
-        Assert.DoesNotContain("t2000", Ids(store));
+        Assert.DoesNotContain($"t{NotificationStore.MaxTrash}", Ids(store));
         Assert.Equal(NotificationStore.MaxTrash, store.Items.Count);
     }
 

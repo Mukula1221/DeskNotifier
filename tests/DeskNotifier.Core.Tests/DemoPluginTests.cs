@@ -167,10 +167,10 @@ public class DemoPluginTests
     }
 
     [Theory]
-    [InlineData("unreachable", typeof(PluginUnreachableException))]
-    [InlineData("sign-in", typeof(PluginSignInException))]
-    [InlineData("crash", typeof(InvalidOperationException))]
-    public async Task FailingScenarios_ThrowTheRightException(string scenario, Type exception)
+    [InlineData("unreachable", typeof(PluginUnreachableException), "連不到主機，請確認有沒有連上公司網路或 VPN")]
+    [InlineData("sign-in", typeof(PluginSignInException), "帳號或密碼錯誤")]
+    [InlineData("crash", typeof(InvalidOperationException), "示範插件故意出錯")]
+    public async Task FailingScenarios_ThrowTheRightException(string scenario, Type exception, string message)
     {
         var plugin = new DemoPlugin(_time);
         var context = new RecordingContext(Values(scenario));
@@ -184,9 +184,8 @@ public class DemoPluginTests
         };
 
         Assert.All(errors, e => Assert.IsType(exception, e));
+        Assert.All(errors, e => Assert.Equal(message, e!.Message));
         Assert.DoesNotContain("ReportConnected", context.Calls);
-        if (scenario == "unreachable") Assert.Equal("連不到主機，請確認有沒有連上公司網路或 VPN", errors[0]!.Message);
-        if (scenario == "sign-in") Assert.Equal("帳號或密碼錯誤", errors[0]!.Message);
     }
 
     [Theory]
