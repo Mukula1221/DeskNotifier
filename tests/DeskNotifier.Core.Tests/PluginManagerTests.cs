@@ -50,7 +50,9 @@ public sealed class PluginManagerTests : IAsyncDisposable
 
     private string LogFolder => Path.Combine(_data.FullName, "logs");
 
-    private string DemoCheckpoint => Path.Combine(_data.FullName, "checkpoints", "demo.txt");
+    private string CheckpointFolder => Path.Combine(_data.FullName, "checkpoints");
+
+    private string DemoCheckpoint => Path.Combine(CheckpointFolder, "demo.txt");
 
     // 讀的時候 FileLog 可能正在寫，所以要允許別人同時寫
     private string LogText => !Directory.Exists(LogFolder) ? "" : string.Join('\n', Directory.GetFiles(LogFolder, "*.log").Select(file =>
@@ -1465,6 +1467,23 @@ public sealed class PluginManagerTests : IAsyncDisposable
         await plugin.ExpectNoNewRunAsync();
     }
 
+    // 留著的話，移除之後過幾天再裝回來，會把移除期間的都當成漏掉的補送
+    [Fact]
+    public async Task ForgetPluginAsync_ForgetsWhereEachConnectionLeftOff()
+    {
+        var plugin = new FakePlugin { Info = Info("note", "筆記") };
+        // 識別碼格式不對的是設定檔被改過，不能因此移除不了
+        _settings.Update(s => s with { Connections = [Stored("note", "note"), Stored("note-b", "note"), Stored("..\\note", "note"), Stored("other", "other")] });
+        var manager = LoadOne("Note", plugin);
+        foreach (var id in new[] { "note", "note-b", "other" }) WriteCheckpoint(id);
+
+        Assert.True(await manager.ForgetPluginAsync("note"));
+
+        Assert.Equal(["other.txt"], Directory.GetFiles(CheckpointFolder).Select(Path.GetFileName));
+
+        static ConnectionSettings Stored(string id, string pluginId) => new(id, pluginId, false, new Dictionary<string, string>());
+    }
+
     // 密碼名稱的開頭少了結尾的「/」的話，忘掉 demo 會連 demo2 的密碼一起刪
     [Fact]
     public async Task ForgetPluginAsync_DoesNotTouchPluginWithSimilarId()
@@ -1918,6 +1937,12 @@ public sealed class PluginManagerTests : IAsyncDisposable
     private JsonStore<AppSettings> OpenSettings() => new(SettingsPath, AppSettings.Default);
 
     // 插件可能正在換掉檔案，這時候讀不到。開檔時允許別人換掉，插件才不會因為測試在讀而存不進去
+    private void WriteCheckpoint(string connectionId)
+    {
+        Directory.CreateDirectory(CheckpointFolder);
+        File.WriteAllText(Path.Combine(CheckpointFolder, connectionId + ".txt"), "7");
+    }
+
     private string? DemoCheckpointText()
     {
         try

@@ -257,7 +257,7 @@ public sealed partial class PluginManager : IAsyncDisposable
     }
 
     /// <summary>
-    /// 忘掉一個插件：停掉它所有連線的 runner，等到真的停下來，再刪掉設定、密碼和通知。
+    /// 忘掉一個插件：停掉它所有連線的 runner，等到真的停下來，再刪掉設定、密碼、「上次看到哪裡」和通知。
     /// 載入好的插件之後顯示「重新啟動後移除」，不會再啟動，也不能再啟用、儲存、測試或載入清單。
     /// 要先用 <see cref="PluginInstaller.MarkRemoved"/> 把插件記成排定移除，見 <see cref="PluginRemover"/>。
     /// </summary>
@@ -265,7 +265,7 @@ public sealed partial class PluginManager : IAsyncDisposable
     /// 要忘掉的連線是設定檔裡屬於這個插件的連線，加上和插件識別碼一樣的連線：沒有載入的插件可能存過密碼，但設定檔裡沒有它的連線。
     /// 密碼刪掉 <c>connection/{connectionId}/</c> 開頭的全部項目，不會刪到識別碼開頭一樣的別的插件。
     /// </remarks>
-    /// <param name="pluginId">插件的識別碼。沒有載入的插件也可以，這時候只刪設定、密碼和通知。</param>
+    /// <param name="pluginId">插件的識別碼。沒有載入的插件也可以，這時候只刪設定、密碼、「上次看到哪裡」和通知。</param>
     /// <returns>密碼全部刪掉是 true。有密碼刪不掉的話記到 log，其他照樣刪完，回傳 false。</returns>
     /// <exception cref="ArgumentNullException"><paramref name="pluginId"/> 是 null。</exception>
     /// <exception cref="ArgumentException"><paramref name="pluginId"/> 是空字串。</exception>
@@ -314,7 +314,13 @@ public sealed partial class PluginManager : IAsyncDisposable
 
             var allDeleted = _connectionSecrets.DeleteAll(pluginId, connectionIds);
 
-            foreach (var connectionId in connectionIds) _center.ForgetConnection(connectionId);
+            foreach (var connectionId in connectionIds)
+            {
+                // 留著的話，之後再裝回來，會把移除期間的都當成漏掉的補送。格式不對的是設定檔被改過，不會有紀錄
+                if (IdFormat.IsValid(connectionId)) TryForgetCheckpoint(connectionId);
+                _center.ForgetConnection(connectionId);
+            }
+
             notSaved?.Throw();
             return allDeleted;
         }
