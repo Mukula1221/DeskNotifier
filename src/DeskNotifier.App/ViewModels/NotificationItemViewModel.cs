@@ -7,10 +7,10 @@ namespace DeskNotifier.App.ViewModels;
 /// <summary>清單裡的一則通知。按鈕交給 <see cref="NotificationsViewModel"/> 處理。</summary>
 public sealed class NotificationItemViewModel : NotificationStateViewModel
 {
+    private readonly NotificationsViewModel _list;
     private readonly Uri _address;
     private DateTimeOffset _time;
     private string _timeText = "";
-    private PluginTint? _tint;
     private bool? _canOpenInBrowser;
     private bool _isSelected;
     private bool _isFirst;
@@ -18,6 +18,7 @@ public sealed class NotificationItemViewModel : NotificationStateViewModel
 
     internal NotificationItemViewModel(StoredItem stored, PluginLook look, NotificationsViewModel list, DateTimeOffset now)
     {
+        _list = list;
         ConnectionId = stored.ConnectionId;
         ItemId = stored.Item.Id;
         Title = stored.Item.Title;
@@ -69,11 +70,8 @@ public sealed class NotificationItemViewModel : NotificationStateViewModel
     /// <summary>插件的圖示。</summary>
     public Geometry Icon => Look.Icon;
 
-    /// <summary>圖示的顏色：插件自己的，調到看得清楚。插件沒有給的是主題色。跟著外觀變。</summary>
-    public IBrush? IconBrush => _tint?.Icon;
-
-    /// <summary>圖示後面的淡底，和 <see cref="IconBrush"/> 同一個顏色。只有「卡片」風格畫出來。</summary>
-    public IBrush? TileBrush => _tint?.Tile;
+    /// <summary>圖示的顏色和後面的淡底，跟著外觀變。淡底只有「卡片」風格畫出來。</summary>
+    public PluginTint Tint => _list.TintOf(Look);
 
     /// <summary>這一段的第一則。「卡片」風格一段是一張卡片，第一則上面兩個角是圓的。</summary>
     public bool IsFirst
@@ -136,14 +134,8 @@ public sealed class NotificationItemViewModel : NotificationStateViewModel
         TimeText = stored.IsSnoozed ? SnoozeTimes.ListText(Time, now) : RelativeTime.Describe(Time, now);
     }
 
-    /// <summary>換外觀，或換了插件的顏色。</summary>
-    internal void UseTint(PluginTint tint)
-    {
-        if (ReferenceEquals(_tint, tint)) return;
-        _tint = tint;
-        OnPropertyChanged(nameof(IconBrush));
-        OnPropertyChanged(nameof(TileBrush));
-    }
+    /// <summary>換了外觀，圖示的顏色跟著換。</summary>
+    internal void ShowTint() => OnPropertyChanged(nameof(Tint));
 
     /// <summary>清單照這個時間排，和 <see cref="Time"/> 一樣。</summary>
     internal static DateTimeOffset TimeOf(StoredItem stored) => stored.RemindAt ?? stored.RemindedAt ?? stored.Item.Time;

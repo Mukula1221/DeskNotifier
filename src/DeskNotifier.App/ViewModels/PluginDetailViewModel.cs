@@ -50,7 +50,7 @@ public sealed class PluginDetailViewModel : PluginMenuViewModel, IDisposable
         _log = log;
         _page = page;
         Description = entry.Info.Description;
-        Icon = PluginLook.Of(entry.Info.Icon, entry.Info.AccentColor).Icon;
+        Look = PluginLook.Of(entry.Info.Icon, entry.Info.AccentColor);
         _form = CreateForm();
         _form.PropertyChanged += OnFormChanged;
         _nameForm = CreateNameForm();
@@ -69,7 +69,10 @@ public sealed class PluginDetailViewModel : PluginMenuViewModel, IDisposable
     public string Description { get; }
 
     /// <summary>插件的圖示，讀不懂的用鈴鐺。</summary>
-    public Geometry Icon { get; }
+    public Geometry Icon => Look.Icon;
+
+    /// <summary>圖示的顏色和後面的淡底，跟著外觀變。</summary>
+    public PluginTint Tint => _page.TintOf(Look);
 
     /// <summary>連線設定的表單。存好、放棄修改或匯入之後換成新的一份。</summary>
     public FormModel Form
@@ -203,11 +206,11 @@ public sealed class PluginDetailViewModel : PluginMenuViewModel, IDisposable
     /// <summary>連線設定或顯示名稱有改過、沒有在儲存，也沒有排定移除，「儲存」和「放棄修改」才能按。</summary>
     public bool CanSave => HasChanges && CanEdit;
 
-    /// <summary>「儲存」不能按的原因，能按時是 null。</summary>
-    public string? SaveTip => _isRemoving ? PluginActions.Removing : _isSaving ? "正在儲存" : HasChanges ? null : "改了設定才能儲存";
+    /// <summary>「儲存」和「放棄修改」不能按的原因，能按時是 null。</summary>
+    public string? SaveTip => _isRemoving ? PluginActions.Removing : _isSaving ? "正在儲存" : null;
 
-    /// <summary>「放棄修改」不能按的原因，能按時是 null。</summary>
-    public string? DiscardTip => _isRemoving ? PluginActions.Removing : _isSaving ? "正在儲存" : HasChanges ? null : "改了設定才能放棄修改";
+    /// <summary>有「放棄修改」：改了設定才有。</summary>
+    public bool ShowsDiscard => HasChanges;
 
     /// <summary>沒有在儲存、沒有在測試，也沒有排定移除，「測試連線」才能按。</summary>
     public bool CanTest => CanEdit && _testing is null;
@@ -221,8 +224,11 @@ public sealed class PluginDetailViewModel : PluginMenuViewModel, IDisposable
     /// </summary>
     public string PrimaryText => _primaryTextWhileRunning ?? (IsInUse ? "儲存" : HasChanges ? "儲存並啟用" : "啟用");
 
-    /// <summary>沒啟用的時候，主按鈕旁邊還有一個只存不啟用的「儲存」。</summary>
-    public bool ShowsPlainSave => !IsInUse;
+    /// <summary>有主按鈕：還沒啟用的一直有「啟用」，已啟用的改了設定才有「儲存」。執行到一半不會不見。</summary>
+    public bool ShowsPrimary => !IsInUse || HasChanges || _isRunningPrimary;
+
+    /// <summary>沒啟用的時候改了設定，主按鈕「儲存並啟用」旁邊還有一個只存不啟用的「儲存」。</summary>
+    public bool ShowsPlainSave => !IsInUse && HasChanges;
 
     /// <summary>主按鈕能不能按。已啟用時等於 <see cref="CanSave"/>，沒啟用時還要「啟用」能用。進行中不能再按。</summary>
     public bool CanPrimary => !_isRunningPrimary && (IsInUse ? CanSave : (HasChanges ? CanSave && ToggleState.IsEnabled : ToggleState.IsEnabled));
@@ -424,6 +430,11 @@ public sealed class PluginDetailViewModel : PluginMenuViewModel, IDisposable
         OnPropertyChanged(nameof(ShowsInstallProblem));
     }
 
+    internal PluginLook Look { get; }
+
+    /// <summary>換了外觀，圖示的顏色跟著換。</summary>
+    internal void ShowTint() => OnPropertyChanged(nameof(Tint));
+
     /// <summary>顯示移除的結果，放在 <see cref="Problem"/>。</summary>
     internal void ShowProblem(string? problem) => Problem = problem;
 
@@ -553,7 +564,7 @@ public sealed class PluginDetailViewModel : PluginMenuViewModel, IDisposable
     {
         OnPropertyChanged(nameof(CanSave));
         OnPropertyChanged(nameof(SaveTip));
-        OnPropertyChanged(nameof(DiscardTip));
+        OnPropertyChanged(nameof(ShowsDiscard));
         OnPrimaryStateChanged();
     }
 
@@ -567,6 +578,7 @@ public sealed class PluginDetailViewModel : PluginMenuViewModel, IDisposable
     private void OnPrimaryStateChanged()
     {
         OnPropertyChanged(nameof(PrimaryText));
+        OnPropertyChanged(nameof(ShowsPrimary));
         OnPropertyChanged(nameof(ShowsPlainSave));
         OnPropertyChanged(nameof(CanPrimary));
         OnPropertyChanged(nameof(PrimaryTip));

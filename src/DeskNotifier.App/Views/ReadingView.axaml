@@ -89,9 +89,9 @@
                 <TextBlock Classes="preview" Text="{Binding Body}" FontSize="14" MaxLines="2" />
               </StackPanel>
               <Grid ColumnDefinitions="Auto,Auto,Auto" ColumnSpacing="8">
-                <Border Width="24" Height="24" CornerRadius="6" Background="{Binding TileBrush}">
+                <Border Width="24" Height="24" CornerRadius="6" Background="{Binding Tint.Tile}">
                   <!-- 圖示是插件給的，超出 24x24 的部分不能畫到別的地方 -->
-                  <views:LineIcon Width="15" Height="15" Data="{Binding Icon}" Foreground="{Binding IconBrush}" ClipToBounds="True"
+                  <views:LineIcon Width="15" Height="15" Data="{Binding Icon}" Foreground="{Binding Tint.Icon}" ClipToBounds="True"
                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
                 </Border>
                 <!-- 名稱最長 50 字，太長時截掉名稱，不截時間 -->

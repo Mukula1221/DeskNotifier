@@ -94,7 +94,7 @@
       <Setter Property="IsVisible" Value="False" />
     </Style>
     <Style Selector=":is(Window).cards Grid.row Border.tile" x:DataType="vm:NotificationItemViewModel">
-      <Setter Property="Background" Value="{Binding TileBrush}" />
+      <Setter Property="Background" Value="{Binding Tint.Tile}" />
     </Style>
 
     <Style Selector="StackPanel.actions">
@@ -396,7 +396,7 @@
                         <Viewbox MaxWidth="20" MaxHeight="20">
                           <!-- 圖示是插件給的，超出 24x24 的部分不能畫到別的地方 -->
                           <Canvas Width="24" Height="24" ClipToBounds="True">
-                            <Path Data="{Binding Icon}" Stroke="{Binding IconBrush}" />
+                            <Path Data="{Binding Icon}" Stroke="{Binding Tint.Icon}" />
                           </Canvas>
                         </Viewbox>
                       </Border>

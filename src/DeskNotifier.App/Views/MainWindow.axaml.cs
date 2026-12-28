@@ -70,7 +70,7 @@ internal sealed partial class MainWindow : Window
         };
 
         // 「跟著系統」時，Windows 換明暗之後 LookManager 先換好顏色，再通知這裡
-        ActualThemeVariantChanged += (_, _) => ViewModel.Notifications.Palette = _look.Colors;
+        ActualThemeVariantChanged += (_, _) => ShowPalette();
         PropertyChanged += (_, e) =>
         {
             if (e.Property != IsVisibleProperty) return;
@@ -112,6 +112,8 @@ internal sealed partial class MainWindow : Window
     private void ShowLook()
     {
         _look.Apply(ViewModel.Appearance);
-        ViewModel.Notifications.Palette = _look.Colors;
+        ShowPalette();
     }
+
+    private void ShowPalette() => ViewModel.Notifications.Palette = ViewModel.Plugins.Palette = _look.Colors;
 }

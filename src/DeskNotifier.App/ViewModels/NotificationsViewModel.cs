@@ -424,8 +424,8 @@ public sealed partial class NotificationsViewModel : ObservableObject, IDisposab
             ArgumentNullException.ThrowIfNull(value);
             if (!SetProperty(ref _palette, value)) return;
             _tints = new PluginTints(value);
-            foreach (var item in Groups.SelectMany(g => g.Items)) item.UseTint(_tints.Of(item.Look.Color));
-            if (_reading is { } reading) reading.UseTint(_tints.Of(reading.Look.Color));
+            foreach (var item in Groups.SelectMany(g => g.Items)) item.ShowTint();
+            _reading?.ShowTint();
         }
     }
 
@@ -459,6 +459,8 @@ public sealed partial class NotificationsViewModel : ObservableObject, IDisposab
         _ticker = null;
         StopSearchTimer();
     }
+
+    internal PluginTint TintOf(PluginLook look) => _tints.Of(look);
 
     private static (string, string) KeyOf(NotificationItemViewModel item) => (item.ConnectionId, item.ItemId);
 
@@ -535,9 +537,7 @@ public sealed partial class NotificationsViewModel : ObservableObject, IDisposab
                 return old;
             }
 
-            var item = new NotificationItemViewModel(stored, look, this, now);
-            item.UseTint(_tints.Of(look.Color));
-            return item;
+            return new NotificationItemViewModel(stored, look, this, now);
         }).ToList();
 
         // GroupBy 照第一次出現的順序分段，段落裡也維持原本的順序，所以新的在上面。單一插件只有一個來源，一律依時間

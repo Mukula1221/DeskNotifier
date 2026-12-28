@@ -21,7 +21,6 @@ public sealed class ReadingViewModel : NotificationStateViewModel
 {
     private readonly NotificationCenter _center;
     private readonly NotificationsViewModel _list;
-    private PluginTint? _tint;
     private string _sourceName = "";
     private string _timeText = "";
     private string? _agoText;
@@ -90,11 +89,8 @@ public sealed class ReadingViewModel : NotificationStateViewModel
     /// <summary>插件的圖示。</summary>
     public Geometry Icon => Look.Icon;
 
-    /// <summary>圖示的顏色，和清單那一列一樣。</summary>
-    public IBrush? IconBrush => _tint?.Icon;
-
-    /// <summary>圖示後面的淡底。</summary>
-    public IBrush? TileBrush => _tint?.Tile;
+    /// <summary>圖示的顏色和後面的淡底，和清單那一列一樣。</summary>
+    public PluginTint Tint => _list.TintOf(Look);
 
     /// <summary>通知的網址可以用瀏覽器打開。打不開的話不顯示「打開網頁」。</summary>
     public bool CanOpenInBrowser { get; }
@@ -242,12 +238,8 @@ public sealed class ReadingViewModel : NotificationStateViewModel
         AgoText = now - time < TimeSpan.FromDays(1) && ago != TimeText ? ago : null;
     }
 
-    internal void UseTint(PluginTint tint)
-    {
-        _tint = tint;
-        OnPropertyChanged(nameof(IconBrush));
-        OnPropertyChanged(nameof(TileBrush));
-    }
+    /// <summary>換了外觀，圖示的顏色跟著換。</summary>
+    internal void ShowTint() => OnPropertyChanged(nameof(Tint));
 
     private void ToggleRead()
     {

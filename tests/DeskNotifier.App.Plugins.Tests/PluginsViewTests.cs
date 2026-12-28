@@ -147,7 +147,7 @@ public sealed partial class PluginsViewTests : IDisposable
         Assert.Equal("tester", demo.Values["account"]);
         Assert.True(demo.HasSecret("password", demo.Values));
         Assert.Equal(SavedPassword, Input<TextBox>(page, "密碼（必填）").PlaceholderText);
-        Assert.False(ButtonWith(page, "儲存").IsEffectivelyEnabled);
+        Assert.False(HasButton(page, "儲存"));
         Assert.Equal("已停用", StatusOf(page, "示範插件"));
 
         ClickMenuItem(window, page, "啟用");
@@ -462,6 +462,61 @@ public sealed partial class PluginsViewTests : IDisposable
         menu.Hide();
     });
 
+    // 每一項前面有圖示。會刪東西的那幾項上面有一條線，不容易按錯
+    [Fact]
+    public Task MoreMenu_HasIcons_AndALineAboveRemoving() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync();
+        var window = desk.Window;
+        var page = ShowPage(window);
+
+        var menu = OpenMenu(window, page);
+        window.UpdateLayout();
+        foreach (var item in MenuItems(menu).Where(i => i.IsEffectivelyVisible))
+        {
+            var icon = Assert.IsType<LineIcon>(item.Icon);
+            Assert.True(icon.IsEffectivelyVisible && icon.Data is not null, $"「{item.Header}」沒有圖示");
+        }
+
+        var line = Assert.Single(menu.Items.OfType<Separator>());
+        var at = menu.Items.IndexOf(line);
+        Assert.All(menu.Items.Skip(at + 1).OfType<MenuItem>(), i => Assert.StartsWith("移除", i.Header as string));
+        Assert.All(menu.Items.Take(at).OfType<MenuItem>(), i => Assert.False((i.Header as string)!.StartsWith("移除", StringComparison.Ordinal)));
+        menu.Hide();
+    });
+
+    // 左欄和右欄的圖示用插件自己的顏色，深色主題也看得清楚。顏色寫錯的用主題色
+    [Fact]
+    public Task PluginIcons_UseTheirOwnColors() => HeadlessApp.RunAsync(async () =>
+    {
+        var folder = new PluginFolder();
+        folder.Add("Mail", () => new FakePlugin { Info = Mail with { AccentColor = "#0052CC" } });
+        folder.Add("Plain", () => new FakePlugin { Info = Mail with { Id = "plain", Name = "沒有顏色", AccentColor = "blue" } });
+        await using var desk = await OpenAsync(folder);
+        var window = desk.Window;
+        var page = ShowPage(window);
+        foreach (var mode in new[] { ColorMode.Light, ColorMode.Dark })
+        {
+            var look = new Appearance(LookStyle.Cards, mode, AccentColor.Teal);
+            desk.Services.Settings.Update(s => s with { Appearance = look });
+            await HeadlessApp.Until(() => window.ViewModel.Appearance == look, $"{look} 沒有套用");
+            var colors = Palette.Get(mode == ColorMode.Dark, AccentColor.Teal);
+            foreach (var (name, expected) in new[] { (Mail.Name, Palette.WithAccent(colors, Color.Parse("#0052CC"))), ("沒有顏色", colors) })
+            {
+                Click(window, PluginButton(page, name));
+                window.UpdateLayout();
+                var icons = page.GetVisualDescendants().OfType<LineIcon>().Where(i => i.IsEffectivelyVisible && i.FindAncestorOfType<Button>() is null or RadioButton).ToList();
+                var inList = PluginButton(page, name).GetVisualDescendants().OfType<LineIcon>().Single();
+                var inHeader = icons.Single(i => i.FindAncestorOfType<RadioButton>() is null);
+                foreach (var icon in new[] { inList, inHeader })
+                {
+                    Assert.Equal(expected.Accent, ((ISolidColorBrush)icon.Foreground!).Color);
+                    Assert.Equal(expected.AccentBackground, ((ISolidColorBrush)Assert.IsType<Border>(icon.Parent).Background!).Color);
+                }
+            }
+        }
+    });
+
     // 馬上生效，不用按儲存，也不用重新連線
     [Fact]
     public Task MoreMenu_MuteToasts_TakesEffectAtOnce_AndShowsInTheStatus() => HeadlessApp.RunAsync(async () =>
@@ -755,28 +810,37 @@ public sealed partial class PluginsViewTests : IDisposable
         Assert.Equal(MoreButton(page), Focused(window));
     });
 
+    // 沒改過的時候只有「測試連線」，已啟用的插件不會一直有兩顆反灰的按鈕
     [Fact]
-    public Task SaveButton_NoChanges_ShowsReason() => HeadlessApp.RunAsync(async () =>
+    public Task SaveAndDiscard_AppearOnlyAfterAChange() => HeadlessApp.RunAsync(async () =>
     {
-        await using var desk = await OpenAsync();
+        await using var desk = await OpenAsync(before: async services =>
+        {
+            await SaveDemoAsync(services, "normal");
+            await services.Plugins.SetEnabledAsync("demo", true);
+        });
         var window = desk.Window;
         var page = ShowPage(window);
-        var save = ButtonWith(page, "儲存");
-        var discard = ButtonWith(page, "放棄修改");
-
-        Assert.False(save.IsEffectivelyEnabled);
-        Assert.Equal("改了設定才能儲存", ToolTip.GetTip(save));
-        Assert.True(ToolTip.GetShowOnDisabled(save));
-        Assert.False(discard.IsEffectivelyEnabled);
-        Assert.Equal("改了設定才能放棄修改", ToolTip.GetTip(discard));
-        Assert.True(ToolTip.GetShowOnDisabled(discard));
+        Assert.Equal(["測試連線"], ActionButtons(page));
         Assert.Null(ToolTip.GetTip(ButtonWith(page, "測試連線")));
+        var test = Area(ButtonWith(page, "測試連線"), page);
 
-        // 能按的時候不用說明
         Replace(window, Input<TextBox>(page, "顯示名稱"), "我的示範");
-        Assert.True(save.IsEffectivelyEnabled);
-        Assert.Null(ToolTip.GetTip(save));
-        Assert.Null(ToolTip.GetTip(discard));
+        Assert.Equal(["測試連線", "儲存", "放棄修改"], ActionButtons(page));
+        foreach (var text in new[] { "儲存", "放棄修改" })
+        {
+            Assert.True(ButtonWith(page, text).IsEffectivelyEnabled);
+            Assert.Null(ToolTip.GetTip(ButtonWith(page, text)));
+            Assert.True(ToolTip.GetShowOnDisabled(ButtonWith(page, text)));
+        }
+
+        // 多出來的在右邊，「測試連線」不會移動
+        window.UpdateLayout();
+        Assert.Equal(test, Area(ButtonWith(page, "測試連線"), page));
+
+        // 改回原本的樣子就是沒有改
+        Replace(window, Input<TextBox>(page, "顯示名稱"), "示範插件");
+        Assert.Equal(["測試連線"], ActionButtons(page));
     });
 
     [Fact]
@@ -934,6 +998,13 @@ public sealed partial class PluginsViewTests : IDisposable
             // 形狀和顏色用 DeskKit 的狀態圖示：正常是綠色實心圓，空心圓用次要文字色，驚嘆號和叉叉用錯誤色
             var shape = Assert.Single(icon.GetVisualDescendants().OfType<PathShape>());
             Assert.Same(shape.FindResource($"DeskKitStatus{kind}Icon"), shape.Data);
+
+            // 名稱下面寫狀態，原因太長放不下，滑鼠移過去才看得到。有問題的是錯誤色
+            var label = Assert.Single(icon.GetVisualDescendants().OfType<TextBlock>());
+            Assert.Equal(text.Split('：')[0], label.Text);
+            Assert.True(label.TextLayout.TextLines.All(l => !l.HasCollapsed), $"「{label.Text}」放不下");
+            Assert.True(Area(label, page).Top >= Area(PluginButton(page, name).GetVisualDescendants().OfType<TextBlock>().First(), page).Bottom - 1, "狀態不在名稱下面");
+            Assert.Same(label.FindResource(kind is StatusKind.Attention or StatusKind.NotLoaded ? "DeskKitProblemBrush" : "DeskKitSubtleBrush"), label.Foreground);
             var (brush, key) = kind switch
             {
                 StatusKind.Ok => (shape.Fill, "DeskKitOkBrush"),
@@ -1070,7 +1141,7 @@ public sealed partial class PluginsViewTests : IDisposable
         Assert.Empty(window.ViewModel.Plugins.Detail!.Form.TypedSecrets);
         Assert.True(string.IsNullOrEmpty(Input<TextBox>(page, "帳號（必填）").Text));
         Assert.True(string.IsNullOrEmpty(Input<TextBox>(page, "密碼（必填）").Text));
-        Assert.False(ButtonWith(page, "儲存").IsEffectivelyEnabled);
+        Assert.False(HasButton(page, "儲存"));
     });
 
     [Fact]
@@ -1802,8 +1873,7 @@ public sealed partial class PluginsViewTests : IDisposable
         Dispatcher.UIThread.RunJobs();
 
         // 插件已經不能存也不能測試，按了會出錯
-        Assert.False(ButtonWith(page, "儲存").IsEffectivelyEnabled);
-        Assert.Equal("重新啟動後就會移除", ToolTip.GetTip(ButtonWith(page, "儲存")));
+        Assert.False(HasButton(page, "儲存"));
         Assert.False(ButtonWith(page, "測試連線").IsEffectivelyEnabled);
         Assert.Equal("重新啟動後就會移除", ToolTip.GetTip(ButtonWith(page, "測試連線")));
         window.UpdateLayout();
@@ -2208,7 +2278,7 @@ public sealed partial class PluginsViewTests : IDisposable
         Assert.DoesNotContain("Alpha", Headings(page));
         Assert.Contains("已儲存", Texts(page));
         Assert.Equal("Gamma", Input<TextBox>(page, "顯示名稱").Text);
-        Assert.False(ButtonWith(page, "儲存").IsEffectivelyEnabled);
+        Assert.False(HasButton(page, "儲存"));
         Assert.Equal("Gamma", desk.Services.Settings.Current.Connections.Single(c => c.ConnectionId == "alpha").DisplayName);
     });
 
@@ -2241,14 +2311,14 @@ public sealed partial class PluginsViewTests : IDisposable
         var window = desk.Window;
         var page = ShowPage(window);
         Click(window, PluginButton(page, "示範插件"));
-        Assert.False(ButtonWith(page, "儲存").IsEffectivelyEnabled);
+        Assert.False(HasButton(page, "儲存"));
 
         Replace(window, Input<TextBox>(page, "顯示名稱"), "我的示範");
         Assert.True(ButtonWith(page, "儲存").IsEffectivelyEnabled);
         Click(window, ButtonWith(page, "放棄修改"));
 
         Assert.Equal("示範插件", Input<TextBox>(page, "顯示名稱").Text);
-        Assert.False(ButtonWith(page, "儲存").IsEffectivelyEnabled);
+        Assert.False(HasButton(page, "儲存"));
 
         // 只改了顯示名稱，換插件也要先問
         Replace(window, Input<TextBox>(page, "顯示名稱"), "我的示範");
@@ -2305,16 +2375,15 @@ public sealed partial class PluginsViewTests : IDisposable
         var window = desk.Window;
         var page = ShowPage(window);
 
-        Assert.Equal(["測試連線", "啟用", "儲存", "放棄修改"], ActionButtons(page));
+        Assert.Equal(["測試連線", "啟用"], ActionButtons(page));
         Assert.True(ButtonWith(page, "啟用").IsEffectivelyEnabled);
-        Assert.False(ButtonWith(page, "儲存").IsEffectivelyEnabled);
 
         Click(window, ButtonWith(page, "啟用"));
 
         // 等於「更多操作」選單的「啟用」，不顯示訊息
         await HeadlessApp.Until(() => HasMenuItem(window, page, "停用"), "按了「啟用」沒有啟用");
         Assert.Null(window.ViewModel.Plugins.Detail!.Message);
-        Assert.Equal(["測試連線", "儲存", "放棄修改"], ActionButtons(page));
+        Assert.Equal(["測試連線"], ActionButtons(page));
     });
 
     [Fact]
@@ -2328,13 +2397,12 @@ public sealed partial class PluginsViewTests : IDisposable
         var window = desk.Window;
         var page = ShowPage(window);
 
-        Assert.Equal(["測試連線", "儲存", "放棄修改"], ActionButtons(page));
-        Assert.Contains("primary", ButtonWith(page, "儲存").Classes);
-        Assert.False(ButtonWith(page, "儲存").IsEffectivelyEnabled);
+        Assert.Equal(["測試連線"], ActionButtons(page));
 
         Type(window, Input<TextBox>(page, "帳號（必填）"), "other");
 
         Assert.Equal(["測試連線", "儲存", "放棄修改"], ActionButtons(page));
+        Assert.Contains("primary", ButtonWith(page, "儲存").Classes);
         Assert.True(ButtonWith(page, "儲存").IsEffectivelyEnabled);
     });
 
@@ -2353,7 +2421,7 @@ public sealed partial class PluginsViewTests : IDisposable
         Assert.True(desk.Services.Settings.Current.Connections.Single(c => c.ConnectionId == "demo").IsEnabled);
         Assert.Equal("tester", DemoOf(desk).Values["account"]);
         Assert.True(HasMenuItem(window, page, "停用"));
-        Assert.Equal(["測試連線", "儲存", "放棄修改"], ActionButtons(page));
+        Assert.Equal(["測試連線"], ActionButtons(page));
         Assert.False(window.ViewModel.Plugins.Detail!.MessageIsProblem);
     });
 
@@ -2435,7 +2503,7 @@ public sealed partial class PluginsViewTests : IDisposable
         Assert.Equal("tester", DemoOf(desk).Values["account"]);
         Assert.False(detail.IsInUse);
         Assert.True(HasMenuItem(window, page, "啟用"));
-        Assert.Equal(["測試連線", "啟用", "儲存", "放棄修改"], ActionButtons(page));
+        Assert.Equal(["測試連線", "啟用"], ActionButtons(page));
     });
 
     [Fact]
@@ -2502,7 +2570,7 @@ public sealed partial class PluginsViewTests : IDisposable
         await HeadlessApp.Until(() => Texts(page).Contains("已儲存"), "按了儲存沒有說存好了");
         Assert.False(desk.Services.Settings.Current.Connections.Single(c => c.ConnectionId == "demo").IsEnabled);
         Assert.True(HasMenuItem(window, page, "啟用"));
-        Assert.Equal(["測試連線", "啟用", "儲存", "放棄修改"], ActionButtons(page));
+        Assert.Equal(["測試連線", "啟用"], ActionButtons(page));
     });
 
     [Fact]
@@ -2570,7 +2638,7 @@ public sealed partial class PluginsViewTests : IDisposable
             // 表單在 ScrollViewer 裡，它關掉，裡面的欄位就都不能改
             if (page.GetVisualDescendants().OfType<ScrollViewer>().First(s => ReferenceEquals(s.DataContext, detail)).IsEffectivelyEnabled) seen.Add("欄位能改");
             foreach (var text in new[] { "測試連線", "儲存", "放棄修改" })
-                if (ButtonWith(page, text).IsEffectivelyEnabled) seen.Add($"「{text}」能按");
+                if (HasButton(page, text) && ButtonWith(page, text).IsEffectivelyEnabled) seen.Add($"「{text}」能按");
             seen.Add("checked");
         };
 
@@ -2720,7 +2788,7 @@ public sealed partial class PluginsViewTests : IDisposable
 
     private static RadioButton PluginButton(PluginsView page, string name) => Assert.Single(PluginButtons(page), r => Texts(r)[0] == name);
 
-    // 左欄的狀態是圖示，文字在 tooltip 和報讀名稱
+    // 左欄的狀態是圖示加短短的字，原因在 tooltip 和報讀名稱
     private static Control StatusIcon(PluginsView page, string name) =>
         Assert.Single(PluginButton(page, name).GetVisualDescendants().OfType<Control>(), c => c.Name == "StatusIcon");
 
@@ -2825,7 +2893,7 @@ public sealed partial class PluginsViewTests : IDisposable
         return menu;
     }
 
-    private static List<MenuItem> MenuItems(MenuFlyout menu) => [.. menu.Items.Cast<MenuItem>()];
+    private static List<MenuItem> MenuItems(MenuFlyout menu) => [.. menu.Items.OfType<MenuItem>()];
 
     private static MenuItem MenuItemWith(MenuFlyout menu, string header) =>
         Assert.Single(MenuItems(menu), i => i.IsEffectivelyVisible && i.Header as string == header);

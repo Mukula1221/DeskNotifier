@@ -113,7 +113,6 @@ public sealed partial class NotificationsViewModel
         var look = shown?.Look ?? LookOf(plugin);
         var reading = new ReadingViewModel(stored, shown, look, _center, this);
         reading.Update(stored, plugin?.DisplayName ?? connectionId, _time.GetLocalNow());
-        reading.UseTint(_tints.Of(look.Color));
         Reading = reading;
         reading.Load(() => ReferenceEquals(Reading, reading));
     }

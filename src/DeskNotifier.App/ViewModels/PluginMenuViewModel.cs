@@ -1,3 +1,4 @@
+using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace DeskNotifier.App.ViewModels;
@@ -44,6 +45,9 @@ public abstract class PluginMenuViewModel : ObservableObject
 
     /// <summary>跳不跳通知的項目，顯示按下去會做的事：「不跳通知」或「恢復跳通知」。</summary>
     public virtual string MuteText => "不跳通知";
+
+    /// <summary>跳不跳通知的項目前面的鈴鐺，和常駐圖示同一個。</summary>
+    public Geometry MuteIcon => PluginLook.Of(null, null).Icon;
 
     /// <summary>跳不跳通知的項目能不能用。</summary>
     public ActionState MuteState

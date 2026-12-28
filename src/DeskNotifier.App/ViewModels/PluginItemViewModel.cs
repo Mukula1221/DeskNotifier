@@ -30,7 +30,7 @@ public sealed class PluginItemViewModel : PluginMenuViewModel
         _page = page;
         Entry = entry;
         _name = entry.DisplayName;
-        Icon = PluginLook.Of(entry.Info.Icon, entry.Info.AccentColor).Icon;
+        Look = PluginLook.Of(entry.Info.Icon, entry.Info.AccentColor);
         _statusKind = StatusKinds.Of(entry.State);
         _statusText = StatusKinds.TextOf(entry);
         RefreshActions();
@@ -42,7 +42,7 @@ public sealed class PluginItemViewModel : PluginMenuViewModel
         Broken = broken;
         _name = broken.Name;
         Problem = broken.Problem;
-        Icon = PluginLook.Of(null, null).Icon;
+        Look = PluginLook.Of(null, null);
         _statusKind = StatusKind.NotLoaded;
         _isRemoving = page.IsMarkedRemoved(broken);
         _statusText = _isRemoving ? RemovingText : NotLoadedText;
@@ -55,7 +55,7 @@ public sealed class PluginItemViewModel : PluginMenuViewModel
         Install = install;
         _name = install.Name;
         Version = $"版本 {install.Version}";
-        Icon = PluginLook.Of(null, null).Icon;
+        Look = PluginLook.Of(null, null);
         _statusKind = StatusKind.NotLoaded;
         _statusText = "重新啟動後才會裝好";
         RefreshActions();
@@ -67,7 +67,7 @@ public sealed class PluginItemViewModel : PluginMenuViewModel
         Removal = removal;
         _name = removal.Name;
         Problem = "插件的檔案還刪不掉，下次啟動再刪。";
-        Icon = PluginLook.Of(null, null).Icon;
+        Look = PluginLook.Of(null, null);
         _statusKind = StatusKind.NotLoaded;
         _isRemoving = true;
         _statusText = RemovingText;
@@ -79,7 +79,7 @@ public sealed class PluginItemViewModel : PluginMenuViewModel
         _page = page;
         Offer = offer;
         _name = offer.Latest.Name;
-        Icon = PluginLook.Of(offer.Latest.Icon, offer.Latest.AccentColor).Icon;
+        Look = PluginLook.Of(offer.Latest.Icon, offer.Latest.AccentColor);
         _statusKind = StatusKind.NotLoaded;
         _statusText = "";
         RefreshActions();
@@ -95,21 +95,36 @@ public sealed class PluginItemViewModel : PluginMenuViewModel
     }
 
     /// <summary>插件的圖示，讀不懂或沒有載入的用鈴鐺。</summary>
-    public Geometry Icon { get; }
+    public Geometry Icon => Look.Icon;
+
+    /// <summary>圖示的顏色和後面的淡底，跟著外觀變。</summary>
+    public PluginTint Tint => _page.TintOf(Look);
 
     /// <summary>左欄的狀態圖示畫哪一種。</summary>
     public StatusKind StatusKind
     {
         get => _statusKind;
-        private set => SetProperty(ref _statusKind, value);
+        private set
+        {
+            if (SetProperty(ref _statusKind, value)) OnPropertyChanged(nameof(StatusIsProblem));
+        }
     }
 
-    /// <summary>狀態圖示的 tooltip 和報讀名稱，例如「正常」「需要重新登入：帳號或密碼錯誤」「沒有載入」。</summary>
+    /// <summary>狀態的字用錯誤色：連不上、要重新登入、出錯、沒有載入。等重新啟動才裝好或移除的是正常的，不算。</summary>
+    public bool StatusIsProblem => _statusKind == StatusKind.Attention || (Broken is not null && !_isRemoving);
+
+    /// <summary>狀態和原因，滑鼠移過去和螢幕報讀用，例如「正常」「需要重新登入：帳號或密碼錯誤」「沒有載入」。</summary>
     public string StatusText
     {
         get => _statusText;
-        private set => SetProperty(ref _statusText, value);
+        private set
+        {
+            if (SetProperty(ref _statusText, value)) OnPropertyChanged(nameof(StatusLabel));
+        }
     }
+
+    /// <summary>名稱下面那行短的狀態，沒有原因，例如「需要重新登入」。左欄大約放得下八個字。</summary>
+    public string StatusLabel => Entry is { } entry ? StatusKinds.LabelOf(entry) : Install is not null ? "重新啟動後裝好" : _statusText;
 
     /// <summary>沒有載入的原因，整理過。載入好的和剛從檔案安裝的是 null。</summary>
     public string? Problem { get; }
@@ -154,6 +169,8 @@ public sealed class PluginItemViewModel : PluginMenuViewModel
             if (value) _page.Select(this);
         }
     }
+
+    internal PluginLook Look { get; }
 
     internal PluginEntry? Entry { get; }
 
@@ -214,6 +231,7 @@ public sealed class PluginItemViewModel : PluginMenuViewModel
         {
             _isRemoving = _page.IsMarkedRemoved(Broken);
             StatusText = _isRemoving ? RemovingText : NotLoadedText;
+            OnPropertyChanged(nameof(StatusIsProblem));
         }
 
         RefreshActions();
@@ -225,6 +243,9 @@ public sealed class PluginItemViewModel : PluginMenuViewModel
     }
 
     internal void ShowSelection() => OnPropertyChanged(nameof(IsSelected));
+
+    /// <summary>換了外觀，圖示的顏色跟著換。</summary>
+    internal void ShowTint() => OnPropertyChanged(nameof(Tint));
 
     // 載入好的插件右欄顯示的是 PluginDetailViewModel，這裡只看狀態，不知道那邊是不是正在儲存
     internal void RefreshActions()

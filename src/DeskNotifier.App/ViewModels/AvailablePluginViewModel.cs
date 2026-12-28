@@ -12,7 +12,7 @@ public sealed partial class AvailablePluginViewModel : ObservableObject
 {
     private readonly PluginsViewModel _page;
     private string _name = "";
-    private Geometry _icon = PluginLook.Of(null, null).Icon;
+    private PluginLook _plugin = PluginLook.Of(null, null);
     private string _versionText = "";
     private string _description = "";
     private OfferLook _look = new(null, null, null, false, null, false);
@@ -32,11 +32,10 @@ public sealed partial class AvailablePluginViewModel : ObservableObject
     }
 
     /// <summary>插件索引寫的圖示，讀不懂或沒寫的用鈴鐺。</summary>
-    public Geometry Icon
-    {
-        get => _icon;
-        private set => SetProperty(ref _icon, value);
-    }
+    public Geometry Icon => _plugin.Icon;
+
+    /// <summary>圖示的顏色和後面的淡底，跟著外觀變。</summary>
+    public PluginTint Tint => _page.TintOf(_plugin);
 
     /// <summary>名稱下面那行小字，例如「版本 0.2.0」。</summary>
     public string VersionText
@@ -78,7 +77,9 @@ public sealed partial class AvailablePluginViewModel : ObservableObject
     {
         var latest = offer.Latest;
         Name = latest.Name;
-        Icon = PluginLook.Of(latest.Icon, latest.AccentColor).Icon;
+        _plugin = PluginLook.Of(latest.Icon, latest.AccentColor);
+        OnPropertyChanged(nameof(Icon));
+        ShowTint();
         VersionText = $"版本 {latest.Version}";
         Description = latest.Description;
         _look = OfferLook.Of(offer);
@@ -89,6 +90,9 @@ public sealed partial class AvailablePluginViewModel : ObservableObject
         OnPropertyChanged(nameof(StatusIsProblem));
         OnPropertyChanged(nameof(ShowsHostUpdate));
     }
+
+    /// <summary>換了外觀，圖示的顏色跟著換。</summary>
+    internal void ShowTint() => OnPropertyChanged(nameof(Tint));
 
     /// <summary>「安裝」或「再試一次」：排進下載，不跳確認視窗。</summary>
     [RelayCommand]

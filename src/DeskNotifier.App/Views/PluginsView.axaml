@@ -3,6 +3,7 @@
              xmlns:forms="using:DeskKit.UI.Forms"
              xmlns:ui="using:DeskKit.UI"
              xmlns:vm="using:DeskNotifier.App.ViewModels"
+             xmlns:views="using:DeskNotifier.App.Views"
              x:Class="DeskNotifier.App.Views.PluginsView"
              x:ClassModifier="internal"
              x:DataType="vm:PluginsViewModel"
@@ -18,6 +19,30 @@
       <Setter Property="FontSize" Value="14" />
       <Setter Property="Margin" Value="0,0,0,4" />
     </Style>
+    <!-- 圖示用插件自己的顏色，後面是同色的淡底 -->
+    <Style Selector="Border.icon">
+      <Setter Property="Width" Value="30" />
+      <Setter Property="Height" Value="30" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Border.icon views|LineIcon">
+      <Setter Property="Width" Value="17" />
+      <Setter Property="Height" Value="17" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <!-- 圖示是插件給的，超出 24x24 的部分不能畫到別的地方 -->
+      <Setter Property="ClipToBounds" Value="True" />
+    </Style>
+    <Style Selector="Border.icon.large">
+      <Setter Property="Width" Value="38" />
+      <Setter Property="Height" Value="38" />
+      <Setter Property="CornerRadius" Value="8" />
+    </Style>
+    <Style Selector="Border.icon.large views|LineIcon">
+      <Setter Property="Width" Value="20" />
+      <Setter Property="Height" Value="20" />
+    </Style>
     <!-- 卡片風格每份表單是一張卡片，名稱和插件的設定分成兩張 -->
     <Style Selector=":is(Window).cards StackPanel.forms">
       <Setter Property="Spacing" Value="12" />
@@ -25,6 +50,11 @@
   </UserControl.Styles>
 
   <UserControl.Resources>
+    <!-- 「…」選單的圖示 -->
+    <StreamGeometry x:Key="PowerIcon">M12 3.5v8 M7.6 6.6a7.5 7.5 0 1 0 8.8 0</StreamGeometry>
+    <StreamGeometry x:Key="RestartIcon">M19.5 12a7.5 7.5 0 1 1-2.2-5.3l2.2 2.1 M19.5 4.3v4.5H15</StreamGeometry>
+    <StreamGeometry x:Key="AddIcon">M12 5v14 M5 12h14</StreamGeometry>
+    <StreamGeometry x:Key="RemoveIcon">M5 12h14</StreamGeometry>
     <!-- 有沒有插件都要看得到，兩個地方用同一份 -->
     <DataTemplate x:Key="Install" x:DataType="vm:PluginsViewModel">
       <StackPanel Spacing="4">
@@ -69,18 +99,31 @@
         <Button.Flyout>
           <MenuFlyout>
             <MenuItem Header="{Binding EnableText}" Click="OnEnableClick" IsEnabled="{Binding ToggleState.IsEnabled}"
-                      ToolTip.Tip="{Binding ToggleState.Reason}" ToolTip.ShowOnDisabled="True" />
+                      ToolTip.Tip="{Binding ToggleState.Reason}" ToolTip.ShowOnDisabled="True">
+              <MenuItem.Icon><views:LineIcon Data="{StaticResource PowerIcon}" /></MenuItem.Icon>
+            </MenuItem>
             <MenuItem Header="重新啟動" Click="OnRestartClick" IsEnabled="{Binding RestartState.IsEnabled}"
-                      ToolTip.Tip="{Binding RestartState.Reason}" ToolTip.ShowOnDisabled="True" />
+                      ToolTip.Tip="{Binding RestartState.Reason}" ToolTip.ShowOnDisabled="True">
+              <MenuItem.Icon><views:LineIcon Data="{StaticResource RestartIcon}" /></MenuItem.Icon>
+            </MenuItem>
             <MenuItem Header="{Binding MuteText}" Click="OnMuteClick" IsVisible="{Binding ShowsMute}" IsEnabled="{Binding MuteState.IsEnabled}"
-                      ToolTip.Tip="{Binding MuteState.Reason}" ToolTip.ShowOnDisabled="True" />
+                      ToolTip.Tip="{Binding MuteState.Reason}" ToolTip.ShowOnDisabled="True">
+              <MenuItem.Icon><views:LineIcon Data="{Binding MuteIcon}" /></MenuItem.Icon>
+            </MenuItem>
             <MenuItem Header="新增一組連線" Click="OnAddConnectionClick" IsEnabled="{Binding AddConnectionState.IsEnabled}"
-                      ToolTip.Tip="{Binding AddConnectionState.Reason}" ToolTip.ShowOnDisabled="True" />
+                      ToolTip.Tip="{Binding AddConnectionState.Reason}" ToolTip.ShowOnDisabled="True">
+              <MenuItem.Icon><views:LineIcon Data="{StaticResource AddIcon}" /></MenuItem.Icon>
+            </MenuItem>
+            <Separator />
             <MenuItem Header="移除這組連線…" Click="OnRemoveConnectionClick" IsVisible="{Binding ShowsRemoveConnection}"
                       IsEnabled="{Binding RemoveConnectionState.IsEnabled}"
-                      ToolTip.Tip="{Binding RemoveConnectionState.Reason}" ToolTip.ShowOnDisabled="True" />
+                      ToolTip.Tip="{Binding RemoveConnectionState.Reason}" ToolTip.ShowOnDisabled="True">
+              <MenuItem.Icon><views:LineIcon Data="{StaticResource RemoveIcon}" /></MenuItem.Icon>
+            </MenuItem>
             <MenuItem Header="移除…" Click="OnRemoveClick" IsEnabled="{Binding RemoveState.IsEnabled}"
-                      ToolTip.Tip="{Binding RemoveState.Reason}" ToolTip.ShowOnDisabled="True" />
+                      ToolTip.Tip="{Binding RemoveState.Reason}" ToolTip.ShowOnDisabled="True">
+              <MenuItem.Icon><views:LineIcon Data="{StaticResource TrashIcon}" /></MenuItem.Icon>
+            </MenuItem>
           </MenuFlyout>
         </Button.Flyout>
       </Button>
@@ -115,41 +158,35 @@
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:PluginItemViewModel">
                     <RadioButton Classes="chip nav plugin" GroupName="plugin" IsChecked="{Binding IsSelected}" AutomationProperties.Name="{Binding Name}">
-                      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
-                        <Viewbox Width="16" Height="16" VerticalAlignment="Center">
-                          <!--
-                            圖示是插件給的，超出 24x24 的部分不能畫到別的地方。
-                            Viewbox 把 24 縮成 16，線條跟著變細，所以畫粗一點，和左側三頁的圖示一樣粗
-                          -->
-                          <Canvas Width="24" Height="24" ClipToBounds="True">
-                            <Path Data="{Binding Icon}" Stroke="{Binding $parent[RadioButton].Foreground}"
-                                  StrokeThickness="2.5" StrokeLineCap="Round" StrokeJoin="Round" />
-                          </Canvas>
-                        </Viewbox>
-                        <TextBlock Grid.Column="1" Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}"
-                                   VerticalAlignment="Center" />
-                        <!-- StackPanel 不幫看不到的箭頭留間距，沒有新版時狀態圖示的位置不變 -->
-                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                          <!-- 有底色才整塊都能叫出 tooltip，不然只有線條上才行。箭頭是 16x16 畫的，縮成和狀態圖示一樣的 12，線條跟著畫粗一點 -->
-                          <Border x:Name="UpdateIcon" Background="Transparent" VerticalAlignment="Center"
-                                  IsVisible="{Binding HasUpdate}" ToolTip.Tip="{Binding UpdateTip}" AutomationProperties.Name="{Binding UpdateTip}">
-                            <Viewbox Width="12" Height="12">
-                              <Canvas Width="16" Height="16">
-                                <Path Data="M8 13V3 M4 7l4-4 4 4" Stroke="{DynamicResource DeskKitAccentBrush}"
-                                      StrokeThickness="2.6" StrokeLineCap="Round" StrokeJoin="Round" />
-                              </Canvas>
-                            </Viewbox>
-                          </Border>
-                          <Border x:Name="StatusIcon" Background="Transparent" VerticalAlignment="Center"
-                                  ToolTip.Tip="{Binding StatusText}" AutomationProperties.Name="{Binding StatusText}">
-                            <Path Classes="status"
-                                  Classes.ok="{Binding StatusKind, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:StatusKind.Ok}}"
-                                  Classes.idle="{Binding StatusKind, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:StatusKind.Idle}}"
-                                  Classes.attention="{Binding StatusKind, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:StatusKind.Attention}}"
-                                  Classes.notloaded="{Binding StatusKind, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:StatusKind.NotLoaded}}" />
+                      <DockPanel>
+                        <Border Classes="icon" DockPanel.Dock="Left" Background="{Binding Tint.Tile}" Margin="0,0,10,0">
+                          <views:LineIcon Data="{Binding Icon}" Foreground="{Binding Tint.Icon}" />
+                        </Border>
+                        <!-- 有底色才整塊都能叫出 tooltip，不然只有線條上才行。箭頭是 16x16 畫的，縮成和狀態圖示一樣的 12，線條跟著畫粗一點 -->
+                        <Border x:Name="UpdateIcon" DockPanel.Dock="Right" Background="Transparent" VerticalAlignment="Center" Margin="8,0,0,0"
+                                IsVisible="{Binding HasUpdate}" ToolTip.Tip="{Binding UpdateTip}" AutomationProperties.Name="{Binding UpdateTip}">
+                          <Viewbox Width="12" Height="12">
+                            <Canvas Width="16" Height="16">
+                              <Path Data="M8 13V3 M4 7l4-4 4 4" Stroke="{DynamicResource DeskKitAccentBrush}"
+                                    StrokeThickness="2.6" StrokeLineCap="Round" StrokeJoin="Round" />
+                            </Canvas>
+                          </Viewbox>
+                        </Border>
+                        <StackPanel VerticalAlignment="Center" Spacing="1">
+                          <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
+                          <!-- 只寫狀態，原因在 tooltip -->
+                          <Border x:Name="StatusIcon" Background="Transparent" ToolTip.Tip="{Binding StatusText}" AutomationProperties.Name="{Binding StatusText}">
+                            <DockPanel>
+                              <Path DockPanel.Dock="Left" Classes="status" VerticalAlignment="Center" Margin="0,0,6,0"
+                                    Classes.ok="{Binding StatusKind, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:StatusKind.Ok}}"
+                                    Classes.idle="{Binding StatusKind, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:StatusKind.Idle}}"
+                                    Classes.attention="{Binding StatusKind, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:StatusKind.Attention}}"
+                                    Classes.notloaded="{Binding StatusKind, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:StatusKind.NotLoaded}}" />
+                              <TextBlock Classes="caption" Classes.problem="{Binding StatusIsProblem}" Text="{Binding StatusLabel}" TextTrimming="CharacterEllipsis" />
+                            </DockPanel>
                           </Border>
                         </StackPanel>
-                      </Grid>
+                      </DockPanel>
                     </RadioButton>
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
@@ -159,16 +196,12 @@
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:PluginItemViewModel">
                     <RadioButton Classes="chip nav plugin" GroupName="plugin" IsChecked="{Binding IsSelected}" AutomationProperties.Name="{Binding Name}">
-                      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
-                        <Viewbox Width="16" Height="16" VerticalAlignment="Center">
-                          <Canvas Width="24" Height="24" ClipToBounds="True">
-                            <Path Data="{Binding Icon}" Stroke="{Binding $parent[RadioButton].Foreground}"
-                                  StrokeThickness="2.5" StrokeLineCap="Round" StrokeJoin="Round" />
-                          </Canvas>
-                        </Viewbox>
-                        <TextBlock Grid.Column="1" Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}"
-                                   VerticalAlignment="Center" />
-                      </Grid>
+                      <DockPanel>
+                        <Border Classes="icon" DockPanel.Dock="Left" Background="{Binding Tint.Tile}" Margin="0,0,10,0">
+                          <views:LineIcon Data="{Binding Icon}" Foreground="{Binding Tint.Icon}" />
+                        </Border>
+                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" VerticalAlignment="Center" />
+                      </DockPanel>
                     </RadioButton>
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
@@ -195,13 +228,8 @@
                 <DockPanel>
                   <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
                     <ContentControl DockPanel.Dock="Right" VerticalAlignment="Top" Content="{Binding}" ContentTemplate="{StaticResource More}" />
-                    <Border Classes="tile" DockPanel.Dock="Left" Margin="0,0,13,0">
-                      <Viewbox MaxWidth="20" MaxHeight="20">
-                        <!-- 圖示是插件給的，超出 24x24 的部分不能畫到別的地方 -->
-                        <Canvas Width="24" Height="24" ClipToBounds="True">
-                          <Path Data="{Binding Icon}" />
-                        </Canvas>
-                      </Viewbox>
+                    <Border Classes="icon large" DockPanel.Dock="Left" Background="{Binding Tint.Tile}" Margin="0,0,13,0">
+                      <views:LineIcon Data="{Binding Icon}" Foreground="{Binding Tint.Icon}" />
                     </Border>
                     <StackPanel VerticalAlignment="Center">
                       <ui:EvenTextBlock Classes="subheading" Text="{Binding Name}" ToolTip.Tip="{Binding Name}" />
@@ -222,12 +250,13 @@
                     <WrapPanel ItemSpacing="8">
                       <Button x:Name="TestButton" Content="測試連線" IsEnabled="{Binding CanTest}" Click="OnTestClick"
                               ToolTip.Tip="{Binding TestTip}" ToolTip.ShowOnDisabled="True" />
-                      <Button Classes="primary" Content="{Binding PrimaryText}" IsEnabled="{Binding CanPrimary}" Click="OnPrimaryClick"
+                      <!-- 沒改過的設定不用存，所以「儲存」和「放棄修改」改了才出現 -->
+                      <Button Classes="primary" Content="{Binding PrimaryText}" IsVisible="{Binding ShowsPrimary}" IsEnabled="{Binding CanPrimary}" Click="OnPrimaryClick"
                               ToolTip.Tip="{Binding PrimaryTip}" ToolTip.ShowOnDisabled="True" />
                       <Button Content="儲存" IsVisible="{Binding ShowsPlainSave}" IsEnabled="{Binding CanSave}" Click="OnSaveClick"
                               ToolTip.Tip="{Binding SaveTip}" ToolTip.ShowOnDisabled="True" />
-                      <Button Content="放棄修改" IsEnabled="{Binding CanSave}" Click="OnDiscardClick"
-                              ToolTip.Tip="{Binding DiscardTip}" ToolTip.ShowOnDisabled="True" />
+                      <Button Content="放棄修改" IsVisible="{Binding ShowsDiscard}" IsEnabled="{Binding CanSave}" Click="OnDiscardClick"
+                              ToolTip.Tip="{Binding SaveTip}" ToolTip.ShowOnDisabled="True" />
                     </WrapPanel>
                     <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding Message, Converter={x:Static ObjectConverters.IsNotNull}}">
                       <!-- 只有一行「測試中…」的話，分不出是卡住還是在跑 -->
@@ -268,13 +297,8 @@
               <DataTemplate DataType="vm:AvailablePluginViewModel">
                 <StackPanel>
                   <DockPanel Margin="0,0,0,8">
-                    <Border Classes="tile" DockPanel.Dock="Left" Margin="0,0,13,0">
-                      <Viewbox MaxWidth="20" MaxHeight="20">
-                        <!-- 圖示是插件索引給的，超出 24x24 的部分不能畫到別的地方 -->
-                        <Canvas Width="24" Height="24" ClipToBounds="True">
-                          <Path Data="{Binding Icon}" />
-                        </Canvas>
-                      </Viewbox>
+                    <Border Classes="icon large" DockPanel.Dock="Left" Background="{Binding Tint.Tile}" Margin="0,0,13,0">
+                      <views:LineIcon Data="{Binding Icon}" Foreground="{Binding Tint.Icon}" />
                     </Border>
                     <StackPanel VerticalAlignment="Center">
                       <ui:EvenTextBlock Classes="subheading" Text="{Binding Name}" ToolTip.Tip="{Binding Name}" />

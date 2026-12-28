@@ -37,7 +37,7 @@ public sealed partial class PluginsViewTests
         Assert.True(arrow.IsEffectivelyVisible);
         Assert.Equal("有新版 0.2.0", AutomationProperties.GetName(arrow));
         Assert.Equal("有新版 0.2.0", ToolTip.GetTip(arrow));
-        Assert.True(Area(arrow, page).Right <= Area(StatusIcon(page, "示範插件"), page).Left, "箭頭不在狀態圖示左邊");
+        Assert.True(Area(arrow, page).Left >= Area(StatusIcon(page, "示範插件"), page).Right, "箭頭不在那一列的最右邊");
 
         var bar = UpdateBar(page);
         Assert.True(bar.IsEffectivelyVisible);
@@ -395,7 +395,7 @@ public sealed partial class PluginsViewTests
 
                 // 從別的插件換過來，也要看得到「更新」
                 Assert.Equal(name == "installed", ShowsUpdateBar(page));
-                Assert.Equal(StatusIcon(page, "示範插件").Bounds.Height, UpdateIcon(page, "示範插件").Bounds.Height, 0.5);
+                Assert.Equal(12, UpdateIcon(page, "示範插件").Bounds.Height, 0.5);
                 var arrow = Assert.Single(UpdateIcon(page, "示範插件").GetVisualDescendants().OfType<PathShape>());
                 Assert.Equal(accent, ((ISolidColorBrush)arrow.Stroke!).Color);
             }

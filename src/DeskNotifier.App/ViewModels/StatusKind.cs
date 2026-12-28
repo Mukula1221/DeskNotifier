@@ -39,6 +39,15 @@ public static class StatusKinds
     public static string TextOf(PluginEntry entry)
     {
         ArgumentNullException.ThrowIfNull(entry);
-        return entry.MutesToasts ? $"{entry.State.Text}，不跳通知" : entry.State.Text;
+        return WithMute(entry, entry.State.Text);
     }
+
+    /// <summary>和 <see cref="TextOf"/> 一樣，但是沒有原因，例如「需要重新登入」。</summary>
+    public static string LabelOf(PluginEntry entry)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        return WithMute(entry, entry.State.Label);
+    }
+
+    private static string WithMute(PluginEntry entry, string text) => entry.MutesToasts ? $"{text}，不跳通知" : text;
 }

@@ -7,7 +7,7 @@ namespace DeskNotifier.App.ViewModels;
 /// <summary>插件圖示的顏色。</summary>
 /// <param name="Icon">圖示的線。</param>
 /// <param name="Tile">圖示後面的淡底。</param>
-internal sealed record PluginTint(IBrush Icon, IBrush Tile);
+public sealed record PluginTint(IBrush Icon, IBrush Tile);
 
 /// <summary>
 /// 每個插件自己的顏色，太淺或太深的調到在現在的外觀上看得清楚，和 DeskKit 處理系統主題色的方法一樣。
@@ -19,10 +19,10 @@ internal sealed class PluginTints(PaletteColors palette)
     private readonly PluginTint _plain = TintOf(palette);
     private readonly Dictionary<Color, PluginTint> _known = [];
 
-    /// <param name="color">插件的代表色。沒有給或讀不懂是 null，用主題色。</param>
-    public PluginTint Of(Color? color)
+    /// <summary>這個插件的圖示用的顏色。沒有給代表色或讀不懂的用主題色。</summary>
+    public PluginTint Of(PluginLook look)
     {
-        if (color is not { } own) return _plain;
+        if (look.Color is not { } own) return _plain;
         if (!_known.TryGetValue(own, out var tint)) _known[own] = tint = TintOf(Palette.WithAccent(palette, own));
         return tint;
     }

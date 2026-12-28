@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using DeskKit.Core.Look;
 using DeskKit.Core.Storage;
 using DeskKit.UI;
+using DeskKit.UI.Look;
 using DeskNotifier.Core;
 using DeskNotifier.Core.Plugins;
 using DeskNotifier.Core.Plugins.Packages;
@@ -53,6 +54,8 @@ public sealed partial class PluginsViewModel : ObservableObject, IDisposable
     private string? _installProblem;
     private string? _pendingInstalls;
     private IReadOnlyList<PluginOffer> _offers = [];
+    private PaletteColors _palette;
+    private PluginTints _tints;
     private bool _isChecking;
     private string? _checkText;
     private bool _isDisposed;
@@ -70,6 +73,8 @@ public sealed partial class PluginsViewModel : ObservableObject, IDisposable
         _log = services.Log;
         _files = files;
         _updates = services.Updates;
+        _palette = DeskKit.UI.Look.Palette.Get(dark: false, DeskKit.Core.Look.AccentColor.Teal);
+        _tints = new PluginTints(_palette);
         _refresh = new QueuedUpdate(Refresh);
         _plugins.Changed += _refresh.Request;
         services.Installer.Changed += OnInstallsChanged;
@@ -143,6 +148,21 @@ public sealed partial class PluginsViewModel : ObservableObject, IDisposable
 
     /// <summary>現在的外觀，打開安裝的確認視窗時用。</summary>
     public Appearance Appearance => _settings.Current.Appearance;
+
+    /// <summary>視窗現在的顏色。插件的圖示照這個調到看得清楚。</summary>
+    public PaletteColors Palette
+    {
+        get => _palette;
+        set
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            if (!SetProperty(ref _palette, value)) return;
+            _tints = new PluginTints(value);
+            foreach (var item in Items.Concat(Available)) item.ShowTint();
+            Detail?.ShowTint();
+            (Shown as AvailablePluginViewModel)?.ShowTint();
+        }
+    }
 
     /// <summary>「從檔案安裝…」沒有裝的原因，例如「這不是 Desk Notifier 的插件檔」。沒有問題是 null，下一次按的時候清掉。</summary>
     public string? InstallProblem
@@ -278,6 +298,8 @@ public sealed partial class PluginsViewModel : ObservableObject, IDisposable
     {
         if (Items.FirstOrDefault(i => i.Entry?.ConnectionId == connectionId) is { } item) Select(item);
     }
+
+    internal PluginTint TintOf(PluginLook look) => _tints.Of(look);
 
     /// <summary><c>plugins.json</c> 讀得到，「移除…」才知道要刪哪個資料夾。</summary>
     internal bool IsListReady => _services.Installer.IsListReady;
