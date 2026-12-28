@@ -157,6 +157,61 @@ public class MarkdownBlocksTests
             Same);
     }
 
+    // 中文訊息常寫成「網址：https://…，再說下去」，網址前後都沒有空白。規則和純文字的內文一樣
+    [Theory]
+    [InlineData("網址：https://docs.example.com/guide", "網址：", "")]
+    [InlineData("請看https://docs.example.com/guide，下午回我", "請看", "，下午回我")]
+    [InlineData("文件（https://docs.example.com/guide）更新了", "文件（", "）更新了")]
+    [InlineData("看 https://docs.example.com/guide。", "看 ", "。")]
+    [InlineData("看 (https://docs.example.com/guide).", "看 (", ").")]
+    [InlineData("abchttps://docs.example.com/guide", "abchttps://docs.example.com/guide", null)]
+    public void BareAddress_NextToOtherText_IsALink(string markdown, string before, string? after)
+    {
+        RichSpan[] expected = after is null ? [new RichTextSpan(before)] : [new RichTextSpan(before), new RichLink("https://docs.example.com/guide", Guide), new RichTextSpan(after)];
+
+        Assert.Equal([new RichParagraph([.. expected.Where(s => s is not RichTextSpan { Text: "" })])], MarkdownBlocks.Parse(markdown), Same);
+    }
+
+    [Fact]
+    public void BareAddress_InsideBold_EndsBeforeTheMark()
+    {
+        var blocks = MarkdownBlocks.Parse("**網址：https://docs.example.com/guide**，先看");
+
+        Assert.Equal([new RichParagraph([new RichTextSpan("網址：", RichStyle.Bold), new RichLink("https://docs.example.com/guide", Guide), new RichTextSpan("，先看")])], blocks, Same);
+    }
+
+    // 太長的整個留成文字，不能只拿前面一段當連結，那會打開別的網頁
+    [Fact]
+    public void TooLongBareAddress_IsAllText()
+    {
+        var text = "網址：https://docs.example.com/" + new string('a', 1975) + ".bbb 好";
+
+        Assert.Equal([new RichParagraph([new RichTextSpan(text)])], MarkdownBlocks.Parse(text), Same);
+    }
+
+    // 有人故意送一長串時，每一個網址都一路看到最後的話，會卡住十幾秒
+    [Theory]
+    [InlineData("https://")]
+    [InlineData("https://a.b/)))))))")]
+    public void ManyBareAddresses_AreFast(string piece)
+    {
+        var text = string.Concat(Enumerable.Repeat(piece, 120_000 / piece.Length));
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+
+        MarkdownBlocks.Parse(text);
+
+        Assert.InRange(watch.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(10));
+    }
+
+    // 連結的文字裡寫的網址不能自己變成連結，不然看起來是一個連結，按下去是另一個
+    [Fact]
+    public void BareAddress_InsideLinkText_IsPartOfThatLink()
+    {
+        var blocks = MarkdownBlocks.Parse("[網址：https://bank.example](https://evil.example)");
+
+        Assert.Equal([new RichParagraph([new RichLink("網址：https://bank.example", new Uri("https://evil.example"))])], blocks, Same);
+    }
+
     // GitHub、GitLab 的留言常把檔名寫成程式碼再加連結
     [Theory]
     [InlineData("[`README.md`](https://docs.example.com/guide)", "README.md")]

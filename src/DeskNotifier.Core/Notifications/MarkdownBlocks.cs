@@ -2,8 +2,11 @@ using System.Globalization;
 using System.Text;
 using DeskKit.Core.Text;
 using Markdig;
+using Markdig.Extensions.AutoLinks;
 using Markdig.Extensions.EmphasisExtras;
 using Markdig.Extensions.Tables;
+using Markdig.Helpers;
+using Markdig.Parsers;
 using Markdig.Syntax;
 using Markdig.Syntax.Inlines;
 
@@ -31,13 +34,7 @@ public static class MarkdownBlocks
 
     private const string ImagePrefix = "圖片：";
 
-    // HTML 不解析，原樣留著。只開表格、刪除線和裸網址三個擴充
-    private static readonly MarkdownPipeline Pipeline = new MarkdownPipelineBuilder()
-        .DisableHtml()
-        .UsePipeTables()
-        .UseEmphasisExtras(EmphasisExtraOptions.Strikethrough)
-        .UseAutoLinks()
-        .Build();
+    private static readonly MarkdownPipeline Pipeline = BuildPipeline();
 
     /// <summary>Markdown 轉成區塊。</summary>
     /// <param name="markdown">Markdown 原文，應該先用 <see cref="MultilineText.Clean"/> 整理過。</param>
@@ -54,6 +51,16 @@ public static class MarkdownBlocks
         return blocks;
     }
 
+    // HTML 不解析，原樣留著。只開表格、刪除線和裸網址
+    private static MarkdownPipeline BuildPipeline()
+    {
+        var builder = new MarkdownPipelineBuilder().DisableHtml().UsePipeTables().UseEmphasisExtras(EmphasisExtraOptions.Strikethrough);
+
+        // 要排在最前面，不然底線、星號這些會先把網址拆開
+        builder.InlineParsers.Insert(0, new BareLinkParser());
+        return builder.Build();
+    }
+
     private static List<RichSpan> Lines(string text)
     {
         var spans = new List<RichSpan>();
@@ -64,6 +71,24 @@ public static class MarkdownBlocks
         }
 
         return spans;
+    }
+
+    // Markdig 內建的只認前面是空白或 *_~( 的網址，而且只有空白才算結束。中文訊息寫「網址：https://…，再說下去」時，
+    // 不會變成連結，前面有空白的話又會把後面整句當成網址。所以從哪裡開始、到哪裡結束改用純文字內文的規則，其他的照內建的
+    private sealed class BareLinkParser() : AutoLinkParser(new AutoLinkOptions())
+    {
+        public override bool Match(InlineProcessor processor, ref StringSlice slice)
+        {
+            var length = PlainTextBlocks.LinkLengthAt(slice.Text.AsSpan(0, slice.End + 1), slice.Start, RichLinks.MaxTargetLength);
+            if (length == 0) return base.Match(processor, ref slice);
+
+            var link = new StringSlice(slice.Text.Substring(slice.Start, length));
+            if (!base.Match(processor, ref link)) return false;
+
+            // 粗體裡的網址，內建的會把結尾的 ** 還回來，所以不能直接加 length
+            slice.Start += link.Start;
+            return true;
+        }
     }
 
     private sealed class Converter(string markdown)
