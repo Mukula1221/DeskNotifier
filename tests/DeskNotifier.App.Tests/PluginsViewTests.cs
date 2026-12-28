@@ -13,7 +13,6 @@ using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using DeskKit.Core.Look;
-using DeskKit.Core.Secrets;
 using DeskKit.Forms;
 using DeskKit.UI;
 using DeskKit.UI.Look;

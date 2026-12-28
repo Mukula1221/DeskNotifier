@@ -227,6 +227,8 @@ dotnet test --solution DeskNotifier.slnx
 |---|---|
 | `src/DeskNotifier.App` | 主程式的執行檔：啟動、常駐圖示、畫面和自動更新 |
 | `src/DeskNotifier.Core` | 主程式不含畫面的部分：設定、通知清單、執行插件、匯出和匯入、檢查和下載更新 |
+| `src/DeskNotifier.PluginHost` | 插件執行程式：每個插件在自己的一支裡面跑，關在沙箱裡 |
+| `src/DeskNotifier.PluginProtocol` | 主程式和插件執行程式之間傳的訊息 |
 | `src/DeskNotifier.PluginSdk` | 主程式和插件之間的約定，以及寫插件用的基底類別 |
 | `src/DeskNotifier.PluginSdk.Testing` | 檢查插件有沒有遵守約定的工具 |
 | `src/DeskNotifier.Release` | 發布指令：打包插件、產生金鑰、發布主程式和插件 |

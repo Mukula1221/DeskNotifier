@@ -2,7 +2,6 @@ using System.Buffers;
 using System.Buffers.Binary;
 using System.IO.Compression;
 using System.IO.Hashing;
-using System.Text.RegularExpressions;
 using DeskKit.Core.Storage;
 
 namespace DeskNotifier.Core.Plugins.Packages;
@@ -19,7 +18,7 @@ public sealed class PluginPackageException(string message) : Exception(message);
 /// 有一個項目不對就整份不裝。檢查只讀 zip 的目錄、每個項目的標頭和說明檔，不解壓、不寫檔，也不執行插件的程式。
 /// 可以從多個執行緒呼叫。
 /// </remarks>
-public sealed partial class PluginPackage
+public sealed class PluginPackage
 {
     /// <summary>不是插件檔，或插件檔壞掉時給使用者看的原因。</summary>
     public const string NotAPlugin = "這不是 Desk Notifier 的插件檔";

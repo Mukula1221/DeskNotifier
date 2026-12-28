@@ -248,7 +248,7 @@ public sealed partial class PluginUpdates
 
             try
             {
-                await RunJobAsync(next.Id, next.ByUser, cancel.Token);
+                await RunJobAsync(next.Id, next.ByUser, cancel.Token).ConfigureAwait(false);
             }
             finally
             {
@@ -278,14 +278,14 @@ public sealed partial class PluginUpdates
             Directory.CreateDirectory(DownloadsFolder);
             await _downloader.DownloadFileAsync(
                 PluginReleases.FileAddress(_source, job.Tag, job.File), path, job.Size, Convert.FromHexString(job.Sha256), FileTimeout,
-                new Progress(this, job.Size), cancel);
+                new Progress(this, job.Size), cancel).ConfigureAwait(false);
 
             SetRunning(OfferState.Installing);
-            var package = PluginPackage.Read(await File.ReadAllBytesAsync(path, cancel), _hostVersion);
+            var package = PluginPackage.Read(await File.ReadAllBytesAsync(path, cancel).ConfigureAwait(false), _hostVersion);
             if (package.Manifest.Id != job.Id || package.Manifest.Version != job.Version)
                 throw new DownloadException(DownloadFailure.HashMismatch, "插件檔說明檔的識別碼或版本和插件索引不一樣。");
 
-            using (await _changeLock.EnterAsync(cancel))
+            using (await _changeLock.EnterAsync(cancel).ConfigureAwait(false))
             {
                 // 等鎖的時候使用者可能移除了插件，這時候 Stage 會把剛移除的插件裝回來
                 if (!State.Jobs.Any(j => j.Id == id)) return;

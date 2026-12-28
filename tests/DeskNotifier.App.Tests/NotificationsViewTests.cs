@@ -3,7 +3,6 @@ using System.Text;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
 using IconPath = Avalonia.Controls.Shapes.Path;
 using Ellipse = Avalonia.Controls.Shapes.Ellipse;
 using Avalonia.Headless;

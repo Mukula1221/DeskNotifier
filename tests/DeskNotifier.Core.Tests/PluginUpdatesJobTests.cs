@@ -2,7 +2,6 @@ using System.Net;
 using DeskKit.Updates;
 using DeskNotifier.Core.Plugins.Packages;
 using DeskNotifier.Core.Updates;
-using Microsoft.Extensions.Time.Testing;
 
 namespace DeskNotifier.Core.Tests;
 

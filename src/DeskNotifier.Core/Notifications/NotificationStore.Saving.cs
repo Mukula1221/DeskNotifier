@@ -1,11 +1,6 @@
 using System.Diagnostics;
-using System.Runtime.InteropServices;
-using System.Security.Cryptography;
-using System.Text;
-using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
-using DeskKit.Core.Secrets;
 using DeskKit.Core.Storage;
 using DeskNotifier.PluginSdk;
 

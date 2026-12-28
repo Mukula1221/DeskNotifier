@@ -1,7 +1,6 @@
 using System.Runtime.ExceptionServices;
 using DeskKit.Core.Secrets;
 using DeskKit.Core.Storage;
-using DeskKit.Core.Text;
 using DeskKit.Core.Work;
 using DeskKit.Forms;
 using DeskNotifier.Core.Notifications;

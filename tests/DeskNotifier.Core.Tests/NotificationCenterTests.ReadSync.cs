@@ -1,5 +1,3 @@
-using DeskNotifier.PluginSdk;
-
 namespace DeskNotifier.Core.Tests;
 
 // 使用者在這裡標的已讀、未讀，要交給插件同步回來源

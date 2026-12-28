@@ -25,7 +25,7 @@ public enum Page
 /// <summary>
 /// 主視窗：左側選單、現在在哪一頁、外觀，以及第一次執行、檔案壞掉、系統通知跳不出來的說明。只能在畫面執行緒上使用。
 /// </summary>
-public sealed partial class MainViewModel : ObservableObject, IDisposable
+public sealed class MainViewModel : ObservableObject, IDisposable
 {
     private readonly AppServices _services;
     private readonly QueuedUpdate _pluginRowsUpdate;

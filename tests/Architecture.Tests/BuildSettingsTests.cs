@@ -212,10 +212,10 @@ public class BuildSettingsTests
         return files;
     }
 
-    // 從還原的結果找，才會是編譯真正用到的那個版本。現在只有 probe 用到 Avalonia，主程式的專案建立之後改看那一個
+    // 從主程式還原的結果找，才會是編譯真正用到的那個版本
     private static List<string> FilesOfThePackage(string package)
     {
-        var assetsFile = Path.Combine(DependencyTests.RepoRoot(), "probe", "ShellTrial", "obj", "project.assets.json");
+        var assetsFile = Path.Combine(DependencyTests.RepoRoot(), "src", "DeskNotifier.App", "obj", "project.assets.json");
         using var assets = JsonDocument.Parse(File.ReadAllText(assetsFile));
         var library = assets.RootElement.GetProperty("libraries").EnumerateObject().Single(l => l.Name.StartsWith(package + "/")).Value;
         var folder = assets.RootElement.GetProperty("packageFolders").EnumerateObject()

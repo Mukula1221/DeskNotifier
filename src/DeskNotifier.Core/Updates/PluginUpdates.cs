@@ -263,8 +263,8 @@ public sealed partial class PluginUpdates : IDisposable
         var updates = 0;
         try
         {
-            var json = await GetAsync(PluginReleases.IndexAddress(_source), PluginIndex.MaxBytes);
-            var signature = await GetAsync(PluginReleases.SignatureAddress(_source, TagOf(json)), PluginIndex.MaxSignatureBytes);
+            var json = await GetAsync(PluginReleases.IndexAddress(_source), PluginIndex.MaxBytes).ConfigureAwait(false);
+            var signature = await GetAsync(PluginReleases.SignatureAddress(_source, TagOf(json)), PluginIndex.MaxSignatureBytes).ConfigureAwait(false);
             Accept(PluginIndex.Read(json, signature, _source, _keys), json, signature);
             Save(state => state with { LastCheckSuccess = _time.GetUtcNow() });
             updates = UpdateCount;
@@ -296,7 +296,7 @@ public sealed partial class PluginUpdates : IDisposable
     {
         try
         {
-            return await _downloader.GetBytesAsync(address, maxBytes, IndexTimeout, _stopping.Token);
+            return await _downloader.GetBytesAsync(address, maxBytes, IndexTimeout, _stopping.Token).ConfigureAwait(false);
         }
         catch (DownloadException ex) when (ex.Failure == DownloadFailure.TooLarge)
         {

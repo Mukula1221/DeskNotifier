@@ -1,5 +1,4 @@
 using DeskKit.Forms;
-using DeskNotifier.PluginSdk;
 
 namespace DeskNotifier.Core.Plugins;
 

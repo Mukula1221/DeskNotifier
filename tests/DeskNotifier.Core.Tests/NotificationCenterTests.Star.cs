@@ -1,5 +1,3 @@
-using DeskNotifier.Core.Notifications;
-
 namespace DeskNotifier.Core.Tests;
 
 // 星號
