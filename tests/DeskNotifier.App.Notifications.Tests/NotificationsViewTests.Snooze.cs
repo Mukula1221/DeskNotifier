@@ -400,13 +400,10 @@ public sealed partial class NotificationsViewTests
         }
     });
 
-    private static async Task<SnoozeDialog> OpenCustomSnoozeAsync(MainWindow window)
+    private static Task<SnoozeDialog> OpenCustomSnoozeAsync(MainWindow window)
     {
         Click(window, SnoozeMenuItem(OpenSnoozeMenu(window), "自訂…"));
-        await HeadlessApp.Until(() => window.OwnedWindows.Count == 1, "按了「自訂…」沒有打開小視窗");
-        var dialog = Assert.IsType<SnoozeDialog>(window.OwnedWindows[0]);
-        dialog.UpdateLayout();
-        return dialog;
+        return DialogAsync<SnoozeDialog>(window);
     }
 
     // 按下去就關掉的鍵只送按下：放開時視窗已經關了，送不進去
@@ -449,6 +446,9 @@ public sealed partial class NotificationsViewTests
         Assert.Equal(["30 分鐘後 10:30", "1 小時後 11:00", "今天下班前 18:00", "明天上班時 週五 09:00", "下週一上班時 12/7 09:00", "自訂…"], MenuTexts(menu));
         var custom = SnoozeMenuItem(menu, "自訂…");
         Assert.IsType<Separator>(menu.Items[menu.Items.IndexOf(custom) - 1]);
+
+        // 選項是名稱和時間兩段字，報讀軟體要念得到整句
+        Assert.Equal(MenuTexts(menu)[..^1], menu.Items.OfType<MenuItem>().Where(i => i.IsVisible && i != custom).Select(AutomationProperties.GetName));
         HeadlessApp.SaveLook(window, "reading-snooze-menu.png");
         menu.Hide();
 

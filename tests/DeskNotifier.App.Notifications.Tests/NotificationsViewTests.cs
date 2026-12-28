@@ -1,3 +1,4 @@
+using System.Reflection;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -43,6 +44,25 @@ public sealed partial class NotificationsViewTests
         Assert.Contains("Desk Notifier", titleBar.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text));
         Assert.NotNull(window.FindControl<Image>("TitleIcon")!.Source);
         Assert.Equal(OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000), window.Classes.Contains("mica"));
+    });
+
+    // 使用者按 X 只收起來，程式留在工作列繼續收通知。選「結束」或關機時才真的關掉
+    [Theory]
+    [InlineData(WindowCloseReason.WindowClosing, true)]
+    [InlineData(WindowCloseReason.ApplicationShutdown, false)]
+    [InlineData(WindowCloseReason.OSShutdown, false)]
+    public Task Window_ClosedByTheUser_IsOnlyHidden(WindowCloseReason reason, bool isOnlyHidden) => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open();
+        var window = desk.Window;
+        var isClosed = false;
+        window.Closed += (_, _) => isClosed = true;
+
+        // 作業系統要關視窗時，Avalonia 從這個方法進來。它沒有公開，測試也沒有別的方法可以按 X
+        typeof(Window).GetMethod("HandleClosing", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, [reason]);
+
+        Assert.False(window.IsVisible);
+        Assert.Equal(!isOnlyHidden, isClosed);
     });
 
     [Fact]

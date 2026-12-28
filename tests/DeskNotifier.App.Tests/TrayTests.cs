@@ -114,10 +114,12 @@ public sealed class TrayTests
         var pause = Items(menu).ElementAt(1);
         Assert.Equal(new PixelSize(32, 32), Assert.IsAssignableFrom<Bitmap>(pause.Icon).PixelSize);
         Assert.Equal(text, Strongest(pause.Icon!));
+        var before = Pixels(pause.Icon!);
 
         // 換成恢復的圖示，也是選單的文字顏色
         tray.ShowPause(new DateTimeOffset(2026, 12, 9, 15, 30, 0, TimeSpan.FromHours(8)));
-        Assert.Equal(text, Strongest(Items(menu).ElementAt(1).Icon!));
+        Assert.NotEqual(before, Pixels(pause.Icon!));
+        Assert.Equal(text, Strongest(pause.Icon!));
         return Task.CompletedTask;
     });
 

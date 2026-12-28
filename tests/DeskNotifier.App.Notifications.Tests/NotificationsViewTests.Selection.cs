@@ -126,6 +126,11 @@ public sealed partial class NotificationsViewTests
 
         Assert.Equal(Three, Selected(desk));
         await HeadlessApp.Until(() => Focused(window) == SelectAllBox(window), "焦點沒有移到選取列的「全選」");
+
+        // 按 Esc 選取列就藏起來了，焦點要有地方去
+        Press(window, PhysicalKey.Escape);
+        Assert.Empty(Selected(desk));
+        await HeadlessApp.Until(() => Focused(window) == Item(window, "同事 A"), "選取列藏起來之後，焦點沒有移到原本勾的第一則");
     });
 
     // 「全選」看不到時位置還留著，「全部／未讀／已讀」才不會跟著有沒有通知左右移動
@@ -371,6 +376,7 @@ public sealed partial class NotificationsViewTests
 
         Assert.Equal(3, center.Trash.Count);
         Assert.Equal(["同事 A", "同事 B"], Selected(desk));
+        Assert.Same(ButtonWith(SelectionBar(window), "永久刪除"), Focused(window));
 
         Click(window, ButtonWith(SelectionBar(window), "永久刪除"));
         dialog = await DialogAsync<ConfirmDialog>(window);
@@ -379,6 +385,7 @@ public sealed partial class NotificationsViewTests
         await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 C"]), "勾選的兩則沒有永久刪除");
         Assert.Equal("3", Assert.Single(center.Trash).Item.Id);
         Assert.Empty(Selected(desk));
+        await HeadlessApp.Until(() => Focused(window) == Item(window, "同事 C"), "刪掉之後焦點沒有移到下一則");
     });
 
     // 問的時候勾著、按下去時還在回收桶的才刪。問完之後移回收件夾或新移進來的不動

@@ -160,10 +160,15 @@ public sealed partial class SettingsViewTests
         await using var desk = await OpenAsync();
         var page = ShowPage(desk.Window);
 
-        desk.Services.Settings.Update(s => s with { ToastRules = new ToastRules { MutedWords = ["廣告", "電子報"], WorkStartHour = 7 } });
+        desk.Services.Settings.Update(s => s with
+        {
+            ToastRules = new ToastRules { OnlyWithWords = ["專案"], MutedWords = ["廣告", "電子報"], AlwaysFrom = ["主管"], WorkStartHour = 7, WorkEndHour = 20 },
+        });
 
         await HeadlessApp.Until(() => Box(page, "有這些字就不跳").Text == "廣告、電子報", "輸入框沒有跟著變");
+        Assert.Equal("專案", Box(page, "有這些字才跳").Text);
+        Assert.Equal("主管", Box(page, "一定要跳的人").Text);
         Assert.Equal("07:00", Hours(page, "上班時間從").SelectedItem);
-        Assert.Equal("", Box(page, "有這些字才跳").Text ?? "");
+        Assert.Equal("20:00", Hours(page, "上班時間到").SelectedItem);
     });
 }

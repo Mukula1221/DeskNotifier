@@ -79,13 +79,15 @@ internal static class ViewActions
         }
     }
 
-    /// <summary>等主視窗打開 <typeparamref name="T"/> 這種小視窗。</summary>
+    /// <summary>等主視窗打開 <typeparamref name="T"/> 這種小視窗，外觀要和主視窗一樣。</summary>
     public static async Task<T> DialogAsync<T>(MainWindow window)
         where T : Window
     {
         await HeadlessApp.Until(() => window.OwnedWindows.Count == 1, $"沒有打開 {typeof(T).Name}");
         var dialog = Assert.IsType<T>(window.OwnedWindows[0]);
         dialog.UpdateLayout();
+        Assert.Contains(window.ViewModel.Appearance.Style.ToString().ToLowerInvariant(), dialog.Classes);
+        Assert.Equal(window.ActualThemeVariant, dialog.ActualThemeVariant);
         return dialog;
     }
 
