@@ -230,6 +230,12 @@ public sealed partial class NotificationsViewTests
         // 整段跟著這一次的結果：B 變成沒勾，D 到 B 都取消
         ShiftClick(window, SelectBox(window, "同事 B"));
         Assert.Equal(["同事 A"], Selected(desk));
+
+        // 換到別的地方就重新開始，不會從剛才勾的那一則算起
+        Click(window, NavRow(window, "示範插件"));
+        await HeadlessApp.Until(() => ListOf(desk).Place.Kind == ListKind.Plugin && Titles(window).Count == 5, "沒有換到示範插件的清單");
+        ShiftClick(window, SelectBox(window, "同事 D"));
+        Assert.Equal(["同事 D"], Selected(desk));
     });
 
     [Fact]
