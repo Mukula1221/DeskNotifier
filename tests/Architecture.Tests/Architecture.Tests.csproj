@@ -12,6 +12,6 @@
   </ItemGroup>
   <ItemGroup>
     <!-- 不用裡面的程式碼，只要它先還原好。BuildSettingsTests 從還原的結果找 Avalonia 在編譯時會執行什麼 -->
-    <ProjectReference Include="../../probe/ShellTrial/ShellTrial.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="../../src/DeskNotifier.App/DeskNotifier.App.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 </Project>
