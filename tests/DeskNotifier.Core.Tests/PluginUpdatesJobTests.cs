@@ -54,10 +54,10 @@ public sealed class PluginUpdatesJobTests : IDisposable
     public async Task Download_StagesTheNewVersion_AndCleansUp()
     {
         var updates = await UpdatableAsync();
-        var states = new List<OfferState>();
+        var seen = new List<(OfferState State, int? Percent)>();
         updates.Changed += () =>
         {
-            if (updates.Offers().SingleOrDefault() is { } offer) states.Add(offer.State);
+            if (updates.Offers().SingleOrDefault() is { } offer) seen.Add((offer.State, offer.Percent));
         };
 
         updates.Download("mattermost");
@@ -66,8 +66,8 @@ public sealed class PluginUpdatesJobTests : IDisposable
         Assert.True(IsStaged("mattermost", "0.2.0"));
         Assert.Null(JobOf(updates));
         Assert.Empty(Downloads());
-        Assert.Contains(OfferState.Downloading, states);
-        Assert.Contains(OfferState.Installing, states);
+        Assert.Contains((OfferState.Downloading, 100), seen);
+        Assert.Contains((OfferState.Installing, null), seen);
         // 排好之後，同版不再顯示「更新」
         Assert.Empty(updates.Offers());
     }

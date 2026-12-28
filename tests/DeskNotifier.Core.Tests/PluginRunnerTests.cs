@@ -224,6 +224,7 @@ public sealed class PluginRunnerTests : IAsyncDisposable
         runner.Start();
         var first = await plugin.NextRunAsync();
         Assert.Null(first.Context.LoadCheckpoint());
+        Assert.DoesNotContain("checkpoint", LogText);
         first.Context.SaveCheckpoint("42");
         await runner.StopAsync().WaitAsync(Patience, TestToken);
 
@@ -234,6 +235,26 @@ public sealed class PluginRunnerTests : IAsyncDisposable
 
         Assert.Equal("42", second.Context.LoadCheckpoint());
         Assert.Equal("42", File.ReadAllText(CheckpointFile));
+    }
+
+    // 讀不到或存不進去時照樣執行，最多重送幾則收過的，不能一直連不上
+    [Fact]
+    public async Task CheckpointThatCannotBeUsed_IsLogged_AndThePluginKeepsRunning()
+    {
+        // 資料夾占住檔名，讀和寫都會失敗
+        Directory.CreateDirectory(CheckpointFile);
+        var plugin = new FakePlugin();
+        Create(plugin).Start();
+        var run = await plugin.NextRunAsync();
+
+        Assert.Null(run.Context.LoadCheckpoint());
+        Assert.Contains("checkpoint 讀不到", LogText);
+        run.Context.SaveCheckpoint("1");
+        Assert.Contains("checkpoint 存不進去", LogText);
+
+        Assert.False(run.Token.IsCancellationRequested);
+        run.Context.Publish(Mail(1));
+        Assert.Equal(1, _center.UnreadCount);
     }
 
     [Fact]
