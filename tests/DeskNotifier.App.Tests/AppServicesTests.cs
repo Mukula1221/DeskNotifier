@@ -992,6 +992,29 @@ public sealed class AppServicesTests : IAsyncDisposable
         Assert.Equal(expected, _startup.Sets);
     }
 
+    // 設定檔被改過，連線清單裡混了 null。只略過那幾筆，程式照樣打得開，其他連線的設定還在
+    [Fact]
+    public void Start_WithNullConnections_SkipsThem()
+    {
+        Directory.CreateDirectory(Data);
+        File.WriteAllText(Path.Combine(Data, "settings.json"), """
+            {
+              "Connections": [
+                null,
+                { "ConnectionId": "demo", "PluginId": "demo", "IsEnabled": false, "Values": { "server": "https://demo.example.com" }, "MuteToasts": true },
+                null
+              ]
+            }
+            """);
+
+        var services = Create();
+        services.Start();
+
+        Assert.False(services.Settings.WasBroken);
+        Assert.Equal(["demo"], services.Notifications.MutedConnections);
+        Assert.Equal("https://demo.example.com", Assert.Single(services.Plugins.Plugins, p => p.ConnectionId == "demo").Values["server"]);
+    }
+
     // 規格寫「開機時自動啟動，預設開啟」。只有第一次執行時打開，之後使用者在工作管理員停用就不能再打開
     [Fact]
     public async Task FirstStart_StartsWithWindows_UntilTheUserTurnsItOff()

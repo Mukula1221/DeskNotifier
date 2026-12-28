@@ -50,6 +50,10 @@ public sealed record AppSettings(
         Appearance.Default, GroupBySource: false, StartWithSystem: true, AlertWhenDisconnected: true, HideToastContent: false, HasSeenWelcome: false,
         Connections: []);
 
+    /// <summary>每一組連線的設定，沒有 null。</summary>
+    // JsonStore 不檢查清單裡的 null。設定檔被改過而有 null 的話，用到連線的地方都會丟例外，程式打不開
+    public IReadOnlyList<ConnectionSettings> Connections { get; init; } = [.. Connections.OfType<ConnectionSettings>()];
+
     /// <summary>主視窗左側選單的「所有通知」收合起來了，預設是展開。只記在這台電腦，不在設定的匯出匯入裡。</summary>
     public bool IsAllNotificationsCollapsed { get; init; }
 

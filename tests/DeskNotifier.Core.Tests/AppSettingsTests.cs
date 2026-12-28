@@ -105,6 +105,47 @@ public sealed class AppSettingsTests : IDisposable
         Assert.Empty(old.Current.ToastRules.OnlyWithWords);
         Assert.Empty(old.Current.ToastRules.AlwaysFrom);
     }
+
+    // 不能是 null 的欄位是 null，JsonStore 就當成檔案壞掉，所以用到的地方不用再防一次
+    [Theory]
+    [InlineData("""{ "HideToastContent": true, "ToastRules": null }""")]
+    [InlineData("""{ "HideToastContent": true, "ToastRules": { "MutedWords": null } }""")]
+    [InlineData("""{ "HideToastContent": true, "Connections": null }""")]
+    public void MissingPartWrittenAsNull_IsABrokenFile(string json)
+    {
+        File.WriteAllText(SettingsPath, json);
+
+        var broken = Open();
+
+        Assert.True(broken.WasBroken);
+        Assert.Same(AppSettings.Default, broken.Current);
+    }
+
+    // 清單裡的 null JsonStore 不檢查，要自己拿掉。設定檔被改過才會這樣
+    [Fact]
+    public void NullConnections_AreLeftOut()
+    {
+        File.WriteAllText(SettingsPath, """
+            {
+              "Connections": [
+                null,
+                { "ConnectionId": "chat", "PluginId": "chat", "IsEnabled": true, "Values": {} },
+                null,
+                { "ConnectionId": "mail", "PluginId": "mail", "IsEnabled": false, "Values": {} }
+              ]
+            }
+            """);
+
+        var settings = Open();
+
+        Assert.False(settings.WasBroken);
+        Assert.Equal(["chat", "mail"], settings.Current.Connections.Select(c => c?.ConnectionId));
+
+        // 存回去之後，檔案裡也沒有了
+        settings.Update(s => s with { HasSeenWelcome = true });
+        Assert.Equal(["chat", "mail"], Open().Current.Connections.Select(c => c?.ConnectionId));
+    }
+
     [Fact]
     public void Settings_SurviveARestart()
     {
