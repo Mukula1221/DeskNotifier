@@ -6,10 +6,12 @@ failed=0
 log stream --level info --style compact --predicate '(process == "usernoted" OR process == "NotificationCenter") AND eventMessage CONTAINS "DeskNotifier"' >> "$out/notifications.log" 2>&1 & watching=$!
 trap 'kill "$watching"' EXIT
 
-ui() { osascript "$here/ui.applescript" "$@" 2>&1; }
+# 操作主視窗的工具。編譯不過的話，後面每一步都會失敗，看不出原因
+window_tool="$(mktemp -d)/ui"; swiftc -O "$here/ui.swift" -o "$window_tool" || exit 1
+ui() { case "$1" in tray* | center*) osascript "$here/ui.applescript" "$@" 2>&1 ;; *) "$window_tool" "$@" 2>&1 ;; esac; }
 shot() { screencapture -x "$out/$1.png"; }
-# 一直試到成功或試滿次數。沒有成功的話，印出最後一次的結果
-within() { local times="$1" said; shift; for _ in $(seq 1 "$times"); do said="$("$@" 2>&1)" && return 0; sleep 1; done; echo "$said"; return 1; }
+# within <秒數> <檢查>：一直試到成功或超過秒數，至少試一次。沒有成功的話，印出最後一次的結果。成功就往下走，所以秒數寧可多給
+within() { local said end=$((SECONDS + $1)); shift; while ! said="$("$@" 2>&1)"; do [ "$SECONDS" -lt "$end" ] || { echo "$said"; return 1; }; sleep 0.5; done; }
 check() {
   local what="$1" said; shift
   if said="$("$@" 2>&1)"; then echo "通過　${what}"; return; fi
@@ -18,7 +20,8 @@ check() {
   [ -z "$said" ] || echo "$said" | tail -8 | cut -c1-400 | sed 's/^/　　　/'
 }
 has_window() { ui windows | grep -qx 'Desk Notifier'; }
-no_window() { ! has_window; }
+# 讀不到畫面不算沒有視窗
+no_window() { local all; all="$(ui windows)" || { echo "$all"; return 1; }; ! grep -x 'Desk Notifier' <<< "$all"; }
 one_running() { [ "$(pgrep -x DeskNotifier | wc -l)" -eq 1 ]; }
 none_running() { ! pgrep -x DeskNotifier; }
 clean_log() { ls "$data"/logs/* && ! grep -hE '失敗|例外|出錯|沒有允許' "$data"/logs/*; }
@@ -51,8 +54,8 @@ install_app() {
   sw_vers; mkdir -p ~/Applications; rm -rf "$app"
   check "安裝檔裝得起來" installer -pkg "$packed/DeskNotifierApp-macOS-Setup.pkg" -target CurrentUserHomeDirectory
   check "簽章完整" codesign --verify --deep --strict --verbose=2 "$app"
-  check "裝好之後自己打開，看得到主視窗" within 40 has_window
-  has_window || { open "$app"; within 20 has_window; }
+  check "裝好之後自己打開，看得到主視窗" within 60 has_window
+  has_window || { open "$app"; within 30 has_window; }
 }
 
 # 全部做完時呼叫，有一項不對就失敗

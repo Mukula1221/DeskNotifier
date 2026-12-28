@@ -8,7 +8,8 @@ namespace DeskNotifier.Tests.Try;
 /// </summary>
 public sealed class TryPlugin : INotifierPlugin
 {
-    private static readonly TimeSpan BetweenNotifications = TimeSpan.FromSeconds(45);
+    // 10 秒內的兩則會合併成一則。try.sh 還要在第二則來之前看完第一則，大約 10 秒，GitHub 的 Mac 忙的時候會更久
+    private static readonly TimeSpan BetweenNotifications = TimeSpan.FromSeconds(25);
 
     /// <inheritdoc />
     public PluginInfo Info { get; } = new(

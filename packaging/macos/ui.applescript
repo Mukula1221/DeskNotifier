@@ -1,41 +1,10 @@
--- 用 macOS 的輔助使用功能操作 Desk Notifier 和通知中心，給 try.sh 用。
--- windows：主視窗的標題。close：按視窗左上角的關閉。dump：列出視窗裡的東西。press <名稱>：按下那個名稱的按鈕或選項。press-last <名稱>：左側選單也有同樣名稱時，按頁面上的那一個。
+-- 用 macOS 的輔助使用功能操作選單列的圖示和通知中心，給 try.sh 和 try-update.sh 用。主視窗用 ui.swift。
 -- tray-help：選單列圖示的提示文字。tray：按選單列的圖示，列出選單。tray-press <名稱>：按選單裡的那一項。
 -- center：列出畫面上的通知和上面的按鈕。center-all <圖檔>：打開通知中心，列出全部的通知並截圖。center-open <文字>：點有那段文字的通知，橫幅收起來了就到通知中心點。center-press <文字> <按鈕>：按那則通知的按鈕。
 on run argv
-	set theMode to item 1 of argv
-	if theMode starts with "center" then return my doCenter(argv)
-	if theMode starts with "tray" then return my doTray(argv)
-	return my doWindow(argv)
+	if item 1 of argv starts with "center" then return my doCenter(argv)
+	return my doTray(argv)
 end run
-
-on doWindow(argv)
-	set theMode to item 1 of argv
-	tell application "System Events"
-		set theApps to (every process whose bundle identifier is "io.github.mukula1221.DeskNotifier")
-		if (count of theApps) is 0 then return "沒有在執行"
-		set theApp to item 1 of theApps
-		if theMode is "windows" then
-			set theNames to name of every window of theApp
-			set AppleScript's text item delimiters to linefeed
-			return theNames as text
-		end if
-
-		set theWindow to window 1 of theApp
-		if theMode is "close" then
-			click (first button of theWindow whose subrole is "AXCloseButton")
-			return "關了"
-		end if
-		if theMode is "dump" then return my listElement(theWindow, "")
-
-		set theFound to my buttonsCalled(theWindow, item 2 of argv, theMode is "press")
-		if theFound is not {} then
-			my pressElement(last item of theFound)
-			return "按了 " & (item 2 of argv)
-		end if
-	end tell
-	error "畫面上沒有「" & (item 2 of argv) & "」"
-end doWindow
 
 on doTray(argv)
 	tell application "System Events"
@@ -135,73 +104,3 @@ on clickClock()
 	set AppleScript's text item delimiters to ", "
 	error "選單列沒有時間，只有 " & (theNames as text)
 end clickClock
-
--- 主視窗的 entire contents 是空的，所以一層一層往下找
-on buttonsCalled(theElement, theName, firstOnly)
-	tell application "System Events"
-		set isButton to false
-		try
-			set isButton to (role of theElement) is in {"AXButton", "AXRadioButton", "AXCheckBox"}
-		end try
-		if isButton and my elementName(theElement) is theName then return {theElement}
-		set theFound to {}
-		set theParts to {}
-		try
-			set theParts to UI elements of theElement
-		end try
-		repeat with thePart in theParts
-			set theFound to theFound & my buttonsCalled(thePart, theName, firstOnly)
-			if firstOnly and theFound is not {} then return theFound
-		end repeat
-	end tell
-	return theFound
-end buttonsCalled
-
-on elementName(theElement)
-	tell application "System Events"
-		set theName to missing value
-		try
-			set theName to name of theElement
-		end try
-		if theName is missing value or theName is "" then
-			try
-				set theName to description of theElement
-			end try
-		end if
-		if theName is missing value then return ""
-		return theName
-	end tell
-end elementName
-
-on pressElement(theElement)
-	tell application "System Events"
-		try
-			perform action "AXPress" of theElement
-		on error
-			click theElement
-		end try
-	end tell
-end pressElement
-
-on listElement(theElement, thePadding)
-	set theReport to thePadding & my elementName(theElement)
-	tell application "System Events"
-		try
-			set theReport to theReport & " | " & (role of theElement)
-			if role of theElement is "AXTextField" then set theReport to theReport & " | " & (value of theElement)
-		end try
-		set theReport to theReport & linefeed
-		set theParts to {}
-		try
-			set theParts to UI elements of theElement
-		on error theProblem
-			set theReport to theReport & thePadding & "  （" & theProblem & "）" & linefeed
-		end try
-	end tell
-	if (count of thePadding) < 200 then
-		repeat with thePart in theParts
-			set theReport to theReport & my listElement(thePart, thePadding & "  ")
-		end repeat
-	end if
-	return theReport
-end listElement
