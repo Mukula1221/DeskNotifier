@@ -190,7 +190,7 @@ internal static class Program
 
         // 還沒有 AppServices，而上一份已經收掉它的 FileLog，所以自己開一個
         if (!waitForExit(id, LongestWaitForPreviousRun))
-            Log(folders).Write("主程式", $"重新啟動時，上一份 {LongestWaitForPreviousRun.TotalSeconds:0} 秒內沒有結束，不等了。");
+            folders.OpenLog(TimeProvider.System).Write("主程式", $"重新啟動時，上一份 {LongestWaitForPreviousRun.TotalSeconds:0} 秒內沒有結束，不等了。");
     }
 
     /// <summary>等一個 process 結束。</summary>
@@ -237,11 +237,9 @@ internal static class Program
         catch (Exception error)
         {
             // AppServices 已經收掉了。一個資料夾只能有一個 FileLog，這時候沒有別人在寫
-            Log(folders).Write("主程式", $"重新啟動失敗。{ErrorText.WithoutMessages(error)}");
+            folders.OpenLog(TimeProvider.System).Write("主程式", $"重新啟動失敗。{ErrorText.WithoutMessages(error)}");
         }
     }
-
-    private static FileLog Log(AppFolders folders) => new(Path.Combine(folders.Data, "logs"), TimeProvider.System);
 
     // 解除安裝前 Velopack 帶特殊參數叫起安裝資料夾 current 裡的這支程式，做完就結束
     private static void BeforeUninstall()
@@ -271,7 +269,7 @@ internal static class Program
     // 設計第 11.4 節 B：拿到 SingleInstance 之後、建立畫面之前
     private static bool ApplyAtStart(VelopackHost host, AppFolders folders, string[] args)
     {
-        var log = Log(folders);
+        var log = folders.OpenLog(TimeProvider.System);
         try
         {
             var applyLog = HostApplyLog.Open(folders.Data);
@@ -292,7 +290,7 @@ internal static class Program
     // 設計第 11.4 節 A：使用者按了「重新啟動並更新」，畫面和插件都已經關好
     private static bool ApplyRequested(VelopackHost? host, AppFolders folders, string[] args)
     {
-        var log = Log(folders);
+        var log = folders.OpenLog(TimeProvider.System);
         if (host?.Pending is not { } pending)
         {
             log.Write(UpdateLogSource, "按了重新啟動並更新，但是沒有準備好的新版");

@@ -1,5 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
+using DeskKit.Core.Storage;
+using DeskNotifier.Core;
 
 namespace DeskNotifier.App;
 
@@ -57,7 +59,7 @@ public sealed record AppFolders(string Data, string Plugins)
         }
 
         data ??= DefaultData;
-        return new AppFolders(data, plugins ?? Path.Combine(data, "plugins"))
+        return new AppFolders(data, plugins ?? Path.Combine(data, DataFiles.Plugins))
         {
             PluginReleases = releases ?? Core.Updates.PluginReleases.Default,
             HostReleases = hostReleases ?? Core.Updates.DeskNotifierReleases.Host,
@@ -88,7 +90,7 @@ public sealed record AppFolders(string Data, string Plugins)
         {
             List<string> arguments = ["--background"];
             if (!IsDefault(Data)) arguments.AddRange([DataArgument, Data]);
-            if (Comparable(Plugins) != Comparable(Path.Combine(Data, "plugins"))) arguments.AddRange([PluginsArgument, Plugins]);
+            if (Comparable(Plugins) != Comparable(Path.Combine(Data, DataFiles.Plugins))) arguments.AddRange([PluginsArgument, Plugins]);
             if (PluginReleases != Core.Updates.PluginReleases.Default) arguments.AddRange([ReleasesArgument, PluginReleases.AbsoluteUri]);
             if (HostReleases != Core.Updates.DeskNotifierReleases.Host) arguments.AddRange([HostReleasesArgument, HostReleases.AbsoluteUri]);
             return arguments;
@@ -97,6 +99,9 @@ public sealed record AppFolders(string Data, string Plugins)
 
     /// <summary><see cref="StartupArgumentList"/> 接成一行，資料夾和網址加上引號。Windows 的開機啟動用。</summary>
     public string StartupArguments => string.Join(' ', StartupArgumentList.Select(a => a.StartsWith("--", StringComparison.Ordinal) ? a : Quote(a)));
+
+    /// <summary>打開這份資料的 log。一個資料夾同時只能有一個 <see cref="FileLog"/> 在寫，不然其中一筆會寫不進去。</summary>
+    internal FileLog OpenLog(TimeProvider time) => new(Path.Combine(Data, DataFiles.Logs), time);
 
     private static string FullPath(string argument, string folder)
     {
@@ -116,8 +121,8 @@ public sealed record AppFolders(string Data, string Plugins)
 
     private static bool IsDefault(string data) => Comparable(data) == Comparable(DefaultData);
 
-    // Windows 和 macOS 的路徑平常不分大小寫，同一個資料夾換個寫法也要算同一份資料
-    private static string Comparable(string folder)
+    /// <summary>比較兩個路徑是不是同一個地方用的寫法。Windows 和 macOS 的路徑平常不分大小寫，同一個資料夾換個寫法也要算同一個。</summary>
+    internal static string Comparable(string folder)
     {
         var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
         return OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? full.ToUpperInvariant() : full;

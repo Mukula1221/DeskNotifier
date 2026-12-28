@@ -1,0 +1,27 @@
+namespace DeskNotifier.Core;
+
+/// <summary>資料資料夾裡的檔案和資料夾名稱。</summary>
+/// <remarks>加了新的資料檔，要決定換版本前要不要備份，看 <see cref="Updates.BackedUpData"/>。</remarks>
+public static class DataFiles
+{
+    /// <summary>程式的設定和每組連線的設定。</summary>
+    public const string Settings = "settings.json";
+
+    /// <summary>裝了哪些插件。</summary>
+    public const string InstalledPlugins = "plugins.json";
+
+    /// <summary>通知清單，加密過。</summary>
+    public const string Notifications = "notifications.dat";
+
+    /// <summary>通知的內文，加密過。</summary>
+    public const string Contents = "contents";
+
+    /// <summary>每組連線「上次看到哪裡」。</summary>
+    public const string Checkpoints = "checkpoints";
+
+    /// <summary>插件的檔案。啟動參數可以換到別的位置。</summary>
+    public const string Plugins = "plugins";
+
+    /// <summary>程式的 log。</summary>
+    public const string Logs = "logs";
+}

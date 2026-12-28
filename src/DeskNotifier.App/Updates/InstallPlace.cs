@@ -32,17 +32,11 @@ internal static class InstallPlace
     /// <summary><paramref name="path"/> 就是 <paramref name="folder"/>，或在它裡面。</summary>
     internal static bool IsInsideOrSame(string path, string folder)
     {
-        var inner = Comparable(path);
-        var outer = Comparable(folder);
+        var inner = AppFolders.Comparable(path);
+        var outer = AppFolders.Comparable(folder);
 
         // 只比開頭的話，DeskNotifierApp 會被當成在 DeskNotifier 裡面
         var prefix = outer.EndsWith(Path.DirectorySeparatorChar) ? outer : outer + Path.DirectorySeparatorChar;
         return inner == outer || inner.StartsWith(prefix, StringComparison.Ordinal);
-    }
-
-    private static string Comparable(string path)
-    {
-        var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
-        return OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? full.ToUpperInvariant() : full;
     }
 }

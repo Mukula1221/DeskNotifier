@@ -1,6 +1,7 @@
 using System.Runtime.Versioning;
 using DeskKit.Core.Storage;
 using DeskKit.UI;
+using DeskNotifier.Core;
 using Microsoft.Win32;
 
 namespace DeskNotifier.App.Updates;
@@ -55,7 +56,7 @@ internal static class UninstallHook
         ArgumentNullException.ThrowIfNull(time);
 
         // FileLog 會建立資料夾。使用者可能已經自己刪掉資料，不能幫他建一個空的回來
-        var log = Directory.Exists(dataFolder) ? new FileLog(Path.Combine(dataFolder, "logs"), time) : null;
+        var log = Directory.Exists(dataFolder) ? new FileLog(Path.Combine(dataFolder, DataFiles.Logs), time) : null;
 
         if (Try(log, () => IsOurs(StartupProgram(places.RunKey, name), installRoot, log, "開機啟動")))
         {

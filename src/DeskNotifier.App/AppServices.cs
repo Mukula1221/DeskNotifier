@@ -73,7 +73,7 @@ public sealed record PlatformServices(
         var startup = new WindowsStartup(folders.InstanceName, executablePath, folders.StartupArguments);
         var secrets = new WindowsSecretStore(folders.InstanceName);
         var wake = StartListening(out wakeProblem);
-        var log = LogIn(folders);
+        var log = folders.OpenLog(TimeProvider.System);
         var launcher = new SandboxedPluginLauncher(folders.InstanceName, AppContext.BaseDirectory, folders.Data, log, TimeProvider.System);
         return new PlatformServices(secrets, toasts, startup, wake, launcher) { Log = log };
     }
@@ -86,7 +86,7 @@ public sealed record PlatformServices(
         var startup = new MacStartup($"io.github.mukula1221.{folders.InstanceName}", executablePath, folders.StartupArgumentList, MacBundleId);
         var secrets = new MacSecretStore(folders.InstanceName);
         var wake = StartListening(out wakeProblem);
-        var log = LogIn(folders);
+        var log = folders.OpenLog(TimeProvider.System);
         var launcher = new MacPluginLauncher(AppContext.BaseDirectory, folders.Data, log, TimeProvider.System);
         return new PlatformServices(secrets, toasts, startup, wake, launcher) { Log = log };
     }
@@ -106,8 +106,6 @@ public sealed record PlatformServices(
             return new NoWakeMonitor();
         }
     }
-
-    private static FileLog LogIn(AppFolders folders) => new(Path.Combine(folders.Data, "logs"), TimeProvider.System);
 
     private static void OpenInDefaultBrowser(Uri address)
     {
@@ -184,26 +182,20 @@ public sealed class AppServices : IAsyncDisposable
         _folders = folders;
         _platform = platform;
         _time = time;
-        Log = platform.Log ?? new FileLog(Path.Combine(folders.Data, "logs"), time);
+        Log = platform.Log ?? folders.OpenLog(time);
 
-        var settingsFile = SettingsFile(folders);
-        _isFirstStart = !File.Exists(settingsFile);
-        Settings = Open(
-            () =>
-            {
-                Directory.CreateDirectory(folders.Data);
-                return new JsonStore<AppSettings>(settingsFile, AppSettings.Default);
-            },
-            reason => $"讀不到設定檔，所以沒有啟動。可能有別的程式正開著這個檔案，關掉之後再啟動一次。\n\n{settingsFile}\n\n{reason}");
+        _isFirstStart = !File.Exists(SettingsFile(folders));
+        Settings = OpenFile("設定檔", DataFiles.Settings, path =>
+        {
+            Directory.CreateDirectory(folders.Data);
+            return new JsonStore<AppSettings>(path, AppSettings.Default);
+        });
         if (Settings.WasBroken) Log.Write(LogSource, "設定檔壞掉了，已經改名留著，從預設的設定開始");
 
         // 在通知清單之前，讀不到的話什麼檔案都還沒建立
-        var pluginList = Path.Combine(folders.Data, "plugins.json");
-        Installer = Open(
-            () => new PluginInstaller(folders.Data, folders.Plugins, Log),
-            reason => $"讀不到已安裝的插件紀錄，所以沒有啟動。可能有別的程式正開著這個檔案，關掉之後再啟動一次。\n\n{pluginList}\n\n{reason}");
+        Installer = OpenFile("已安裝的插件紀錄", DataFiles.InstalledPlugins, _ => new PluginInstaller(folders.Data, folders.Plugins, Log));
 
-        var storeFile = Path.Combine(folders.Data, "notifications.dat");
+        var storeFile = Path.Combine(folders.Data, DataFiles.Notifications);
         _store = Open(
             () => new NotificationStore(storeFile, platform.Secrets, time),
             reason => $"讀不到通知清單，或加密用的金鑰存不進{SystemText.Current.SecretPlace}，所以沒有啟動。再啟動一次試試看。\n\n{storeFile}\n\n{reason}");
@@ -219,7 +211,7 @@ public sealed class AppServices : IAsyncDisposable
 
         // 金鑰和通知清單是同一把，通知清單讀得到的話這裡也拿得到
         var contents = Open(
-            () => new ContentStore(Path.Combine(folders.Data, "contents"), platform.Secrets, _store, Log),
+            () => new ContentStore(Path.Combine(folders.Data, DataFiles.Contents), platform.Secrets, _store, Log),
             reason => $"加密用的金鑰存不進{SystemText.Current.SecretPlace}，所以沒有啟動。再啟動一次試試看。\n\n{reason}");
         Notifications = new NotificationCenter(_store, platform.Toasts, time, contents);
         Notifications.Failed += OnNotificationsFailed;
@@ -229,17 +221,14 @@ public sealed class AppServices : IAsyncDisposable
 
         Plugins = new PluginManager(Settings, platform.Secrets, Notifications, Log, folders.Data, time, platform.PluginLauncher);
         Downloader = new Downloader(time, UserAgent, platform.Network);
-        var updatesFile = Path.Combine(folders.Data, PluginUpdates.StateFileName);
-        Updates = Open(
-            () => new PluginUpdates(folders.Data, folders.PluginReleases, signingKeys, PluginManager.HostVersion, Downloader, Installer, ChangeLock, Log, time),
-            reason => $"讀不到插件更新的紀錄，所以沒有啟動。可能有別的程式正開著這個檔案，關掉之後再啟動一次。\n\n{updatesFile}\n\n{reason}");
+        Updates = OpenFile("插件更新的紀錄", PluginUpdates.StateFileName, _ => new PluginUpdates(
+            folders.Data, folders.PluginReleases, signingKeys, PluginManager.HostVersion, Downloader, Installer, ChangeLock, Log, time));
 
         if (platform.HostInstaller is { } hostInstaller)
         {
-            var hostFile = Path.Combine(folders.Data, HostUpdates.StateFileName);
-            HostUpdates = Open(
-                () => new HostUpdates(folders.Data, folders.HostReleases, HostUpdatePolicy.ThisSystem, signingKeys, PluginManager.HostVersion, Downloader, hostInstaller, () => Settings.Current.AutoDownloadHostUpdates, Log, time),
-                reason => $"讀不到主程式更新的紀錄，所以沒有啟動。可能有別的程式正開著這個檔案，關掉之後再啟動一次。\n\n{hostFile}\n\n{reason}");
+            HostUpdates = OpenFile("主程式更新的紀錄", HostUpdates.StateFileName, _ => new HostUpdates(
+                folders.Data, folders.HostReleases, HostUpdatePolicy.ThisSystem, signingKeys, PluginManager.HostVersion, Downloader, hostInstaller,
+                () => Settings.Current.AutoDownloadHostUpdates, Log, time));
         }
 
         // 移除時拿掉那個插件的下載工作，不然下載好之後會把剛移除的插件裝回來
@@ -521,7 +510,7 @@ public sealed class AppServices : IAsyncDisposable
     }
 
     /// <summary>設定檔的位置。沒有這個檔案代表這個資料夾從來沒有啟動過。</summary>
-    internal static string SettingsFile(AppFolders folders) => Path.Combine(folders.Data, "settings.json");
+    internal static string SettingsFile(AppFolders folders) => Path.Combine(folders.Data, DataFiles.Settings);
 
     // 通知中心不讀設定檔，改了設定要告訴它
     private void ApplyNotificationSettings()
@@ -530,6 +519,13 @@ public sealed class AppServices : IAsyncDisposable
         Notifications.HideContent = settings.HideToastContent;
         Notifications.Rules = settings.ToastRules;
         Notifications.MutedConnections = [.. settings.Connections.Where(c => c.MuteToasts).Select(c => c.ConnectionId)];
+    }
+
+    // 資料資料夾裡沒有加密的檔案。讀不到通常是被別的程式開著
+    private T OpenFile<T>(string name, string fileName, Func<string, T> open)
+    {
+        var path = Path.Combine(_folders.Data, fileName);
+        return Open(() => open(path), reason => $"讀不到{name}，所以沒有啟動。可能有別的程式正開著這個檔案，關掉之後再啟動一次。\n\n{path}\n\n{reason}");
     }
 
     private static T Open<T>(Func<T> open, Func<string, string> explain)

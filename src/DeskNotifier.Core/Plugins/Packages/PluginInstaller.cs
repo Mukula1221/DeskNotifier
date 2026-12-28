@@ -60,7 +60,7 @@ public sealed record InstallCheck(InstallKind Kind, Version? CurrentVersion);
 /// </remarks>
 public sealed class PluginInstaller
 {
-    private const string InstalledFileName = "plugins.json";
+    private const string InstalledFileName = DataFiles.InstalledPlugins;
     private const string LogSource = "安裝插件";
 
     /// <summary>安裝流程自己建、用完要刪的資料夾名稱的開頭：<see cref="Stage"/> 解壓用的，和刪除前先改名的。<see cref="Prepare"/> 會刪掉。</summary>

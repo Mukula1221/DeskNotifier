@@ -261,7 +261,7 @@ public sealed class PluginContext : IPluginContext
         if (!IdFormat.IsValid(connectionId))
             throw new ArgumentException("連線的識別碼只能有小寫英文、數字和 -，開頭不能是 -，最長 64 個字。", nameof(connectionId));
 
-        return Path.Combine(folder, "checkpoints", connectionId + ".txt");
+        return Path.Combine(folder, DataFiles.Checkpoints, connectionId + ".txt");
     }
 
     private void Write(string message) => _log.Write(PluginEntry.LogSourceOf(_connectionId), message);

@@ -6,7 +6,6 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Media;
 using Avalonia.Threading;
-using DeskKit.Core.Storage;
 using DeskKit.Platform;
 using DeskKit.UI;
 using DeskKit.UI.Look;
@@ -314,7 +313,7 @@ internal sealed partial class App : Application
     private void LogStartFailure(AppFolders folders, Exception error)
     {
         // 還沒有 AppServices 的話自己開 log。一個資料夾只能有一個 FileLog，所以有的時候要用它的
-        var log = _services?.Log ?? new FileLog(Path.Combine(folders.Data, "logs"), TimeProvider.System);
+        var log = _services?.Log ?? folders.OpenLog(TimeProvider.System);
         log.Write("主程式", $"啟動失敗。{ErrorText.WithoutMessages(error)}");
     }
 
