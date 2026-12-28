@@ -16,6 +16,13 @@ public sealed partial class NotificationsViewModel
         OpenReading(item.ConnectionId, item.ItemId, item);
     }
 
+    // 「打開網頁」就算處理過了：標成已讀，等稍後提醒的一起取消提醒
+    internal void OpenInBrowser(NotificationItemViewModel item)
+    {
+        Keep(item.ConnectionId, item.ItemId);
+        _center.Open(item.ConnectionId, item.ItemId);
+    }
+
     internal void KeepShown(string connectionId, string itemId) => Keep(connectionId, itemId);
 
     internal void DeleteReading(ReadingViewModel reading)
@@ -103,7 +110,7 @@ public sealed partial class NotificationsViewModel
         if (FindStored(connectionId, itemId) is not { } stored) return;
 
         var look = shown?.Look ?? LookOf(_plugins.Plugins.FirstOrDefault(p => p.ConnectionId == connectionId));
-        var reading = new ReadingViewModel(stored, shown, look, shown?.IconBrush ?? IconBrush(look.Color, _palette), _center, this, _time.GetLocalNow());
+        var reading = new ReadingViewModel(stored, shown, look, _tints.Of(look.Color).Icon, _center, this, _time.GetLocalNow());
         Reading = reading;
         reading.Load(() => ReferenceEquals(Reading, reading));
     }

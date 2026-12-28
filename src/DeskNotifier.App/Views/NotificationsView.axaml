@@ -23,16 +23,79 @@
       <Setter Property="FontWeight" Value="Normal" />
       <Setter Property="Foreground" Value="{DynamicResource DeskKitSubtleBrush}" />
     </Style>
+    <!-- 未讀的圓點疊在圖示的右上角，外面留一圈底色，才不會和圖示黏在一起 -->
     <Style Selector="Ellipse.dot">
+      <Setter Property="Width" Value="12" />
+      <Setter Property="Height" Value="12" />
+      <Setter Property="Margin" Value="0,-4,-4,0" />
+      <Setter Property="HorizontalAlignment" Value="Right" />
+      <Setter Property="VerticalAlignment" Value="Top" />
+      <Setter Property="Fill" Value="{DynamicResource DeskKitAccentBrush}" />
+      <Setter Property="Stroke" Value="{DynamicResource DeskKitCardBrush}" />
+      <Setter Property="StrokeThickness" Value="2" />
+    </Style>
+    <Style Selector=":is(Window).lines Ellipse.dot">
+      <Setter Property="Width" Value="10" />
+      <Setter Property="Height" Value="10" />
+      <Setter Property="Margin" Value="0,-3,-3,0" />
+      <Setter Property="Stroke" Value="{DynamicResource DeskKitBackgroundBrush}" />
+    </Style>
+    <Style Selector=":is(Window).compact Ellipse.dot">
       <Setter Property="Width" Value="8" />
       <Setter Property="Height" Value="8" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Fill" Value="{DynamicResource DeskKitAccentBrush}" />
+      <Setter Property="Margin" Value="0,-2,-2,0" />
+      <Setter Property="Stroke" Value="{DynamicResource DeskKitBackgroundBrush}" />
+      <Setter Property="StrokeThickness" Value="1.5" />
     </Style>
-    <!-- 已讀的不畫圓點，但位置留著，標題才會和未讀的對齊 -->
     <Style Selector="Ellipse.dot.read">
       <Setter Property="Opacity" Value="0" />
     </Style>
+
+    <!--
+      「卡片」風格一段是一張卡片：第一則上面兩個角是圓的，最後一則下面兩個角是圓的，中間的只有左右的框線
+      每則之間一條線，從標題的左邊開始，就是框線 1 + 內距 14 + 圖示 38 + 間隔 12
+    -->
+    <Style Selector=":is(Window).cards TextBlock.group">
+      <Setter Property="Margin" Value="0,6,0,8" />
+    </Style>
+    <Style Selector=":is(Window).cards Grid.row Button.item">
+      <Setter Property="Padding" Value="14,10" />
+      <Setter Property="Margin" Value="0" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="BorderThickness" Value="1,0" />
+    </Style>
+    <Style Selector=":is(Window).cards Grid.row.first Button.item">
+      <Setter Property="CornerRadius" Value="8,8,0,0" />
+      <Setter Property="BorderThickness" Value="1,1,1,0" />
+    </Style>
+    <Style Selector=":is(Window).cards Grid.row.last Button.item">
+      <Setter Property="CornerRadius" Value="0,0,8,8" />
+      <Setter Property="BorderThickness" Value="1,0,1,1" />
+    </Style>
+    <Style Selector=":is(Window).cards Grid.row.first.last Button.item">
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="BorderThickness" Value="1" />
+    </Style>
+    <Style Selector=":is(Window).cards Grid.row.last">
+      <Setter Property="Margin" Value="0,0,0,10" />
+    </Style>
+    <Style Selector="Border.line">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector=":is(Window).cards Grid.row Border.line">
+      <Setter Property="IsVisible" Value="True" />
+      <Setter Property="Margin" Value="65,0,1,0" />
+      <Setter Property="VerticalAlignment" Value="Bottom" />
+      <Setter Property="BorderThickness" Value="0,0,0,1" />
+      <Setter Property="BorderBrush" Value="{DynamicResource DeskKitLineBrush}" />
+    </Style>
+    <Style Selector=":is(Window).cards Grid.row.last Border.line">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector=":is(Window).cards Grid.row Border.tile" x:DataType="vm:NotificationItemViewModel">
+      <Setter Property="Background" Value="{Binding TileBrush}" />
+    </Style>
+
     <Style Selector="StackPanel.actions">
       <Setter Property="Orientation" Value="Horizontal" />
       <Setter Property="HorizontalAlignment" Value="Right" />
@@ -56,9 +119,9 @@
       <Setter Property="Stroke" Value="{DynamicResource DeskKitAccentBrush}" />
       <Setter Property="Fill" Value="{DynamicResource DeskKitAccentBrush}" />
     </Style>
-    <!-- 圖示按鈕疊在整則的右邊，要對齊整則的框線和內距：卡片是 1 + 16，下面還有 8 的間隔 -->
+    <!-- 按鈕疊在整則的右邊。按鈕的框線和內距也占 8，所以卡片離右邊 8 的話，最後一個圖示剛好和時間對齊 -->
     <Style Selector=":is(Window).cards StackPanel.actions">
-      <Setter Property="Margin" Value="0,0,17,8" />
+      <Setter Property="Margin" Value="0,0,8,0" />
     </Style>
     <Style Selector=":is(Window).lines StackPanel.actions">
       <Setter Property="Margin" Value="0,0,4,0" />
@@ -78,20 +141,44 @@
       <Setter Property="Margin" Value="0,4,0,4" />
     </Style>
     <!--
-      圖示按鈕和稍後提醒的「取消提醒」平常藏起來，滑鼠移到那一則或鍵盤停在裡面才出現，清單看起來才不像表格。
-      用 Opacity 不用 IsVisible：按鈕要留在 Tab 順序和螢幕報讀裡，Tab 的處理也靠按鈕的可見性
+      平常左邊是圖示、右邊是星號和時間。滑鼠移到那一則，或用鍵盤走到那一則（keyboard 由程式加上），換成勾選框和按鈕。
+      按鈕要的寬度這時才讓出來（space），平常標題可以寫到時間旁邊。
+      勾選框和按鈕用 Opacity 藏，不用 IsVisible：要留在 Tab 順序和螢幕報讀裡，Tab 的處理也靠按鈕的可見性。
+      看不到的按鈕不能按：用觸控按時間沒有「滑鼠移過去」，會按到看不見的「刪除」
     -->
     <Style Selector="Grid.row StackPanel.actions Button.icon, Grid.row StackPanel.actions Button.hoverOnly">
       <Setter Property="Opacity" Value="0" />
+      <Setter Property="IsHitTestVisible" Value="False" />
     </Style>
-    <!-- 有星號的一直看得到，不用滑過去才知道哪幾則有星號 -->
-    <Style Selector="Grid.row StackPanel.actions Button.icon.starred">
+    <Style Selector="Grid.row:pointerover StackPanel.actions Button.icon, Grid.row:pointerover StackPanel.actions Button.hoverOnly, ItemsControl.keyboard Grid.row:focus-within StackPanel.actions Button.icon, ItemsControl.keyboard Grid.row:focus-within StackPanel.actions Button.hoverOnly">
       <Setter Property="Opacity" Value="1" />
+      <Setter Property="IsHitTestVisible" Value="True" />
     </Style>
-    <Style Selector="Grid.row:pointerover StackPanel.actions Button.icon, Grid.row:focus-within StackPanel.actions Button.icon, Grid.row:pointerover StackPanel.actions Button.hoverOnly, Grid.row:focus-within StackPanel.actions Button.hoverOnly">
-      <Setter Property="Opacity" Value="1" />
+    <Style Selector="Grid.row Panel.space">
+      <Setter Property="IsVisible" Value="False" />
     </Style>
-    <!-- 勾選框疊在整則的左邊，和右邊的圖示按鈕一樣對齊整則的框線和內距，平常也一樣藏起來。有任何一則勾了就全部出現 -->
+    <Style Selector="Grid.row:pointerover Panel.space, ItemsControl.keyboard Grid.row:focus-within Panel.space">
+      <Setter Property="IsVisible" Value="True" />
+    </Style>
+    <Style Selector="Grid.row:pointerover StackPanel.meta, ItemsControl.keyboard Grid.row:focus-within StackPanel.meta">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <!-- 回收桶的「移回收件夾」「永久刪除」是字，一直看得到，時間也一直在 -->
+    <Style Selector="Grid.row.trash Panel.space, Grid.row.trash StackPanel.meta">
+      <Setter Property="IsVisible" Value="True" />
+    </Style>
+    <Style Selector="Grid.row:pointerover Panel.badge, ItemsControl.keyboard Grid.row:focus-within Panel.badge, ItemsControl.selecting Panel.badge">
+      <Setter Property="Opacity" Value="0" />
+    </Style>
+    <!-- 滑鼠在右邊的按鈕上時，也還在同一則上 -->
+    <Style Selector="Grid.row:pointerover Button.item">
+      <Setter Property="Background" Value="{DynamicResource DeskKitSubtleHoverBrush}" />
+    </Style>
+    <Style Selector="Grid.row Button.item:pressed">
+      <Setter Property="Background" Value="{DynamicResource DeskKitSubtlePressedBrush}" />
+    </Style>
+
+    <!-- 勾選框疊在圖示的正中間。有任何一則勾了就全部出現 -->
     <Style Selector="CheckBox.select">
       <Setter Property="HorizontalAlignment" Value="Left" />
       <Setter Property="VerticalAlignment" Value="Center" />
@@ -107,26 +194,22 @@
       <Setter Property="Height" Value="20" />
     </Style>
     <Style Selector=":is(Window).cards CheckBox.select">
-      <Setter Property="Margin" Value="17,0,0,8" />
+      <Setter Property="Margin" Value="24,0,0,0" />
     </Style>
     <Style Selector=":is(Window).lines CheckBox.select">
-      <Setter Property="Margin" Value="4,0,0,0" />
+      <Setter Property="Margin" Value="6,0,0,0" />
     </Style>
     <Style Selector=":is(Window).compact CheckBox.select">
-      <Setter Property="Margin" Value="5,0,0,0" />
+      <Setter Property="Margin" Value="4,0,0,0" />
     </Style>
     <Style Selector="Grid.row CheckBox.select">
       <Setter Property="Opacity" Value="0" />
     </Style>
-    <Style Selector="Grid.row:pointerover CheckBox.select, Grid.row:focus-within CheckBox.select, ItemsControl.selecting CheckBox.select">
+    <Style Selector="Grid.row:pointerover CheckBox.select, ItemsControl.keyboard Grid.row:focus-within CheckBox.select, ItemsControl.selecting CheckBox.select">
       <Setter Property="Opacity" Value="1" />
     </Style>
     <Style Selector="Grid.row.selected Button.item">
       <Setter Property="Background" Value="{DynamicResource DeskKitAccentBackgroundBrush}" />
-    </Style>
-    <!-- 卡片的圖示底色也是主題色的淡底，勾了之後會和整則混在一起 -->
-    <Style Selector=":is(Window).cards Grid.row.selected Border.tile">
-      <Setter Property="Background" Value="{DynamicResource DeskKitCardBrush}" />
     </Style>
 
     <!-- 標題下面那一排。有勾選時選取列疊在同一個位置，清單才不會往下跳。原本那一排留著撐住高度，看不到也按不到 -->
@@ -138,14 +221,14 @@
     <Style Selector="Border.bar">
       <Setter Property="MinHeight" Value="36" />
       <Setter Property="CornerRadius" Value="{DynamicResource DeskKitCardCornerRadius}" />
-      <Setter Property="Padding" Value="17,0,4,0" />
+      <Setter Property="Padding" Value="24,0,4,0" />
     </Style>
     <!-- 「全選」和每一則的勾選框對齊 -->
     <Style Selector=":is(Window).lines Border.bar">
-      <Setter Property="Padding" Value="4,0,4,0" />
+      <Setter Property="Padding" Value="6,0,4,0" />
     </Style>
     <Style Selector=":is(Window).compact Border.bar">
-      <Setter Property="Padding" Value="5,0,4,0" />
+      <Setter Property="Padding" Value="4,0,4,0" />
     </Style>
     <!-- 清單是空的時候「全選」看不到也按不到，但位置留著，「全部／未讀／已讀」才不會左右移動 -->
     <Style Selector="CheckBox#ListSelectAll:disabled">
@@ -167,6 +250,13 @@
           <DoubleTransition Property="Opacity" Duration="0:0:0.083" />
           <look:BackgroundTransition Property="Background" Duration="0:0:0.083" />
           <BrushTransition Property="Foreground" Duration="0:0:0.083" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector=":is(Window).motion Panel.badge">
+      <Setter Property="Transitions">
+        <Transitions>
+          <DoubleTransition Property="Opacity" Duration="0:0:0.083" />
         </Transitions>
       </Setter>
     </Style>
@@ -199,9 +289,13 @@
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
           <Button x:Name="OpenWebsite" Classes="flat accent" Content="打開網頁" VerticalAlignment="Center"
                   Command="{Binding OpenWebsiteCommand}" IsVisible="{Binding HasWebsite}" />
-          <TextBox x:Name="Search" Classes="clearButton" Width="180" VerticalAlignment="Center"
+          <TextBox x:Name="Search" Classes="clearButton" Width="200" VerticalAlignment="Center"
                    PlaceholderText="搜尋" AutomationProperties.Name="搜尋" IsEnabled="{Binding !HasSelection}"
-                   Text="{Binding SearchText}" KeyDown="OnSearchKeyDown" />
+                   Text="{Binding SearchText}" KeyDown="OnSearchKeyDown">
+            <TextBox.InnerLeftContent>
+              <views:LineIcon Data="{StaticResource SearchIcon}" Foreground="{DynamicResource DeskKitSubtleBrush}" Margin="10,0,0,0" VerticalAlignment="Center" />
+            </TextBox.InnerLeftContent>
+          </TextBox>
         </StackPanel>
         <Border x:Name="HeadingFrame" Focusable="{Binding !HasItems}" HorizontalAlignment="Left" VerticalAlignment="Center">
           <ui:EvenTextBlock Classes="heading" Text="{Binding Heading}" />
@@ -224,7 +318,16 @@
               </StackPanel>
             </StackPanel>
             <Button Grid.Column="1" Classes="flat" Content="全部標成已讀" VerticalAlignment="Center"
-                    Command="{Binding MarkAllReadCommand}" Click="OnMarkAllReadClick" IsVisible="{Binding CanMarkAllRead}" />
+                    Command="{Binding MarkAllReadCommand}" Click="OnMarkAllReadClick" IsVisible="{Binding CanMarkAllRead}">
+              <Button.ContentTemplate>
+                <DataTemplate x:DataType="x:String">
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <views:LineIcon Data="{StaticResource MarkAllIcon}" />
+                    <TextBlock Text="{Binding}" />
+                  </StackPanel>
+                </DataTemplate>
+              </Button.ContentTemplate>
+            </Button>
           </Grid>
         </Border>
         <!-- 左邊的「全選」寫在前面，用 Tab 走的順序才會和看到的一樣 -->
@@ -233,7 +336,8 @@
             <CheckBox x:Name="SelectAll" Classes="all" IsChecked="{Binding AllSelected, Mode=OneWay}" Click="OnSelectAllClick"
                       ToolTip.Tip="全選" AutomationProperties.Name="全選" />
             <TextBlock Grid.Column="1" Text="{Binding SelectionText}" VerticalAlignment="Center" />
-            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+            <!-- 第一顆按鈕自己有內距，不用再空 12，視窗最窄時五顆才排得下 -->
+            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="-8,0,0,0">
               <!-- 順序和每一則右邊的按鈕一樣 -->
               <Button Classes="flat accent" Content="取消提醒" Click="OnCancelSnoozeSelectedClick" IsVisible="{Binding IsSnoozed}" />
               <Button Classes="flat accent" Content="{Binding StarSelectedText}" Click="OnStarSelectedClick" IsVisible="{Binding !IsTrash}" />
@@ -280,15 +384,12 @@
             <DataTemplate x:DataType="vm:NotificationItemViewModel">
               <!--
                 按整則打開閱讀畫面並標成已讀，稍後提醒的不標。右邊的按鈕疊在整則上面，不放在整則按鈕裡面，螢幕報讀程式才念得到
-                收件夾是星號、已讀和刪除，稍後提醒是「取消提醒」、星號和刪除，回收桶是兩個文字按鈕。同一列會拿去給每個地方的通知用，所以都放著，看在哪裡顯示
+                收件夾是「打開網頁」、星號、已讀和刪除，稍後提醒是「取消提醒」「打開網頁」、星號和刪除，回收桶是兩個文字按鈕。同一列會拿去給每個地方的通知用，所以都放著，看在哪裡顯示
               -->
-              <Grid Classes="row" Classes.selected="{Binding IsSelected}">
+              <Grid Classes="row" Classes.selected="{Binding IsSelected}" Classes.first="{Binding IsFirst}" Classes.last="{Binding IsLast}" Classes.trash="{Binding IsInTrash}">
                 <Button Classes="item" Command="{Binding OpenCommand}" AutomationProperties.Name="{Binding ItemName}">
-                  <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto" ColumnSpacing="12">
-                    <!-- 留位置給疊在上面的勾選框，勾選框出現時字不會跳 -->
-                    <Panel Width="{Binding #SelectBox.Bounds.Width}" />
-                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-                      <Ellipse Classes="dot" Classes.read="{Binding IsRead}" />
+                  <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                    <Panel Classes="badge" VerticalAlignment="Center">
                       <Border Classes="tile">
                         <Viewbox MaxWidth="20" MaxHeight="20">
                           <!-- 圖示是插件給的，超出 24x24 的部分不能畫到別的地方 -->
@@ -297,21 +398,37 @@
                           </Canvas>
                         </Viewbox>
                       </Border>
-                    </StackPanel>
-                    <DockPanel Grid.Column="2" VerticalAlignment="Center">
+                      <Ellipse Classes="dot" Classes.read="{Binding IsRead}" />
+                    </Panel>
+                    <DockPanel Grid.Column="1" VerticalAlignment="Center">
                       <ui:EvenTextBlock Classes="title" Classes.read="{Binding IsRead}" Text="{Binding Title}" />
                       <TextBlock Classes="preview" Text="{Binding BodyLine}" />
                     </DockPanel>
-                    <TextBlock Grid.Column="3" Classes="caption" Text="{Binding TimeText}" VerticalAlignment="Center" />
-                    <!-- 留位置給疊在上面的圖示按鈕 -->
-                    <Panel Grid.Column="4" Width="{Binding #Actions.Bounds.Width}" />
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="12">
+                      <StackPanel Classes="meta" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <views:LineIcon Classes="star" Data="{StaticResource StarIcon}" IsVisible="{Binding ShowsStarMark}"
+                                        Foreground="{DynamicResource DeskKitAccentBrush}" Fill="{DynamicResource DeskKitAccentBrush}" />
+                        <TextBlock Classes="caption" Text="{Binding TimeText}" VerticalAlignment="Center" />
+                      </StackPanel>
+                      <!-- 留位置給疊在上面的按鈕 -->
+                      <Panel Classes="space" Width="{Binding #Actions.Bounds.Width}" />
+                    </StackPanel>
                   </Grid>
                 </Button>
+                <Border Classes="line" IsHitTestVisible="False" />
                 <!-- 排在整則後面、右邊的按鈕前面：用 Tab 從上一則進來時先到整則，和沒有勾選框時一樣 -->
                 <CheckBox x:Name="SelectBox" Classes="select" IsChecked="{Binding IsSelected, Mode=OneWay}" Click="OnSelectClick"
                           ToolTip.Tip="選取" AutomationProperties.Name="選取" />
-                <StackPanel x:Name="Actions" Classes="actions">
+                <StackPanel x:Name="Actions" Classes="actions onhover">
                   <Button Classes="flat hoverOnly" Content="取消提醒" Command="{Binding CancelSnoozeCommand}" Click="OnLeaveClick" IsVisible="{Binding IsSnoozed}" />
+                  <Button Classes="flat icon" Command="{Binding OpenInBrowserCommand}" Click="OnOpenInBrowserClick" IsVisible="{Binding ShowsOpenInBrowser}"
+                          ToolTip.Tip="打開網頁" AutomationProperties.Name="打開網頁">
+                    <Viewbox>
+                      <Canvas Width="24" Height="24">
+                        <Path Data="{StaticResource OpenIcon}" />
+                      </Canvas>
+                    </Viewbox>
+                  </Button>
                   <views:StarButton />
                   <views:ReadToggleButton />
                   <views:DeleteButton Click="OnLeaveClick" />

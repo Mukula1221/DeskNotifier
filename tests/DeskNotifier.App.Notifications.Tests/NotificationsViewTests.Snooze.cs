@@ -103,7 +103,7 @@ public sealed partial class NotificationsViewTests
         Click(window, NavRow(window, "稍後提醒"));
         await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 A", "同事 B"]), "稍後提醒沒有兩則");
 
-        Assert.Equal(["取消提醒", "加星號", "刪除"], RowButtons(window, "同事 A"));
+        Assert.Equal(["取消提醒", "打開網頁", "加星號", "刪除"], RowButtons(window, "同事 A"));
         Assert.False(IsRead(window, "同事 A"));
         Assert.True(IsRead(window, "同事 B"));
 

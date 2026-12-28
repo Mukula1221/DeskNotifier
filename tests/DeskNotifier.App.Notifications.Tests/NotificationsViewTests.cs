@@ -270,7 +270,7 @@ public sealed partial class NotificationsViewTests
         Star(desk, "1");
         desk.Services.Notifications.MarkRead("demo", "1");
 
-        await HeadlessApp.Until(() => RowButtons(window, "同事 A").SequenceEqual(["移除星號", "標成未讀", "刪除"]), "加了星號、標成已讀，按鈕沒有跟著變");
+        await HeadlessApp.Until(() => RowButtons(window, "同事 A").SequenceEqual(["打開網頁", "移除星號", "標成未讀", "刪除"]), "加了星號、標成已讀，按鈕沒有跟著變");
         Assert.Equal(("StarIcon", true), IconOn(ActionButton(window, "同事 A", "移除星號")));
         Assert.Equal(("MarkUnreadIcon", false), IconOn(ActionButton(window, "同事 A", "標成未讀")));
     });
@@ -1272,7 +1272,7 @@ public sealed partial class NotificationsViewTests
 
         ListOf(desk).Show(ListPlace.All);
         await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 C"]), "收件夾出現了回收桶的通知");
-        Assert.Equal(["加星號", "標成已讀", "刪除"], RowButtons(window, "同事 C"));
+        Assert.Equal(["打開網頁", "加星號", "標成已讀", "刪除"], RowButtons(window, "同事 C"));
     });
 
     [Fact]

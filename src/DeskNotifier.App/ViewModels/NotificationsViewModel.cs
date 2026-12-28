@@ -59,7 +59,8 @@ public sealed partial class NotificationsViewModel : ObservableObject, IDisposab
 
     // 閱讀畫面設定稍後提醒之前的提醒時間，「復原」用。原本不在等的是 null
     private readonly Dictionary<(string, string), DateTimeOffset?> _snoozedBefore = [];
-    private PaletteColors _palette = DeskKit.UI.Look.Palette.Get(dark: false, DeskKit.Core.Look.AccentColor.Teal);
+    private PaletteColors _palette;
+    private PluginTints _tints;
     private PluginLook? _unknownPlugin;
     private bool _groupBySource;
     private ITimer? _ticker;
@@ -88,6 +89,8 @@ public sealed partial class NotificationsViewModel : ObservableObject, IDisposab
         _settings = settings;
         _time = time;
         _openLink = openLink ?? (_ => { });
+        _palette = DeskKit.UI.Look.Palette.Get(dark: false, DeskKit.Core.Look.AccentColor.Teal);
+        _tints = new PluginTints(_palette);
         MarkAllReadCommand = new RelayCommand(MarkAllRead);
         OpenWebsiteCommand = new RelayCommand(() =>
         {
@@ -412,7 +415,7 @@ public sealed partial class NotificationsViewModel : ObservableObject, IDisposab
             _center.EmptyTrash(asked);
     }
 
-    /// <summary>視窗現在的顏色。插件的代表色和背景對比不夠時，圖示改用主題色。</summary>
+    /// <summary>視窗現在的顏色。插件的圖示照這個調到看得清楚。</summary>
     public PaletteColors Palette
     {
         get => _palette;
@@ -420,7 +423,8 @@ public sealed partial class NotificationsViewModel : ObservableObject, IDisposab
         {
             ArgumentNullException.ThrowIfNull(value);
             if (!SetProperty(ref _palette, value)) return;
-            foreach (var item in Groups.SelectMany(g => g.Items)) item.IconBrush = IconBrush(item.Look.Color, value);
+            _tints = new PluginTints(value);
+            foreach (var item in Groups.SelectMany(g => g.Items)) item.UseTint(_tints.Of(item.Look.Color));
         }
     }
 
@@ -459,13 +463,6 @@ public sealed partial class NotificationsViewModel : ObservableObject, IDisposab
 
     // 清單上的順序，和畫面由上到下一樣
     private List<NotificationItemViewModel> ShownItems() => [.. Groups.SelectMany(g => g.Items)];
-
-    // 圖示和文字一樣要看得清楚，所以也要 4.5。項目滑過、選到時底色會換成主題色的底色，三種都要夠
-    private static IBrush IconBrush(Color? color, PaletteColors palette) =>
-        new SolidColorBrush(
-            color is { } c && new[] { palette.Background, palette.Card, palette.AccentBackground }.All(b => DeskKit.UI.Look.Palette.Contrast(c, b) >= 4.5)
-                ? c
-                : palette.Accent);
 
     // 換掉 target 的內容，讓它和 wanted 一樣。兩邊都有的不動，畫面上的按鈕才不會重建
     private static void Sync<T>(IList<T> target, IReadOnlyList<T> wanted)
@@ -537,7 +534,9 @@ public sealed partial class NotificationsViewModel : ObservableObject, IDisposab
                 return old;
             }
 
-            return new NotificationItemViewModel(stored, look, this, now) { IconBrush = IconBrush(look.Color, _palette) };
+            var item = new NotificationItemViewModel(stored, look, this, now);
+            item.UseTint(_tints.Of(look.Color));
+            return item;
         }).ToList();
 
         // GroupBy 照第一次出現的順序分段，段落裡也維持原本的順序，所以新的在上面。單一插件只有一個來源，一律依時間
@@ -553,6 +552,7 @@ public sealed partial class NotificationsViewModel : ObservableObject, IDisposab
             var group = oldGroups.GetValueOrDefault(w.Key) ?? new NotificationGroup(w.Key, w.Title);
             group.Title = w.Title;
             Sync(group.Items, w.Items);
+            foreach (var item in w.Items) (item.IsFirst, item.IsLast) = (ReferenceEquals(item, w.Items[0]), ReferenceEquals(item, w.Items[^1]));
             return group;
         }).ToList();
         Sync(Groups, groups);

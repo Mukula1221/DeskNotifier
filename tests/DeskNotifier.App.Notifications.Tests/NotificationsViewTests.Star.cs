@@ -1,6 +1,9 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.VisualTree;
 using DeskNotifier.App.ViewModels;
+using DeskNotifier.App.Views;
 
 namespace DeskNotifier.App.Tests;
 
@@ -77,7 +80,7 @@ public sealed partial class NotificationsViewTests
         await using var desk = await OpenWithThreeAsync();
         var window = desk.Window;
 
-        Assert.Equal(["加星號", "標成已讀", "刪除"], RowButtons(window, "同事 A"));
+        Assert.Equal(["打開網頁", "加星號", "標成已讀", "刪除"], RowButtons(window, "同事 A"));
         Assert.Equal("加星號", ToolTip.GetTip(ActionButton(window, "同事 A", "加星號")));
         Click(window, ActionButton(window, "同事 A", "加星號"));
 
@@ -105,6 +108,7 @@ public sealed partial class NotificationsViewTests
         Assert.True(IsStarred(desk, "1"));
     });
 
+    // 有星號的，平常在時間左邊看得到實心的星號，不用滑過去才知道是哪幾則
     [Fact]
     public Task Row_Starred_ShowsTheStarWithoutHover() => HeadlessApp.RunAsync(async () =>
     {
@@ -113,10 +117,22 @@ public sealed partial class NotificationsViewTests
 
         Star(desk, "2");
 
-        await HeadlessApp.Until(() => RowButtons(window, "同事 B").Contains("移除星號"), "加了星號那一列沒有移除星號");
-        Assert.Equal(1, ActionButton(window, "同事 B", "移除星號").Opacity);
-        Assert.Equal(0, ActionButton(window, "同事 B", "標成已讀").Opacity);
-        Assert.Equal(0, ActionButton(window, "同事 C", "加星號").Opacity);
+        await HeadlessApp.Until(() => StarMark("同事 B").IsEffectivelyVisible, "加了星號，清單上看不到");
+        Assert.False(StarMark("同事 C").IsEffectivelyVisible);
+        Assert.Equal(0, ActionButton(window, "同事 B", "移除星號").Opacity);
+        var (star, accent) = (StarMark("同事 B"), Resource(window, "DeskKitAccentBrush"));
+        var time = Item(window, "同事 B").GetVisualDescendants().OfType<TextBlock>().Single(t => t.Classes.Contains("caption"));
+        Assert.True(star.TranslatePoint(new Point(star.Bounds.Width, 0), window)!.Value.X <= time.TranslatePoint(default, window)!.Value.X, "星號不在時間的左邊");
+        using (var frame = window.CaptureRenderedFrame()!)
+            Assert.Equal(accent, PixelAt(frame, CenterOf(window, star)));
+
+        // 回收桶沒有星號
+        desk.Services.Notifications.MoveToTrash("demo", "2");
+        Click(window, NavRow(window, "回收桶"));
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 B"]), "回收桶沒有那一則");
+        Assert.False(StarMark("同事 B").IsEffectivelyVisible);
+
+        LineIcon StarMark(string title) => Item(window, title).GetVisualDescendants().OfType<LineIcon>().Single(i => i.Classes.Contains("star"));
     });
 
     [Fact]

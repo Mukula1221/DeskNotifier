@@ -278,12 +278,21 @@ internal sealed partial class NotificationsView : UserControl
     {
         if (sender is not Button { DataContext: NotificationItemViewModel leaving, Parent: Panel actions } button) return;
 
-        var next = NextAfter(leaving);
-        var method = Focusing.MethodOf(button);
         _lastLeave = _usedKeyboard ? null : (actions.Children.IndexOf(button), PlaceOf(button), CountItems() - 1);
+        FocusNextAfter(leaving, Focusing.MethodOf(button));
+    }
 
-        // Click 比 Command 先執行，清單要等通知中心通知之後才變，所以排在比較後面
-        // 用滑鼠按的不能捲動清單：最下面只露出一半的列會往上移，下一則的按鈕就不在滑鼠底下，再點會按到整則而打開
+    // 等稍後提醒的打開網頁之後提醒就取消了，也會離開清單。不記 _lastLeave：連點兩下不能把下一則的網頁也打開
+    private void OnOpenInBrowserClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: NotificationItemViewModel { IsSnoozed: true } leaving } button) FocusNextAfter(leaving, Focusing.MethodOf(button));
+    }
+
+    // Click 比 Command 先執行，清單要等通知中心通知之後才變，所以排在比較後面
+    // 用滑鼠按的不能捲動清單：最下面只露出一半的列會往上移，下一則的按鈕就不在滑鼠底下，再點會按到整則而打開
+    private void FocusNextAfter(NotificationItemViewModel leaving, NavigationMethod method)
+    {
+        var next = NextAfter(leaving);
         Dispatcher.UIThread.Post(() => FocusOn(next, method, scrolls: method != NavigationMethod.Pointer), DispatcherPriority.Background);
     }
 
@@ -613,6 +622,9 @@ internal sealed partial class NotificationsView : UserControl
     // ItemsControl 自己記的是有焦點的按鈕，不是整列，所以改成記整列
     private void OnListGotFocus(object? sender, FocusChangedEventArgs e)
     {
+        // 用滑鼠點過的那一則，滑鼠移開後要看得到時間和圖示。只有用鍵盤走到的才一直顯示勾選框和按鈕
+        List.Classes.Set("keyboard", e.NavigationMethod is NavigationMethod.Tab or NavigationMethod.Directional);
+
         if (ItemOf(e.Source) is { } item && List.ContainerFromItem(item) is { } row)
             KeyboardNavigation.SetTabOnceActiveElement(List, row);
     }

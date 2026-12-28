@@ -484,7 +484,7 @@ public sealed partial class NotificationsViewTests
         Assert.Equal(["同事 A"], Selected(desk));
 
         Press(window, PhysicalKey.Tab);
-        Assert.Same(ActionButton(window, "同事 A", "加星號"), Focused(window));
+        Assert.Same(ActionButton(window, "同事 A", "打開網頁"), Focused(window));
     });
 
     [Fact]

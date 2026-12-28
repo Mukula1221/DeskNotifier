@@ -31,6 +31,7 @@ public abstract class NotificationStateViewModel : ObservableObject
             if (!SetProperty(ref _isInTrash, value)) return;
             OnPropertyChanged(nameof(ShowsReadToggle));
             OnPropertyChanged(nameof(ShowsStar));
+            OnPropertyChanged(nameof(ShowsStarMark));
         }
     }
 
@@ -50,7 +51,9 @@ public abstract class NotificationStateViewModel : ObservableObject
         get => _isStarred;
         private set
         {
-            if (SetProperty(ref _isStarred, value)) OnPropertyChanged(nameof(StarText));
+            if (!SetProperty(ref _isStarred, value)) return;
+            OnPropertyChanged(nameof(StarText));
+            OnPropertyChanged(nameof(ShowsStarMark));
         }
     }
 
@@ -62,6 +65,9 @@ public abstract class NotificationStateViewModel : ObservableObject
 
     /// <summary>有星號按鈕。回收桶的沒有。</summary>
     public bool ShowsStar => !IsInTrash;
+
+    /// <summary>清單上時間左邊的星號：有星號，而且不在回收桶。</summary>
+    public bool ShowsStarMark => IsStarred && !IsInTrash;
 
     /// <summary>星號按鈕的提示和螢幕報讀：「加星號」或「移除星號」。</summary>
     public string StarText => IsStarred ? "移除星號" : "加星號";

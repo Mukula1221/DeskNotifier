@@ -93,14 +93,15 @@ public sealed partial class NotificationsViewTests : IDisposable
         Assert.Equal(Palette.Get(look.Mode == ColorMode.Dark, look.Accent).Accent, ((ISolidColorBrush)accent!).Color);
     }
 
-    // 示範插件的紫色在淺色背景上夠清楚，在深色背景上不夠，要改用主題色。信箱的圖示和顏色讀不懂，用一般的
+    // 示範插件的圖示用自己的紫色，深色背景上不夠清楚就調亮一點，不是換成主題色。信箱的圖示和顏色讀不懂，用一般的
     private static void ExpectIcons(MainWindow window, Appearance look)
     {
         var colors = Palette.Get(look.Mode == ColorMode.Dark, look.Accent);
         var demo = IconOf(window, "同事 A");
         var mail = IconOf(window, "同事 B");
 
-        Assert.Equal(look.Mode == ColorMode.Light ? Color.Parse(Demo.AccentColor) : colors.Accent, ((ISolidColorBrush)demo.Stroke!).Color);
+        Assert.Equal(Palette.WithAccent(colors, Color.Parse(Demo.AccentColor)).Accent, ((ISolidColorBrush)demo.Stroke!).Color);
+        Assert.NotEqual(colors.Accent, ((ISolidColorBrush)demo.Stroke!).Color);
         Assert.Equal(colors.Accent, ((ISolidColorBrush)mail.Stroke!).Color);
         Assert.Equal(Geometry.Parse(Demo.Icon).Bounds, demo.Data!.Bounds);
         Assert.Equal(Geometry.Parse(Tray.Bell).Bounds, mail.Data!.Bounds);
@@ -114,6 +115,15 @@ public sealed partial class NotificationsViewTests : IDisposable
         var pixels = new byte[buffer.RowBytes * buffer.Size.Height];
         System.Runtime.InteropServices.Marshal.Copy(buffer.Address, pixels, 0, pixels.Length);
         return pixels;
+    }
+
+    private static Color PixelAt(Avalonia.Media.Imaging.WriteableBitmap frame, Point at)
+    {
+        using var buffer = frame.Lock();
+        var address = buffer.Address + ((int)at.Y * buffer.RowBytes) + ((int)at.X * 4);
+        var pixel = new byte[4];
+        System.Runtime.InteropServices.Marshal.Copy(address, pixel, 0, 4);
+        return buffer.Format == Avalonia.Platform.PixelFormat.Bgra8888 ? Color.FromRgb(pixel[2], pixel[1], pixel[0]) : Color.FromRgb(pixel[0], pixel[1], pixel[2]);
     }
 
     private static List<string?> NavNames(MainWindow window) => [.. NavRows(window).Select(AutomationProperties.GetName)];
