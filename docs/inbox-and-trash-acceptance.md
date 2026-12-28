@@ -240,7 +240,7 @@ Mattermost 和 Mail2000 兩個插件多了一種回報：訊息或信在來源�
 
       ```powershell
       dotnet test --project tests/DeskNotifier.Core.Tests/DeskNotifier.Core.Tests.csproj --filter-method "*MarkRead_With4000LongItems_TakesUnder100ms*" --explicit only
-      dotnet test --project tests/DeskNotifier.App.Tests/DeskNotifier.App.Tests.csproj --filter-method "*MarkRead_With4000LongItems_UpdatesWithin100ms*" --explicit only --output Detailed
+      dotnet test --project tests/DeskNotifier.App.Notifications.Tests/DeskNotifier.App.Notifications.Tests.csproj --filter-method "*MarkRead_With4000LongItems_UpdatesWithin100ms*" --explicit only --output Detailed
       ```
 
       第一段量資料層：收件夾和回收桶各 2000 則、每則 1000 字，連續標成已讀 10 次，看平均。第二段量畫面：同樣的資料，從按下「標成已讀」到畫面變化，看平均。第二段加 `--output Detailed`，才看得到「標成已讀到畫面變化平均 {n} ms」那一行。
