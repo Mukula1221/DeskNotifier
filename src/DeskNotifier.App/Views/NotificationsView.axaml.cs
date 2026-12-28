@@ -42,8 +42,11 @@ internal sealed partial class NotificationsView : UserControl
     // 上一次的「全部／未讀／已讀」，換的時候看往哪一邊
     private ReadFilter _filter;
 
-    // 正在換「全部／未讀／已讀」。整個清單區已經在滑進來，清單整份換掉時不用再淡入一次
-    private bool _switchingFilter;
+    // 上一次在看的地方。只改了插件的名稱也會通知 Place，要分得出來
+    private ListPlace? _place;
+
+    // 正在換地方或換「全部／未讀／已讀」。畫面已經在動，清單整份換掉時不用再淡入一次
+    private bool _isSwitching;
 
     // 清單整份換掉之前焦點在哪一則的第幾個按鈕
     private (NotificationItemViewModel Item, int Stop, NavigationMethod Method)? _focusBeforeReplace;
@@ -99,6 +102,7 @@ internal sealed partial class NotificationsView : UserControl
         if (_list is not null)
         {
             _filter = _list.Filter;
+            _place = _list.Place;
             _list.MovedToTrash += OnMovedToTrash;
             _list.Snoozed += OnSnoozed;
             _list.RowsReplacing += OnRowsReplacing;
@@ -114,6 +118,12 @@ internal sealed partial class NotificationsView : UserControl
         if (e.PropertyName == nameof(NotificationsViewModel.Filter) && _list is not null)
         {
             SlideInFilter(_list.Filter);
+            return;
+        }
+
+        if (e.PropertyName == nameof(NotificationsViewModel.Place) && _list is not null)
+        {
+            MoveInPlace(_list.Place);
             return;
         }
 
@@ -154,21 +164,44 @@ internal sealed partial class NotificationsView : UserControl
             : null;
     }
 
-    // 「全部／未讀／已讀」換到右邊的，清單從右邊滑進來，換到左邊的從左邊。Filter 改了之後清單才重排，所以這時先開始動
+    // 「全部／未讀／已讀」換到右邊的，清單從右邊滑進來，換到左邊的從左邊
     private void SlideInFilter(ReadFilter filter)
     {
         var kind = filter > _filter ? EntranceKind.FromRight : EntranceKind.FromLeft;
         _filter = filter;
-        _switchingFilter = true;
-        Dispatcher.UIThread.Post(() => _switchingFilter = false);
-        Entrance.Play(ListScroll, kind);
-        Entrance.Play(Empty, kind);
+        PlayAfterRefresh(() =>
+        {
+            Entrance.Play(ListScroll, kind);
+            Entrance.Play(Empty, kind);
+        });
+    }
+
+    // 左側選單換了地方：標題、篩選和清單一起從下面移上來，和換到「插件」「設定」一樣。兩邊的內容一樣或都是空的，也看得出換了
+    private void MoveInPlace(ListPlace place)
+    {
+        var isMoving = place.Kind != _place?.Kind || place.ConnectionId != _place?.ConnectionId;
+        _place = place;
+
+        // 從「插件」「設定」回來時這一頁還看不到，整頁會自己移上來
+        if (isMoving && IsEffectivelyVisible) PlayAfterRefresh(() => Entrance.Play(ListArea, EntranceKind.Up));
+    }
+
+    // Filter 和 Place 改了之後清單才重排，所以排在後面，但是要在畫下一格之前。先把新的清單排好再開始動，列多的時候才不會掉格
+    private void PlayAfterRefresh(Action play)
+    {
+        _isSwitching = true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            _isSwitching = false;
+            UpdateLayout();
+            play();
+        }, DispatcherPriority.Normal);
     }
 
     private void OnRowsReplaced()
     {
-        // 「所有通知」、單一插件、回收桶之間切換時，整份清單換掉，淡入才看得出換了
-        if (!_switchingFilter) Entrance.Play(List, EntranceKind.Fade);
+        // 清掉搜尋、一次進來一大批時，整份清單換掉，淡入才看得出換了
+        if (!_isSwitching) Entrance.Play(List, EntranceKind.Fade);
 
         // 那一則還在清單裡才放回去，已經不在的話焦點就跟著那一則不見，和一列一列拿掉時一樣
         if (_focusBeforeReplace is not { } before || _list is null) return;

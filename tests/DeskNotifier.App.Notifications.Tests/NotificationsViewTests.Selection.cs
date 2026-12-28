@@ -203,13 +203,16 @@ public sealed partial class NotificationsViewTests
 
     // 動畫照真的時間走，只有 250 ms。CI 忙的時候等點完才量，動畫可能已經跑完了。
     // 記下每一格，第一格一定是起點，電腦多慢都看得出從哪一邊進來
-    private static List<double> RecordShifts(Visual visual)
+    private static List<double> RecordShifts(Visual visual, StyledProperty<double>? along = null, Action? onEach = null)
     {
+        along ??= TranslateTransform.XProperty;
         var transform = (TranslateTransform)(visual.RenderTransform ??= new TranslateTransform());
         var shifts = new List<double>();
         transform.PropertyChanged += (_, e) =>
         {
-            if (e.Property == TranslateTransform.XProperty) shifts.Add(transform.X);
+            if (e.Property != along) return;
+            shifts.Add(transform.GetValue(along));
+            onEach?.Invoke();
         };
         return shifts;
     }
