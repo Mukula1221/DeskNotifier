@@ -21,12 +21,16 @@ public sealed class ReadingViewModel : NotificationStateViewModel
 {
     private readonly NotificationCenter _center;
     private readonly NotificationsViewModel _list;
+    private PluginTint? _tint;
+    private string _sourceName = "";
+    private string _timeText = "";
+    private string? _agoText;
     private IReadOnlyList<RichBlock>? _blocks;
     private IReadOnlyList<AttachmentRow> _attachments = [];
     private bool _attachmentsTruncated;
     private bool _isTruncated;
 
-    internal ReadingViewModel(StoredItem stored, NotificationItemViewModel? shown, PluginLook look, IBrush? iconBrush, NotificationCenter center, NotificationsViewModel list, DateTimeOffset now)
+    internal ReadingViewModel(StoredItem stored, NotificationItemViewModel? shown, PluginLook look, NotificationCenter center, NotificationsViewModel list)
     {
         _center = center;
         _list = list;
@@ -34,12 +38,9 @@ public sealed class ReadingViewModel : NotificationStateViewModel
         ItemId = stored.Item.Id;
         Title = stored.Item.Title;
         Body = stored.Item.Body;
-        TimeText = RelativeTime.Full(stored.Item.Time, now);
-        Icon = look.Icon;
-        IconBrush = iconBrush;
+        Look = look;
         OpenedFrom = shown;
         CanOpenInBrowser = NotificationCenter.SafeAddress(stored.Item.OpenUri) is not null;
-        ShowState(stored, stored.IsRead);
 
         BackCommand = new RelayCommand(list.CloseReading);
         OpenInBrowserCommand = new RelayCommand(() => center.Open(ConnectionId, ItemId));
@@ -62,17 +63,38 @@ public sealed class ReadingViewModel : NotificationStateViewModel
     /// <summary>標題。</summary>
     public string Title { get; }
 
-    /// <summary>清單上那一行預覽。標頭只顯示一行，太長的截掉。</summary>
+    /// <summary>清單上那一行預覽，最多兩行，每行太長的截掉。</summary>
     public string Body { get; }
 
+    /// <summary>哪個插件的，例如「GitLab」。使用者改過名稱的是改過的。插件已經移除的是連線的識別碼。</summary>
+    public string SourceName
+    {
+        get => _sourceName;
+        private set => SetProperty(ref _sourceName, value);
+    }
+
     /// <summary>完整的日期時間，例如「今天 14:02」。</summary>
-    public string TimeText { get; }
+    public string TimeText
+    {
+        get => _timeText;
+        private set => SetProperty(ref _timeText, value);
+    }
+
+    /// <summary>不到一天的，日期時間後面再寫「18 分鐘前」。超過一天的是 null。</summary>
+    public string? AgoText
+    {
+        get => _agoText;
+        private set => SetProperty(ref _agoText, value);
+    }
 
     /// <summary>插件的圖示。</summary>
-    public Geometry Icon { get; }
+    public Geometry Icon => Look.Icon;
 
     /// <summary>圖示的顏色，和清單那一列一樣。</summary>
-    public IBrush? IconBrush { get; }
+    public IBrush? IconBrush => _tint?.Icon;
+
+    /// <summary>圖示後面的淡底。</summary>
+    public IBrush? TileBrush => _tint?.Tile;
 
     /// <summary>通知的網址可以用瀏覽器打開。打不開的話不顯示「打開網頁」。</summary>
     public bool CanOpenInBrowser { get; }
@@ -139,6 +161,8 @@ public sealed class ReadingViewModel : NotificationStateViewModel
     /// <summary>從清單點開的那一列，回到清單時焦點放回去。從系統通知打開的是 null。</summary>
     internal NotificationItemViewModel? OpenedFrom { get; }
 
+    internal PluginLook Look { get; }
+
     /// <summary>「永久刪除」：問過才刪，刪了就回到清單。</summary>
     /// <param name="confirm">顯示確認視窗，使用者按「刪除」時回傳 true。</param>
     /// <returns>刪了就是 true。</returns>
@@ -203,11 +227,26 @@ public sealed class ReadingViewModel : NotificationStateViewModel
         });
     }
 
-    internal void Update(StoredItem stored)
+    internal void Update(StoredItem stored, string sourceName, DateTimeOffset now)
     {
         var wasInTrash = IsInTrash;
         ShowState(stored, stored.IsRead);
         if (IsInTrash != wasInTrash) OnPropertyChanged(nameof(ShowsSnooze));
+
+        SourceName = sourceName;
+        var time = stored.Item.Time;
+        TimeText = RelativeTime.Full(time, now);
+
+        // 昨天的會寫成「昨天 17:20」，和日期時間一樣，不用再寫一次
+        var ago = RelativeTime.Describe(time, now);
+        AgoText = now - time < TimeSpan.FromDays(1) && ago != TimeText ? ago : null;
+    }
+
+    internal void UseTint(PluginTint tint)
+    {
+        _tint = tint;
+        OnPropertyChanged(nameof(IconBrush));
+        OnPropertyChanged(nameof(TileBrush));
     }
 
     private void ToggleRead()

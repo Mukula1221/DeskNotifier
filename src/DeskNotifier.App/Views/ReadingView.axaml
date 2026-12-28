@@ -39,9 +39,8 @@
 
   <!-- 上面一列固定不動，標頭、內文、附件一起捲動 -->
   <DockPanel>
-    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4">
       <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-        <Button Classes="flat accent" Content="打開網頁" Command="{Binding OpenInBrowserCommand}" IsVisible="{Binding CanOpenInBrowser}" />
         <views:StarButton />
         <views:ReadToggleButton />
         <!-- 選項的時間跟著現在的時間變，所以選單每次打開時才建 -->
@@ -58,8 +57,10 @@
         <views:DeleteButton />
         <Button Classes="flat" Content="移回收件夾" Command="{Binding RestoreCommand}" IsVisible="{Binding IsInTrash}" />
         <Button Classes="flat" Content="永久刪除" Click="OnDeleteForeverClick" IsVisible="{Binding IsInTrash}" />
+        <!-- 看完最常做的事，所以是實心的 -->
+        <Button Classes="primary" Content="打開網頁" Margin="8,0,0,0" Command="{Binding OpenInBrowserCommand}" IsVisible="{Binding CanOpenInBrowser}" />
       </StackPanel>
-      <Button x:Name="Back" Classes="flat" HorizontalAlignment="Left" Command="{Binding BackCommand}" AutomationProperties.Name="返回">
+      <Button x:Name="Back" Classes="flat flush" HorizontalAlignment="Left" Command="{Binding BackCommand}" AutomationProperties.Name="返回">
         <StackPanel Orientation="Horizontal" Spacing="6">
           <Viewbox Width="16" Height="16">
             <Canvas Width="24" Height="24">
@@ -73,53 +74,66 @@
 
     <!-- 往右伸到視窗邊，和清單一樣 -->
     <ScrollViewer x:Name="Scroll" Margin="0,0,-24,0">
-      <StackPanel Margin="0,8,24,24">
-        <!-- 打開時焦點放在這裡，螢幕報讀程式念標題 -->
-        <Border x:Name="Header" Classes="readingHeader" Focusable="True" AutomationProperties.Name="{Binding Title}">
-          <StackPanel Spacing="4">
-            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
-              <Border Classes="tile" VerticalAlignment="Top">
-                <Viewbox MaxWidth="20" MaxHeight="20">
-                  <Canvas Width="24" Height="24" ClipToBounds="True">
-                    <Path Data="{Binding Icon}" Stroke="{Binding IconBrush}" />
-                  </Canvas>
-                </Viewbox>
-              </Border>
-              <!-- 標題最後是寄件人的 email，換行才看得到網域的結尾。別的插件的標題可能很長，最多三行 -->
-              <ui:EvenTextBlock Grid.Column="1" Classes="title" Text="{Binding Title}" VerticalAlignment="Center" TextWrapping="Wrap" MaxLines="3" />
-            </Grid>
-            <TextBlock Classes="preview" Text="{Binding Body}" MaxLines="2" />
-            <TextBlock Classes="caption" Text="{Binding TimeText}" />
-          </StackPanel>
-        </Border>
+      <!-- 一行最寬 720，視窗很寬時眼睛才找得到下一行。用欄的 MaxWidth 不用 StackPanel 的，後者會把內容放在中間 -->
+      <Grid Margin="0,8,24,24">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*" MaxWidth="720" />
+        </Grid.ColumnDefinitions>
+        <StackPanel>
+          <!-- 打開時焦點放在這裡，螢幕報讀程式念標題 -->
+          <Border x:Name="Header" Classes="readingHeader" Focusable="True" AutomationProperties.Name="{Binding Title}">
+            <StackPanel Spacing="10">
+              <StackPanel Spacing="4">
+                <!-- 標題最後是寄件人的 email，換行才看得到網域的結尾，截掉的話認不出釣魚信。標題最長 200 字，視窗最窄時 200 個英文字是六行 -->
+                <ui:EvenTextBlock Classes="title" Text="{Binding Title}" FontSize="20" TextWrapping="Wrap" MaxLines="6" />
+                <TextBlock Classes="preview" Text="{Binding Body}" FontSize="14" MaxLines="2" />
+              </StackPanel>
+              <Grid ColumnDefinitions="Auto,Auto,Auto" ColumnSpacing="8">
+                <Border Width="24" Height="24" CornerRadius="6" Background="{Binding TileBrush}">
+                  <!-- 圖示是插件給的，超出 24x24 的部分不能畫到別的地方 -->
+                  <views:LineIcon Width="15" Height="15" Data="{Binding Icon}" Foreground="{Binding IconBrush}" ClipToBounds="True"
+                                  HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Border>
+                <!-- 名稱最長 50 字，太長時截掉名稱，不截時間 -->
+                <TextBlock Grid.Column="1" Text="{Binding SourceName}" ToolTip.Tip="{Binding SourceName}" MaxWidth="240" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                  <TextBlock Classes="caption" Text="·" />
+                  <TextBlock Classes="caption" Text="{Binding TimeText}" />
+                  <TextBlock Classes="caption" Text="·" IsVisible="{Binding AgoText, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                  <TextBlock Classes="caption" Text="{Binding AgoText}" IsVisible="{Binding AgoText, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                </StackPanel>
+              </Grid>
+            </StackPanel>
+          </Border>
 
-        <Border Classes="line" />
-
-        <ui:RichTextView x:Name="Body" Blocks="{Binding Blocks}" LinkInvoked="OnLinkInvoked" />
-
-        <WrapPanel IsVisible="{Binding IsTruncated}" Margin="0,12,0,0" ItemSpacing="8">
-          <TextBlock Classes="caption" Text="內容太長，只顯示開頭" VerticalAlignment="Center" />
-          <Button Classes="flat accent" Content="打開網頁" Command="{Binding OpenInBrowserCommand}" IsVisible="{Binding CanOpenInBrowser}" />
-        </WrapPanel>
-
-        <StackPanel IsVisible="{Binding HasAttachments}">
           <Border Classes="line" />
-          <StackPanel x:Name="Attachments" Spacing="4" AutomationProperties.Name="附件">
-            <ItemsControl ItemsSource="{Binding Attachments}">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="vm:AttachmentRow">
-                  <StackPanel Orientation="Horizontal" Spacing="16">
-                    <SelectableTextBlock Text="{Binding Name}" TextWrapping="Wrap" />
-                    <TextBlock Classes="caption" Text="{Binding Size}" VerticalAlignment="Center"
-                               IsVisible="{Binding Size, Converter={x:Static ObjectConverters.IsNotNull}}" />
-                  </StackPanel>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-            <TextBlock Classes="caption" Text="{Binding AttachmentsTruncatedText}" IsVisible="{Binding AttachmentsTruncated}" />
+
+          <ui:RichTextView x:Name="Body" Blocks="{Binding Blocks}" LinkInvoked="OnLinkInvoked" TextElement.FontSize="15" TextBlock.LineHeight="25" />
+
+          <WrapPanel IsVisible="{Binding IsTruncated}" Margin="0,12,0,0" ItemSpacing="8">
+            <TextBlock Classes="caption" Text="內容太長，只顯示開頭" VerticalAlignment="Center" />
+            <Button Classes="flat accent" Content="打開網頁" Command="{Binding OpenInBrowserCommand}" IsVisible="{Binding CanOpenInBrowser}" />
+          </WrapPanel>
+
+          <StackPanel IsVisible="{Binding HasAttachments}">
+            <Border Classes="line" />
+            <StackPanel x:Name="Attachments" Spacing="4" AutomationProperties.Name="附件">
+              <ItemsControl ItemsSource="{Binding Attachments}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:AttachmentRow">
+                    <StackPanel Orientation="Horizontal" Spacing="16">
+                      <SelectableTextBlock Text="{Binding Name}" TextWrapping="Wrap" />
+                      <TextBlock Classes="caption" Text="{Binding Size}" VerticalAlignment="Center"
+                                 IsVisible="{Binding Size, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                    </StackPanel>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <TextBlock Classes="caption" Text="{Binding AttachmentsTruncatedText}" IsVisible="{Binding AttachmentsTruncated}" />
+            </StackPanel>
           </StackPanel>
         </StackPanel>
-      </StackPanel>
+      </Grid>
     </ScrollViewer>
   </DockPanel>
 </UserControl>

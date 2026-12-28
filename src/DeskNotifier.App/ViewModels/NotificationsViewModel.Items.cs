@@ -109,8 +109,11 @@ public sealed partial class NotificationsViewModel
     {
         if (FindStored(connectionId, itemId) is not { } stored) return;
 
-        var look = shown?.Look ?? LookOf(_plugins.Plugins.FirstOrDefault(p => p.ConnectionId == connectionId));
-        var reading = new ReadingViewModel(stored, shown, look, _tints.Of(look.Color).Icon, _center, this, _time.GetLocalNow());
+        var plugin = _plugins.Plugins.FirstOrDefault(p => p.ConnectionId == connectionId);
+        var look = shown?.Look ?? LookOf(plugin);
+        var reading = new ReadingViewModel(stored, shown, look, _center, this);
+        reading.Update(stored, plugin?.DisplayName ?? connectionId, _time.GetLocalNow());
+        reading.UseTint(_tints.Of(look.Color));
         Reading = reading;
         reading.Load(() => ReferenceEquals(Reading, reading));
     }

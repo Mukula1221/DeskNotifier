@@ -3,10 +3,12 @@ using Avalonia.Animation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using DeskKit.UI;
 using DeskKit.UI.Look;
+using DeskNotifier.App.Views;
 
 namespace DeskNotifier.App.Tests;
 
@@ -79,12 +81,96 @@ public sealed partial class NotificationsViewTests
         var window = desk.Window;
         await OpenReadingAsync(desk, "同事 A");
         window.Classes.Add("motion");
-        var shifts = RecordShifts(ListArea(window), TranslateTransform.YProperty);
+        var (shifts, sideways) = (RecordShifts(ListArea(window), TranslateTransform.YProperty), RecordShifts(ListArea(window)));
 
         Click(window, NavRow(window, "示範插件"));
 
         HeadlessApp.PlayAnimationsUntil(() => shifts is [> 0, .., 0]);
         Assert.False(ListOf(desk).IsReading);
+        Assert.All(sideways, x => Assert.Equal(0, x));
+    });
+
+    // 點一則是進到下一層：閱讀畫面從右邊進來，返回時清單從左邊回來
+    [Fact]
+    public Task OpeningAndGoingBack_SlideLikeALevel() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        var window = desk.Window;
+        window.Classes.Add("motion");
+        var reading = window.GetVisualDescendants().OfType<ReadingView>().Single();
+        var (readingShifts, listShifts) = (RecordShifts(reading), RecordShifts(ListArea(window)));
+
+        await OpenReadingAsync(desk, "同事 A");
+        HeadlessApp.PlayAnimationsUntil(() => readingShifts is [> 0, .., 0] && reading.Opacity == 1);
+        Assert.Empty(listShifts);
+
+        readingShifts.Clear();
+        Press(window, PhysicalKey.Escape);
+        HeadlessApp.PlayAnimationsUntil(() => listShifts is [< 0, .., 0] && ListArea(window).Opacity == 1);
+        Assert.Empty(readingShifts);
+        Assert.Equal(Three, Titles(window));
+    });
+
+    [Fact]
+    public Task OpeningAndGoingBack_DoNotMove_WithoutMotion() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        var window = desk.Window;
+
+        await OpenReadingAsync(desk, "同事 A");
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        Assert.Null(ReadingOf(window).RenderTransform);
+
+        Press(window, PhysicalKey.Escape);
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        Assert.Null(ListArea(window).RenderTransform);
+        Assert.Equal((1, 1), (ListArea(window).Opacity, window.GetVisualDescendants().OfType<ReadingView>().Single().Opacity));
+    });
+
+    // 點系統通知時人在「設定」：整頁已經從下面移上來，閱讀畫面不再從右邊滑一次
+    [Fact]
+    public Task OpeningFromAnotherPage_MovesOnlyOnce() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        var window = desk.Window;
+        Click(window, NavRow(window, "設定"));
+        window.Classes.Add("motion");
+        var reading = window.GetVisualDescendants().OfType<ReadingView>().Single();
+        var page = ListArea(window).GetVisualAncestors().OfType<Panel>().Single(p => Entrance.GetKind(p) == EntranceKind.Up);
+        var (pageShifts, readingShifts) = (RecordShifts(page, TranslateTransform.YProperty), RecordShifts(reading));
+
+        window.ViewModel.ShowItem("demo", "1");
+        HeadlessApp.PlayAnimationsUntil(() => pageShifts is [> 0, .., 0]);
+        Assert.Equal("同事 A", ListOf(desk).Reading?.Title);
+        Assert.Empty(readingShifts);
+
+        // 已經在看通知時點另一則，閱讀畫面自己滑進來
+        window.ViewModel.ShowItem("demo", "2");
+        HeadlessApp.PlayAnimationsUntil(() => readingShifts is [> 0, .., 0]);
+    });
+
+    // 清單先捲回原本的位置再開始動，不會動到一半跳一下
+    [Fact]
+    public Task GoingBack_IsAlreadyScrolledBack_WhenItStartsToMove() => HeadlessApp.RunAsync(async () =>
+    {
+        WriteInboxAndTrash(inbox: 80, trash: 0, body: "內容");
+        await using var desk = Open(seenWelcome: true);
+        var window = desk.Window;
+        await HeadlessApp.Until(() => Items(window).Any(), "清單沒有準備好");
+        var list = ListViewer(window);
+        list.Offset = new Vector(0, 1500);
+        window.UpdateLayout();
+        var offset = list.Offset;
+        window.Classes.Add("motion");
+        var seen = new List<(double Offset, bool IsLaidOut)>();
+        var shifts = RecordShifts(ListArea(window), onEach: () => seen.Add((list.Offset.Y, list.IsArrangeValid)));
+
+        Click(window, Items(window).First(IsInView));
+        await HeadlessApp.Until(() => ListOf(desk).IsReading, "沒有打開閱讀畫面");
+        Press(window, PhysicalKey.Escape);
+
+        HeadlessApp.PlayAnimationsUntil(() => shifts is [< 0, .., 0]);
+        Assert.All(seen, s => Assert.Equal((offset.Y, true), s));
     });
 
     [Fact]

@@ -142,7 +142,7 @@ public sealed partial class NotificationsViewTests
         var window = desk.Window;
         await OpenReadingAsync(desk, "同事 B");
 
-        Assert.Equal(["打開網頁", "加星號", "標成未讀", "稍後提醒", "刪除", "返回"], ReadingButtonNames(window));
+        Assert.Equal(["加星號", "標成未讀", "稍後提醒", "刪除", "打開網頁", "返回"], ReadingButtonNames(window));
         Click(window, ReadingButtonOrNull(window, "加星號")!);
 
         await HeadlessApp.Until(() => ReadingButtonNames(window).Contains("移除星號"), "閱讀畫面按了加星號沒有變成移除星號");
@@ -181,7 +181,7 @@ public sealed partial class NotificationsViewTests
 
         await OpenReadingAsync(desk, "同事 B");
 
-        Assert.Equal(["打開網頁", "移除星號", "標成未讀", "稍後提醒", "刪除", "返回"], ReadingButtonNames(window));
+        Assert.Equal(["移除星號", "標成未讀", "稍後提醒", "刪除", "打開網頁", "返回"], ReadingButtonNames(window));
         Click(window, ReadingButton(window, "移除星號"));
         await HeadlessApp.Until(() => !IsStarred(desk, "2"), "按了閱讀畫面的「移除星號」沒有移除");
     });

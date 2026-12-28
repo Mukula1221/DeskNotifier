@@ -7,6 +7,7 @@ using Avalonia.Input;
 using Avalonia.VisualTree;
 using DeskKit.Core.Look;
 using DeskKit.UI;
+using DeskKit.UI.Look;
 using DeskNotifier.App.ViewModels;
 using DeskNotifier.App.Views;
 using DeskNotifier.PluginSdk;
@@ -477,6 +478,97 @@ public sealed partial class NotificationsViewTests
         HeadlessApp.SaveLook(window, "reading-two-lines.png");
     });
 
+    // 由上到下：標題（和大標題一樣大）、內文開頭、來源和時間、線、內文。右上角最右邊是實心的「打開網頁」
+    [Fact]
+    public Task Reading_Header_SaysWhatWhoAndWhen() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open(seenWelcome: true);
+        var window = desk.Window;
+        PublishContent(desk, "1", "同事 A", Report);
+        await HeadlessApp.Until(() => Titles(window).Count == 1, "清單沒有那一則");
+        await OpenReadingAsync(desk, "同事 A");
+        await HeadlessApp.Until(() => ListOf(desk).Reading?.Blocks is { Count: > 0 }, "內文沒有讀出來");
+
+        foreach (var look in EveryLook())
+        {
+            await ApplyLookAsync(desk, look);
+            var reading = ReadingOf(window);
+            TextBlock Text(string text) => reading.GetVisualDescendants().OfType<TextBlock>().First(t => t.IsEffectivelyVisible && t.Text == text);
+            var (title, preview, source) = (Text("同事 A"), reading.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Classes.Contains("preview")), Text("示範插件"));
+            var (time, ago) = (Text("今天 09:58"), Text("2 分鐘前"));
+            var line = reading.GetVisualDescendants().OfType<Border>().First(b => b.Classes.Contains("line") && b.IsEffectivelyVisible);
+            Control[] inOrder = [title, preview, source, line, reading.FindControl<RichTextView>("Body")!];
+            Assert.Equal(inOrder, inOrder.OrderBy(Top));
+            Assert.Equal(20, title.FontSize);
+            Assert.Equal(CenterOf(window, source).Y, CenterOf(window, time).Y, 2.0);
+            Assert.True(Left(source) < Left(time) && Left(time) < Left(ago), $"{look}：來源、時間、多久之前沒有由左到右排");
+
+            // 圖示和清單上的同一個顏色
+            var icon = reading.GetVisualDescendants().OfType<LineIcon>().Single(i => i.IsEffectivelyVisible);
+            Assert.Equal(Palette.WithAccent(Palette.Get(look.Mode == ColorMode.Dark, look.Accent), Avalonia.Media.Color.Parse(Demo.AccentColor)).Accent, ((Avalonia.Media.ISolidColorBrush)icon.Foreground!).Color);
+
+            var open = ButtonWith(reading, "打開網頁");
+            Assert.Contains("primary", open.Classes);
+            Assert.All(new[] { "加星號", "標成未讀", "稍後提醒", "刪除" }, name => Assert.True(Left(ReadingButton(window, name)) < Left(open), $"「{name}」在「打開網頁」右邊"));
+        }
+
+        double Top(Control control) => control.TranslatePoint(default, window)!.Value.Y;
+        double Left(Control control) => control.TranslatePoint(default, window)!.Value.X;
+    });
+
+    // 開著的時候每分鐘更新，超過一天就只寫日期時間。改了插件的名稱也跟著變
+    [Fact]
+    public Task Reading_SourceAndTime_KeepUp() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open(seenWelcome: true);
+        var window = desk.Window;
+        Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(2));
+        await HeadlessApp.Until(() => Titles(window).Count == 1, "清單沒有那一則");
+        await OpenReadingAsync(desk, "同事 A");
+        Assert.Contains("2 分鐘前", Texts(ReadingOf(window)));
+
+        _time.Advance(TimeSpan.FromMinutes(1));
+        await HeadlessApp.Until(() => Texts(ReadingOf(window)).Contains("3 分鐘前"), "過了一分鐘，沒有變成 3 分鐘前");
+
+        var demo = desk.Services.Plugins.Plugins.Single(p => p.ConnectionId == "demo");
+        Assert.Empty(await desk.Services.Plugins.SaveAsync("demo", demo.Values, new Dictionary<string, string>(), "公司的帳號"));
+        await HeadlessApp.Until(() => Texts(ReadingOf(window)).Contains("公司的帳號"), "改了插件的名稱，閱讀畫面沒有跟著變");
+
+        // 昨天的只寫「昨天 09:58」，不會再寫一次一樣的
+        _time.Advance(TimeSpan.FromHours(23));
+        await HeadlessApp.Until(() => Texts(ReadingOf(window)).Contains("昨天 09:58"), "過了一天，沒有變成昨天");
+        Assert.Single(Texts(ReadingOf(window)), t => t.Contains("09:58", StringComparison.Ordinal));
+        Assert.DoesNotContain(Texts(ReadingOf(window)), t => t.EndsWith('前'));
+    });
+
+    // 視窗拉寬之後一行不會無限長，眼睛才找得到下一行的開頭。字比清單大一點
+    [Fact]
+    public Task Reading_Body_HasAComfortableLineLength() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open(seenWelcome: true);
+        var window = desk.Window;
+        PublishContent(desk, "1", "同事 A", new MessageContent(string.Concat(Enumerable.Repeat("很長的一段內文，", 60)), ContentFormat.PlainText));
+        await HeadlessApp.Until(() => Titles(window).Count == 1, "清單沒有那一則");
+        await OpenReadingAsync(desk, "同事 A");
+        await HeadlessApp.Until(() => ListOf(desk).Reading?.Blocks is { Count: > 0 }, "內文沒有讀出來");
+
+        window.Width = 1400;
+        await HeadlessApp.Until(() => window.Bounds.Width == 1400, "視窗沒有變寬");
+        window.UpdateLayout();
+        var reading = ReadingOf(window);
+        var body = reading.FindControl<RichTextView>("Body")!;
+        var header = reading.FindControl<Border>("Header")!;
+        Assert.Equal(720, body.Bounds.Width, 1.0);
+
+        // 靠左，和標題對齊，不是放在中間
+        var title = reading.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Classes.Contains("title") && t.IsEffectivelyVisible);
+        Assert.Equal(title.TranslatePoint(default, window)!.Value.X, body.TranslatePoint(default, window)!.Value.X, 0.5);
+
+        var text = body.GetVisualDescendants().OfType<SelectableTextBlock>().First();
+        Assert.Equal((15.0, 25.0), (text.FontSize, text.LineHeight));
+        Assert.Equal(25, text.TextLayout.TextLines[1].Height, 0.5);
+    });
+
     // 標頭、內文、附件之間各有一條線
     [Fact]
     public Task Reading_LinesSeparateHeaderBodyAndAttachments() => HeadlessApp.RunAsync(async () =>
@@ -499,10 +591,12 @@ public sealed partial class NotificationsViewTests
     {
         await using var desk = Open(seenWelcome: true);
         var window = desk.Window;
-        const string Sender = "示範銀行信用卡服務中… <service@bank.example.com.verify-login.bad.example>";
-        Publish(desk, Mail, "1", Sender, "信用卡異常通知\n親愛的客戶您好", TimeSpan.FromMinutes(2));
+        // 標題最長 200 字，寄件人的 email 長到把 200 字用完也要看得到結尾
+        var sender = $"示範銀行信用卡服務中… <service@{string.Join('.', Enumerable.Repeat("bank.example.com", 9))}.verify-login.bad.example>";
+        Assert.InRange(sender.Length, 190, 200);
+        Publish(desk, Mail, "1", sender, "信用卡異常通知\n親愛的客戶您好", TimeSpan.FromMinutes(2));
         await HeadlessApp.Until(() => Titles(window).Count == 1, "清單沒有那一則");
-        Click(window, Item(window, Sender));
+        Click(window, Item(window, sender));
         await HeadlessApp.Until(() => ListOf(desk).Reading?.Blocks is { Count: > 0 }, "沒有打開閱讀畫面");
 
         window.Width = window.MinWidth;

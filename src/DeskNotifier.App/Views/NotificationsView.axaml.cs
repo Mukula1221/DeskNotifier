@@ -48,6 +48,11 @@ internal sealed partial class NotificationsView : UserControl
     // 正在換地方或換「全部／未讀／已讀」。畫面已經在動，清單整份換掉時不用再淡入一次
     private bool _isSwitching;
 
+    // 這一頁剛從看不到變成看得到，整頁會自己從下面移上來
+    private bool _isEntering;
+
+    private Visual? _page;
+
     // 清單整份換掉之前焦點在哪一則的第幾個按鈕
     private (NotificationItemViewModel Item, int Stop, NavigationMethod Method)? _focusBeforeReplace;
 
@@ -76,6 +81,10 @@ internal sealed partial class NotificationsView : UserControl
         _window?.AddHandler(KeyDownEvent, OnTabKeyDown, RoutingStrategies.Tunnel);
         _window?.AddHandler(KeyDownEvent, OnUndoKeyDown);
         _window?.AddHandler(KeyDownEvent, OnFindKeyDown);
+
+        // 換頁時 MainWindow 藏起來、放出來的是外面那一層
+        _page = this.GetVisualParent();
+        if (_page is not null) _page.PropertyChanged += OnPagePropertyChanged;
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
@@ -84,6 +93,8 @@ internal sealed partial class NotificationsView : UserControl
         _window?.RemoveHandler(KeyDownEvent, OnUndoKeyDown);
         _window?.RemoveHandler(KeyDownEvent, OnFindKeyDown);
         _window = null;
+        if (_page is not null) _page.PropertyChanged -= OnPagePropertyChanged;
+        _page = null;
         base.OnDetachedFromVisualTree(e);
     }
 
@@ -113,6 +124,13 @@ internal sealed partial class NotificationsView : UserControl
         base.OnDataContextChanged(e);
     }
 
+    private void OnPagePropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property != IsVisibleProperty || !e.GetNewValue<bool>()) return;
+        _isEntering = true;
+        Dispatcher.UIThread.Post(() => _isEntering = false, DispatcherPriority.Normal);
+    }
+
     private void OnListPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(NotificationsViewModel.Filter) && _list is not null)
@@ -135,14 +153,29 @@ internal sealed partial class NotificationsView : UserControl
             var method = _usedKeyboard ? NavigationMethod.Tab : NavigationMethod.Pointer;
             _readingFrom ??= (reading.OpenedFrom, reading.OpenedFrom is { } from ? _list.Rows.IndexOf(from) : -1, method, ListScroll.Offset);
             Dispatcher.UIThread.Post(() => Reading.FocusHeader(method), DispatcherPriority.Loaded);
+
+            // 點一則是進到下一層。從別頁打開的（例如點系統通知）整頁已經在動，不用再動一次
+            if (!_isEntering) SlideIn(Reading, EntranceKind.FromRight);
             return;
         }
 
         if (_readingFrom is not { } back) return;
         _readingFrom = null;
+
+        // 點左側選單換到別的地方也會關掉閱讀畫面，那時清單已經從下面移上來了
+        if (!_isSwitching && IsEffectivelyVisible) SlideIn(ListArea, EntranceKind.FromLeft, () => ListScroll.Offset = back.Offset);
+
         // 在閱讀畫面刪掉的那一則，清單要等通知中心的事件才拿掉。Background 排在那之後，才不會把焦點放回要拿掉的那一則
         Dispatcher.UIThread.Post(() => ComeBack(back.Item, back.Row, back.Method, back.Offset), DispatcherPriority.Background);
     }
+
+    // 這時候畫面還沒換過來，所以排在後面，但是要在畫下一格之前。先排好再開始動，不會動到一半跳一下
+    private void SlideIn(Control screen, EntranceKind kind, Action? prepare = null) => Dispatcher.UIThread.Post(() =>
+    {
+        prepare?.Invoke();
+        UpdateLayout();
+        Entrance.Play(screen, kind);
+    }, DispatcherPriority.Normal);
 
     // 回到打開之前的捲動位置。那一則還在就把焦點放回去，不在了就放在原本位置的下一則，清單是空的放在標題
     private void ComeBack(NotificationItemViewModel? item, int row, NavigationMethod method, Vector offset)

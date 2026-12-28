@@ -425,6 +425,7 @@ public sealed partial class NotificationsViewModel : ObservableObject, IDisposab
             if (!SetProperty(ref _palette, value)) return;
             _tints = new PluginTints(value);
             foreach (var item in Groups.SelectMany(g => g.Items)) item.UseTint(_tints.Of(item.Look.Color));
+            if (_reading is { } reading) reading.UseTint(_tints.Of(reading.Look.Color));
         }
     }
 
@@ -567,7 +568,7 @@ public sealed partial class NotificationsViewModel : ObservableObject, IDisposab
         // 看的時候那一則被永久刪除了（例如在來源被刪掉），自動回到清單。被移到回收桶的話按鈕跟著換
         if (_reading is { } reading)
         {
-            if (FindStored(reading.ConnectionId, reading.ItemId) is { } current) reading.Update(current);
+            if (FindStored(reading.ConnectionId, reading.ItemId) is { } current) reading.Update(current, NameOf(reading.ConnectionId, byConnection), now);
             else CloseReading();
         }
 
