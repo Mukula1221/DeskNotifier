@@ -609,6 +609,10 @@ public sealed partial class SettingsViewTests : IDisposable
         Click(window, ButtonWith(page, "匯入設定"));
         await HeadlessApp.Until(() => Texts(page).Contains("檔案太大，最多只能 1 MB。"), "太大的檔案沒有說原因");
 
+        desk.Files.ReadFailure = new IOException("別的程式正開著");
+        Click(window, ButtonWith(page, "匯入設定"));
+        await HeadlessApp.Until(() => Texts(page).Contains(SettingsMessages.FileNotRead), "讀不到的檔案沒有說原因");
+
         Assert.Empty(window.OwnedWindows);
         Assert.Same(settings, desk.Services.Settings.Current);
     });

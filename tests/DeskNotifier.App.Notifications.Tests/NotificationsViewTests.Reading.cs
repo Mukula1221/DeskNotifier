@@ -239,7 +239,30 @@ public sealed partial class NotificationsViewTests
 
         await HeadlessApp.Until(() => ListOf(desk).Reading is { IsRead: false }, "沒有標成未讀");
         Assert.Equal(1, desk.Services.Notifications.UnreadCount);
-        Assert.NotNull(ReadingButton(window, "標成已讀"));
+
+        Click(window, ReadingButton(window, "標成已讀"));
+
+        await HeadlessApp.Until(() => ListOf(desk).Reading is { IsRead: true }, "沒有標成已讀");
+        Assert.Equal(0, desk.Services.Notifications.UnreadCount);
+        Assert.NotNull(ReadingButton(window, "標成未讀"));
+    });
+
+    // 例如在信箱裡永久刪除了那封信。正在看的那一則已經不在了，要回到清單
+    [Fact]
+    public Task Reading_ItemDeletedAtItsSource_GoesBackToTheList() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open();
+        var window = desk.Window;
+        Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(2));
+        Publish(desk, Demo, "2", "同事 B", "明天會議改到下午三點", TimeSpan.FromMinutes(1));
+        await HeadlessApp.Until(() => Titles(window).Count == 2, "清單沒有兩則");
+        Click(window, Item(window, "同事 A"));
+        await HeadlessApp.Until(() => ListOf(desk).Reading is not null, "沒有打開閱讀畫面");
+
+        desk.Services.Notifications.Delete("demo", "1");
+
+        await HeadlessApp.Until(() => ListOf(desk).Reading is null, "那一則不在了，還停在閱讀畫面");
+        Assert.Equal(["同事 B"], Titles(window));
     });
 
     [Theory]
