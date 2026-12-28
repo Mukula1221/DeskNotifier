@@ -22,14 +22,19 @@
 
 ## CI
 
-推上任何分支或開 PR 時，GitHub Actions 在 Windows 和 macOS 各跑一次：
+推上任何分支時，GitHub Actions 在 Windows 和 macOS 各跑一次：
 
 1. 照 `Directory.Build.props` 的 `DeskKitVersion` 抓 `deskkit` 同一版的標籤，例如 `v0.5.1`。標籤還沒推上 `deskkit` 的話，這一步就失敗。
-2. 檢查版本號和 `CHANGELOG.md` 對得上，編譯，跑全部測試。
+2. 編譯，檢查版本號和 `CHANGELOG.md` 對得上，跑全部測試。
 3. 只有 Windows：查套件的作者有沒有公布新的漏洞，打包安裝檔和 portable 版。
-4. 只有 macOS：打包，裝起來照使用者會做的事走一遍，例如打開、關掉視窗、跳通知、點通知。再讓它從假的下載網站更新自己。每一步檢查結果並截圖，截圖在 Artifacts 的 `macos-screens`。步驟寫在 `packaging/macos/try.sh` 和 `try-update.sh`。改了 macOS 的畫面要打開截圖來看。
+4. 只有 macOS：打包，裝起來照使用者會做的事走一遍，例如打開、關掉視窗、跳通知、點通知。再讓它從假的下載網站更新自己。每一步檢查結果並截圖，截圖在 Artifacts 的 `macos-screens`。步驟寫在 `packaging/macos/try.sh` 和 `try-update.sh`。讀主視窗、按按鈕用的是 `ui.swift`，選單列和通知中心用的是 `ui.applescript`。改了 macOS 的畫面要打開截圖來看。
 
-打包好的 Windows 版在那次執行頁面最下面的「Artifacts」，名稱就是檔名，下載下來就能裝。這兩個檔沒有主程式索引，也沒有簽章，只給驗收用，90 天後會被 GitHub 刪掉。正式版一律從 Releases 下載。
+同一個 commit 不會重跑：
+
+- 自己的分支開 PR 時不跑，因為推分支時就跑過了。從 fork 來的 PR 照樣跑。
+- 合併到 `main` 時，同一個 commit 在分支上全部通過的話就不跑，執行頁面會寫是哪一次。快轉合併（fast-forward）才會是同一個 commit，用 squash 或 merge commit 合併的會再跑一次。
+
+打包好的 Windows 版在那次執行頁面最下面的「Artifacts」，名稱就是檔名，下載下來就能裝。`main` 上沒有重跑的話，要到執行頁面寫的那一次下載。這兩個檔沒有主程式索引，也沒有簽章，只給驗收用，90 天後會被 GitHub 刪掉。正式版一律從 Releases 下載。
 
 合併到 `main` 時，另外一個流程 `package-macos.yml` 會打包要發布的 macOS 版。Velopack 只能在 Mac 上打包，所以不在維護者的電腦做。
 

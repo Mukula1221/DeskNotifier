@@ -219,6 +219,12 @@ dotnet build DeskNotifier.slnx
 dotnet test --solution DeskNotifier.slnx
 ```
 
+主程式的畫面測試分成 `DeskNotifier.App.Tests`、`DeskNotifier.App.Notifications.Tests`、`DeskNotifier.App.Keyboard.Tests` 和 `DeskNotifier.App.Plugins.Tests`，`dotnet test` 會同時跑。一個專案裡的畫面測試只能一個一個跑，新的測試太多時再分一個專案，共用的設定在 `tests/AppTests.props`。只改一個地方時，可以先跑那一個專案：
+
+```bash
+dotnet test --project tests/DeskNotifier.App.Plugins.Tests
+```
+
 編譯時不會送 Avalonia 的匿名統計。[Avalonia](https://avaloniaui.net/) 是畫視窗的函式庫，原本每次編譯都會送。
 
 ## 資料夾
