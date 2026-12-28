@@ -92,14 +92,31 @@ public sealed class StatusAlertsTests : IDisposable
         _alertWhenDisconnected = false;
 
         Update(PluginCondition.SignInNeeded, "帳號或密碼錯誤");
-        Update(PluginCondition.SignInNeeded, "帳號或密碼錯誤");
         Assert.Equal(new Toast("status|mail", "信箱 需要重新登入", "帳號或密碼錯誤"), Assert.Single(_toasts.Visible));
+        Update(PluginCondition.SignInNeeded, "帳號或密碼錯誤");
+        Assert.Equal(1, _toasts.ShownCount);
 
         Update(PluginCondition.Connecting);
         Update(PluginCondition.Stopped, "插件發生錯誤，已經試了 5 次");
-        Update(PluginCondition.Stopped, "插件發生錯誤，已經試了 5 次");
         Assert.Equal(new Toast("status|mail", "信箱 出錯，已經停止", "插件發生錯誤，已經試了 5 次"), Assert.Single(_toasts.Visible));
+        Update(PluginCondition.Stopped, "插件發生錯誤，已經試了 5 次");
         Assert.Equal(2, _toasts.ShownCount);
+    }
+
+    // 斷線到一半變成要使用者處理的狀態，不能之後又跳「已經 10 分鐘連不上」蓋掉它
+    [Theory]
+    [InlineData(PluginCondition.SignInNeeded, "信箱 需要重新登入")]
+    [InlineData(PluginCondition.Stopped, "信箱 出錯，已經停止")]
+    public void ProblemDuringADisconnection_ReplacesTheDisconnectAlert(PluginCondition problem, string title)
+    {
+        Update(PluginCondition.Unreachable, "連不到主機");
+        Advance(TimeSpan.FromMinutes(5));
+        Update(problem, "原因");
+
+        Advance(TimeSpan.FromHours(1));
+
+        Assert.Equal(new Toast("status|mail", title, "原因"), Assert.Single(_toasts.Visible));
+        Assert.Equal(1, _toasts.ShownCount);
     }
 
     [Fact]

@@ -313,6 +313,23 @@ public sealed class RemotePluginTests : IAsyncDisposable
         Assert.Equal(2, _inProcess.Started);
     }
 
+    // 閒置從最後一次呼叫結束開始算，不是從第一次
+    [Fact]
+    public async Task IdleTime_StartsOver_AfterEachCall()
+    {
+        var plugin = await LoadFakeAsync(new FakePlugin());
+        await plugin.TestConnectionAsync(Values(), Ct);
+        _time.Advance(TimeSpan.FromSeconds(20));
+        await plugin.TestConnectionAsync(Values(), Ct);
+
+        _time.Advance(TimeSpan.FromSeconds(20));
+        await Task.Delay(100, Ct);
+        Assert.Equal(0, _inProcess.Kills);
+
+        _time.Advance(TimeSpan.FromSeconds(10));
+        await Eventually.Until(() => _inProcess.Kills == 1);
+    }
+
     [Fact]
     public async Task Restart_DifferentPlugin_Fails()
     {

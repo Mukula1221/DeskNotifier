@@ -53,6 +53,21 @@ public sealed class RelativeTimeTests
     [InlineData("2026-11-30T12:00:00", "11/30")]
     public void Day_IsEasyToRead(string time, string expected) => Assert.Equal(expected, RelativeTime.Day(At(time), Now));
 
+    // 閱讀畫面寫的完整時間，不同年份才寫年
+    [Theory]
+    [InlineData("2026-12-03T10:00:30", "今天 10:00")]
+    [InlineData("2026-12-02T17:20:00", "昨天 17:20")]
+    [InlineData("2026-01-01T09:05:00", "1/1 09:05")]
+    [InlineData("2025-12-31T09:05:00", "2025/12/31 09:05")]
+    public void Full_IsEasyToRead(string time, string expected) => Assert.Equal(expected, RelativeTime.Full(At(time), Now));
+
+    // 元旦那天，前一天雖然是去年，還是寫「昨天」
+    [Theory]
+    [InlineData("2026-12-31T17:20:00", "昨天 17:20")]
+    [InlineData("2026-12-30T17:20:00", "2026/12/30 17:20")]
+    public void Full_OnNewYearsDay_StillSaysYesterday(string time, string expected) =>
+        Assert.Equal(expected, RelativeTime.Full(At(time), At("2027-01-01T10:00:00")));
+
     // 伺服器給的常常是 UTC。18:30 UTC 在台北已經是隔天 02:30
     [Fact]
     public void Times_AreShownInTheOffsetOfNow()
@@ -79,6 +94,7 @@ public sealed class RelativeTimeTests
             Assert.Equal("昨天 17:20", RelativeTime.Describe(At("2026-12-02T17:20:00"), Now));
             Assert.Equal("5 分鐘前", RelativeTime.Describe(At("2026-12-03T09:56:00"), Now));
             Assert.Equal("12/1", RelativeTime.Day(At("2026-12-01T09:05:00"), Now));
+            Assert.Equal("2025/12/1 09:05", RelativeTime.Full(At("2025-12-01T09:05:00"), Now));
         }
         finally
         {
