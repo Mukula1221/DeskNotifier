@@ -1,6 +1,5 @@
 using System.Runtime.ExceptionServices;
 using DeskKit.Core.Storage;
-using DeskKit.Core.Text;
 using DeskKit.Core.Work;
 using DeskNotifier.PluginSdk;
 
@@ -25,7 +24,6 @@ namespace DeskNotifier.Core.Plugins;
 public sealed class PluginRunner : IAsyncDisposable
 {
     private const string LogSource = "插件";
-    private const int MaxReasonLength = 200;
 
     private static readonly SupervisorOptions Defaults = new();
 
@@ -171,20 +169,14 @@ public sealed class PluginRunner : IAsyncDisposable
     {
         WorkCondition.Starting => new PluginState(PluginCondition.Connecting),
         WorkCondition.Running => new PluginState(PluginCondition.Ok),
-        WorkCondition.Waiting when work.Error is PluginUnreachableException unreachable =>
-            new PluginState(PluginCondition.Unreachable, ReasonOf(unreachable, "連不到服務")),
+        WorkCondition.Waiting when work.Error is PluginUnreachableException =>
+            new PluginState(PluginCondition.Unreachable, PluginReasons.Unreachable(work.Error)),
         // 當掉之後也在等重試，但不能顯示例外的訊息，那是寫給找問題的人看的
         WorkCondition.Waiting => new PluginState(PluginCondition.Unreachable, "插件發生錯誤，等一下再試"),
-        WorkCondition.GaveUp => new PluginState(PluginCondition.SignInNeeded, ReasonOf(work.Error, "帳號或密碼錯誤")),
+        WorkCondition.GaveUp => new PluginState(PluginCondition.SignInNeeded, PluginReasons.SignIn(work.Error)),
         WorkCondition.Crashed => new PluginState(PluginCondition.Stopped, $"插件發生錯誤，已經試了 {Defaults.MaxCrashes} 次"),
         _ => new PluginState(PluginCondition.Disabled),
     };
-
-    // 只有約定裡的兩種例外會讀訊息。這兩種是 sealed，讀 Message 不會執行插件的程式
-    private static string ReasonOf(Exception? error, string fallback) =>
-        error is PluginUnreachableException or PluginSignInException && DisplayText.Clean(error.Message, MaxReasonLength) is { Length: > 0 } reason
-            ? reason
-            : fallback;
 
     // 只能在鎖裡面呼叫。停止要求之後才登記的執行看得到 token 已經取消，自己不會開始，所以這裡不會漏掉
     private Task StopRunsAsync()

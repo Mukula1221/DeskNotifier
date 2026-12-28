@@ -753,6 +753,16 @@ public sealed class NotificationStoreTests : IDisposable
         Assert.True(Open().Add("mail", Mail("1") with { Id = longId + "y" }));
     }
 
+    // 換了別的算法的話，更新程式之後，以前收過又刪掉的信會再跳一次
+    [Fact]
+    public void LongId_IsRememberedAsTheSameText_InEveryVersion()
+    {
+        Open().Add("mail", Mail("1") with { Id = LongMessageId });
+        _background.Run();
+
+        Assert.Equal("#daedeb8c7ecc19926b862002c6d45b3f94c43279bf96976bbc5ed75af10a53d4", Assert.Single(ReadReceived("mail")));
+    }
+
     // 太長的 Id 記的是 SHA-256。別人知道是哪一封的話，不能先寄一封 Id 剛好是那個 SHA-256 的信，讓那一封不跳
     [Fact]
     public void Id_ThatLooksLikeARememberedLongId_IsDifferent()
@@ -2345,6 +2355,8 @@ public sealed class NotificationStoreTests : IDisposable
         content["Received"]![connectionId] = new JsonArray([.. ids.Select(id => (JsonNode)id)]);
         WriteEncrypted(content.ToJsonString());
     }
+
+    private static string LongMessageId { get; } = $"<message-{new string('0', 200)}@mail.example.com>";
 
     private List<string> ReadReceived(string connectionId) =>
         [.. JsonNode.Parse(EncryptedFile().Read())!["Received"]![connectionId]!.AsArray().Select(id => (string)id!)];

@@ -49,9 +49,6 @@ public static class ContentCleaner
         return new StoredContent(cleaned.Text, format, attachments, content.IsTruncated || cleaned.IsTruncated, given.Count > MaxAttachments);
     }
 
-    private static ContentAttachment CleanAttachment(ContentAttachment attachment)
-    {
-        var name = DisplayText.Clean(attachment.Name ?? "", MaxAttachmentNameLength);
-        return new ContentAttachment(name.Length > 0 ? name : NoFileName, attachment.Size is >= 0 ? attachment.Size : null);
-    }
+    private static ContentAttachment CleanAttachment(ContentAttachment attachment) =>
+        new(CleanText.Or(attachment.Name, MaxAttachmentNameLength, NoFileName), attachment.Size is >= 0 ? attachment.Size : null);
 }

@@ -1,5 +1,4 @@
 using DeskKit.Core.Storage;
-using DeskKit.Core.Text;
 using DeskNotifier.PluginSdk;
 
 namespace DeskNotifier.Core.Plugins.Packages;
@@ -63,8 +62,6 @@ public sealed class PluginInstaller
 {
     private const string InstalledFileName = "plugins.json";
     private const string LogSource = "安裝插件";
-    private const int MaxFolderNameLength = 100;
-    private const string NoName = "（沒有名稱）";
 
     /// <summary>安裝流程自己建、用完要刪的資料夾名稱的開頭：<see cref="Stage"/> 解壓用的，和刪除前先改名的。<see cref="Prepare"/> 會刪掉。</summary>
     internal const string StagePrefix = ".stage-";
@@ -129,7 +126,7 @@ public sealed class PluginInstaller
     [
         .. Latest()
             .Where(p => p is { Id: not null, IsRemoving: false, Pending: { Folder: not null, Name: not null, Version: not null } })
-            .Select(p => new PendingInstall(p.Id!, ShownName(p.Pending!.Name, p.Id!), p.Pending.Version!, p.Pending.Folder, p.Current is null)),
+            .Select(p => new PendingInstall(p.Id!, PluginInspection.ShownName(p.Pending!.Name, p.Id!), p.Pending.Version!, p.Pending.Folder, p.Current is null)),
     ];
 
     /// <summary><c>plugins.json</c> 裡的每一筆，順序照 <c>plugins.json</c>，包括排定移除的和手動放的資料夾。</summary>
@@ -140,7 +137,7 @@ public sealed class PluginInstaller
     [
         .. Latest()
             .Where(p => p.IsRemoving)
-            .Select(p => new PendingRemoval(p.Id, ShownName(p.Name ?? p.Id ?? Discards(p).FirstOrDefault() ?? "", p.Id ?? NoName))),
+            .Select(p => new PendingRemoval(p.Id, PluginInspection.ShownName(p.Name ?? p.Id ?? Discards(p).FirstOrDefault(), p.Id ?? PluginInspection.NoName))),
     ];
 
     /// <summary>
@@ -382,7 +379,7 @@ public sealed class PluginInstaller
             }
 
             _prepareProblems = folders is null
-                ? [new BrokenPlugin(Shown(Path.GetFileName(_plugins)), "讀不了放插件的資料夾，詳細內容在 log。")]
+                ? [new BrokenPlugin(PluginInspection.ShownFolder(Path.GetFileName(_plugins)), "讀不了放插件的資料夾，詳細內容在 log。")]
                 : [];
             _latest = plugins;
 
@@ -497,7 +494,7 @@ public sealed class PluginInstaller
                 && (IsInstalledFolder(copy.Folder) ? copy.Version is not null && PluginManifest.IsMainName(copy.MainName) : copy.MainName == copy.Folder);
             if (isValid && (folders?.Contains(copy.Folder) ?? true) && seen.Add(copy.Folder)) return copy;
 
-            _log.Write(LogSource, $"{InstalledFileName} 記的「{Shown(copy.Folder ?? "")}」資料夾不見了或不能用，拿掉這一份。");
+            _log.Write(LogSource, $"{InstalledFileName} 記的「{PluginInspection.ShownFolder(copy.Folder)}」資料夾不見了或不能用，拿掉這一份。");
             return null;
         }
 
@@ -506,7 +503,7 @@ public sealed class PluginInstaller
         {
             if (!IsChildName(name) || !seen.Add(name))
             {
-                _log.Write(LogSource, $"{InstalledFileName} 記的要刪的「{Shown(name)}」不能用，不刪，拿掉這一份。");
+                _log.Write(LogSource, $"{InstalledFileName} 記的要刪的「{PluginInspection.ShownFolder(name)}」不能用，不刪，拿掉這一份。");
                 return false;
             }
 
@@ -537,7 +534,7 @@ public sealed class PluginInstaller
                 else
                 {
                     left.Add(name);
-                    _log.Write(LogSource, $"要刪的「{Shown(name)}」刪不掉，下次啟動再刪。");
+                    _log.Write(LogSource, $"要刪的「{PluginInspection.ShownFolder(name)}」刪不掉，下次啟動再刪。");
                 }
             }
 
@@ -592,9 +589,9 @@ public sealed class PluginInstaller
                 : new InstalledPlugin(group.Key) { Current = kept[1], Pending = kept[0] };
             rebuilt.Add(plugin);
 
-            _log.Write(LogSource, $"重建 {InstalledFileName}：「{Shown(kept[0].Name)}」現在用的是 {plugin.Current!.Folder}，排隊的新版是 {plugin.Pending?.Folder ?? "（沒有）"}。");
+            _log.Write(LogSource, $"重建 {InstalledFileName}：「{PluginInspection.ShownFolder(kept[0].Name)}」現在用的是 {plugin.Current!.Folder}，排隊的新版是 {plugin.Pending?.Folder ?? "（沒有）"}。");
             foreach (var extra in group.Select(c => c.Copy).Except(kept))
-                _log.Write(LogSource, $"重建 {InstalledFileName}：「{Shown(extra.Name)}」{extra.Version} 的 {extra.Folder} 用不到，刪掉。");
+                _log.Write(LogSource, $"重建 {InstalledFileName}：「{PluginInspection.ShownFolder(extra.Name)}」{extra.Version} 的 {extra.Folder} 用不到，刪掉。");
         }
 
         return rebuilt;
@@ -708,13 +705,6 @@ public sealed class PluginInstaller
         _log.Write(LogSource, error);
         return new PluginInstallException("沒辦法移除，已安裝的插件紀錄存不進去。可能有別的程式正開著這個檔案，關掉之後再試一次", error);
     }
-
-    private static string Shown(string folderName) =>
-        DisplayText.Clean(folderName, MaxFolderNameLength) is { Length: > 0 } cleaned ? cleaned : NoName;
-
-    // plugins.json 可能被改過，名稱顯示前要整理
-    private static string ShownName(string name, string id) =>
-        DisplayText.Clean(name, PluginInspection.MaxPluginNameLength) is { Length: > 0 } cleaned ? cleaned : id;
 
     // 刪不掉的話記到 log，下次啟動時 Prepare 再刪
     private void TryDelete(string folder)

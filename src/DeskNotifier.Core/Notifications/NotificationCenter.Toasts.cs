@@ -1,6 +1,4 @@
 using System.Diagnostics;
-using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 using DeskKit.Core.Text;
 using DeskKit.Core.Toasts;
 using DeskNotifier.PluginSdk;
@@ -17,22 +15,15 @@ public sealed partial class NotificationCenter
         // 有 null 的原樣交給 NotificationStore，由它說明為什麼不收
         if (item is not { Title: not null, Body: not null, Kind: { Unit: not null, Name: not null } }) return item;
 
-        var kind = new NotificationKind(CleanOr(item.Kind.Unit, 10, "則"), CleanOr(item.Kind.Name, 30, "通知"));
-        return item with { Title = CleanOr(item.Title, 200, kind.Name), Body = DisplayText.Clean(item.Body, 1000, maxLines: 2), Kind = kind };
+        var kind = new NotificationKind(CleanText.Or(item.Kind.Unit, 10, "則"), CleanText.Or(item.Kind.Name, 30, "通知"));
+        return item with { Title = CleanText.Or(item.Title, 200, kind.Name), Body = DisplayText.Clean(item.Body, 1000, maxLines: 2), Kind = kind };
     }
-
-    private static string CleanOr(string text, int maxLength, string fallback) =>
-        DisplayText.Clean(text, maxLength) is { Length: > 0 } cleaned ? cleaned : fallback;
 
     // 太長的 Id，ToastService 重開之後就認不出來
     private static string ItemToastId(string connectionId, string itemId)
     {
         var id = $"item|{connectionId}|{itemId}";
-
-        // # 開頭的一定是 SHA-256，所以沒有人能取一個 Id，剛好和另一個 Id 的 SHA-256 一樣
-        return id.Length <= MaxToastIdLength && !itemId.StartsWith('#')
-            ? id
-            : $"item|{connectionId}|#{Convert.ToHexStringLower(SHA256.HashData(MemoryMarshal.AsBytes(itemId.AsSpan())))}";
+        return id.Length <= MaxToastIdLength && !HashedId.LooksHashed(itemId) ? id : $"item|{connectionId}|{HashedId.Of(itemId)}";
     }
 
     // SaveFailed 的 handler 丟例外的話，清單還是變了，所以不管怎樣都要照新的清單決定

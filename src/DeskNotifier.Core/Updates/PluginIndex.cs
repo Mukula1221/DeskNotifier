@@ -103,7 +103,7 @@ public sealed record PluginIndex(int Format, Uri Source, long Serial, string Tag
         var id = Text(item, "id");
         if (!IdFormat.IsValid(id)) throw Bad("id 的格式不對");
 
-        var name = DisplayText.Clean(Text(item, "name"), PluginInspection.MaxPluginNameLength);
+        var name = PluginInspection.ShownName(Text(item, "name"), id);
         var description = DisplayText.Clean(OptionalText(item, "description") ?? "", PluginInspection.MaxDescriptionLength);
         var notes = OptionalText(item, "notes") is { } text ? DisplayText.Clean(text, MaxNotesLength) : null;
 
@@ -125,7 +125,7 @@ public sealed record PluginIndex(int Format, Uri Source, long Serial, string Tag
 
         return new(
             id,
-            name.Length > 0 ? name : id,
+            name,
             description,
             ShownOnly(item, "icon"),
             ShownOnly(item, "accentColor"),

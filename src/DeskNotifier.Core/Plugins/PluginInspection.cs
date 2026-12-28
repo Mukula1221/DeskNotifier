@@ -20,6 +20,9 @@ internal static class PluginInspection
     private const int MaxNameLength = 100;
     private const int MaxProblemLength = 500;
 
+    /// <summary>插件資料夾的名稱整理完沒有字時顯示的。</summary>
+    internal const string NoName = "（沒有名稱）";
+
     /// <summary>插件名稱整理後最長幾個字，和通知上的插件名稱一樣長。插件檔的說明檔裡的名稱也用這個長度。</summary>
     internal const int MaxPluginNameLength = 50;
     internal const int MaxDescriptionLength = 300;
@@ -89,8 +92,10 @@ internal static class PluginInspection
     internal static string LoadProblem(string text, Exception error) => Problem(text + (UsesNewerContract(error) ? " 可能要更新主程式。" : ""));
 
     /// <summary>插件資料夾的名稱，整理過，可以直接顯示。</summary>
-    internal static string ShownFolder(string folderName) =>
-        DisplayText.Clean(folderName, MaxNameLength) is { Length: > 0 } cleaned ? cleaned : "（沒有名稱）";
+    internal static string ShownFolder(string? folderName) => CleanText.Or(folderName, MaxNameLength, NoName);
+
+    /// <summary>插件的名稱，整理過，可以直接顯示。整理完沒有字的話是識別碼。</summary>
+    internal static string ShownName(string? name, string id) => CleanText.Or(name, MaxPluginNameLength, id);
 
     private static string? FindProblem(InspectedPlugin inspected, Version host, IReadOnlyList<InspectedPlugin> usable, string? manifestId)
     {
@@ -139,7 +144,7 @@ internal static class PluginInspection
     // Icon 和 AccentColor 是要解讀的值，整理會改掉內容，所以不動
     private static PluginInfo ForDisplay(PluginInfo info) => info with
     {
-        Name = DisplayText.Clean(info.Name ?? "", MaxPluginNameLength) is { Length: > 0 } name ? name : info.Id,
+        Name = ShownName(info.Name, info.Id),
         Description = DisplayText.Clean(info.Description ?? "", MaxDescriptionLength),
     };
 

@@ -1,6 +1,4 @@
 using System.Diagnostics;
-using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -728,11 +726,10 @@ public sealed partial class NotificationStore
     // Id 可能來自外面，例如信的 Message-ID，太長的只記 SHA-256，檔案才不會一直變大
     private static string ShortId(string itemId)
     {
-        // # 開頭的一定是 SHA-256，所以沒有人能取一個 Id，剛好和另一個 Id 的 SHA-256 一樣
-        var canBeKept = itemId.Length <= MaxIdLength && !itemId.StartsWith('#')
+        var canBeKept = itemId.Length <= MaxIdLength && !HashedId.LooksHashed(itemId)
             // 切到一半的 emoji 存成 JSON 會變成 U+FFFD，重開之後就認不出來
             && Ascii.IsValid(itemId);
-        return canBeKept ? itemId : $"#{Convert.ToHexStringLower(SHA256.HashData(MemoryMarshal.AsBytes(itemId.AsSpan())))}";
+        return canBeKept ? itemId : HashedId.Of(itemId);
     }
 
     // 有 null 的存不進檔案。收進清單的話，之後每一次都存不進去

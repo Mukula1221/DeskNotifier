@@ -1,5 +1,4 @@
 using DeskKit.Core.Storage;
-using DeskKit.Core.Text;
 using DeskNotifier.PluginSdk;
 
 namespace DeskNotifier.Core.Plugins;
@@ -8,8 +7,6 @@ namespace DeskNotifier.Core.Plugins;
 internal static class PluginCall
 {
     public const string Crashed = "插件發生錯誤，詳細內容在 log";
-
-    private const int MaxReasonLength = 200;
 
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
 
@@ -36,14 +33,13 @@ internal static class PluginCall
         {
             return (default, "等太久沒有回應");
         }
-        // 只有約定裡的兩種例外會讀訊息。這兩種是 sealed，讀 Message 不會執行插件的程式
         catch (PluginUnreachableException ex)
         {
-            return (default, ReasonOf(ex, "連不到服務"));
+            return (default, PluginReasons.Unreachable(ex));
         }
         catch (PluginSignInException ex)
         {
-            return (default, ReasonOf(ex, "帳號或密碼錯誤"));
+            return (default, PluginReasons.SignIn(ex));
         }
         catch (Exception ex)
         {
@@ -52,9 +48,6 @@ internal static class PluginCall
             return (default, Crashed);
         }
     }
-
-    private static string ReasonOf(Exception error, string fallback) =>
-        DisplayText.Clean(error.Message, MaxReasonLength) is { Length: > 0 } reason ? reason : fallback;
 
     // 不等了之後才失敗的，沒有人看的例外會觸發 TaskScheduler.UnobservedTaskException
     private static void IgnoreLateError(Task task) => task.ContinueWith(

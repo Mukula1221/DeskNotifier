@@ -187,7 +187,7 @@ public sealed class PluginEntry
 
         return field with
         {
-            Label = DisplayText.Clean(field.Label, MaxLabelLength) is { Length: > 0 } label ? label : field.Key,
+            Label = CleanText.Or(field.Label, MaxLabelLength, field.Key),
             Help = field.Help is null ? null : DisplayText.Clean(field.Help, MaxHelpLength),
             Choices = [.. choices],
         };

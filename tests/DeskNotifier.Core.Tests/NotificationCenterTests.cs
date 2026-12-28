@@ -1102,6 +1102,15 @@ public sealed partial class NotificationCenterTests : IDisposable
         Assert.Equal(["mail " + longId + "2"], UnseenIds);
     }
 
+    // 換了別的算法的話，更新程式之後，還留在通知中心的舊通知按了會找不到是哪一則
+    [Fact]
+    public void ToastOfALongId_KeepsTheSameId_InEveryVersion()
+    {
+        _center.Publish("mail", MailPlugin.Name, Mail(1) with { Id = $"<message-{new string('0', 200)}@mail.example.com>" });
+
+        Assert.Equal(["item|mail|#daedeb8c7ecc19926b862002c6d45b3f94c43279bf96976bbc5ed75af10a53d4"], VisibleIds);
+    }
+
     [Fact]
     public void ToastId_IsShortened_OnlyWhenItIsLongerThan200()
     {

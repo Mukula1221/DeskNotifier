@@ -1,4 +1,3 @@
-using DeskKit.Core.Text;
 using DeskNotifier.Core.Notifications;
 
 namespace DeskNotifier.Core.Plugins;
@@ -57,7 +56,7 @@ public sealed class StatusAlerts : IDisposable
         ArgumentNullException.ThrowIfNull(name);
         ArgumentNullException.ThrowIfNull(state);
 
-        name = DisplayText.Clean(name, MaxNameLength) is { Length: > 0 } cleaned ? cleaned : "插件";
+        name = CleanText.Or(name, MaxNameLength, "插件");
         string? title = null;
         var withdraws = false;
         Disconnection? started = null;

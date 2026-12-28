@@ -3,7 +3,6 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using DeskKit.Core.Storage;
-using DeskKit.Core.Text;
 
 namespace DeskNotifier.Core.Plugins.Packages;
 
@@ -61,8 +60,7 @@ public sealed partial record PluginManifest(string MainName, string Id, string N
         var id = Text(root, "id");
         if (!IsMainName(mainName) || !IdFormat.IsValid(id)) throw NotAPlugin();
 
-        var name = DisplayText.Clean(Text(root, "name"), PluginInspection.MaxPluginNameLength);
-        return new(mainName, id, name.Length > 0 ? name : id, VersionOf(root, "version"), VersionOf(root, "minimumHostVersion"));
+        return new(mainName, id, PluginInspection.ShownName(Text(root, "name"), id), VersionOf(root, "version"), VersionOf(root, "minimumHostVersion"));
     }
 
     /// <summary>讀 UTF-8 的說明檔，開頭可以有 BOM。</summary>
