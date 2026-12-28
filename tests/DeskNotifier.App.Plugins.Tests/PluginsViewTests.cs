@@ -461,19 +461,19 @@ public sealed partial class PluginsViewTests : IDisposable
         Assert.Empty(desk.Services.Notifications.MutedConnections);
     });
 
-    // 改了別的插件的名稱，左欄會整份重建。選到的插件沒有載入，也要留在原來那一個
+    // 改了別的插件的名稱，順序跟著變，左欄會整份重建。選到的插件沒有載入，也要留在原來那一個
     [Fact]
     public Task BrokenPlugin_StaysSelected_WhenTheListIsRebuilt() => HeadlessApp.RunAsync(async () =>
     {
-        var folder = Named(("alpha", "Alpha"));
+        var folder = Named(("alpha", "Alpha"), ("beta", "Beta"));
         folder.Add("Broken", () => new FakePlugin { Info = Mail with { Id = "Bad ID" } });
         await using var desk = await OpenAsync(folder);
         var page = ShowPage(desk.Window);
         Click(desk.Window, PluginButton(page, "Broken"));
         Assert.True(PluginButton(page, "Broken").IsChecked);
 
-        Assert.Empty(await desk.Services.Plugins.SaveAsync("alpha", new Dictionary<string, string>(), new Dictionary<string, string>(), "Beta"));
-        await HeadlessApp.Until(() => PluginNames(page).Contains("Beta"), "左欄沒有換成新名稱");
+        Assert.Empty(await desk.Services.Plugins.SaveAsync("alpha", new Dictionary<string, string>(), new Dictionary<string, string>(), "Gamma"));
+        await HeadlessApp.Until(() => PluginNames(page).SequenceEqual(["Beta", "Gamma", "Broken"]), "左欄沒有照新名稱重排");
 
         Assert.True(PluginButton(page, "Broken").IsChecked);
         Assert.False(PluginButton(page, "Beta").IsChecked);
