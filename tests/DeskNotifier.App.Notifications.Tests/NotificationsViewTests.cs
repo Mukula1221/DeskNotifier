@@ -1771,6 +1771,21 @@ public sealed partial class NotificationsViewTests
         }
     });
 
+    [Fact]
+    public Task Nav_CollapseThatCannotBeSaved_StillCollapses() => HeadlessApp.RunAsync(async () =>
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "只有 Windows 會因為檔案開著而存不進去、刪不掉");
+        await using var desk = Open(TwoPlugins(), seenWelcome: true);
+        var window = desk.Window;
+        NavRow(window, "所有通知").Focus(NavigationMethod.Tab);
+
+        using (new FileStream(Path.Combine(Data, "settings.json"), FileMode.Open, FileAccess.Read, FileShare.None))
+            Press(window, PhysicalKey.ArrowLeft);
+
+        Assert.Equal(["所有通知", "稍後提醒", "已加星號", "回收桶", "插件", "設定"], NavTexts(window));
+        Assert.False(desk.Services.Settings.Current.IsAllNotificationsCollapsed);
+    });
+
     // 插件的顯示名稱最長 50 字，當成標題時不能蓋到右邊的搜尋框
     [Fact]
     public Task LongPluginName_IsTrimmedInTheHeading() => HeadlessApp.RunAsync(async () =>
