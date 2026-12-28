@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ui="using:DeskKit.UI"
+             xmlns:look="using:DeskKit.UI.Look"
              xmlns:vm="using:DeskNotifier.App.ViewModels"
              xmlns:views="using:DeskNotifier.App.Views"
              x:Class="DeskNotifier.App.Views.NotificationsView"
@@ -164,7 +165,7 @@
       <Setter Property="Transitions">
         <Transitions>
           <DoubleTransition Property="Opacity" Duration="0:0:0.083" />
-          <BrushTransition Property="Background" Duration="0:0:0.083" />
+          <look:BackgroundTransition Property="Background" Duration="0:0:0.083" />
           <BrushTransition Property="Foreground" Duration="0:0:0.083" />
         </Transitions>
       </Setter>
