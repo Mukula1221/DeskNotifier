@@ -607,6 +607,7 @@ public sealed partial class PluginsViewTests : IDisposable
         Assert.Contains("示範插件 2", Headings(page));
         Assert.Equal("已停用", StatusOf(page, "示範插件 2"));
         Assert.Empty(ProblemTexts(page));
+        await HeadlessApp.Until(() => Focused(window) == MoreButton(page), "新增之後焦點不見了");
         Assert.Equal(["demo", "示範插件 2"], desk.Services.Settings.Current.Connections.Select(c => c.DisplayName ?? c.ConnectionId));
         Assert.True(HasMenuItem(window, page, "移除這組連線…"));
 
@@ -697,6 +698,7 @@ public sealed partial class PluginsViewTests : IDisposable
         Assert.True(PluginButton(page, "示範插件").IsChecked);
         Assert.Contains("示範插件", Headings(page));
         Assert.Empty(ProblemTexts(page));
+        await HeadlessApp.Until(() => Focused(window) == MoreButton(page), "移除之後焦點不見了");
         Assert.Equal(["demo"], desk.Services.Settings.Current.Connections.Select(c => c.ConnectionId));
         Assert.Contains(_secrets.Names, n => n.StartsWith(DemoSecrets, StringComparison.Ordinal));
         Assert.Equal("正常", StatusOf(page, "示範插件"));
