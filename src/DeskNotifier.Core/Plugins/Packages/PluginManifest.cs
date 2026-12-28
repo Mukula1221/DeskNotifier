@@ -1,9 +1,7 @@
 using System.Text;
-using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
-using System.Text.Unicode;
 using DeskKit.Core.Storage;
 using DeskKit.Core.Text;
 
@@ -33,13 +31,6 @@ public sealed partial record PluginManifest(string MainName, string Id, string N
 
     private const int Format = 1;
 
-    private static readonly JsonSerializerOptions WriteOptions = new()
-    {
-        WriteIndented = true,
-        // 預設會把中文寫成 \uXXXX，維護者打開檔案看不懂
-        Encoder = JavaScriptEncoder.Create(UnicodeRanges.All),
-    };
-
     /// <summary>寫成說明檔的內容，format 是 1。</summary>
     /// <returns>JSON 格式的說明檔。</returns>
     public string ToJson() => new JsonObject
@@ -50,7 +41,7 @@ public sealed partial record PluginManifest(string MainName, string Id, string N
         ["name"] = Name,
         ["version"] = Version.ToString(),
         ["minimumHostVersion"] = MinimumHostVersion.ToString(),
-    }.ToJsonString(WriteOptions);
+    }.ToJsonString(OutsideJson.Readable);
 
     /// <summary>讀說明檔。不認得的欄位略過。</summary>
     /// <param name="json">說明檔的內容。</param>
@@ -61,35 +52,17 @@ public sealed partial record PluginManifest(string MainName, string Id, string N
     {
         ArgumentNullException.ThrowIfNull(json);
 
-        JsonDocument document;
-        try
-        {
-            // 同一個欄位寫兩次的話，不同的程式可能讀到不同的那一個
-            document = JsonDocument.Parse(json, new JsonDocumentOptions { AllowDuplicateProperties = false });
-        }
-        // 檢查重複時，欄位名稱只剩一半的 surrogate 會丟 InvalidOperationException
-        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
-        {
-            throw NotAPlugin();
-        }
+        using var document = OutsideJson.Parse(json, NotAPlugin);
+        var root = document.RootElement;
+        OutsideJson.CheckFormat(root, Format, NotAPlugin, () => new PluginPackageException(PluginPackage.NewerFormat));
 
-        using (document)
-        {
-            var root = document.RootElement;
-            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("format", out var format)) throw NotAPlugin();
-            if (format.ValueKind != JsonValueKind.Number || !format.TryGetInt32(out var version) || version < Format) throw NotAPlugin();
+        // key 還是 folder，舊的插件檔才裝得起來
+        var mainName = Text(root, "folder");
+        var id = Text(root, "id");
+        if (!IsMainName(mainName) || !IdFormat.IsValid(id)) throw NotAPlugin();
 
-            // 新的格式可能換掉其他欄位，所以先看 format
-            if (version > Format) throw new PluginPackageException(PluginPackage.NewerFormat);
-
-            // key 還是 folder，舊的插件檔才裝得起來
-            var mainName = Text(root, "folder");
-            var id = Text(root, "id");
-            if (!IsMainName(mainName) || !IdFormat.IsValid(id)) throw NotAPlugin();
-
-            var name = DisplayText.Clean(Text(root, "name"), PluginInspection.MaxPluginNameLength);
-            return new(mainName, id, name.Length > 0 ? name : id, VersionOf(root, "version"), VersionOf(root, "minimumHostVersion"));
-        }
+        var name = DisplayText.Clean(Text(root, "name"), PluginInspection.MaxPluginNameLength);
+        return new(mainName, id, name.Length > 0 ? name : id, VersionOf(root, "version"), VersionOf(root, "minimumHostVersion"));
     }
 
     /// <summary>讀 UTF-8 的說明檔，開頭可以有 BOM。</summary>
@@ -133,19 +106,7 @@ public sealed partial record PluginManifest(string MainName, string Id, string N
     private static Version VersionOf(JsonElement root, string name) =>
         Version.TryParse(Text(root, name), out var version) ? version : throw NotAPlugin();
 
-    private static string Text(JsonElement root, string name)
-    {
-        if (!root.TryGetProperty(name, out var value) || value.ValueKind != JsonValueKind.String) throw NotAPlugin();
-        try
-        {
-            return value.GetString()!;
-        }
-        // 只剩一半的 surrogate 變不成 string
-        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
-        {
-            throw NotAPlugin();
-        }
-    }
+    private static string Text(JsonElement root, string name) => root.TryGetProperty(name, out var value) ? OutsideJson.Text(value, NotAPlugin) : throw NotAPlugin();
 
     // 用 \z 不用 $：$ 會接受結尾多一個換行
     [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\z")]

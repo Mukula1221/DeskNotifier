@@ -65,6 +65,96 @@ public sealed class SettingsTransferTests : IAsyncDisposable
         Assert.DoesNotContain("AllowUnsignedPluginFiles", pc.Transfer.Export(includeIdentity: true), StringComparison.OrdinalIgnoreCase);
     }
 
+    // 舊版和新版互相匯入，格式一個字都不能變
+    [Fact]
+    public async Task Export_WritesExactlyThisFile_AndImportsItBack()
+    {
+        var pc = Open();
+        Assert.Empty(await pc.Manager.SaveAsync("demo", DemoValues(), Password("s3cret"), "我的示範"));
+        pc.Settings.Update(s => s with
+        {
+            Appearance = new(LookStyle.Compact, ColorMode.Dark, AccentColor.Purple), GroupBySource = true, StartWithSystem = false,
+            AlertWhenDisconnected = false, HideToastContent = true,
+            ToastRules = new() { QuietOutsideWorkHours = true, WorkStartHour = 8, WorkEndHour = 17, OnlyWithWords = ["緊急"], MutedWords = ["電子報", "廣告"], AlwaysFrom = ["王小明"] },
+            Connections =
+            [
+                s.Connections[0] with
+                {
+                    IsEnabled = true, MuteToasts = true, Values = new Dictionary<string, string>(s.Connections[0].Values) { ["channels"] = """["c2"]""" },
+                    KnownChoices = new Dictionary<string, IReadOnlyList<FieldChoice>> { ["channels"] = [new("c2", "公告") { Parent = "team" }, new("team", "研發")] },
+                },
+            ],
+        });
+        await pc.Manager.ReloadAsync();
+
+        var exported = pc.Transfer.Export(includeIdentity: true);
+
+        Assert.Equal("""
+            {
+              "format": 1,
+              "appearance": {
+                "style": "Compact",
+                "mode": "Dark",
+                "accent": "Purple"
+              },
+              "groupBySource": true,
+              "startWithSystem": false,
+              "alertWhenDisconnected": false,
+              "hideToastContent": true,
+              "toastRules": {
+                "quietOutsideWorkHours": true,
+                "workStartHour": 8,
+                "workEndHour": 17,
+                "onlyWithWords": [
+                  "緊急"
+                ],
+                "mutedWords": [
+                  "電子報",
+                  "廣告"
+                ],
+                "alwaysFrom": [
+                  "王小明"
+                ]
+              },
+              "connections": [
+                {
+                  "id": "demo",
+                  "plugin": "demo",
+                  "name": "示範插件",
+                  "displayName": "我的示範",
+                  "isEnabled": true,
+                  "muteToasts": true,
+                  "values": {
+                    "server": "https://demo.example.com",
+                    "login": "password",
+                    "account": "ming",
+                    "direct": "true",
+                    "channels": "[\u0022c2\u0022]",
+                    "scenario": "normal"
+                  },
+                  "choices": {
+                    "channels": [
+                      {
+                        "value": "c2",
+                        "label": "公告",
+                        "parent": "team"
+                      },
+                      {
+                        "value": "team",
+                        "label": "研發"
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+            """, exported, ignoreLineEndingDifferences: true);
+
+        var other = Open();
+        await other.Transfer.ApplyAsync(exported);
+        Assert.Equal(exported, other.Transfer.Export(includeIdentity: true));
+    }
+
     [Fact]
     public void Export_HasToastRules()
     {
