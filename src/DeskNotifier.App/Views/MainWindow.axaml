@@ -9,9 +9,8 @@
         x:DataType="vm:MainViewModel"
         Title="Desk Notifier" Width="860" Height="560" MinWidth="684" MinHeight="420">
 
-  <!-- 左側選單的圖示。稍後提醒的 ClockIcon、已加星號的 StarIcon 和回收桶的 TrashIcon 和清單、閱讀畫面的按鈕共用，放在 App.axaml -->
+  <!-- 左側選單的圖示。所有通知和常駐圖示用同一個鈴鐺。稍後提醒的 ClockIcon、已加星號的 StarIcon 和回收桶的 TrashIcon 和清單、閱讀畫面的按鈕共用，放在 App.axaml -->
   <Window.Resources>
-    <StreamGeometry x:Key="BellIcon">M6 17V11a6 6 0 0 1 12 0v6l2 2H4z M10 21.5h4</StreamGeometry>
     <StreamGeometry x:Key="PlugIcon">M9 3v4 M15 3v4 M7 7h10v4a5 5 0 0 1-10 0z M12 16v5</StreamGeometry>
     <StreamGeometry x:Key="GearIcon">M12 8.5a3.5 3.5 0 1 0 0 7a3.5 3.5 0 1 0 0-7z M12 2.5v2.5 M12 19v2.5 M2.5 12h2.5 M19 12h2.5 M5.3 5.3l1.8 1.8 M16.9 16.9l1.8 1.8 M5.3 18.7l1.8-1.8 M16.9 7.1l1.8-1.8</StreamGeometry>
   </Window.Resources>
@@ -70,8 +69,8 @@
     <Border x:Name="ContentArea">
       <DockPanel Margin="24,16,24,0">
         <StackPanel DockPanel.Dock="Top">
-          <TextBlock x:Name="ToastProblem" Text="{Binding ToastProblem}" IsVisible="{Binding ToastProblem, Converter={x:Static ObjectConverters.IsNotNull}}"
-                     Foreground="{DynamicResource DeskKitProblemBrush}" TextWrapping="Wrap" Margin="0,0,0,12" />
+          <TextBlock x:Name="ToastProblem" Classes="problem" Text="{Binding ToastProblem}" TextWrapping="Wrap" Margin="0,0,0,12"
+                     IsVisible="{Binding ToastProblem, Converter={x:Static ObjectConverters.IsNotNull}}" />
 
           <Border x:Name="Welcome" Classes="notice" IsVisible="{Binding ShowsWelcome}">
             <DockPanel>

@@ -251,14 +251,12 @@
         </Border>
       </Panel>
 
-      <StackPanel Grid.Row="2">
-        <Border Classes="notice" IsVisible="{Binding ShowsTrashNotice}">
-          <DockPanel>
-            <Button DockPanel.Dock="Right" Classes="flat accent" Content="清空回收桶" Click="OnEmptyTrashClick" />
-            <TextBlock Text="{Binding TrashNotice}" />
-          </DockPanel>
-        </Border>
-      </StackPanel>
+      <Border Grid.Row="2" Classes="notice" IsVisible="{Binding ShowsTrashNotice}">
+        <DockPanel>
+          <Button DockPanel.Dock="Right" Classes="flat accent" Content="清空回收桶" Click="OnEmptyTrashClick" />
+          <TextBlock Text="{Binding TrashNotice}" />
+        </DockPanel>
+      </Border>
 
       <TextBlock x:Name="Empty" Grid.Row="3" Text="{Binding EmptyText}"
                  IsVisible="{Binding EmptyText, Converter={x:Static ObjectConverters.IsNotNull}}" />

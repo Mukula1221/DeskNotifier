@@ -73,7 +73,6 @@ public sealed class AppSettingsTests : IDisposable
         Assert.True(Open().Current.AllowUnsignedPluginFiles);
     }
 
-
     [Fact]
     public void ToastRules_SavedAndLoaded()
     {

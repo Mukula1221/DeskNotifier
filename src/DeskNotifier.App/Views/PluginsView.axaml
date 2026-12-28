@@ -17,9 +17,6 @@
       <Setter Property="FontSize" Value="14" />
       <Setter Property="Margin" Value="0,0,0,4" />
     </Style>
-    <Style Selector="TextBlock.problem">
-      <Setter Property="Foreground" Value="{DynamicResource DeskKitProblemBrush}" />
-    </Style>
     <!-- 卡片風格每份表單是一張卡片，名稱和插件的設定分成兩張 -->
     <Style Selector=":is(Window).cards StackPanel.forms">
       <Setter Property="Spacing" Value="12" />

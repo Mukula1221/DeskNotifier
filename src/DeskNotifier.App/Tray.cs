@@ -103,7 +103,6 @@ internal sealed class Tray : IDisposable
         if (!isShown) _menu.Items.Insert(_menu.Items.IndexOf(_separator), _updateItem);
     }
 
-
     /// <summary>在「打開」下面放「暫停通知 1 小時」，暫停中換成「恢復通知（暫停到 15:30）」。第一次呼叫才放進選單。</summary>
     /// <param name="pausedUntil">暫停到什麼時候，換成要顯示的時區。沒有暫停是 null。</param>
     public void ShowPause(DateTimeOffset? pausedUntil)

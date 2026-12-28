@@ -83,7 +83,7 @@ internal sealed partial class ReadingView : UserControl
     {
         if (sender is not Button button || DataContext is not ReadingViewModel reading || TopLevel.GetTopLevel(this) is not Window owner) return;
 
-        var method = button.Classes.Contains(":focus-visible") ? NavigationMethod.Tab : NavigationMethod.Pointer;
+        var method = Focusing.MethodOf(button);
         var deleted = await reading.DeleteForeverAsync(question => new ConfirmDialog(question, reading.Appearance).ShowDialog<bool>(owner));
 
         // 取消的話留在閱讀畫面，用鍵盤的人回到「永久刪除」

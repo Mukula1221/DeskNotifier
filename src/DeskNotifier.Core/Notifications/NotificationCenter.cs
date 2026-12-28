@@ -207,7 +207,6 @@ public sealed partial class NotificationCenter : IDisposable
         });
     }
 
-
     /// <summary>
     /// 決定哪些通知要跳系統通知，見 <see cref="ToastRules"/>。被擋下的照樣進清單，也不算進合併和補漏的則數。
     /// 改了之後的通知照新的規則，已經跳出來的不收回。狀態通知不受影響。

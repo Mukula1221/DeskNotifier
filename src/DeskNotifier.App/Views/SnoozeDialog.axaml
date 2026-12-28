@@ -8,9 +8,6 @@
         CanResize="False" ShowInTaskbar="False" WindowStartupLocation="CenterOwner">
 
   <Window.Styles>
-    <Style Selector="TextBlock.problem">
-      <Setter Property="Foreground" Value="{DynamicResource DeskKitProblemBrush}" />
-    </Style>
     <!-- 上下的按鈕比數字還寬，三格放不下，拿掉。鍵盤的上下鍵還是能加減 -->
     <Style Selector="NumericUpDown">
       <Setter Property="Width" Value="64" />

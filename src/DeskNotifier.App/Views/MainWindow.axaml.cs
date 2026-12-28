@@ -7,16 +7,16 @@ using DeskKit.Platform;
 using DeskKit.UI;
 using DeskKit.UI.Look;
 using DeskNotifier.App.ViewModels;
+using DeskNotifier.Core.Plugins.Packages;
 
 namespace DeskNotifier.App.Views;
 
 /// <summary>主視窗：左側選單是所有通知、每個插件、回收桶、插件和設定。關掉只是收起來，位置和大小留到程式結束。</summary>
 internal sealed partial class MainWindow : Window
 {
-    private const int MaxPluginFileBytes = 100 * 1024 * 1024;
-
     private readonly LookManager _look;
     private readonly Bitmap _icon;
+
     // 存成 IDisposable，關視窗時不用再判斷是不是 Windows
     private readonly IDisposable? _animation;
 
@@ -32,9 +32,9 @@ internal sealed partial class MainWindow : Window
             services,
             time,
             files ?? new FilePicker(this, "設定檔", "json"),
-            pluginFiles ?? new FilePicker(this, "插件檔", "dnplugin", MaxPluginFileBytes));
+            pluginFiles ?? new FilePicker(this, "插件檔", "dnplugin", PluginPackage.MaxFileBytes));
         DataContext = ViewModel;
-        ViewModel.AllNotificationsNav.Icon = NavIcon("BellIcon");
+        ViewModel.AllNotificationsNav.Icon = Geometry.Parse(Tray.Bell);
         ViewModel.SnoozedNav.Icon = NavIcon("ClockIcon");
         ViewModel.StarredNav.Icon = NavIcon("StarIcon");
         ViewModel.TrashNav.Icon = NavIcon("TrashIcon");
@@ -58,6 +58,7 @@ internal sealed partial class MainWindow : Window
             _look.Motion = animation.IsOn;
             animation.Changed += on => Dispatcher.UIThread.Post(() => _look.Motion = on);
         }
+
         if (effects && OperatingSystem.IsMacOS())
         {
             NativeMenu.SetMenu(this, MacMenu.ForWindow(this));

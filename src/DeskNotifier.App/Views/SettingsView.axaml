@@ -57,9 +57,6 @@
     <Style Selector="TextBlock.subheading">
       <Setter Property="Margin" Value="0,8,0,0" />
     </Style>
-    <Style Selector="TextBlock.problem">
-      <Setter Property="Foreground" Value="{DynamicResource DeskKitProblemBrush}" />
-    </Style>
 
     <!-- 主題色的色塊：直徑 24 的圓，選到的外面一圈主題色，鍵盤焦點的那一圈用文字的顏色 -->
     <Style Selector="RadioButton.swatch">

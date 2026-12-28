@@ -142,11 +142,10 @@ internal sealed partial class NotificationsView : UserControl
     {
         var focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
         _focusBeforeReplace = ItemOf(focused) is { } item && focused is Control control && List.ContainerFromItem(item) is { } row
-            ? (item, TabStops(row).IndexOf(control), control.Classes.Contains(":focus-visible") ? NavigationMethod.Tab : NavigationMethod.Pointer)
+            ? (item, TabStops(row).IndexOf(control), Focusing.MethodOf(control))
             : null;
     }
 
-    // 那一則還在清單裡才放回去，已經不在的話焦點就跟著那一則不見，和一列一列拿掉時一樣
     // 「全部／未讀／已讀」換到右邊的，清單從右邊滑進來，換到左邊的從左邊。Filter 改了之後清單才重排，所以這時先開始動
     private void SlideInFilter(ReadFilter filter)
     {
@@ -163,6 +162,7 @@ internal sealed partial class NotificationsView : UserControl
         // 「所有通知」、單一插件、回收桶之間切換時，整份清單換掉，淡入才看得出換了
         if (!_switchingFilter) Entrance.Play(List, EntranceKind.Fade);
 
+        // 那一則還在清單裡才放回去，已經不在的話焦點就跟著那一則不見，和一列一列拿掉時一樣
         if (_focusBeforeReplace is not { } before || _list is null) return;
         _focusBeforeReplace = null;
         var (item, stop, method) = before;
@@ -199,7 +199,7 @@ internal sealed partial class NotificationsView : UserControl
         if (sender is not Button { DataContext: NotificationItemViewModel leaving } button) return;
 
         var next = NextAfter(leaving);
-        var method = MethodOf(button);
+        var method = Focusing.MethodOf(button);
 
         // Click 比 Command 先執行，清單要等通知中心通知之後才變，所以排在比較後面
         Dispatcher.UIThread.Post(() => FocusOn(next, method), DispatcherPriority.Background);
@@ -207,7 +207,7 @@ internal sealed partial class NotificationsView : UserControl
 
     private async void OnDeleteForeverClick(object? sender, RoutedEventArgs e)
     {
-        if (sender is Button { DataContext: NotificationItemViewModel item } button) await DeleteForeverAsync(item, button, MethodOf(button));
+        if (sender is Button { DataContext: NotificationItemViewModel item } button) await DeleteForeverAsync(item, button, Focusing.MethodOf(button));
     }
 
     // back 是按「取消」之後焦點要回去的地方
@@ -253,19 +253,19 @@ internal sealed partial class NotificationsView : UserControl
     {
         if (sender is not CheckBox box || _list is not { } list) return;
 
-        if (list.AllSelected == true) ClearSelectionFromBar(MethodOf(box));
+        if (list.AllSelected == true) ClearSelectionFromBar(Focusing.MethodOf(box));
         else list.SelectAll();
         box.SetCurrentValue(ToggleButton.IsCheckedProperty, list.AllSelected);
 
         // 有勾選時這一排藏起來，焦點接到選取列同一個位置的「全選」
-        if (ReferenceEquals(box, ListSelectAll) && list.HasSelection) SelectAll.Focus(MethodOf(box));
+        if (ReferenceEquals(box, ListSelectAll) && list.HasSelection) SelectAll.Focus(Focusing.MethodOf(box));
     }
 
     private void OnStarSelectedClick(object? sender, RoutedEventArgs e) => _list?.StarSelected();
 
     private void SnoozeSelected(DateTimeOffset at)
     {
-        var method = MethodOf(SnoozeSelectedButton);
+        var method = Focusing.MethodOf(SnoozeSelectedButton);
         LeaveSelected(() => _list?.SnoozeSelected(at), method);
     }
 
@@ -273,7 +273,7 @@ internal sealed partial class NotificationsView : UserControl
     {
         if (_list is not { } list || TopLevel.GetTopLevel(this) is not Window owner) return;
 
-        var method = MethodOf(SnoozeSelectedButton);
+        var method = Focusing.MethodOf(SnoozeSelectedButton);
         var at = await new SnoozeDialog(list.CustomSnooze(), list.Appearance).ShowDialog<DateTimeOffset?>(owner);
         if (at is { } when) LeaveSelected(() => list.SnoozeSelected(when), method);
         else SnoozeSelectedButton.Focus(method);
@@ -283,27 +283,27 @@ internal sealed partial class NotificationsView : UserControl
 
     private void OnDeleteSelectedClick(object? sender, RoutedEventArgs e)
     {
-        if (sender is Button button) LeaveSelected(() => _list?.DeleteSelected(), MethodOf(button));
+        if (sender is Button button) LeaveSelected(() => _list?.DeleteSelected(), Focusing.MethodOf(button));
     }
 
     private void OnCancelSnoozeSelectedClick(object? sender, RoutedEventArgs e)
     {
-        if (sender is Button button) LeaveSelected(() => _list?.CancelSnoozeSelected(), MethodOf(button));
+        if (sender is Button button) LeaveSelected(() => _list?.CancelSnoozeSelected(), Focusing.MethodOf(button));
     }
 
     private void OnRestoreSelectedClick(object? sender, RoutedEventArgs e)
     {
-        if (sender is Button button) LeaveSelected(() => _list?.RestoreSelected(), MethodOf(button));
+        if (sender is Button button) LeaveSelected(() => _list?.RestoreSelected(), Focusing.MethodOf(button));
     }
 
     private async void OnDeleteSelectedForeverClick(object? sender, RoutedEventArgs e)
     {
-        if (sender is Button button) await DeleteSelectedForeverAsync(button, MethodOf(button));
+        if (sender is Button button) await DeleteSelectedForeverAsync(button, Focusing.MethodOf(button));
     }
 
     private void OnClearSelectionClick(object? sender, RoutedEventArgs e)
     {
-        if (sender is Button button) ClearSelectionFromBar(MethodOf(button));
+        if (sender is Button button) ClearSelectionFromBar(Focusing.MethodOf(button));
     }
 
     // 勾選的一起離開清單，選取列跟著藏起來，焦點就不見了。移到補上來的那一則，用鍵盤的人才能接著按
@@ -400,7 +400,7 @@ internal sealed partial class NotificationsView : UserControl
     {
         if (sender is not Button button || _list is not { } list || TopLevel.GetTopLevel(this) is not Window owner) return;
 
-        var method = MethodOf(button);
+        var method = Focusing.MethodOf(button);
         var emptied = false;
         await list.EmptyTrashAsync(async question => emptied = await new ConfirmDialog(question, list.Appearance).ShowDialog<bool>(owner));
 
@@ -412,7 +412,7 @@ internal sealed partial class NotificationsView : UserControl
     // 全部標完就沒有未讀，「全部標成已讀」跟著藏起來，焦點就不見了，下一次 Tab 會從視窗最前面開始。用鍵盤的人改到第一則，清單是空的就到搜尋框
     private void OnMarkAllReadClick(object? sender, RoutedEventArgs e)
     {
-        if (sender is not Button button || MethodOf(button) != NavigationMethod.Tab) return;
+        if (sender is not Button button || Focusing.MethodOf(button) != NavigationMethod.Tab) return;
 
         // Click 比 Command 先執行，按鈕要等清單重算之後才藏起來，所以排在比較後面
         Dispatcher.UIThread.Post(() =>
@@ -432,9 +432,6 @@ internal sealed partial class NotificationsView : UserControl
         var at = items.IndexOf(leaving);
         return at + 1 < items.Count ? items[at + 1] : at > 0 ? items[at - 1] : null;
     }
-
-    // 用滑鼠按的人不需要看到焦點的外框
-    private static NavigationMethod MethodOf(Button button) => button.Classes.Contains(":focus-visible") ? NavigationMethod.Tab : NavigationMethod.Pointer;
 
     private void OnMovedToTrash(IReadOnlyList<NotificationItemViewModel> items)
     {

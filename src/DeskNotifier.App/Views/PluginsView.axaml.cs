@@ -36,7 +36,7 @@ internal sealed partial class PluginsView : UserControl
     {
         if (DataContext is not PluginsViewModel page || TopLevel.GetTopLevel(this) is not Window owner) return;
 
-        var method = MethodOf(sender);
+        var method = Focusing.MethodOf(sender);
         await page.InstallAsync(question => new InstallDialog(question, page.Appearance).ShowDialog<bool>(owner));
 
         // 安裝時整頁擋住，焦點跟著不見。回到「從檔案安裝…」，用鍵盤的人才不用從頭再走一次
@@ -47,7 +47,7 @@ internal sealed partial class PluginsView : UserControl
     {
         if (DataContext is not PluginsViewModel page || TopLevel.GetTopLevel(this) is not Window owner) return;
 
-        var method = MethodOf(sender);
+        var method = Focusing.MethodOf(sender);
         await page.RemoveAsync(question => new ConfirmDialog(question, page.Appearance).ShowDialog<bool>(owner));
 
         // 選單關起來、移除時整頁擋住，焦點跟著不見。取消安裝的話那一列也不見了，沒有插件時改回「從檔案安裝…」
@@ -58,7 +58,7 @@ internal sealed partial class PluginsView : UserControl
     {
         if (DataContext is not PluginsViewModel page) return;
 
-        var method = MethodOf(sender);
+        var method = Focusing.MethodOf(sender);
         await page.AddConnectionAsync();
 
         // 換到新的那一列時，右欄整個換掉，焦點跟著不見
@@ -69,7 +69,7 @@ internal sealed partial class PluginsView : UserControl
     {
         if (DataContext is not PluginsViewModel page || TopLevel.GetTopLevel(this) is not Window owner) return;
 
-        var method = MethodOf(sender);
+        var method = Focusing.MethodOf(sender);
         await page.RemoveConnectionAsync(question => new ConfirmDialog(question, page.Appearance).ShowDialog<bool>(owner));
         if (owner.FocusManager is { } focus && focus.GetFocusedElement() is null) FocusButton(method, "MoreButton");
     }
@@ -82,7 +82,7 @@ internal sealed partial class PluginsView : UserControl
     private void OnDiscardChangesClick(object? sender, RoutedEventArgs e)
     {
         if (DataContext is not PluginsViewModel page) return;
-        var method = MethodOf(sender);
+        var method = Focusing.MethodOf(sender);
         page.DiscardChanges();
         FocusSelectedPlugin(page, method);
     }
@@ -90,7 +90,7 @@ internal sealed partial class PluginsView : UserControl
     private void OnKeepEditingClick(object? sender, RoutedEventArgs e)
     {
         if (DataContext is not PluginsViewModel page) return;
-        var method = MethodOf(sender);
+        var method = Focusing.MethodOf(sender);
         page.KeepEditing();
         FocusSelectedPlugin(page, method);
     }
@@ -115,10 +115,6 @@ internal sealed partial class PluginsView : UserControl
         names.Select(name => buttons.FirstOrDefault(b => b.Name == name)).FirstOrDefault(b => b is not null)?.Focus(method);
     }
 
-    // 用滑鼠按的人不需要看到焦點的外框
-    private static NavigationMethod MethodOf(object? sender) =>
-        sender is Control control && control.Classes.Contains(":focus-visible") ? NavigationMethod.Tab : NavigationMethod.Pointer;
-
     /// <summary>
     /// 做完之後，按下去的按鈕可能變成不能按，選單項目也跟著選單關起來，焦點就跟著不見。移到 <paramref name="fallback"/>，用鍵盤的人才不用從頭再走一次。
     /// 使用者在等的時候自己移走了焦點就不動。
@@ -127,7 +123,7 @@ internal sealed partial class PluginsView : UserControl
     {
         if (sender is not Control { DataContext: PluginDetailViewModel detail } control) return;
 
-        var method = MethodOf(control);
+        var method = Focusing.MethodOf(control);
         await action(detail);
         if (TopLevel.GetTopLevel(this)?.FocusManager is { } focus && focus.GetFocusedElement() is null)
             this.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Name == fallback && b.IsEffectivelyVisible)?.Focus(method);

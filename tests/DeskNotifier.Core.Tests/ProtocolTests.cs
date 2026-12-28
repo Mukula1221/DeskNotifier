@@ -142,7 +142,6 @@ public class ProtocolTests
         Assert.True(RemoteError.From(new MissingMethodException("新的成員")).UsesNewerContract);
     }
 
-
     // 插件寫壞時給的 null 要原樣送到主程式，主程式原本的檢查才會給一樣的狀態文字和 log
     public static TheoryData<HostMessage> MessagesWithNullsFromPlugin() =>
     [

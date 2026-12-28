@@ -15,5 +15,9 @@
   <Application.Styles>
     <FluentTheme />
     <StyleInclude Source="avares://DeskKit.UI/Look/Styles.axaml" />
+    <!-- 錯誤的原因，和要使用者注意的文字 -->
+    <Style Selector="TextBlock.problem">
+      <Setter Property="Foreground" Value="{DynamicResource DeskKitProblemBrush}" />
+    </Style>
   </Application.Styles>
 </Application>
