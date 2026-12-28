@@ -1,11 +1,13 @@
 name: CI
 
-# 推上任何分支或開 PR：檢查版本號和 CHANGELOG.md、編譯、跑全部測試，再打包安裝檔。
+# 推上任何分支：編譯、檢查版本號和 CHANGELOG.md、跑全部測試，再打包安裝檔。
+# 合併到 main 時，同一個 commit 在分支上已經全部通過的話就不再跑一次，執行頁面會寫是哪一次。
 # macOS 那台還會裝起來，照使用者會做的事走一遍並截圖，因為開發的人沒有 Mac。
 # 打包檔放在這次執行頁面最下面的 Artifacts，給驗收用。沒有簽章、沒有主程式索引，正式版一律走 CONTRIBUTING.md 的「發布新版」。
 on:
   push:
     branches: ['**']
+  # 只有 fork 來的 PR 會真的跑，自己的分支推上來時就跑過同一個 commit 了。
   # fork 來的 PR 只有讀取權限，也拿不到 secret。不要改成 pull_request_target，那會讓別人的程式碼拿到寫入權限
   pull_request:
   # 每天在 Windows 跑一次，不打包。沒有人改程式的時候，用到的套件也可能公布新的漏洞，編譯就會失敗。
@@ -22,8 +24,35 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  tested:
+    name: 這個 commit 測過了嗎
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      run: ${{ steps.find.outputs.run }}
+    steps:
+      # 查不到或查詢失敗都當成沒測過，照樣全部跑
+      - id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push&status=success" \
+            --jq '[.workflow_runs[] | select(.head_branch != "main")][0].html_url // ""') || run=""
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          if [ -n "$run" ]; then
+            echo "這個 commit 在分支上全部通過了，不再跑一次。測試結果和驗收用的安裝檔在 $run" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
   check:
     name: ${{ matrix.os }}
+    needs: tested
+    # tested 只在 main 跑，其他時候會略過，所以要寫 !cancelled()，不然這裡也會跟著略過
+    if: >-
+      !cancelled() && needs.tested.outputs.run == ''
+      && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository)
     strategy:
       # 一個系統失敗時，另一個也要跑完，才知道是不是只有一邊有問題
       fail-fast: false
@@ -61,13 +90,13 @@ jobs:
         shell: bash
         run: dotnet --version | grep '^10[.]0[.]'
 
-      - name: 檢查版本號和 CHANGELOG.md
-        shell: bash
-        run: dotnet run --project src/DeskNotifier.Release -- check
-
       - name: 編譯
         shell: bash
         run: dotnet build DeskNotifier.slnx
+
+      - name: 檢查版本號和 CHANGELOG.md
+        shell: bash
+        run: dotnet run --project src/DeskNotifier.Release --no-build -- check
 
       # 編譯時的漏洞檢查只看 GitHub 的漏洞資料庫。套件作者自己公布的，資料庫可能晚好幾天才收
       - name: 套件的作者有沒有公布新的漏洞

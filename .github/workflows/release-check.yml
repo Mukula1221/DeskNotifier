@@ -63,13 +63,13 @@ jobs:
         shell: bash
         run: dotnet --version | grep '^10[.]0[.]'
 
-      - name: 檢查，標籤要跟版本號和 CHANGELOG.md 一樣
-        shell: bash
-        run: dotnet run --project src/DeskNotifier.Release -- check --tag "$GITHUB_REF_NAME"
-
       - name: 編譯
         shell: bash
         run: dotnet build DeskNotifier.slnx
+
+      - name: 檢查，標籤要跟版本號和 CHANGELOG.md 一樣
+        shell: bash
+        run: dotnet run --project src/DeskNotifier.Release --no-build -- check --tag "$GITHUB_REF_NAME"
 
       # 用 pwsh：從 Git Bash 啟動的程式不受檔案權限限制，檢查權限的測試會略過
       - name: 測試
