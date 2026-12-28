@@ -61,6 +61,7 @@ internal sealed partial class NotificationsView : UserControl
         InitializeComponent();
         UndoBar.ActionTip = SystemText.Current.UndoKeys;
         SnoozeMenu.Fill((MenuFlyout)SnoozeSelectedButton.Flyout!, () => _list?.SnoozeChoices(), choice => SnoozeSelected(choice.At), CustomSnoozeSelected);
+        BuildMenu();
 
         // Tunnel 才會在按鈕之前收到
         AddHandler(PointerPressedEvent, OnPointerPressed, RoutingStrategies.Tunnel);
@@ -259,6 +260,7 @@ internal sealed partial class NotificationsView : UserControl
     {
         _usedKeyboard = false;
         _extend = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+        _pressedBy = e.Pointer;
 
         var isQuick = e.Timestamp - _pressedAt <= Application.Current?.PlatformSettings?.GetDoubleTapTime(PointerType.Mouse).TotalMilliseconds;
         _pressedAt = e.Timestamp;

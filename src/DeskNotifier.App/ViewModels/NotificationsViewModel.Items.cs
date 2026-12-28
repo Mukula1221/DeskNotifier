@@ -51,6 +51,16 @@ public sealed partial class NotificationsViewModel
         Snoozed?.Invoke([CloseReading(reading, stored)], at);
     }
 
+    /// <summary>右鍵選單的「稍後提醒」：移到稍後提醒，和勾選列的一樣可以復原。清單還沒跟上、已經不在的不做事。</summary>
+    internal void Snooze(NotificationItemViewModel item, DateTimeOffset at)
+    {
+        if (FindNotInTrash(item.ConnectionId, item.ItemId) is not { } stored) return;
+
+        _snoozedBefore[stored.Key] = stored.RemindAt;
+        _center.Snooze([stored], at);
+        Snoozed?.Invoke([item], at);
+    }
+
     // 正在看的那一則處理完，回到清單。回傳「復原」要用的那一列
     private NotificationItemViewModel CloseReading(ReadingViewModel reading, StoredItem stored)
     {

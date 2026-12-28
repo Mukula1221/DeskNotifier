@@ -171,8 +171,8 @@
     <Style Selector="Grid.row:pointerover Panel.badge, ItemsControl.keyboard Grid.row:focus-within Panel.badge, ItemsControl.selecting Panel.badge">
       <Setter Property="Opacity" Value="0" />
     </Style>
-    <!-- 滑鼠在右邊的按鈕上時，也還在同一則上 -->
-    <Style Selector="Grid.row:pointerover Button.item">
+    <!-- 滑鼠在右邊的按鈕上時，也還在同一則上。右鍵選單開著時（menu 由程式加上）看得出是哪一則的選單 -->
+    <Style Selector="Grid.row:pointerover Button.item, Grid.row.menu Button.item">
       <Setter Property="Background" Value="{DynamicResource DeskKitSubtleHoverBrush}" />
     </Style>
     <Style Selector="Grid.row Button.item:pressed">
