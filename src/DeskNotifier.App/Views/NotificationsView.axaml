@@ -261,7 +261,8 @@
       <TextBlock x:Name="Empty" Grid.Row="3" Text="{Binding EmptyText}"
                  IsVisible="{Binding EmptyText, Converter={x:Static ObjectConverters.IsNotNull}}" />
 
-      <ScrollViewer x:Name="ListScroll" Grid.Row="3">
+      <!-- 焦點移動時預設會捲過去。用滑鼠按的時候清單不能自己捲，不然滑鼠底下會換成別的，所以關掉，用鍵盤移動時由程式捲 -->
+      <ScrollViewer x:Name="ListScroll" Grid.Row="3" BringIntoViewOnFocusChange="False">
         <!-- 下面多留訊息列的高度，最後一則才捲得到訊息列上面 -->
         <ItemsControl x:Name="List" ItemsSource="{Binding Rows}" Margin="0,0,0,72" Classes.selecting="{Binding HasSelection}" KeyDown="OnListKeyDown">
           <!-- 只建看得到的列。收件夾平常就有上千則，全部建出來換一次地方要好幾秒 -->

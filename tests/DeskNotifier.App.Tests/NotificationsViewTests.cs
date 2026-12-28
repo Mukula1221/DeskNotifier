@@ -7,6 +7,7 @@ using IconPath = Avalonia.Controls.Shapes.Path;
 using Ellipse = Avalonia.Controls.Shapes.Ellipse;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.VisualTree;
@@ -386,24 +387,130 @@ public sealed partial class NotificationsViewTests : IDisposable
         Assert.True(ListOf(desk).Reading!.IsRead);
     });
 
-    // 第一下刪掉之後清單先重排，第二下會按在補上來那一則的「刪除」上
+    // 刪掉一則，下一則就補到滑鼠底下。通知很多時會停在原地一直點，每一下都要算
     [Fact]
-    public Task DoubleClickDelete_MovesOnlyThatItemToTrash() => HeadlessApp.RunAsync(async () =>
+    public Task ClickDeleteInPlace_DeletesOneAfterAnother() => HeadlessApp.RunAsync(async () =>
     {
         await using var desk = Open();
         var window = desk.Window;
-        var center = desk.Services.Notifications;
-        Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(1));
-        Publish(desk, Demo, "2", "同事 B", "明天會議改到下午三點", TimeSpan.FromMinutes(2));
-        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 A", "同事 B"]), "清單沒有準備好");
+        for (var i = 1; i <= 5; i++) Publish(desk, Demo, $"{i}", $"同事 {i}", "測試環境好了，可以看了", TimeSpan.FromMinutes(i));
+        await HeadlessApp.Until(() => Titles(window).Count == 5, "清單沒有五則");
 
-        DoubleClick(window, ActionButton(window, "同事 A", "刪除"));
+        ClickInPlace(window, ActionButton(window, "同事 1", "刪除"), times: 3);
 
-        Assert.Equal("1", Assert.Single(center.Trash).Item.Id);
-        Assert.Equal(["同事 B"], Titles(window));
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 4", "同事 5"]), "停在原地點三下「刪除」，沒有刪掉三則");
+        Assert.Equal(["1", "2", "3"], desk.Services.Notifications.Trash.Select(i => i.Item.Id).Order());
+        await HeadlessApp.Until(() => IsItem(Focused(window), "4"), "刪完之後焦點沒有在補上來的那一則");
 
+        // 多點了一下的話，「復原」救回最後刪掉的那一則
         Click(window, ButtonWith(window, "復原"));
-        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 A", "同事 B"]), "「復原」救回來的不是第一下刪掉的那一則");
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 3", "同事 4", "同事 5"]), "「復原」救回來的不是最後刪掉的那一則");
+    });
+
+    // 今天的最後一則刪掉之後，補上來的是「昨天」的標題，下一則的「刪除」不在滑鼠底下。多點的那幾下不能打開下一則
+    [Fact]
+    public Task ClickDeleteInPlace_StopsWhenTheNextDeleteIsNotThere() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open();
+        var window = desk.Window;
+        Publish(desk, Demo, "1", "同事 1", "測試環境好了，可以看了", TimeSpan.FromMinutes(1));
+        Publish(desk, Demo, "2", "同事 2", "明天會議改到下午三點", TimeSpan.FromMinutes(2));
+        Publish(desk, Demo, "3", "同事 3", "這版的驗收清單麻煩看一下", TimeSpan.FromDays(1));
+        await HeadlessApp.Until(() => Titles(window).Count == 3 && Groups(window).Count == 2, "清單沒有準備好");
+
+        var trash = CenterOf(window, ActionButton(window, "同事 2", "刪除"));
+        var first = ClickAndRecord(window, trash);
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 1", "同事 3"]), "第一下沒有刪掉");
+
+        foreach (var after in new ulong[] { 10, 20, 30 }) PressAgain(window, first, trash, after);
+
+        Assert.Equal(["同事 1", "同事 3"], Titles(window));
+    });
+
+    // 清單最下面的一列常常只露出一半。用滑鼠刪掉之後清單不能自己捲動，不然下一則的「刪除」就不在滑鼠底下，再點會按到整則而打開
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task ClickDeleteInPlace_OnTheHalfHiddenLastRow_KeepsTheListStill(bool slowly) => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open(seenWelcome: true);
+        var window = desk.Window;
+        for (var i = 1; i <= 30; i++) Publish(desk, Demo, $"{i}", $"同事 {i}", "測試環境好了，可以看了", TimeSpan.FromMinutes(i));
+        await HeadlessApp.Until(() => ListOf(desk).Groups.Sum(g => g.Items.Count) == 30, "清單沒有三十則");
+        window.UpdateLayout();
+        var viewer = ListViewer(window);
+        var last = Items(window).Last();
+        var top = last.TranslatePoint(default, viewer)!.Value.Y;
+        window.Height -= viewer.Viewport.Height - (top + last.Bounds.Height / 2 + 8);
+        await HeadlessApp.Until(() =>
+        {
+            window.UpdateLayout();
+            return !IsInView(last);
+        }, $"最後一列沒有只露出一半：從 {top:F0} 開始，高 {last.Bounds.Height:F0}，清單高 {viewer.Viewport.Height:F0}，視窗高 {window.Height:F0}／{window.Bounds.Height:F0}");
+        var trash = CenterOf(window, ActionButton(window, TextsWithClass(last, "title").Single(), "刪除"));
+
+        for (var i = 1; i <= 3; i++)
+        {
+            ClickAt(window, trash);
+            await HeadlessApp.Until(() => desk.Services.Notifications.Trash.Count == i && ListOf(desk).Groups.Sum(g => g.Items.Count) == 30 - i, $"第 {i} 下沒有刪掉滑鼠底下的那一則");
+            if (slowly) await WaitOutDoubleClick();
+        }
+
+        Assert.Equal(0, viewer.Offset.Y);
+        Assert.False(ListOf(desk).IsReading, "多點的那幾下打開了通知");
+    });
+
+    [Fact]
+    public Task ClickDeleteInPlace_OnlyTheLeftButtonCounts() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        var window = desk.Window;
+        var trash = CenterOf(window, ActionButton(window, "同事 A", "刪除"));
+
+        ClickAt(window, trash);
+        window.MouseDown(trash, MouseButton.Right);
+        window.MouseUp(trash, MouseButton.Right);
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+
+        Assert.Equal("1", Assert.Single(desk.Services.Notifications.Trash).Item.Id);
+    });
+
+    // 點到一半有新通知進來，清單往下推，滑鼠底下換成沒看過的那一則。停一下再點才算
+    [Fact]
+    public Task ClickDeleteInPlace_StopsWhenANewItemArrives() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        var window = desk.Window;
+        var trash = CenterOf(window, ActionButton(window, "同事 A", "刪除"));
+
+        var first = ClickAndRecord(window, trash);
+        Publish(desk, Demo, "4", "同事 D", "剛到的，還沒看過", TimeSpan.Zero);
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 D", "同事 B", "同事 C"]), "清單沒有跟上");
+
+        foreach (var after in new ulong[] { 10, 20 }) PressAgain(window, first, trash, after);
+
+        Assert.Equal("1", Assert.Single(desk.Services.Notifications.Trash).Item.Id);
+        Assert.Equal(["同事 D", "同事 B", "同事 C"], Titles(window));
+
+        await WaitOutDoubleClick();
+        ClickAt(window, trash);
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 B", "同事 C"]), "停一下再點還是刪不掉");
+    });
+
+    // 清單剛重排、畫面還沒畫好時，Avalonia 照上一次畫的找按到什麼，會落在清單的空白處。測試環境每次都先畫好，所以直接送一個落在空白處的
+    // 手抖了幾點，Avalonia 會重新算成第一下，一樣要算
+    [Fact]
+    public Task ClickDeleteInPlace_CountsEvenWhenTheScreenIsBehind() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        var window = desk.Window;
+        var trash = CenterOf(window, ActionButton(window, "同事 A", "刪除"));
+        var first = ClickAndRecord(window, trash);
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 B", "同事 C"]), "第一下沒有刪掉");
+
+        PressAgain(window, first, trash + new Point(5, -4), after: 100, on: ListViewer(window).Presenter);
+
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 C"]), "畫面還沒跟上時點的那一下沒有算");
     });
 
     // 第一下之後清單已經變成已讀，第二下會變成「標成未讀」
@@ -2038,32 +2145,30 @@ public sealed partial class NotificationsViewTests : IDisposable
         Assert.Equal("3", Assert.Single(center.Inbox).Item.Id);
     });
 
-    // 第一下之後清單先重排，第二下會按在補上來那一則的同一個按鈕上
     [Fact]
-    public Task DoubleClickTrashButtons_ActOnlyOnce() => HeadlessApp.RunAsync(async () =>
+    public Task ClickRestoreInPlace_RestoresOneAfterAnother() => HeadlessApp.RunAsync(async () =>
     {
-        await using var desk = Open();
+        await using var desk = await OpenTrashWithThreeAsync();
         var window = desk.Window;
-        var center = desk.Services.Notifications;
-        Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(1));
-        Publish(desk, Demo, "2", "同事 B", "明天會議改到下午三點", TimeSpan.FromMinutes(2));
-        Publish(desk, Demo, "3", "同事 C", "這版的驗收清單麻煩看一下", TimeSpan.FromMinutes(3));
-        foreach (var id in new[] { "1", "2", "3" }) center.MoveToTrash("demo", id);
-        ListOf(desk).Show(ListPlace.Trash);
-        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 A", "同事 B", "同事 C"]), "回收桶沒有準備好");
 
-        DoubleClick(window, TrashButton(window, "同事 A", "移回收件夾"));
+        ClickInPlace(window, TrashButton(window, "同事 A", "移回收件夾"), times: 2);
 
-        Assert.Equal(["同事 B", "同事 C"], Titles(window));
-        Assert.Equal("1", Assert.Single(center.Inbox).Item.Id);
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 C"]), "停在原地點兩下「移回收件夾」，沒有移回兩則");
+        Assert.Equal(["1", "2"], desk.Services.Notifications.Inbox.Select(i => i.Item.Id).Order());
+    });
 
-        await WaitOutDoubleClick();
+    // 永久刪除找不回來，一定要先問，連點兩下也只問第一下按的那一則
+    [Fact]
+    public Task DoubleClickDeleteForever_AsksOnce_AboutThatItem() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenTrashWithThreeAsync();
+        var window = desk.Window;
+
         DoubleClick(window, TrashButton(window, "同事 B", "永久刪除"));
 
         var dialog = await ConfirmDialogAsync(window);
         Click(dialog, ButtonWith(dialog, "刪除"));
-        await HeadlessApp.Until(() => window.OwnedWindows.Count == 0 && Titles(window).SequenceEqual(["同事 C"]), "永久刪除的不是第一下按的那一則");
-        Assert.Equal("3", Assert.Single(center.Trash).Item.Id);
+        await HeadlessApp.Until(() => window.OwnedWindows.Count == 0 && Titles(window).SequenceEqual(["同事 A", "同事 C"]), "永久刪除的不是第一下按的那一則");
     });
 
     [Fact]
@@ -2699,30 +2804,48 @@ public sealed partial class NotificationsViewTests : IDisposable
         return dialog;
     }
 
-    private static void Click(Window window, Control control)
+    private static Point CenterOf(Window window, Control control)
     {
         window.UpdateLayout();
-        var center = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
-        window.MouseMove(center);
-        window.MouseDown(center, MouseButton.Left);
-        window.MouseUp(center, MouseButton.Left);
+        return control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
+    }
+
+    private static void ClickAt(Window window, Point at)
+    {
+        window.MouseMove(at);
+        window.MouseDown(at, MouseButton.Left);
+        window.MouseUp(at, MouseButton.Left);
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+    }
+
+    private static void Click(Window window, Control control) => ClickAt(window, CenterOf(window, control));
+
+    private static PointerPressedEventArgs ClickAndRecord(Window window, Point at)
+    {
+        PointerPressedEventArgs? press = null;
+        window.AddHandler(InputElement.PointerPressedEvent, (_, e) => press ??= e, RoutingStrategies.Tunnel);
+        ClickAt(window, at);
+        return press!;
+    }
+
+    // first 之後又按一下。清單會自己處理，不能再按到底下的按鈕，不然會打開通知，或多刪一則
+    // 隔多久由測試決定。用真的時間的話，電腦慢的時候會超過連點的時間，變成另外一下
+    private static void PressAgain(Window window, PointerPressedEventArgs first, Point at, ulong after, Interactive? on = null)
+    {
+        var under = on ?? (Interactive)window.InputHitTest(at)!;
+        under.RaiseEvent(new PointerPressedEventArgs(under, first.Pointer, window, at, first.Timestamp + after, first.GetCurrentPoint(null).Properties, KeyModifiers.None, clickCount: 1));
+        Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), b => b.IsPressed);
         Avalonia.Threading.Dispatcher.UIThread.RunJobs();
     }
 
-    private static void DoubleClick(Window window, Control control)
-    {
-        window.UpdateLayout();
-        var center = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
-        window.MouseMove(center);
-        for (var i = 0; i < 2; i++)
-        {
-            window.MouseDown(center, MouseButton.Left);
-            window.MouseUp(center, MouseButton.Left);
+    private static void DoubleClick(Window window, Control control) => ClickInPlace(window, control, times: 2);
 
-            // 兩下之間，第一下排進畫面執行緒的工作可能先做完，清單先重排
-            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
-            window.UpdateLayout();
-        }
+    // 滑鼠停在 control 原本的位置一直點，隔不到連點兩下的時間。每一下之後清單都先重排
+    private static void ClickInPlace(Window window, Control control, int times)
+    {
+        var center = CenterOf(window, control);
+        for (var i = 0; i < times; i++) ClickAt(window, center);
     }
 
     // 同一個地方隔不到連點兩下的時間又按一次，Avalonia 會當成連點兩下。滑鼠事件用的是真的時間，所以要真的等

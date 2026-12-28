@@ -1,5 +1,7 @@
 using System.ComponentModel;
 using Avalonia;
+using Avalonia.Automation.Peers;
+using Avalonia.Automation.Provider;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
@@ -22,6 +24,12 @@ internal sealed partial class NotificationsView : UserControl
 
     // Shift + 點勾選框是勾一整段。Click 事件看不到當時按著哪些鍵，所以按下去時自己記
     private bool _extend;
+
+    // 上一次按下滑鼠的時間，系統給的，單位是毫秒
+    private ulong _pressedAt;
+
+    // 剛用滑鼠按了「刪除」這類按了就離開清單的按鈕：是那一排的第幾個、在畫面上的位置，和那一則離開之後清單剩幾則
+    private (int Index, Rect Place, int Remaining)? _lastLeave;
 
     private TopLevel? _window;
 
@@ -186,23 +194,64 @@ internal sealed partial class NotificationsView : UserControl
         _usedKeyboard = false;
         _extend = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
 
-        // 點開的那一則留在原地，連點兩下的第二下也點在它上面，網頁會開兩次
-        // 疊在整則上的按鈕，第二下來的時候清單可能已經重排：「刪除」「移回收件夾」「永久刪除」會按到補上來那一則，「標成已讀」會變成「標成未讀」
+        var isQuick = e.Timestamp - _pressedAt <= Application.Current?.PlatformSettings?.GetDoubleTapTime(PointerType.Mouse).TotalMilliseconds;
+        _pressedAt = e.Timestamp;
+        var at = e.GetPosition(this);
+        if (isQuick && _lastLeave is { } last && last.Place.Contains(at) && IsLeftClickOnList(e))
+        {
+            // 下一則已經補到滑鼠底下，通知很多時會停在原地一直點，每一下都要算
+            // 不讓 Avalonia 找按到哪個按鈕：清單剛重排、畫面還沒畫好時，它照上一次畫的找，會落空，或按到整則而打開
+            e.Handled = true;
+
+            // 上一下的清單重排也在排隊，優先權比 Input 高，所以輪到這裡時已經排好了
+            Dispatcher.UIThread.Post(() => LeaveNext(at), DispatcherPriority.Input);
+            return;
+        }
+
+        _lastLeave = null;
+
+        // 按了還留在原地的，連點兩下的第二下也點在同一則上：點開的網頁會開兩次，「標成已讀」會變成「標成未讀」
         if (e.ClickCount > 1 && (e.Source as Visual)?.FindAncestorOfType<Button>(includeSelf: true) is { } button
             && (button.Classes.Contains("item") || button.Parent is Panel { Name: "Actions" }))
             e.Handled = true;
     }
 
+    // 觸控按下去可能是要捲動清單，不能當成點了一下
+    private bool IsLeftClickOnList(PointerPressedEventArgs e) =>
+        e.Pointer.Type == PointerType.Mouse && e.GetCurrentPoint(this).Properties.PointerUpdateKind == PointerUpdateKind.LeftButtonPressed
+        && e.Source is Visual source && (ReferenceEquals(source, ListScroll.Presenter) || List.IsVisualAncestorOf(source));
+
+    // 停在原地又點了一下：按補上來那一則的同一個按鈕。那個按鈕不在滑鼠底下的話（例如補上來的是分段標題）不做事
+    private void LeaveNext(Point at)
+    {
+        // 數目對不上，代表這段時間有新通知進來，或別的地方動到清單。滑鼠底下可能是沒看過的那一則，停一下再點才算
+        if (_lastLeave is not { } last || CountItems() != last.Remaining) return;
+
+        List.UpdateLayout();
+        var button = List.GetRealizedContainers()
+            .SelectMany(row => row.GetVisualDescendants().OfType<Panel>().Where(p => p.Name == "Actions"))
+            .Select(actions => actions.Children[last.Index]).OfType<Button>()
+            .FirstOrDefault(b => b.IsEffectivelyVisible && b.IsEffectivelyEnabled && PlaceOf(b).Contains(at));
+        if (button is not null) ControlAutomationPeer.CreatePeerForElement(button).GetProvider<IInvokeProvider>()?.Invoke();
+    }
+
+    private int CountItems() => _list?.Groups.Sum(g => g.Items.Count) ?? 0;
+
+    // 照排版算的位置，畫面還沒畫好時和看到的不一樣
+    private Rect PlaceOf(Visual control) => control.TranslatePoint(default, this) is { } corner ? new Rect(corner, control.Bounds.Size) : default;
+
     // 按了「刪除」或「移回收件夾」，那一則和它的按鈕會從畫面上拿掉，焦點就不見了。移到補上來的那一則，用鍵盤的人才能接著按
     private void OnLeaveClick(object? sender, RoutedEventArgs e)
     {
-        if (sender is not Button { DataContext: NotificationItemViewModel leaving } button) return;
+        if (sender is not Button { DataContext: NotificationItemViewModel leaving, Parent: Panel actions } button) return;
 
         var next = NextAfter(leaving);
         var method = Focusing.MethodOf(button);
+        _lastLeave = _usedKeyboard ? null : (actions.Children.IndexOf(button), PlaceOf(button), CountItems() - 1);
 
         // Click 比 Command 先執行，清單要等通知中心通知之後才變，所以排在比較後面
-        Dispatcher.UIThread.Post(() => FocusOn(next, method), DispatcherPriority.Background);
+        // 用滑鼠按的不能捲動清單：最下面只露出一半的列會往上移，下一則的按鈕就不在滑鼠底下，再點會按到整則而打開
+        Dispatcher.UIThread.Post(() => FocusOn(next, method, scrolls: method != NavigationMethod.Pointer), DispatcherPriority.Background);
     }
 
     private async void OnDeleteForeverClick(object? sender, RoutedEventArgs e)
@@ -594,11 +643,10 @@ internal sealed partial class NotificationsView : UserControl
     private NotificationItemViewModel? FindShown(NotificationItemViewModel item) =>
         _list?.Groups.SelectMany(g => g.Items).FirstOrDefault(i => i.ConnectionId == item.ConnectionId && i.ItemId == item.ItemId);
 
-    private void FocusOn(NotificationItemViewModel? item, NavigationMethod method)
+    private void FocusOn(NotificationItemViewModel? item, NavigationMethod method, bool scrolls = true)
     {
-        Control? target = item is null
-            ? HeadingFrame
-            : ScrollIntoRow(item)?.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Classes.Contains("item"));
+        var row = item is null ? null : scrolls ? ScrollIntoRow(item) : List.ContainerFromItem(item);
+        Control? target = item is null ? HeadingFrame : row?.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Classes.Contains("item"));
         target?.Focus(method);
     }
 }

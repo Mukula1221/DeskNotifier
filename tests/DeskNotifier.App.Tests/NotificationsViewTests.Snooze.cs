@@ -118,6 +118,18 @@ public sealed partial class NotificationsViewTests
     });
 
     [Fact]
+    public Task SnoozedPlace_ClickCancelInPlace_CancelsOneAfterAnother() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenSnoozedWithThreeAsync();
+        var window = desk.Window;
+
+        ClickInPlace(window, TrashButton(window, "同事 A", "取消提醒"), times: 2);
+
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 C"]), "停在原地點兩下「取消提醒」，沒有取消兩則");
+        Assert.Equal(["1", "2"], desk.Services.Notifications.Inbox.Select(i => i.Item.Id).Order());
+    });
+
+    [Fact]
     public Task SnoozedPlace_RowButtons_ShowOnHover() => HeadlessApp.RunAsync(async () =>
     {
         await using var desk = await OpenSnoozedWithThreeAsync();
