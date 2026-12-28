@@ -236,6 +236,50 @@ public sealed class ContentStoreTests : IDisposable
         Assert.DoesNotContain("秘密", LogText);
     }
 
+    // 例如防毒軟體正在掃。刪檔在背景做，例外沒有接住的話程式會直接結束
+    [Fact]
+    public void ContentHeldByAnotherProgram_IsDeletedAtTheNextStart()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "只有 Windows 會因為檔案開著而讀不到、刪不掉");
+        _center.Publish("mail", "信箱", Mail(1, Body("一")));
+        _center.Publish("mail", "信箱", Mail(2, Body("二")));
+
+        using (new FileStream(ContentFiles("mail").Single(HasContentOf1), FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Assert.Null(_center.LoadContent("mail", "1"));
+
+            _center.Delete("mail", "1");
+            RunBackground();
+            Restart();
+            RunBackground();
+            Assert.Equal(2, ContentFiles("mail").Length);
+            Assert.Equal(2, TimesLogged("1 個內文檔刪不掉，下次啟動再刪"));
+
+            // 整組連線都移除了，資料夾還是刪不掉
+            _center.ForgetConnection("mail");
+            Assert.Equal(1, TimesLogged("內文資料夾刪不掉"));
+            Restart();
+            RunBackground();
+            Assert.Equal(3, TimesLogged("1 個內文檔刪不掉，下次啟動再刪"));
+        }
+
+        Restart();
+        RunBackground();
+        Assert.Empty(ContentFiles("mail"));
+
+        int TimesLogged(string text) => LogText.Split(text).Length - 1;
+
+        // 檔名看不出是哪一則，只有拿走那一個會讀不到
+        bool HasContentOf1(string file)
+        {
+            var moved = file + ".moved";
+            File.Move(file, moved);
+            var isMissing = _center.LoadContent("mail", "1") is null;
+            File.Move(moved, file);
+            return isMissing;
+        }
+    }
+
     [Fact]
     public void RejectedItem_LeavesNoContentBehind()
     {
