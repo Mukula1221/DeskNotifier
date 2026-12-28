@@ -802,20 +802,56 @@ public sealed partial class PluginsViewTests : IDisposable
         Click(window, ButtonWith(page, "測試連線"));
         await started.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
 
-        const string busy = "正在儲存，完成後才能操作";
+        const string testing = "正在測試連線，完成後才能操作";
         var test = ButtonWith(page, "測試連線");
         Assert.False(test.IsEffectivelyEnabled);
-        Assert.Equal(busy, ToolTip.GetTip(test));
+        Assert.Equal(testing, ToolTip.GetTip(test));
         Assert.True(ToolTip.GetShowOnDisabled(test));
-        Assert.Equal(
-            [busy, busy, busy, busy, busy],
-            ReadMenu(window, page, menu => MenuItems(menu).Where(i => i.IsEffectivelyVisible).Select(i => i.IsEffectivelyEnabled ? null : ToolTip.GetTip(i) as string).ToList()));
+        Assert.Equal(testing, ToolTip.GetTip(ButtonWith(page, "啟用")));
+        Assert.Equal([testing, testing, testing, testing, testing], MenuReasons(window, page));
 
         // 離開畫面會取消測試，回來之後又能按
         Click(window, NavRow(window, "所有通知"));
         ShowPage(window);
         Assert.True(ButtonWith(page, "測試連線").IsEffectivelyEnabled);
         Assert.Null(ToolTip.GetTip(ButtonWith(page, "測試連線")));
+    });
+
+    // 測試連線時還可以按「儲存」。兩個都在跑，說的是剛按的儲存
+    [Fact]
+    public Task Saving_DuringATest_SaysSaving() => HeadlessApp.RunAsync(async () =>
+    {
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var mail = new FakePlugin
+        {
+            Info = Mail,
+            Fields = [new SettingField("server", "信箱網址", FieldKind.Url) { IsRequired = true, Default = "https://mail.example.com" }],
+            IgnoresCancellation = true,
+            Test = (_, token) =>
+            {
+                started.TrySetResult();
+                return Task.Delay(Timeout.InfiniteTimeSpan, token);
+            },
+        };
+        var folder = new PluginFolder();
+        folder.Add("Mail", () => mail);
+        await using var desk = await OpenAsync(folder, services => services.Plugins.SetEnabledAsync("mail", true));
+        await mail.NextRunAsync();
+        var window = desk.Window;
+        var page = ShowPage(window);
+        Click(window, ButtonWith(page, "測試連線"));
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+        Replace(window, Input<TextBox>(page, "信箱網址（必填）"), "https://other.example.com");
+        Click(window, ButtonWith(page, "儲存"));
+
+        // 插件不理會取消，存檔要等 10 秒
+        Assert.True(window.ViewModel.Plugins.IsBusy);
+        Assert.Equal("正在儲存，完成後才能操作", ToolTip.GetTip(ButtonWith(page, "測試連線")));
+
+        mail.IgnoresCancellation = false;
+        _time.Advance(TimeSpan.FromSeconds(10));
+        await HeadlessApp.Until(() => !window.ViewModel.Plugins.IsBusy, "插件停下來之後沒有存好");
     });
 
     [Fact]
@@ -1154,8 +1190,11 @@ public sealed partial class PluginsViewTests : IDisposable
         Click(window, ButtonWith(page, "儲存"));
 
         // 插件不理會取消，要等 10 秒才放棄它
+        const string saving = "正在儲存，完成後才能操作";
         Assert.True(window.ViewModel.Plugins.IsBusy);
         Assert.False(Input<TextBox>(page, "信箱網址（必填）").IsEffectivelyEnabled);
+        Assert.Equal(saving, ToolTip.GetTip(ButtonWith(page, "測試連線")));
+        Assert.Equal([saving, saving, saving, saving, saving], MenuReasons(window, page));
 
         // 存好之後的新執行要理會取消，測試結束時關程式才不會一直等假的時間
         mail.IgnoresCancellation = false;
@@ -2805,6 +2844,10 @@ public sealed partial class PluginsViewTests : IDisposable
             Dispatcher.UIThread.RunJobs();
         }
     }
+
+    // 看得到的每一項不能用的原因，由上到下。能用的是 null
+    private static List<string?> MenuReasons(Window window, PluginsView page) => ReadMenu(window, page, menu =>
+        MenuItems(menu).Where(i => i.IsEffectivelyVisible).Select(i => i.IsEffectivelyEnabled ? null : ToolTip.GetTip(i) as string).ToList());
 
     private static bool HasMenuItem(Window window, PluginsView page, string header) =>
         ReadMenu(window, page, menu => MenuItems(menu).Any(i => i.IsEffectivelyVisible && i.Header as string == header));

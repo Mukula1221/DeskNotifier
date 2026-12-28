@@ -213,7 +213,7 @@ public sealed class PluginDetailViewModel : PluginMenuViewModel, IDisposable
     public bool CanTest => CanEdit && _testing is null;
 
     /// <summary>「測試連線」不能按的原因，能按時是 null。</summary>
-    public string? TestTip => _isRemoving ? PluginActions.Removing : CanTest ? null : _runningPrimaryTip ?? PluginActions.Busy;
+    public string? TestTip => _isRemoving ? PluginActions.Removing : CanTest ? null : BusyReason;
 
     /// <summary>
     /// 主按鈕的文字。已啟用是「儲存」，沒啟用且有修改是「儲存並啟用」，沒啟用也沒修改是「啟用」。
@@ -236,6 +236,9 @@ public sealed class PluginDetailViewModel : PluginMenuViewModel, IDisposable
 
     /// <summary>連線設定或顯示名稱有還沒存的修改。</summary>
     internal bool HasChanges => _form.HasChanges || _nameForm.HasChanges;
+
+    // 正在做的是哪一件事。測試連線時還可以按「儲存」，兩個都在跑就先說儲存
+    private string BusyReason => _runningPrimaryTip ?? (_isSaving ? PluginActions.Busy : PluginActions.Testing);
 
     /// <summary>
     /// 檢查並儲存。有問題就顯示在欄位下面，什麼都不存。存好之後清掉輸入過的密碼，換成新的表單，啟用中的插件會用新的設定重新連線。
@@ -468,7 +471,7 @@ public sealed class PluginDetailViewModel : PluginMenuViewModel, IDisposable
             IsLoaded: true, IsRemoving: condition == PluginCondition.Removing, IsPendingInstall: false, IsPlugin: true,
             IsListReady: _page.IsListReady, IsBusy: _isSaving || _isRunningPrimary || _testing is not null, condition)
         {
-            BusyReason = _runningPrimaryTip,
+            BusyReason = BusyReason,
         };
         var before = ToggleState;
         ShowActions(context);
