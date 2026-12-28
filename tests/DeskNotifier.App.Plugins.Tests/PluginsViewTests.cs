@@ -18,6 +18,7 @@ using DeskKit.UI;
 using DeskKit.UI.Look;
 using DeskNotifier.App.ViewModels;
 using DeskNotifier.App.Views;
+using DeskNotifier.Core;
 using DeskNotifier.Core.Plugins;
 using DeskNotifier.Core.Plugins.Packages;
 using DeskNotifier.Core.Tests;
@@ -544,6 +545,30 @@ public sealed partial class PluginsViewTests : IDisposable
         Assert.Empty(ProblemTexts(page));
         Assert.Equal(["demo", "示範插件 2"], desk.Services.Settings.Current.Connections.Select(c => c.DisplayName ?? c.ConnectionId));
         Assert.True(HasMenuItem(window, page, "移除這組連線…"));
+
+        ClickMenuItem(window, page, "新增一組連線");
+        await HeadlessApp.Until(() => PluginNames(page).SequenceEqual(["示範插件", "示範插件 2", "示範插件 3"]), "不能再新增第三組");
+    });
+
+    [Fact]
+    public Task AddConnection_ThatCannotBeSaved_SaysWhy_AndWorksAfterwards() => HeadlessApp.RunAsync(async () =>
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "只有 Windows 會因為檔案開著而存不進去、刪不掉");
+        await using var desk = await OpenAsync();
+        var window = desk.Window;
+        var page = ShowPage(window);
+
+        using (new FileStream(Path.Combine(Data, "settings.json"), FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            ClickMenuItem(window, page, "新增一組連線");
+            await HeadlessApp.Until(() => ProblemTexts(page).Contains(SettingsMessages.NotSaved), "存不進去沒有說原因");
+        }
+
+        Assert.Equal(["示範插件"], PluginNames(page));
+
+        ClickMenuItem(window, page, "新增一組連線");
+        await HeadlessApp.Until(() => PluginNames(page).SequenceEqual(["示範插件", "示範插件 2"]), "存得進去之後還是不能新增");
+        Assert.Empty(ProblemTexts(page));
     });
 
     [Fact]
