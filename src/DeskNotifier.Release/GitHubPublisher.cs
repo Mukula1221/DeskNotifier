@@ -98,16 +98,7 @@ internal sealed class GitHubPublisher(IReleaseShell shell, TextWriter output, Fu
         if (exitCode != 0) throw new InvalidOperationException(Lines("gh 還沒登入 GitHub，先執行 gh auth login，登入之後再跑一次。", printed.Trim()));
     }
 
-    public string PushedCommit(string repo)
-    {
-        var branch = Git(repo, "rev-parse", "--abbrev-ref", "HEAD");
-        if (branch != "main") throw new InvalidOperationException($"{repo} 目前在 {branch}，要在 main 上發布。");
-        if (Git(repo, "status", "--porcelain").Length > 0) throw new InvalidOperationException($"{repo} 有沒 commit 的改動，先 commit 或收起來。");
-        Git(repo, "fetch", "origin", "main");
-        var head = Git(repo, "rev-parse", "HEAD");
-        if (head != Git(repo, "rev-parse", "origin/main")) throw new InvalidOperationException($"{repo} 的 main 和 origin/main 不一樣，先推上去或拉下來。");
-        return head;
-    }
+    public string PushedCommit(string repo) => shell.PushedMain(repo, repo);
 
     public async Task DownloadMacAsync(MacDownload download)
     {
@@ -368,9 +359,6 @@ internal sealed class GitHubPublisher(IReleaseShell shell, TextWriter output, Fu
     }
 
     private static string Text(JsonElement run, string name) => run.TryGetProperty(name, out var value) ? value.GetString() ?? "" : "";
-
-    private string Git(string folder, params string[] arguments) =>
-        Run(folder, "git", arguments, failure => $"git {string.Join(' ', arguments)} 失敗（{folder}）：{failure}");
 
     private string Run(string folder, string file, IReadOnlyList<string> arguments, Func<string, string> failure)
     {

@@ -1,8 +1,6 @@
-using System.Globalization;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using DeskKit.Core.Text;
 using DeskKit.Core.Updates;
@@ -49,11 +47,8 @@ internal sealed class ReleaseCommands(
     IReleasePublisher publisher,
     IReadOnlyList<string> thisComputer)
 {
-    private const string Untrusted = "這把金鑰的公鑰不在主程式的公鑰清單裡，簽出去主程式不會接受";
     private const int MaxNotesLength = 200;
-    private const string ReleaseNotesFileName = "release-notes.md";
 
-    private static readonly TimeSpan IndexTimeout = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan FileTimeout = TimeSpan.FromMinutes(5);
 
     /// <summary><c>keygen</c>：產生金鑰寫到 <paramref name="path"/>，印出公鑰。</summary>
@@ -74,9 +69,7 @@ internal sealed class ReleaseCommands(
     /// </summary>
     public async Task ReleaseAsync(ReleaseOptions options, string password)
     {
-        using var key = ReleaseKey.Load(options.KeyPath, password);
-        var publicKey = key.ExportSubjectPublicKeyInfo();
-        if (!trustedKeys.Any(k => k.Span.SequenceEqual(publicKey))) throw new InvalidOperationException(Untrusted);
+        using var key = ReleaseKey.LoadTrusted(options.KeyPath, password, trustedKeys);
 
         // 標籤打在這個 commit。插件 repo 有沒推上去的改動的話，打包的程式和標籤上的程式會不一樣
         var pluginsRepo = Path.GetFullPath(options.PluginsRepo);
@@ -87,7 +80,10 @@ internal sealed class ReleaseCommands(
             commit = publisher.PushedCommit(pluginsRepo);
         }
 
-        var current = options.First ? await NothingPublishedAsync(options.Source) : await PublishedAsync(options.Source);
+        PluginIndex? current = null;
+        if (options.First) await IndexFile.RefusePublishedAsync(downloader, PluginReleases.IndexAddress(options.Source), PluginIndex.MaxBytes, "插件索引");
+        else current = await PublishedAsync(options.Source);
+
         long serial;
         string tag;
         string folder;
@@ -99,11 +95,11 @@ internal sealed class ReleaseCommands(
             serial = (current?.Serial ?? 0) + 1;
             tag = PluginReleases.NextTag(DateOnly.FromDateTime(time.GetLocalNow().DateTime), current?.Tag);
             var json = IndexJson(options.Source, serial, tag, plugins);
-            var signature = Encoding.ASCII.GetBytes(Convert.ToBase64String(
-                key.SignData(json, HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation)));
+            var signature = IndexFile.Sign(key, json);
             Verify(json, signature, options.Source, plugins);
 
-            folder = Write(options.Output, tag, json, signature, plugins);
+            folder = Path.Combine(Path.GetFullPath(options.Output), tag);
+            Write(folder, json, signature, plugins);
         }
         finally
         {
@@ -113,7 +109,7 @@ internal sealed class ReleaseCommands(
         if (commit is not null)
         {
             await publisher.PublishPluginsAsync(new PluginUpload(
-                OwnerAndName(options.Source), pluginsRepo, tag, commit, folder, Path.Combine(folder, ReleaseNotesFileName), Uploaded(plugins),
+                GitHubReleases.OwnerAndName(options.Source), pluginsRepo, tag, commit, folder, Path.Combine(folder, ReleaseFolder.NotesFileName), Uploaded(plugins),
                 () => CheckPublishedAsync(options.Source, serial), CheckCommand(options.Source, serial)));
         }
         else
@@ -145,33 +141,14 @@ internal sealed class ReleaseCommands(
         output.WriteLine($"{index.Tag} 發布好了：{index.Plugins.Count} 個插件檔都下載得到，SHA-256 也對。");
     }
 
-    // 第一次發布：確認真的還沒有任何插件索引，不然 serial 從 1 開始，主程式會當成舊的而不用
-    private async Task<PluginIndex?> NothingPublishedAsync(Uri source)
-    {
-        try
-        {
-            await downloader.GetBytesAsync(PluginReleases.IndexAddress(source), PluginIndex.MaxBytes, IndexTimeout);
-        }
-        catch (DownloadException ex) when (ex.StatusCode == 404)
-        {
-            return null;
-        }
-        catch (DownloadException ex)
-        {
-            throw new InvalidOperationException($"確認不了是不是第一次發布：{UpdateErrors.Reason(ex)}", ex);
-        }
-
-        throw new InvalidOperationException("已經有發布過的插件索引，不是第一次發布，拿掉 --first 再跑一次。");
-    }
-
     // 和主程式一樣：先從插件索引拿 tag，再抓那一個 Release 的簽章，用內建的公鑰清單驗
     private async Task<PluginIndex> PublishedAsync(Uri source)
     {
         try
         {
-            var json = await downloader.GetBytesAsync(PluginReleases.IndexAddress(source), PluginIndex.MaxBytes, IndexTimeout);
+            var json = await downloader.GetBytesAsync(PluginReleases.IndexAddress(source), PluginIndex.MaxBytes, IndexFile.DownloadTimeout);
             var signature = await downloader.GetBytesAsync(
-                PluginReleases.SignatureAddress(source, PluginUpdates.TagOf(json)), PluginIndex.MaxSignatureBytes, IndexTimeout);
+                PluginReleases.SignatureAddress(source, PluginUpdates.TagOf(json)), PluginIndex.MaxSignatureBytes, IndexFile.DownloadTimeout);
             return PluginIndex.Read(json, signature, source, trustedKeys);
         }
         catch (DownloadException ex) when (ex.StatusCode == 404)
@@ -306,16 +283,9 @@ internal sealed class ReleaseCommands(
 
     private byte[] IndexJson(Uri source, long serial, string tag, List<Released> plugins)
     {
-        var index = new JsonObject
-        {
-            ["format"] = 1,
-            ["source"] = source.AbsoluteUri,
-            ["serial"] = serial,
-            ["tag"] = tag,
-            ["published"] = time.GetUtcNow().ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture),
-            ["plugins"] = new JsonArray([.. plugins.Select(p => Entry(p.Entry))]),
-        };
-        return Encoding.UTF8.GetBytes(index.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+        var index = IndexFile.Start(source, serial, tag, time.GetUtcNow());
+        index["plugins"] = new JsonArray([.. plugins.Select(p => Entry(p.Entry))]);
+        return IndexFile.ToBytes(index);
     }
 
     private static JsonObject Entry(IndexedPlugin plugin)
@@ -359,29 +329,13 @@ internal sealed class ReleaseCommands(
         }
     }
 
-    private static string Write(string outputRoot, string tag, byte[] json, byte[] signature, List<Released> plugins)
-    {
-        var root = Directory.CreateDirectory(outputRoot).FullName;
-        var folder = Path.Combine(root, tag);
-        if (Directory.Exists(folder) || File.Exists(folder)) throw new InvalidOperationException($"{folder} 已經存在，沒有蓋掉。要重新產生的話先自己刪掉。");
-
-        // 先寫在旁邊再改名，寫到一半失敗不會留下少了檔案的 release 資料夾
-        var temp = Directory.CreateDirectory(Path.Combine(root, $"{tag}.{Guid.NewGuid():N}.tmp")).FullName;
-        try
+    private static void Write(string folder, byte[] json, byte[] signature, List<Released> plugins) =>
+        ReleaseFolder.Write(folder, ReleaseNotes(Path.GetFileName(folder), plugins), temp =>
         {
             File.WriteAllBytes(Path.Combine(temp, PluginReleases.IndexFileName), json);
             File.WriteAllBytes(Path.Combine(temp, PluginReleases.SignatureFileName), signature);
             foreach (var (entry, bytes, _) in plugins) File.WriteAllBytes(Path.Combine(temp, entry.File), bytes);
-            File.WriteAllText(Path.Combine(temp, ReleaseNotesFileName), ReleaseNotes(tag, plugins), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-            FolderMove.Move(temp, folder);
-            return folder;
-        }
-        catch
-        {
-            Directory.Delete(temp, recursive: true);
-            throw;
-        }
-    }
+        });
 
     // 這次有變的插件排前面
     private static string ReleaseNotes(string tag, List<Released> plugins)
@@ -398,23 +352,15 @@ internal sealed class ReleaseCommands(
         return text.ToString();
     }
 
-    // Releases 的網址是 https://github.com/{owner}/{repo}/releases
-    private static string OwnerAndName(Uri source) => string.Join('/', source.AbsolutePath.Trim('/').Split('/').Take(2));
-
     private static string[] Uploaded(List<Released> plugins) =>
-        [PluginReleases.IndexFileName, PluginReleases.SignatureFileName, .. plugins.Select(p => p.Entry.File), ReleaseNotesFileName];
+        [PluginReleases.IndexFileName, PluginReleases.SignatureFileName, .. plugins.Select(p => p.Entry.File), ReleaseFolder.NotesFileName];
 
     private void PrintUpload(Uri source, string tag, long serial, string folder, List<Released> plugins)
     {
-        var repo = OwnerAndName(source);
-        var files = Uploaded(plugins);
-
-        // 每個檔案都列出來，不用 *：PowerShell 不會幫外部程式展開萬用字元
+        var repo = GitHubReleases.OwnerAndName(source);
         output.WriteLine($"{tag} 準備好了：{folder}");
         output.WriteLine("到插件 repo 確認 main 已經推上去，再跑這一行上傳：");
-        output.WriteLine(
-            $"gh release create {tag} --repo {repo} --target main --latest --title \"插件 {tag}\" --notes-file {Quote(Path.Combine(folder, ReleaseNotesFileName))} "
-            + string.Join(' ', files.Select(file => Quote(Path.Combine(folder, file)))));
+        output.WriteLine($"gh release create {tag} --repo {repo} --target main --latest --title \"插件 {tag}\" {GitHubReleases.UploadArguments(folder, Uploaded(plugins))}");
         output.WriteLine("GitHub 的「最新版」照 Release 對應的 commit 時間排，標籤要打在 main 最新的 commit 上，所以指令用 --target main。");
         output.WriteLine("上傳之後確認：");
         output.WriteLine(CheckCommand(source, serial));
@@ -425,8 +371,6 @@ internal sealed class ReleaseCommands(
         var testSource = source == PluginReleases.Default ? "" : $" --plugin-releases {source.AbsoluteUri}";
         return $"dotnet run --project src/DeskNotifier.Release -- check-published --expect {serial}{testSource}";
     }
-
-    private static string Quote(string path) => path.Contains(' ', StringComparison.Ordinal) ? $"\"{path}\"" : path;
 
     private sealed record Released(IndexedPlugin Entry, byte[] Bytes, bool Changed);
 }

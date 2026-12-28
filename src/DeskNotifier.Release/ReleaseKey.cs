@@ -57,6 +57,21 @@ internal static class ReleaseKey
         }
     }
 
+    /// <summary>和 <see cref="Load"/> 一樣，並確認主程式信任這把金鑰，不然簽出去主程式不會接受。</summary>
+    /// <param name="path">金鑰檔。</param>
+    /// <param name="password">金鑰檔的密碼。</param>
+    /// <param name="trustedKeys">主程式內建的公鑰清單。</param>
+    /// <exception cref="InvalidOperationException">讀不了金鑰檔，或公鑰不在清單裡。</exception>
+    public static ECDsa LoadTrusted(string path, string password, IReadOnlyList<ReadOnlyMemory<byte>> trustedKeys)
+    {
+        var key = Load(path, password);
+        var publicKey = key.ExportSubjectPublicKeyInfo();
+        if (trustedKeys.Any(trusted => trusted.Span.SequenceEqual(publicKey))) return key;
+
+        key.Dispose();
+        throw new InvalidOperationException("這把金鑰的公鑰不在主程式的公鑰清單裡，簽出去主程式不會接受");
+    }
+
     /// <summary><paramref name="path"/> 往上找得到 <c>.git</c>（資料夾，或 worktree 和 submodule 用的檔案）。</summary>
     public static bool IsInsideRepository(string path)
     {

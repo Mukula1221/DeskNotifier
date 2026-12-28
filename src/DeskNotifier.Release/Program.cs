@@ -64,8 +64,7 @@ try
         case [var project, "--output", var output]:
             return ProjectPacker.Pack(project, output);
         default:
-            Console.Error.WriteLine(Usage);
-            return 2;
+            return PrintUsage();
     }
 }
 catch (InvalidOperationException ex)
@@ -77,6 +76,12 @@ catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
 {
     Console.Error.WriteLine($"沒有完成，讀寫檔案失敗：{ex.Message}");
     return 1;
+}
+
+static int PrintUsage()
+{
+    Console.Error.WriteLine(Usage);
+    return 2;
 }
 
 static int PackInThisProcess(string publishFolder, string output, bool describe)
@@ -112,81 +117,21 @@ static int Keygen(string path)
 
 static async Task<int> ReleaseAsync(string[] rest)
 {
-    string? plugins = null, key = null, output = null;
-    var first = false;
-    var publish = false;
-    var drop = new List<string>();
-    var source = PluginReleases.Default;
-    for (var i = 0; i < rest.Length; i++)
-    {
-        switch (rest[i])
-        {
-            case "--plugins" when i + 1 < rest.Length:
-                plugins = rest[++i];
-                break;
-            case "--key" when i + 1 < rest.Length:
-                key = rest[++i];
-                break;
-            case "--output" when i + 1 < rest.Length:
-                output = rest[++i];
-                break;
-            case "--first":
-                first = true;
-                break;
-            case "--drop" when i + 1 < rest.Length:
-                drop.Add(rest[++i]);
-                break;
-            case "--publish":
-                publish = true;
-                break;
-            case "--plugin-releases" when i + 1 < rest.Length:
-                source = Https(rest[++i], "--plugin-releases");
-                break;
-            default:
-                Console.Error.WriteLine(Usage);
-                return 2;
-        }
-    }
+    var options = CommandOptions.Parse(rest, ["--plugins", "--key", "--output", "--drop", "--plugin-releases"], ["--first", "--publish"]);
+    if (options?.Value("--plugins") is not { } plugins || options.Value("--key") is not { } key || options.Value("--output") is not { } output) return PrintUsage();
 
-    if (plugins is null || key is null || output is null)
-    {
-        Console.Error.WriteLine(Usage);
-        return 2;
-    }
-
+    var source = Source(options, "--plugin-releases", PluginReleases.Default);
     var password = ReadPassword("金鑰的密碼：");
-    await Commands().ReleaseAsync(new ReleaseOptions(plugins, key, output, source, first, drop, publish), password);
+    await Commands().ReleaseAsync(new ReleaseOptions(plugins, key, output, source, options.Has("--first"), options.Values("--drop"), options.Has("--publish")), password);
     return 0;
 }
 
 static async Task<int> CheckPublishedAsync(string[] rest)
 {
-    long? expect = null;
-    var source = PluginReleases.Default;
-    for (var i = 0; i < rest.Length; i++)
-    {
-        switch (rest[i])
-        {
-            case "--expect" when i + 1 < rest.Length && long.TryParse(rest[i + 1], out var serial) && serial > 0:
-                expect = serial;
-                i++;
-                break;
-            case "--plugin-releases" when i + 1 < rest.Length:
-                source = Https(rest[++i], "--plugin-releases");
-                break;
-            default:
-                Console.Error.WriteLine(Usage);
-                return 2;
-        }
-    }
+    var options = CommandOptions.Parse(rest, ["--expect", "--plugin-releases"], []);
+    if (options is null || !long.TryParse(options.Value("--expect"), out var serial) || serial <= 0) return PrintUsage();
 
-    if (expect is null)
-    {
-        Console.Error.WriteLine(Usage);
-        return 2;
-    }
-
-    await Commands().CheckPublishedAsync(source, expect.Value);
+    await Commands().CheckPublishedAsync(Source(options, "--plugin-releases", PluginReleases.Default), serial);
     return 0;
 }
 
@@ -201,86 +146,22 @@ static ReleaseCommands Commands() => new(
 
 static async Task<int> HostReleaseAsync(string[] rest)
 {
-    string? key = null, forbidden = null, output = null;
-    var first = false;
-    var publish = false;
-    var mac = false;
-    var source = DeskNotifierReleases.Host;
-    for (var i = 0; i < rest.Length; i++)
-    {
-        switch (rest[i])
-        {
-            case "--key" when i + 1 < rest.Length:
-                key = rest[++i];
-                break;
-            case "--forbidden" when i + 1 < rest.Length:
-                forbidden = rest[++i];
-                break;
-            case "--output" when i + 1 < rest.Length:
-                output = rest[++i];
-                break;
-            case "--first":
-                first = true;
-                break;
-            case "--publish":
-                publish = true;
-                break;
-            case "--macos":
-                mac = true;
-                break;
-            case "--host-releases" when i + 1 < rest.Length:
-                source = Https(rest[++i], "--host-releases");
-                break;
-            default:
-                Console.Error.WriteLine(Usage);
-                return 2;
-        }
-    }
+    var options = CommandOptions.Parse(rest, ["--key", "--forbidden", "--output", "--host-releases"], ["--first", "--publish", "--macos"]);
+    if (options?.Value("--key") is not { } key || options.Value("--forbidden") is not { } forbidden || options.Value("--output") is not { } output) return PrintUsage();
 
-    if (key is null || forbidden is null || output is null)
-    {
-        Console.Error.WriteLine(Usage);
-        return 2;
-    }
-
+    var source = Source(options, "--host-releases", DeskNotifierReleases.Host);
     var password = ReadPassword("金鑰的密碼：");
-    await HostCommands().HostReleaseAsync(new HostReleaseOptions(Directory.GetCurrentDirectory(), key, forbidden, output, source, first, publish, mac), password);
+    await HostCommands().HostReleaseAsync(new HostReleaseOptions(
+        Directory.GetCurrentDirectory(), key, forbidden, output, source, options.Has("--first"), options.Has("--publish"), options.Has("--macos")), password);
     return 0;
 }
 
 static async Task<int> CheckPublishedHostAsync(string[] rest)
 {
-    string? expect = null;
-    var mac = false;
-    var source = DeskNotifierReleases.Host;
-    for (var i = 0; i < rest.Length; i++)
-    {
-        switch (rest[i])
-        {
-            case "--host":
-                break;
-            case "--macos":
-                mac = true;
-                break;
-            case "--expect" when i + 1 < rest.Length && rest[i + 1].StartsWith('v'):
-                expect = rest[++i];
-                break;
-            case "--host-releases" when i + 1 < rest.Length:
-                source = Https(rest[++i], "--host-releases");
-                break;
-            default:
-                Console.Error.WriteLine(Usage);
-                return 2;
-        }
-    }
+    var options = CommandOptions.Parse(rest, ["--expect", "--host-releases"], ["--host", "--macos"]);
+    if (options?.Value("--expect") is not { } tag || !tag.StartsWith('v')) return PrintUsage();
 
-    if (expect is null)
-    {
-        Console.Error.WriteLine(Usage);
-        return 2;
-    }
-
-    await HostCommands().CheckPublishedAsync(source, expect, mac);
+    await HostCommands().CheckPublishedAsync(Source(options, "--host-releases", DeskNotifierReleases.Host), tag, options.Has("--macos"));
     return 0;
 }
 
@@ -306,6 +187,9 @@ static bool Confirm(string question)
     Console.Write($"{question}(y/N) ");
     return Console.ReadLine()?.Trim().ToLowerInvariant() is "y" or "yes";
 }
+
+// 驗收時換成測試用的 repo
+static Uri Source(CommandOptions options, string name, Uri usual) => options.Value(name) is { } address ? Https(address, name) : usual;
 
 // 和主程式的 --plugin-releases、--host-releases 一樣只收 https，也不收網址裡的帳號密碼
 static Uri Https(string text, string option) =>
