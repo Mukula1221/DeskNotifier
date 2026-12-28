@@ -43,11 +43,11 @@ public sealed partial class NotificationsViewModel
 
     internal IReadOnlyList<SnoozeChoice> SnoozeChoices()
     {
-        var rules = _settings.Current.ToastRules ?? ToastRules.None;
+        var rules = _settings.Current.ToastRules;
         return SnoozeTimes.Choices(_time.GetLocalNow(), rules.WorkStartHour, rules.WorkEndHour);
     }
 
-    internal CustomSnoozeViewModel CustomSnooze() => new(_time, (_settings.Current.ToastRules ?? ToastRules.None).WorkStartHour);
+    internal CustomSnoozeViewModel CustomSnooze() => new(_time, _settings.Current.ToastRules.WorkStartHour);
 
     internal void SnoozeReading(ReadingViewModel reading, DateTimeOffset at)
     {

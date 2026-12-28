@@ -8,8 +8,6 @@ namespace DeskNotifier.App.ViewModels;
 /// <summary>稍後提醒「自訂…」小視窗的輸入：多久之後，或指定日期和時間。預覽和能不能設都用現在時間算。</summary>
 public sealed class CustomSnoozeViewModel : ObservableObject
 {
-    private const int DefaultStartHour = 9;
-
     private static readonly string[] HourTexts = [.. Enumerable.Range(0, 24).Select(hour => $"{hour:00}")];
     private static readonly string[] MinuteTexts = [.. Enumerable.Range(0, 60).Select(minute => $"{minute:00}")];
 
@@ -25,7 +23,7 @@ public sealed class CustomSnoozeViewModel : ObservableObject
     private bool _hasProblem;
 
     /// <param name="time">現在時間。</param>
-    /// <param name="workStartHour">「通知規則」的上班整點，指定時間一開始是明天的這個整點。不在 0～23 時用 9。</param>
+    /// <param name="workStartHour">「通知規則」的上班整點，指定時間一開始是明天的這個整點。不在 0～23 時用 <see cref="ToastRules.DefaultWorkStartHour"/>。</param>
     public CustomSnoozeViewModel(TimeProvider time, int workStartHour)
     {
         _time = time;
@@ -33,7 +31,7 @@ public sealed class CustomSnoozeViewModel : ObservableObject
         FirstDate = today;
         LastDate = today + SnoozeTimes.MaxAhead;
         _date = today.AddDays(1);
-        _hour = HourTexts[workStartHour is >= 0 and <= 23 ? workStartHour : DefaultStartHour];
+        _hour = HourTexts[ToastRules.IsHour(workStartHour) ? workStartHour : ToastRules.DefaultWorkStartHour];
         Refresh();
     }
 
@@ -155,7 +153,7 @@ public sealed class CustomSnoozeViewModel : ObservableObject
     {
         if (UsesDuration)
         {
-            var days = Whole(Days, 365);
+            var days = Whole(Days, SnoozeTimes.MaxAhead.Days);
             var hours = Whole(Hours, 23);
             var minutes = Whole(Minutes, 59);
             if (days + hours + minutes == 0) return (now, "至少要 1 分鐘");

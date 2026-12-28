@@ -11,9 +11,6 @@ public sealed record SnoozeChoice(string Name, DateTimeOffset At, string TimeTex
 /// <summary>「稍後提醒」每個選項是幾點，以及提醒時間在畫面上怎麼寫。上下班的整點用通知規則的上班時間。</summary>
 public static class SnoozeTimes
 {
-    private const int DefaultStartHour = 9;
-    private const int DefaultEndHour = 18;
-
     private static readonly string[] WeekDays = ["日", "一", "二", "三", "四", "五", "六"];
 
     /// <summary>自訂的提醒時間最多比現在晚多久。</summary>
@@ -24,12 +21,12 @@ public static class SnoozeTimes
     /// 「明天上班時」照字面算，週末也算。「下週一上班時」是下一個星期一，今天是星期一也算下週。
     /// </summary>
     /// <param name="localNow">這台電腦的現在時間。</param>
-    /// <param name="workStartHour">上班的整點，不在 0～23 時用 9。</param>
-    /// <param name="workEndHour">下班的整點，不在 0～23 時用 18。</param>
+    /// <param name="workStartHour">上班的整點，不在 0～23 時用 <see cref="ToastRules.DefaultWorkStartHour"/>。</param>
+    /// <param name="workEndHour">下班的整點，不在 0～23 時用 <see cref="ToastRules.DefaultWorkEndHour"/>。</param>
     public static IReadOnlyList<SnoozeChoice> Choices(DateTimeOffset localNow, int workStartHour, int workEndHour)
     {
-        var start = IsHour(workStartHour) ? workStartHour : DefaultStartHour;
-        var end = IsHour(workEndHour) ? workEndHour : DefaultEndHour;
+        var start = ToastRules.IsHour(workStartHour) ? workStartHour : ToastRules.DefaultWorkStartHour;
+        var end = ToastRules.IsHour(workEndHour) ? workEndHour : ToastRules.DefaultWorkEndHour;
         var today = new DateTimeOffset(localNow.Date, localNow.Offset);
 
         List<SnoozeChoice> choices =
@@ -83,8 +80,6 @@ public static class SnoozeTimes
         1 => $"週{WeekDays[(int)Local(at, localNow).DayOfWeek]} {Clock(at, localNow)}",
         _ => $"{Local(at, localNow).ToString("M/d", CultureInfo.InvariantCulture)} {Clock(at, localNow)}",
     });
-
-    private static bool IsHour(int hour) => hour is >= 0 and <= 23;
 
     private static int DaysFrom(DateTimeOffset at, DateTimeOffset localNow) => (Local(at, localNow).Date - localNow.Date).Days;
 

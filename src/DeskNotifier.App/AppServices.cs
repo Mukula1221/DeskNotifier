@@ -224,14 +224,8 @@ public sealed class AppServices : IAsyncDisposable
         Notifications = new NotificationCenter(_store, platform.Toasts, time, contents);
         Notifications.Failed += OnNotificationsFailed;
         Notifications.OpenRequested += OpenInBrowser;
-        Notifications.HideContent = Settings.Current.HideToastContent;
-        Settings.Changed += () => Notifications.HideContent = Settings.Current.HideToastContent;
-
-        // 設定檔被改壞的話可能是 null
-        Notifications.Rules = Settings.Current.ToastRules ?? ToastRules.None;
-        Settings.Changed += () => Notifications.Rules = Settings.Current.ToastRules ?? ToastRules.None;
-        Notifications.MutedConnections = MutedConnections(Settings.Current);
-        Settings.Changed += () => Notifications.MutedConnections = MutedConnections(Settings.Current);
+        ApplyNotificationSettings();
+        Settings.Changed += ApplyNotificationSettings;
 
         Plugins = new PluginManager(Settings, platform.Secrets, Notifications, Log, folders.Data, time, platform.PluginLauncher);
         Downloader = new Downloader(time, UserAgent, platform.Network);
@@ -529,8 +523,14 @@ public sealed class AppServices : IAsyncDisposable
     /// <summary>設定檔的位置。沒有這個檔案代表這個資料夾從來沒有啟動過。</summary>
     internal static string SettingsFile(AppFolders folders) => Path.Combine(folders.Data, "settings.json");
 
-    private static IReadOnlyCollection<string> MutedConnections(AppSettings settings) =>
-        [.. settings.Connections.Where(c => c.MuteToasts).Select(c => c.ConnectionId)];
+    // 通知中心不讀設定檔，改了設定要告訴它
+    private void ApplyNotificationSettings()
+    {
+        var settings = Settings.Current;
+        Notifications.HideContent = settings.HideToastContent;
+        Notifications.Rules = settings.ToastRules;
+        Notifications.MutedConnections = [.. settings.Connections.Where(c => c.MuteToasts).Select(c => c.ConnectionId)];
+    }
 
     private static T Open<T>(Func<T> open, Func<string, string> explain)
     {

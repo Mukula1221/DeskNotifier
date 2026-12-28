@@ -101,11 +101,10 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         StartWithSystem = new SettingOption("", "開機時自動啟動", () => _startsWithSystem, SetStartup);
         AlertWhenDisconnected = Toggle("斷線超過 10 分鐘時通知我", s => s.AlertWhenDisconnected, (s, on) => s with { AlertWhenDisconnected = on });
         HideToastContent = Toggle("通知不顯示內容", s => s.HideToastContent, (s, on) => s with { HideToastContent = on });
-        QuietOutsideWorkHours = Toggle("下班時間和週末不跳通知", s => RulesOf(s).QuietOutsideWorkHours, (s, on) => s with { ToastRules = RulesOf(s) with { QuietOutsideWorkHours = on } });
-        var rules = RulesOf(services.Settings.Current);
-        _onlyWithWordsText = Joined(rules.OnlyWithWords);
-        _mutedWordsText = Joined(rules.MutedWords);
-        _alwaysFromText = Joined(rules.AlwaysFrom);
+        QuietOutsideWorkHours = Toggle("下班時間和週末不跳通知", s => s.ToastRules.QuietOutsideWorkHours, (s, on) => s with { ToastRules = s.ToastRules with { QuietOutsideWorkHours = on } });
+        _onlyWithWordsText = Joined(Rules.OnlyWithWords);
+        _mutedWordsText = Joined(Rules.MutedWords);
+        _alwaysFromText = Joined(Rules.AlwaysFrom);
         IncludeMyAccount = new SettingOption("", "包含我的帳號", () => _includesMyAccount, on => _includesMyAccount = on);
         var autoDownload = Toggle("自動下載新版", s => s.AutoDownloadHostUpdates, (s, on) => s with { AutoDownloadHostUpdates = on });
         HostUpdate = new HostUpdateViewModel(services, autoDownload);
@@ -462,21 +461,19 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         Refresh();
     }
 
-    private ToastRules Rules => RulesOf(_services.Settings.Current);
+    private ToastRules Rules => _services.Settings.Current.ToastRules;
 
-    // 設定檔被改壞的話可能是 null
-    private static ToastRules RulesOf(AppSettings settings) => settings.ToastRules ?? ToastRules.None;
+    // 設定檔被改過的話，清單裡可能有 null
+    private static string Joined(IReadOnlyList<string> words) => string.Join('、', words.OfType<string>());
 
-    private static string Joined(IReadOnlyList<string>? words) => string.Join('、', (words ?? []).OfType<string>());
-
-    private static string? HourText(int hour) => hour is >= 0 and <= 23 ? Hours[hour] : null;
+    private static string? HourText(int hour) => ToastRules.IsHour(hour) ? Hours[hour] : null;
 
     private void SaveHour(string? text, int current, Func<ToastRules, int, ToastRules> change)
     {
         // 下拉選單換清單時會先設成 null，綁定也會把一樣的值寫回來，這兩種都不存
         var hour = text is null ? -1 : Array.IndexOf(Hours, text);
         if (hour < 0 || hour == current) return;
-        Save(s => s with { ToastRules = change(RulesOf(s), hour) });
+        Save(s => s with { ToastRules = change(s.ToastRules, hour) });
     }
 
     // 輸入框裡的字留著不改寫，不然打到一半的頓號會被吃掉。存的是拆好的詞，一樣的話不存
@@ -489,14 +486,14 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
 
         field = text;
         var words = ToastRules.Words(text);
-        if (!words.SequenceEqual(read(Rules) ?? [])) Save(s => s with { ToastRules = change(RulesOf(s), words) });
+        if (!words.SequenceEqual(read(Rules))) Save(s => s with { ToastRules = change(s.ToastRules, words) });
         OnPropertyChanged(name);
     }
 
     // 設定被別的地方改掉時，例如匯入，才換掉輸入框裡的字
-    private void RefreshWords(ref string field, IReadOnlyList<string>? saved, string name)
+    private void RefreshWords(ref string field, IReadOnlyList<string> saved, string name)
     {
-        if (ToastRules.Words(field).SequenceEqual(saved ?? [])) return;
+        if (ToastRules.Words(field).SequenceEqual(saved)) return;
         field = Joined(saved);
         OnPropertyChanged(name);
     }
