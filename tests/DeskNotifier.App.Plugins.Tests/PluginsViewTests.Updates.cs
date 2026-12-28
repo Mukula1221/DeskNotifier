@@ -238,6 +238,18 @@ public sealed partial class PluginsViewTests
         Assert.Contains("重新啟動後才會裝好：示範插件 0.2.0", Texts(PendingBar(page)));
     });
 
+    // 不用自己按「檢查更新」
+    [Fact]
+    public Task OpeningThePage_LooksForUpdates() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync();
+        _releases.Publish(6, Named("alpha", "Alpha"));
+
+        var page = ShowPage(desk.Window);
+
+        await HeadlessApp.Until(() => PluginNames(page).Contains("Alpha"), "打開「插件」畫面沒有檢查更新");
+    });
+
     // 程式開著的時候又發布了新版，左欄和右欄都要換成新的內容
     [Fact]
     public Task Available_ShowsTheNewDetails_WhenANewerOneIsPublished() => HeadlessApp.RunAsync(async () =>
@@ -381,6 +393,8 @@ public sealed partial class PluginsViewTests
                 HeadlessApp.SaveLook(window, $"plugins-update-{name}-{look.Style}-{look.Mode}.png".ToLowerInvariant());
                 ExpectTextIsWhole(window, look);
 
+                // 從別的插件換過來，也要看得到「更新」
+                Assert.Equal(name == "installed", ShowsUpdateBar(page));
                 Assert.Equal(StatusIcon(page, "示範插件").Bounds.Height, UpdateIcon(page, "示範插件").Bounds.Height, 0.5);
                 var arrow = Assert.Single(UpdateIcon(page, "示範插件").GetVisualDescendants().OfType<PathShape>());
                 Assert.Equal(accent, ((ISolidColorBrush)arrow.Stroke!).Color);

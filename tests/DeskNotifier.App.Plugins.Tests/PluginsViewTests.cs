@@ -312,13 +312,16 @@ public sealed partial class PluginsViewTests : IDisposable
 
         Click(window, ButtonWith(Prompt(page), "繼續編輯"));
 
+        // 問題收起來了，焦點回到選到的插件
         Assert.DoesNotContain(AskToDiscard, Texts(page));
         ExpectStillOnTheDemo();
+        Assert.Same(PluginButton(page, "示範插件"), Focused(window));
 
         Click(window, PluginButton(page, "信箱"));
         Click(window, ButtonWith(Prompt(page), "放棄修改"));
 
         Assert.DoesNotContain(AskToDiscard, Texts(page));
+        Assert.Same(PluginButton(page, "信箱"), Focused(window));
         Assert.True(PluginButton(page, "信箱").IsChecked);
         Assert.False(PluginButton(page, "示範插件").IsChecked);
         Assert.True(HasInput(page, "信箱網址（必填）"));

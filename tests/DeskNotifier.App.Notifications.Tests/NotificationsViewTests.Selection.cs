@@ -454,6 +454,14 @@ public sealed partial class NotificationsViewTests
         Assert.Contains("要永久刪除這則通知嗎？", Texts(dialog));
         Click(dialog, ButtonWith(dialog, "取消"));
         await HeadlessApp.Until(() => window.OwnedWindows.Count == 0, "確認視窗沒有關掉");
+
+        // 有勾選的話，問的是勾選的那幾則
+        Press(window, PhysicalKey.A, Command);
+        Press(window, PhysicalKey.Delete);
+        dialog = await DialogAsync<ConfirmDialog>(window);
+        Assert.Contains("要永久刪除選取的 3 則通知嗎？", Texts(dialog));
+        Click(dialog, ButtonWith(dialog, "取消"));
+        await HeadlessApp.Until(() => window.OwnedWindows.Count == 0, "確認視窗沒有關掉");
         Assert.Equal(3, desk.Services.Notifications.Trash.Count);
     });
 

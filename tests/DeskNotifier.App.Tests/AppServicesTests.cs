@@ -115,6 +115,38 @@ public sealed class AppServicesTests : IAsyncDisposable
         Assert.Equal(2, _toasts.Calls.Count(c => c == "show item|demo|demo-1"));
     }
 
+    // 使用者只啟用一次，之後每次打開程式都要自己連上
+    [Fact]
+    public async Task Start_ConnectsThePluginsThatWereEnabled()
+    {
+        var secrets = new MemorySecretStore();
+        var first = Create(secrets);
+        first.Start();
+        await EnableDemoAsync(first, "normal");
+        await first.DisposeAsync();
+
+        var second = Create(secrets);
+        second.Start();
+
+        await Eventually.Until(() => PluginStateOfDemo(second) == PluginCondition.Ok, "重新打開之後，已啟用的插件沒有自己連上");
+    }
+
+    // 電腦睡眠時時間照走，計時器沒有。醒來要馬上看有沒有到時間的，不等計時器
+    [Fact]
+    public async Task ComingBack_ShowsTheRemindersThatWereDue()
+    {
+        var services = Create();
+        services.Start();
+        services.Notifications.Publish("demo", Demo.Name, Mail("1", "第一則"));
+        services.Notifications.Snooze([services.Notifications.Inbox.Single()], _time.GetUtcNow() + TimeSpan.FromHours(1));
+        _time.AdjustTime(_time.GetUtcNow() + TimeSpan.FromHours(2));
+        Assert.Empty(services.Notifications.Inbox);
+
+        _wake.ComeBack();
+
+        await Eventually.Until(() => services.Notifications.Inbox.Count == 1, "醒來之後，睡眠時到時間的提醒沒有回到收件夾");
+    }
+
     [Fact]
     public async Task ComingBack_ReconnectsAllPlugins()
     {
