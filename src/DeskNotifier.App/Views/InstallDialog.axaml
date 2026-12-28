@@ -1,5 +1,6 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="using:DeskKit.UI"
         xmlns:vm="using:DeskNotifier.App.ViewModels"
         x:Class="DeskNotifier.App.Views.InstallDialog"
         x:ClassModifier="internal"
@@ -21,7 +22,7 @@
     </Border>
 
     <DockPanel Margin="24,20,24,12">
-      <TextBlock DockPanel.Dock="Top" Classes="heading" Text="{Binding Title}" TextWrapping="Wrap" />
+      <ui:EvenTextBlock DockPanel.Dock="Top" Classes="heading" Text="{Binding Title}" TextWrapping="Wrap" />
       <TextBlock DockPanel.Dock="Top" Text="{Binding Details}" TextWrapping="Wrap" Margin="0,4,0,0"
                  IsVisible="{Binding Details, Converter={x:Static ObjectConverters.IsNotNull}}" />
       <TextBlock Classes="problem" Text="{Binding Warning}" TextWrapping="Wrap" Margin="0,12,0,12" />

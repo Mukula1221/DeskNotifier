@@ -2,7 +2,9 @@ using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Media;
 using Avalonia.VisualTree;
+using DeskKit.UI;
 using DeskKit.UI.Look;
 
 namespace DeskNotifier.App.Tests;
@@ -24,5 +26,32 @@ public sealed partial class NotificationsViewTests
 
         Assert.Contains(fading, f => f.Control == ActionButton(window, "同事 A", "刪除"));
         Assert.All(fading, f => Assert.IsType<BackgroundTransition>(f.Transition));
+    });
+
+    // 粗體字用 TextBlock 的話，125% 縮放時有的字每一筆會變細，看起來像缺了像素
+    [Fact]
+    public Task BoldTexts_AreDrawnWithEvenStrokes_OnEveryPage() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        var window = desk.Window;
+        foreach (var page in new[] { "所有通知", "插件", "設定" })
+        {
+            Click(window, NavRow(window, page));
+            window.UpdateLayout();
+            ExpectEvenBoldTexts(page);
+        }
+
+        Click(window, NavRow(window, "所有通知"));
+        await OpenReadingAsync(desk, "同事 A");
+        window.UpdateLayout();
+        ExpectEvenBoldTexts("閱讀畫面");
+
+        void ExpectEvenBoldTexts(string where)
+        {
+            // 內文的字可以選取，不能用 EvenTextBlock
+            var bold = window.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible && t.Text is { Length: > 0 } && t.FontWeight >= FontWeight.SemiBold && t is not SelectableTextBlock).ToList();
+            Assert.NotEmpty(bold);
+            Assert.All(bold, t => Assert.True(t is EvenTextBlock, $"「{where}」的「{t.Text}」是粗體，要用 EvenTextBlock"));
+        }
     });
 }

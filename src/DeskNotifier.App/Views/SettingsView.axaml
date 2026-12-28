@@ -1,5 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="using:DeskKit.UI"
              xmlns:vm="using:DeskNotifier.App.ViewModels"
              x:Class="DeskNotifier.App.Views.SettingsView"
              x:ClassModifier="internal"
@@ -91,9 +92,9 @@
   <!-- 焦點外框會超出控制項 4 個單位，四周要留位置。ScrollViewer 往左移 4，標題才和其他頁對齊 -->
   <ScrollViewer Margin="-4,0,0,0">
     <StackPanel Margin="4,0,4,20" Spacing="8" ToggleButton.IsCheckedChanged="OnOptionChanged">
-      <TextBlock Classes="heading" Text="設定" Margin="0,0,0,4" />
+      <ui:EvenTextBlock Classes="heading" Text="設定" Margin="0,0,0,4" />
 
-      <TextBlock Classes="subheading" Text="外觀" />
+      <ui:EvenTextBlock Classes="subheading" Text="外觀" />
       <Border Classes="group">
         <StackPanel>
           <Border Classes="setting">
@@ -143,7 +144,7 @@
         </StackPanel>
       </Border>
 
-      <TextBlock Classes="subheading" Text="一般" />
+      <ui:EvenTextBlock Classes="subheading" Text="一般" />
       <Border Classes="group">
         <StackPanel>
           <Border Classes="setting">
@@ -161,7 +162,7 @@
                  IsVisible="{Binding Message, Converter={x:Static ObjectConverters.IsNotNull}}" />
 
       <StackPanel Orientation="Horizontal" Spacing="10">
-        <TextBlock Classes="subheading" Text="通知規則" />
+        <ui:EvenTextBlock Classes="subheading" Text="通知規則" />
         <TextBlock Classes="caption" Text="所有插件共用" VerticalAlignment="Bottom" Margin="0,0,0,1" />
       </StackPanel>
       <Border Classes="group">
@@ -222,7 +223,7 @@
         </StackPanel>
       </Border>
 
-      <TextBlock Classes="subheading" Text="匯出和匯入設定" />
+      <ui:EvenTextBlock Classes="subheading" Text="匯出和匯入設定" />
       <Border Classes="group">
         <StackPanel Margin="16,12" Spacing="8">
           <TextBlock Text="檔案裡有公司網址，不要放到公開的地方" TextWrapping="Wrap" />
@@ -238,7 +239,7 @@
 
       <!-- 「插件」畫面按了「更新主程式」時，標題和內容一起捲進畫面 -->
       <StackPanel x:Name="VersionSection" Spacing="8" DataContext="{Binding HostUpdate}" x:DataType="vm:HostUpdateViewModel">
-        <TextBlock Classes="subheading" Text="版本" />
+        <ui:EvenTextBlock Classes="subheading" Text="版本" />
         <Border Classes="group">
           <StackPanel Margin="16,12" Spacing="8">
             <!-- 按鈕和「目前版本」同一列，狀態寫在「目前版本」下面 -->
@@ -264,7 +265,7 @@
         </Border>
       </StackPanel>
 
-      <TextBlock Classes="subheading" Text="開發者" />
+      <ui:EvenTextBlock Classes="subheading" Text="開發者" />
       <Border Classes="group">
         <StackPanel>
           <Border Classes="setting">

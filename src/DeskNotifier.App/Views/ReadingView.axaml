@@ -84,7 +84,7 @@
                 </Viewbox>
               </Border>
               <!-- 標題最後是寄件人的 email，換行才看得到網域的結尾。別的插件的標題可能很長，最多三行 -->
-              <TextBlock Grid.Column="1" Classes="title" Text="{Binding Title}" VerticalAlignment="Center" TextWrapping="Wrap" MaxLines="3" />
+              <ui:EvenTextBlock Grid.Column="1" Classes="title" Text="{Binding Title}" VerticalAlignment="Center" TextWrapping="Wrap" MaxLines="3" />
             </Grid>
             <TextBlock Classes="preview" Text="{Binding Body}" MaxLines="2" />
             <TextBlock Classes="caption" Text="{Binding TimeText}" />

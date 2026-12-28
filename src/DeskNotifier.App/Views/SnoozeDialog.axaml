@@ -1,5 +1,6 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="using:DeskKit.UI"
         xmlns:vm="using:DeskNotifier.App.ViewModels"
         x:Class="DeskNotifier.App.Views.SnoozeDialog"
         x:ClassModifier="internal"
@@ -27,7 +28,7 @@
     </Border>
 
     <StackPanel Margin="24,20,24,12" Spacing="16">
-      <TextBlock Classes="heading" Text="什麼時候提醒？" />
+      <ui:EvenTextBlock Classes="heading" Text="什麼時候提醒？" />
 
       <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="16" RowSpacing="12">
         <RadioButton GroupName="when" Content="多久之後" IsChecked="{Binding UsesDuration}" VerticalAlignment="Center" />

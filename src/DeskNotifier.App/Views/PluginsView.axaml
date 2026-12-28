@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:forms="using:DeskKit.UI.Forms"
+             xmlns:ui="using:DeskKit.UI"
              xmlns:vm="using:DeskNotifier.App.ViewModels"
              x:Class="DeskNotifier.App.Views.PluginsView"
              x:ClassModifier="internal"
@@ -87,7 +88,7 @@
   </UserControl.Resources>
 
   <DockPanel>
-    <TextBlock DockPanel.Dock="Top" Classes="heading" Text="插件" Margin="0,0,0,12" />
+    <ui:EvenTextBlock DockPanel.Dock="Top" Classes="heading" Text="插件" Margin="0,0,0,12" />
 
     <Border x:Name="PendingInstalls" DockPanel.Dock="Top" Classes="notice" IsEnabled="{Binding !IsBlocked}"
             IsVisible="{Binding PendingInstalls, Converter={x:Static ObjectConverters.IsNotNull}}">
@@ -100,7 +101,7 @@
     <Panel>
       <StackPanel Spacing="8" IsVisible="{Binding !HasPlugins}" IsEnabled="{Binding !IsBlocked}"
                   HorizontalAlignment="Center" VerticalAlignment="Center">
-        <TextBlock Classes="heading" Text="還沒有插件" />
+        <ui:EvenTextBlock Classes="heading" Text="還沒有插件" />
         <ContentControl Content="{Binding}" ContentTemplate="{StaticResource Install}" ClipToBounds="False" />
       </StackPanel>
 
@@ -202,7 +203,7 @@
                       </Viewbox>
                     </Border>
                     <StackPanel VerticalAlignment="Center">
-                      <TextBlock Classes="subheading" Text="{Binding Name}" ToolTip.Tip="{Binding Name}" />
+                      <ui:EvenTextBlock Classes="subheading" Text="{Binding Name}" ToolTip.Tip="{Binding Name}" />
                       <TextBlock Classes="caption" Text="{Binding Status}" TextWrapping="Wrap" />
                     </StackPanel>
                   </DockPanel>
@@ -249,7 +250,7 @@
                 <StackPanel Spacing="4">
                   <DockPanel>
                     <ContentControl DockPanel.Dock="Right" VerticalAlignment="Top" Content="{Binding}" ContentTemplate="{StaticResource More}" />
-                    <TextBlock Classes="heading" Text="{Binding Name}" ToolTip.Tip="{Binding Name}" VerticalAlignment="Center" />
+                    <ui:EvenTextBlock Classes="heading" Text="{Binding Name}" ToolTip.Tip="{Binding Name}" VerticalAlignment="Center" />
                   </DockPanel>
                   <TextBlock Classes="caption" Text="{Binding StatusText}" />
                   <TextBlock Classes="problem" Text="{Binding RemoveProblem}" TextWrapping="Wrap" Margin="0,4,0,0"
@@ -275,7 +276,7 @@
                       </Viewbox>
                     </Border>
                     <StackPanel VerticalAlignment="Center">
-                      <TextBlock Classes="subheading" Text="{Binding Name}" ToolTip.Tip="{Binding Name}" />
+                      <ui:EvenTextBlock Classes="subheading" Text="{Binding Name}" ToolTip.Tip="{Binding Name}" />
                       <TextBlock Classes="caption" Text="{Binding VersionText}" />
                     </StackPanel>
                   </DockPanel>

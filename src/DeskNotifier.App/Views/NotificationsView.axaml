@@ -204,7 +204,7 @@
                    Text="{Binding SearchText}" KeyDown="OnSearchKeyDown" />
         </StackPanel>
         <Border x:Name="HeadingFrame" Focusable="{Binding !HasItems}" HorizontalAlignment="Left" VerticalAlignment="Center">
-          <TextBlock Classes="heading" Text="{Binding Heading}" />
+          <ui:EvenTextBlock Classes="heading" Text="{Binding Heading}" />
         </Border>
       </DockPanel>
 
@@ -299,7 +299,7 @@
                       </Border>
                     </StackPanel>
                     <DockPanel Grid.Column="2" VerticalAlignment="Center">
-                      <TextBlock Classes="title" Classes.read="{Binding IsRead}" Text="{Binding Title}" />
+                      <ui:EvenTextBlock Classes="title" Classes.read="{Binding IsRead}" Text="{Binding Title}" />
                       <TextBlock Classes="preview" Text="{Binding BodyLine}" />
                     </DockPanel>
                     <TextBlock Grid.Column="3" Classes="caption" Text="{Binding TimeText}" VerticalAlignment="Center" />
