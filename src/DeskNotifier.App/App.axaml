@@ -19,5 +19,13 @@
     <Style Selector="TextBlock.problem">
       <Setter Property="Foreground" Value="{DynamicResource DeskKitProblemBrush}" />
     </Style>
+    <!--
+      提示文字預設跟著滑鼠，靠近螢幕最下面時放不下，會往上推而蓋住滑鼠，點下去就點到提示文字，按鈕沒有作用。
+      改成貼著按鈕，放不下時會換到按鈕上面
+    -->
+    <Style Selector=":is(Button)">
+      <Setter Property="ToolTip.Placement" Value="Bottom" />
+      <Setter Property="ToolTip.VerticalOffset" Value="0" />
+    </Style>
   </Application.Styles>
 </Application>

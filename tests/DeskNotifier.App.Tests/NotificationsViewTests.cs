@@ -435,19 +435,8 @@ public sealed partial class NotificationsViewTests : IDisposable
     {
         await using var desk = Open(seenWelcome: true);
         var window = desk.Window;
-        for (var i = 1; i <= 30; i++) Publish(desk, Demo, $"{i}", $"同事 {i}", "測試環境好了，可以看了", TimeSpan.FromMinutes(i));
-        await HeadlessApp.Until(() => ListOf(desk).Groups.Sum(g => g.Items.Count) == 30, "清單沒有三十則");
-        window.UpdateLayout();
-        var viewer = ListViewer(window);
-        var last = Items(window).Last();
-        var top = last.TranslatePoint(default, viewer)!.Value.Y;
-        window.Height -= viewer.Viewport.Height - (top + last.Bounds.Height / 2 + 8);
-        await HeadlessApp.Until(() =>
-        {
-            window.UpdateLayout();
-            return !IsInView(last);
-        }, $"最後一列沒有只露出一半：從 {top:F0} 開始，高 {last.Bounds.Height:F0}，清單高 {viewer.Viewport.Height:F0}，視窗高 {window.Height:F0}／{window.Bounds.Height:F0}");
-        var trash = CenterOf(window, ActionButton(window, TextsWithClass(last, "title").Single(), "刪除"));
+        var last = await HideHalfOfTheLastRowAsync(desk);
+        var trash = CenterOf(window, ActionButton(window, last, "刪除"));
 
         for (var i = 1; i <= 3; i++)
         {
@@ -456,8 +445,57 @@ public sealed partial class NotificationsViewTests : IDisposable
             if (slowly) await WaitOutDoubleClick();
         }
 
-        Assert.Equal(0, viewer.Offset.Y);
+        Assert.Equal(0, ListViewer(window).Offset.Y);
         Assert.False(ListOf(desk).IsReading, "多點的那幾下打開了通知");
+    });
+
+    // 三十則通知，視窗的高度剛好讓最後看得到的那一則只露出一半多一點，按鈕的中心看得到。回傳那一則的標題
+    private async Task<string> HideHalfOfTheLastRowAsync(Desk desk)
+    {
+        var window = desk.Window;
+        for (var i = 1; i <= 30; i++) Publish(desk, Demo, $"{i}", $"同事 {i}", "測試環境好了，可以看了", TimeSpan.FromMinutes(i));
+        await HeadlessApp.Until(() => ListOf(desk).Groups.Sum(g => g.Items.Count) == 30, "清單沒有三十則");
+        window.UpdateLayout();
+        var viewer = ListViewer(window);
+        var last = Items(window).Last();
+        window.Height -= viewer.Viewport.Height - (last.TranslatePoint(default, viewer)!.Value.Y + last.Bounds.Height / 2 + 8);
+        await HeadlessApp.Until(() =>
+        {
+            window.UpdateLayout();
+            return !IsInView(last);
+        }, "最後一列沒有只露出一半");
+        return TextsWithClass(last, "title").Single();
+    }
+
+    // 滑鼠停半秒，提示文字會跳出來。視窗最下面放不下時不能蓋住滑鼠，不然再點下去，點到的是提示文字，按鈕沒有作用
+    [Theory]
+    [InlineData("刪除")]
+    [InlineData("選取")]
+    [InlineData("復原")]
+    public Task TipAtTheBottom_DoesNotCoverTheMouse(string name) => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open(seenWelcome: true);
+        var window = desk.Window;
+        var last = await HideHalfOfTheLastRowAsync(desk);
+        if (name == "復原") Click(window, ActionButton(window, last, "刪除"));
+        Control button = name switch
+        {
+            "刪除" => ActionButton(window, last, name),
+            "選取" => SelectBox(window, last),
+            _ => ButtonWith(window, name),
+        };
+
+        var at = CenterOf(window, button);
+        window.MouseMove(at);
+        await HeadlessApp.Until(() => ToolTip.GetIsOpen(button), "提示文字沒有跳出來");
+
+        // 手會抖，偏幾點也要按得到
+        Assert.All(new[] { -4, 0, 4 }, shift =>
+        {
+            window.MouseMove(at + new Point(shift, 0));
+            var under = (Visual)window.InputHitTest(at + new Point(shift, 0))!;
+            Assert.True(ReferenceEquals(under, button) || button.IsVisualAncestorOf(under), $"偏 {shift} 點，滑鼠底下是 {under.GetType().Name}，不是「{name}」");
+        });
     });
 
     [Fact]
