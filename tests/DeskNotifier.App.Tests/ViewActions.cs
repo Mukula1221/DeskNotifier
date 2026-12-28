@@ -7,6 +7,7 @@ using Avalonia.VisualTree;
 using DeskKit.Core.Look;
 using DeskKit.UI;
 using DeskNotifier.App.Views;
+using Microsoft.Extensions.Time.Testing;
 
 namespace DeskNotifier.App.Tests;
 
@@ -89,6 +90,18 @@ internal static class ViewActions
         Assert.Contains(window.ViewModel.Appearance.Style.ToString().ToLowerInvariant(), dialog.Classes);
         Assert.Equal(window.ActualThemeVariant, dialog.ActualThemeVariant);
         return dialog;
+    }
+
+    /// <summary>
+    /// 測試做完，關掉視窗和主程式的零件。檢查沒過的時候，不理會取消的假插件可能還在等 <paramref name="time"/> 走 10 秒，
+    /// 所以關不掉就往前撥。不撥的話測試會一直卡住，也看不到是哪個檢查沒過。
+    /// </summary>
+    public static async Task CloseAsync(MainWindow window, AppServices services, FakeTimeProvider time)
+    {
+        window.Close();
+        var closing = services.DisposeAsync().AsTask();
+        for (var i = 0; i < 6 && await Task.WhenAny(closing, Task.Delay(TimeSpan.FromSeconds(5))) != closing; i++) time.Advance(TimeSpan.FromSeconds(10));
+        await closing.WaitAsync(TimeSpan.FromSeconds(5));
     }
 
     /// <summary>每一段文字都放得下，沒有被截斷，上下也沒有被切掉。</summary>

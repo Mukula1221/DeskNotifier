@@ -384,6 +384,6 @@ public sealed partial class SettingsViewTests
 
         var window = new MainWindow(services, _time, files);
         window.Show();
-        return Task.FromResult(new Desk(services, window, startup, files));
+        return Task.FromResult(new Desk(services, window, startup, files, _time));
     }
 }

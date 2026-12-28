@@ -929,15 +929,11 @@ public sealed partial class SettingsViewTests : IDisposable
 
         var window = new MainWindow(services, _time, files);
         window.Show();
-        return new Desk(services, window, startup, files);
+        return new Desk(services, window, startup, files, _time);
     }
 
-    private sealed record Desk(AppServices Services, MainWindow Window, FakeStartup Startup, FakeFilePicker Files) : IAsyncDisposable
+    private sealed record Desk(AppServices Services, MainWindow Window, FakeStartup Startup, FakeFilePicker Files, FakeTimeProvider Time) : IAsyncDisposable
     {
-        public async ValueTask DisposeAsync()
-        {
-            Window.Close();
-            await Services.DisposeAsync();
-        }
+        public async ValueTask DisposeAsync() => await CloseAsync(Window, Services, Time);
     }
 }

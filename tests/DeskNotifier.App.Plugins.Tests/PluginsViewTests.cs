@@ -2900,17 +2900,13 @@ public sealed partial class PluginsViewTests : IDisposable
         var settingsFiles = new FakeFilePicker();
         var window = new MainWindow(services, _time, settingsFiles, files);
         window.Show();
-        return new Desk(services, window, files, settingsFiles);
+        return new Desk(services, window, files, settingsFiles, _time);
     }
 
     /// <param name="Files">「從檔案安裝…」選的插件檔。</param>
     /// <param name="SettingsFiles">「設定」畫面匯入、匯出的設定檔。</param>
-    private sealed record Desk(AppServices Services, MainWindow Window, FakeFilePicker Files, FakeFilePicker SettingsFiles) : IAsyncDisposable
+    private sealed record Desk(AppServices Services, MainWindow Window, FakeFilePicker Files, FakeFilePicker SettingsFiles, FakeTimeProvider Time) : IAsyncDisposable
     {
-        public async ValueTask DisposeAsync()
-        {
-            Window.Close();
-            await Services.DisposeAsync();
-        }
+        public async ValueTask DisposeAsync() => await CloseAsync(Window, Services, Time);
     }
 }
