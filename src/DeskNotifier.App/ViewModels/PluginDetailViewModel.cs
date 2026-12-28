@@ -1,6 +1,5 @@
 using System.ComponentModel;
 using Avalonia.Media;
-using CommunityToolkit.Mvvm.ComponentModel;
 using DeskKit.Core.Storage;
 using DeskKit.Forms;
 using DeskKit.UI.Forms;
@@ -13,7 +12,7 @@ namespace DeskNotifier.App.ViewModels;
 /// <summary>
 /// 「插件」畫面右欄：一個插件的說明、狀態、顯示名稱、連線設定，以及啟用、停用、重新啟動、測試連線和儲存。只能在畫面執行緒上使用。
 /// </summary>
-public sealed class PluginDetailViewModel : ObservableObject, IPluginMenu, IDisposable
+public sealed class PluginDetailViewModel : PluginMenuViewModel, IDisposable
 {
     private const string LogSource = "畫面";
     private const string Testing = "測試中…";
@@ -31,14 +30,7 @@ public sealed class PluginDetailViewModel : ObservableObject, IPluginMenu, IDisp
     private string _name = "";
     private string _status = "";
     private bool _isInUse;
-    private ActionState _toggleState = new(true, null);
-    private ActionState _restartState = new(true, null);
-    private ActionState _addConnectionState = new(true, null);
-    private bool _showsRemoveConnection;
     private bool _mutesToasts;
-    private ActionState _muteState = new(true, null);
-    private ActionState _removeConnectionState = new(true, null);
-    private ActionState _removeState = new(true, null);
     private string? _problem;
     private string? _message;
     private bool _messageIsProblem;
@@ -124,32 +116,8 @@ public sealed class PluginDetailViewModel : ObservableObject, IPluginMenu, IDisp
         }
     }
 
-    /// <summary>啟用和停用是同一個選單項目，顯示按下去會做的事。</summary>
-    public string EnableText => IsInUse ? "停用" : "啟用";
-
     /// <inheritdoc />
-    public ActionState ToggleState
-    {
-        get => _toggleState;
-        private set
-        {
-            if (SetProperty(ref _toggleState, value)) OnPrimaryStateChanged();
-        }
-    }
-
-    /// <inheritdoc />
-    public ActionState RestartState
-    {
-        get => _restartState;
-        private set => SetProperty(ref _restartState, value);
-    }
-
-    /// <inheritdoc />
-    public ActionState AddConnectionState
-    {
-        get => _addConnectionState;
-        private set => SetProperty(ref _addConnectionState, value);
-    }
+    public override string EnableText => IsInUse ? "停用" : "啟用";
 
     /// <summary>使用者設定這組連線不跳通知。</summary>
     public bool MutesToasts
@@ -162,38 +130,10 @@ public sealed class PluginDetailViewModel : ObservableObject, IPluginMenu, IDisp
     }
 
     /// <inheritdoc />
-    public string MuteText => MutesToasts ? "恢復跳通知" : "不跳通知";
+    public override string MuteText => MutesToasts ? "恢復跳通知" : "不跳通知";
 
     /// <inheritdoc />
-    public bool ShowsMute => true;
-
-    /// <inheritdoc />
-    public ActionState MuteState
-    {
-        get => _muteState;
-        private set => SetProperty(ref _muteState, value);
-    }
-
-    /// <inheritdoc />
-    public bool ShowsRemoveConnection
-    {
-        get => _showsRemoveConnection;
-        private set => SetProperty(ref _showsRemoveConnection, value);
-    }
-
-    /// <inheritdoc />
-    public ActionState RemoveConnectionState
-    {
-        get => _removeConnectionState;
-        private set => SetProperty(ref _removeConnectionState, value);
-    }
-
-    /// <inheritdoc />
-    public ActionState RemoveState
-    {
-        get => _removeState;
-        private set => SetProperty(ref _removeState, value);
-    }
+    public override bool ShowsMute => true;
 
     /// <summary>
     /// 啟動時排隊的新版沒有裝上去、繼續用這一份的說明，例如「示範插件 0.2.0 沒有裝上去：…。現在用的是 0.1.0，要更新請再從檔案安裝一次」。
@@ -530,13 +470,12 @@ public sealed class PluginDetailViewModel : ObservableObject, IPluginMenu, IDisp
         {
             BusyReason = _runningPrimaryTip,
         };
-        ToggleState = PluginActions.Toggle(context);
-        RestartState = PluginActions.Restart(context);
-        AddConnectionState = PluginActions.AddConnection(context);
-        MuteState = PluginActions.MuteToasts(context);
+        var before = ToggleState;
+        ShowActions(context);
         ShowsRemoveConnection = _plugins.Plugins.Count(e => e.Info.Id == _entry.Info.Id) > 1;
-        RemoveConnectionState = PluginActions.RemoveConnection(context);
-        RemoveState = PluginActions.Remove(context);
+
+        // 「儲存並啟用」看的也是能不能啟用
+        if (ToggleState != before) OnPrimaryStateChanged();
     }
 
     /// <summary>換到別的插件或關閉時呼叫：取消正在測試的連線，清掉輸入過的密碼。</summary>

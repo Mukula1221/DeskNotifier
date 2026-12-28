@@ -62,7 +62,7 @@
     </DataTemplate>
 
     <!-- 載入好和沒有載入的插件，右欄右上角都用這一份 -->
-    <DataTemplate x:Key="More" x:DataType="vm:IPluginMenu">
+    <DataTemplate x:Key="More" x:DataType="vm:PluginMenuViewModel">
       <Button x:Name="MoreButton" Classes="flat" Width="32" Height="32" Padding="0" HorizontalContentAlignment="Center"
               ToolTip.Tip="更多操作" AutomationProperties.Name="更多操作">
         <!-- 不用「…」字元：它在不同字型下高度不一樣 -->

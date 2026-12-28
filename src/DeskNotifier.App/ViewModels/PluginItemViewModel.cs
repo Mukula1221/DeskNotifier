@@ -1,5 +1,4 @@
 using Avalonia.Media;
-using CommunityToolkit.Mvvm.ComponentModel;
 using DeskNotifier.Core.Plugins;
 using DeskNotifier.Core.Plugins.Packages;
 using DeskNotifier.Core.Updates;
@@ -10,7 +9,7 @@ namespace DeskNotifier.App.ViewModels;
 /// 「插件」畫面左欄的一個插件，例如「示範插件／正常」。沒有載入的插件也在清單裡，狀態是「沒有載入」。
 /// 剛從檔案安裝、還沒重新啟動的是「重新啟動後才會裝好」。排定移除、上次啟動資料夾刪不掉的是「重新啟動後移除」。
 /// </summary>
-public sealed class PluginItemViewModel : ObservableObject, IPluginMenu
+public sealed class PluginItemViewModel : PluginMenuViewModel
 {
     private const string NotLoadedText = "沒有載入";
 
@@ -22,12 +21,6 @@ public sealed class PluginItemViewModel : ObservableObject, IPluginMenu
     private string _statusText;
     private bool _isRemoving;
     private string? _removeProblem;
-    private ActionState _toggleState = new(true, null);
-    private ActionState _restartState = new(true, null);
-    private ActionState _addConnectionState = new(true, null);
-    private ActionState _muteState = new(true, null);
-    private ActionState _removeConnectionState = new(true, null);
-    private ActionState _removeState = new(true, null);
     private bool _hasUpdate;
     private string? _updateTip;
     private UpdateBarViewModel? _updateBar;
@@ -152,60 +145,6 @@ public sealed class PluginItemViewModel : ObservableObject, IPluginMenu
         private set => SetProperty(ref _updateBar, value);
     }
 
-    /// <summary>右欄顯示這一個的時候，插件都沒有載入，第一個項目一定是「啟用」。</summary>
-    public string EnableText => "啟用";
-
-    /// <inheritdoc />
-    public ActionState ToggleState
-    {
-        get => _toggleState;
-        private set => SetProperty(ref _toggleState, value);
-    }
-
-    /// <inheritdoc />
-    public ActionState RestartState
-    {
-        get => _restartState;
-        private set => SetProperty(ref _restartState, value);
-    }
-
-    /// <inheritdoc />
-    public ActionState AddConnectionState
-    {
-        get => _addConnectionState;
-        private set => SetProperty(ref _addConnectionState, value);
-    }
-
-    /// <summary>右欄顯示這一個的時候，插件都沒有載入，只會有一組連線。</summary>
-    public bool ShowsRemoveConnection => false;
-
-    /// <inheritdoc />
-    public string MuteText => "不跳通知";
-
-    /// <summary>載入好的插件右欄顯示的是 <see cref="PluginDetailViewModel"/>，這裡沒有這一項。</summary>
-    public bool ShowsMute => false;
-
-    /// <summary>藏起來的項目也照其他項目算，選單的每一項才有一樣的原因。</summary>
-    public ActionState MuteState
-    {
-        get => _muteState;
-        private set => SetProperty(ref _muteState, value);
-    }
-
-    /// <inheritdoc />
-    public ActionState RemoveConnectionState
-    {
-        get => _removeConnectionState;
-        private set => SetProperty(ref _removeConnectionState, value);
-    }
-
-    /// <inheritdoc />
-    public ActionState RemoveState
-    {
-        get => _removeState;
-        private set => SetProperty(ref _removeState, value);
-    }
-
     /// <summary>右欄現在顯示這一個。設成 true 就換過去，有還沒存的修改時會先問。給左欄的選項綁定。</summary>
     public bool IsSelected
     {
@@ -294,11 +233,6 @@ public sealed class PluginItemViewModel : ObservableObject, IPluginMenu
         var context = new PluginActionContext(
             IsLoaded: Entry is not null, IsRemoving: condition == PluginCondition.Removing || _isRemoving, IsPendingInstall: Install is not null,
             IsPlugin: RemoveTarget is not null || Removal is not null, IsListReady: _page.IsListReady, IsBusy: false, condition);
-        ToggleState = PluginActions.Toggle(context);
-        RestartState = PluginActions.Restart(context);
-        AddConnectionState = PluginActions.AddConnection(context);
-        MuteState = PluginActions.MuteToasts(context);
-        RemoveConnectionState = PluginActions.RemoveConnection(context);
-        RemoveState = PluginActions.Remove(context);
+        ShowActions(context);
     }
 }

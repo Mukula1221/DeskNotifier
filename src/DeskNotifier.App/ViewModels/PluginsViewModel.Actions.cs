@@ -61,7 +61,7 @@ public sealed partial class PluginsViewModel
     {
         ArgumentNullException.ThrowIfNull(confirm);
         if (_isRemoving || _isBlocked || _selected is not { RemoveTarget: { } target } item) return;
-        if (Shown is not IPluginMenu { RemoveState.IsEnabled: true }) return;
+        if (Shown is not PluginMenuViewModel { RemoveState.IsEnabled: true }) return;
 
         _isRemoving = true;
         try
@@ -109,7 +109,7 @@ public sealed partial class PluginsViewModel
     public async Task AddConnectionAsync()
     {
         if (_isAddingConnection || _isBlocked || _selected is not { Entry: { } entry } item) return;
-        if (Shown is not IPluginMenu { AddConnectionState.IsEnabled: true }) return;
+        if (Shown is not PluginMenuViewModel { AddConnectionState.IsEnabled: true }) return;
 
         _isAddingConnection = true;
         try
@@ -157,7 +157,7 @@ public sealed partial class PluginsViewModel
     {
         ArgumentNullException.ThrowIfNull(confirm);
         if (_isRemoving || _isBlocked || _selected is not { Entry: { } entry } item) return;
-        if (Shown is not IPluginMenu { ShowsRemoveConnection: true, RemoveConnectionState.IsEnabled: true }) return;
+        if (Shown is not PluginMenuViewModel { ShowsRemoveConnection: true, RemoveConnectionState.IsEnabled: true }) return;
 
         _isRemoving = true;
         try

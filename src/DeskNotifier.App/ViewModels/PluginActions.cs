@@ -1,4 +1,3 @@
-using System.ComponentModel;
 using DeskNotifier.Core.Plugins;
 
 namespace DeskNotifier.App.ViewModels;
@@ -40,7 +39,7 @@ public static class PluginActions
     private const string NotLoadedToMute = "插件沒有載入，不能設定通知";
     private const string NotStopped = "插件出錯停止時才能重新啟動";
 
-    private static readonly ActionState Usable = new(true, null);
+    internal static readonly ActionState Usable = new(true, null);
 
     /// <summary>「啟用」或「停用」。</summary>
     public static ActionState Toggle(PluginActionContext c) => WhenLoaded(c, NotLoaded);
@@ -84,40 +83,4 @@ public static class PluginActions
     }
 
     private static ActionState Off(string reason) => new(false, reason);
-}
-
-/// <summary>
-/// 「…」選單綁定的內容。載入好的插件（<see cref="PluginDetailViewModel"/>）和左欄其他的項目（<see cref="PluginItemViewModel"/>）共用同一份選單。
-/// </summary>
-public interface IPluginMenu : INotifyPropertyChanged
-{
-    /// <summary>第一個項目的文字，「啟用」或「停用」。</summary>
-    string EnableText { get; }
-
-    /// <summary>「啟用」或「停用」能不能用。</summary>
-    ActionState ToggleState { get; }
-
-    /// <summary>「重新啟動」能不能用。</summary>
-    ActionState RestartState { get; }
-
-    /// <summary>跳不跳通知的項目，顯示按下去會做的事：「不跳通知」或「恢復跳通知」。</summary>
-    string MuteText { get; }
-
-    /// <summary>選單有跳不跳通知的項目：載入好的插件才有。</summary>
-    bool ShowsMute { get; }
-
-    /// <summary>跳不跳通知的項目能不能用。</summary>
-    ActionState MuteState { get; }
-
-    /// <summary>「新增一組連線」能不能用。</summary>
-    ActionState AddConnectionState { get; }
-
-    /// <summary>選單有「移除這組連線…」：同一個插件有兩組以上的連線才有。</summary>
-    bool ShowsRemoveConnection { get; }
-
-    /// <summary>「移除這組連線…」能不能用。</summary>
-    ActionState RemoveConnectionState { get; }
-
-    /// <summary>「移除…」能不能用。</summary>
-    ActionState RemoveState { get; }
 }
