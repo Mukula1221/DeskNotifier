@@ -103,7 +103,7 @@ public sealed partial class PluginUpdates : IDisposable
         if (_index is not null && _index.Serial > State.HighestSerial) Save(state => state with { HighestSerial = _index.Serial });
     }
 
-    /// <summary>檢查中、檢查結果或下載工作改變時觸發，可能在背景執行緒。</summary>
+    /// <summary>檢查中、檢查結果或下載工作改變時觸發，可能在背景執行緒。handler 丟的例外記到 log。</summary>
     public event Action? Changed;
 
     /// <summary>最後一次驗過簽章的插件索引。從來沒抓到過，或存下來的驗不過時是 null。檢查失敗時還是上一次的。</summary>
@@ -408,5 +408,6 @@ public sealed partial class PluginUpdates : IDisposable
         }
     }
 
-    private void RaiseChanged() => Changed?.Invoke();
+    // handler 的例外丟回來的話，正在做的下載會停在一半，後面排隊的也不會開始
+    private void RaiseChanged() => EventHandlers.RaiseEach(Changed, handler => handler(), ex => _log.Write(LogSource, ex));
 }

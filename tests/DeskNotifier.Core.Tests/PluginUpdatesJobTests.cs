@@ -115,6 +115,29 @@ public sealed class PluginUpdatesJobTests : IDisposable
         Assert.Equal(0, FileRequests(version: "0.3.0"));
     }
 
+    // 畫面處理狀態時出錯，不能讓下載停在一半，之後按「更新」也不會開始
+    [Fact]
+    public async Task BrokenHandler_DoesNotStopTheDownloads()
+    {
+        _harness.Install("mattermost", "0.1.0");
+        _harness.Install("mail2000", "0.1.0");
+        _harness.Publish(5, ("mattermost", "0.2.0"), ("mail2000", "0.2.0"));
+        var updates = await _harness.CreateCheckedAsync();
+        var told = 0;
+        updates.Changed += () => throw new InvalidOperationException("broken handler");
+        updates.Changed += () => Interlocked.Increment(ref told);
+
+        updates.Download("mattermost");
+        await updates.LastWork;
+        updates.Download("mail2000");
+        await updates.LastWork;
+
+        Assert.True(IsStaged("mattermost", "0.2.0"));
+        Assert.True(IsStaged("mail2000", "0.2.0"));
+        Assert.True(told > 0, "一個 handler 壞掉，其他的也收不到");
+        Assert.Contains("broken handler", _harness.LogText());
+    }
+
     public static TheoryData<string> Failures() => ["503", "雜湊不對", "不是插件檔", "識別碼不一樣", "版本不一樣", "存不進硬碟"];
 
     [Theory]
