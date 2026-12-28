@@ -271,6 +271,38 @@ public sealed class AppServicesTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task HostUpdates_LookForANewVersion_TwoMinutesAfterStart()
+    {
+        var network = new FakeReleases();
+        Create(network: network, host: new FakeHostInstaller()).Start();
+        var index = HostReleases.IndexAddress(DeskNotifierReleases.Host, HostUpdatePolicy.ThisSystem);
+        Assert.DoesNotContain(index, network.Requests);
+
+        _time.Advance(TimeSpan.FromMinutes(2));
+
+        await Eventually.Until(() => network.Requests.Contains(index), "啟動兩分鐘後沒有檢查主程式的新版");
+    }
+
+    // 不等的話，程式關好之後背景還在寫檔
+    [Fact]
+    public async Task Closing_WaitsForTheUpdateCheckInProgress()
+    {
+        var network = new FakeReleases { Hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously), HoldIgnoresCancel = true };
+        var services = Create(network: network);
+        services.Start();
+        var checking = services.Updates.CheckAsync(byUser: true);
+        await Eventually.Until(() => network.Requests.Count > 0);
+
+        var closing = services.DisposeAsync().AsTask();
+        await Task.WhenAny(closing, Task.Delay(TimeSpan.FromMilliseconds(200), TestToken));
+        Assert.False(closing.IsCompleted);
+
+        network.Hold.SetResult();
+        await closing.WaitAsync(Patience, TestToken);
+        Assert.True(checking.IsCompleted);
+    }
+
+    [Fact]
     public async Task CameBack_ChecksTheHostIndex()
     {
         var network = new FakeReleases();
