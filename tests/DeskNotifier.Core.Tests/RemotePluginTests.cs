@@ -168,12 +168,20 @@ public sealed class RemotePluginTests : IAsyncDisposable
         var running = plugin.RunAsync(context, stop.Token);
         var run = await fake.NextRunAsync();
 
+        run.Context.ReportConnected();
         run.Context.Publish(Item("mail-1"));
         run.Context.SaveCheckpoint("43");
         run.Context.CatchUpFinished();
+        run.Context.MarkRead("mail-1");
+        run.Context.MarkDeleted("mail-2");
+        run.Context.Log("斷線");
 
-        await context.WaitForAsync(calls => calls.Count >= 4);
-        Assert.Equal(["LoadCheckpoint", "Publish mail-1", "SaveCheckpoint 43", "CatchUpFinished"], context.Calls);
+        string[] expected =
+        [
+            "LoadCheckpoint", "ReportConnected", "Publish mail-1", "SaveCheckpoint 43", "CatchUpFinished", "MarkRead mail-1", "MarkDeleted mail-2", "Log 斷線",
+        ];
+        await context.WaitForAsync(calls => calls.Count >= expected.Length);
+        Assert.Equal(expected, context.Calls);
         await stop.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => running.WaitAsync(Patience, Ct));
     }

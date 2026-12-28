@@ -697,6 +697,24 @@ public sealed class PluginManagerTests : IAsyncDisposable
         Assert.Equal(Enumerable.Range(1, 7).Select(n => $"demo-{n}").Order(), _center.Inbox.Where(i => !i.IsRead).Select(i => i.Item.Id).Order());
     }
 
+    // 紀錄還在的話，新的帳號會從舊的帳號看到的位置接著看，所以刪不掉就什麼都不存
+    [Fact]
+    public async Task ChangingAccount_CheckpointThatCannotBeDeleted_SaysWhy_AndKeepsRunning()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "只有 Windows 會因為檔案開著而刪不掉");
+        var manager = LoadDemo();
+        await StartDemoAsync(manager, "catch-up");
+        await Eventually.Until(() => DemoCheckpointText() == "7");
+
+        IReadOnlyList<FieldProblem> problems;
+        using (new FileStream(DemoCheckpoint, FileMode.Open, FileAccess.Read, FileShare.Read))
+            problems = await manager.SaveAsync("demo", DemoValues(account: "hua", scenario: "catch-up"), Password("another-pw"));
+
+        Assert.Equal("沒有全部存好。「上次看到哪裡」的紀錄刪不掉，可能有別的程式正開著，請再按一次儲存。", Assert.Single(problems).Message);
+        Assert.Equal("ming", Demo(manager).Values["account"]);
+        await Eventually.Until(() => Demo(manager).State.Condition == PluginCondition.Ok);
+    }
+
     [Fact]
     public async Task ChangingOtherFields_KeepsTheCheckpoint()
     {

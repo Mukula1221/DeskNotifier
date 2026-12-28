@@ -157,6 +157,15 @@ public class MarkdownBlocksTests
             Same);
     }
 
+    // GitHub、GitLab 的留言常把檔名寫成程式碼再加連結
+    [Theory]
+    [InlineData("[`README.md`](https://docs.example.com/guide)", "README.md")]
+    [InlineData("[安裝\n說明](https://docs.example.com/guide)", "安裝 說明")]
+    public void LinkText_KeepsCode_AndJoinsLines(string markdown, string shown)
+    {
+        Assert.Equal([new RichParagraph([new RichLink(shown, Guide)])], MarkdownBlocks.Parse(markdown), Same);
+    }
+
     // 文字寫的網址和實際網址不一樣，照樣顯示文字。打開前要問的是 LinkCheck
     [Fact]
     public void LinkWhoseTextIsAnotherAddress_ShowsTheText()
