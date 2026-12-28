@@ -122,7 +122,7 @@ internal sealed class PluginLoading(IPluginProcessLauncher launcher, TimeProvide
 
         // DeskKit 接在中文原因後面的 .NET 訊息是英文，還有完整路徑，只留在 log。插件自己丟的訊息照樣顯示
         // 手動放的資料夾是開發者在用，原因照舊
-        if (PluginInstaller.IsInstalledFolder(folderName) && loaded.Error is PluginLoadException { ThrownByPlugin: false } failed)
+        if (PluginsDirectory.IsInstalledFolder(folderName) && loaded.Error is PluginLoadException { ThrownByPlugin: false } failed)
             problem = PluginInspection.LoadProblem(failed.Reason, failed);
         // 後面會接「。」，插件的訊息常用半形句點結尾
         return new(null, problem, WithoutFolder(problem).TrimEnd('。', '.', ' '));
@@ -130,7 +130,7 @@ internal sealed class PluginLoading(IPluginProcessLauncher launcher, TimeProvide
 
     // 從插件檔裝的資料夾名稱是 32 個亂碼，使用者看不懂，拿掉。手動放的資料夾名稱對開發者有意義，留著
     private static string Shown(string problem, PluginFolder folder) =>
-        PluginInstaller.IsInstalledFolder(folder.Name) ? WithoutFolder(problem) : problem;
+        PluginsDirectory.IsInstalledFolder(folder.Name) ? WithoutFolder(problem) : problem;
 
     // DeskKit 的原因開頭是「插件資料夾「{資料夾名稱}」沒有載入：」
     private static string WithoutFolder(string problem)

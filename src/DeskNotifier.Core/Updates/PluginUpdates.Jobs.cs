@@ -359,7 +359,7 @@ public sealed partial class PluginUpdates
     {
         if (record.IsRemoving) return false;
         if (record.Pending is { Version: { } pending }) return latest > pending;
-        return record.Current is { Version: { } current } copy && PluginInstaller.IsInstalledFolder(copy.Folder) && latest > current;
+        return record.Current is { Version: { } current } copy && PluginsDirectory.IsInstalledFolder(copy.Folder) && latest > current;
     }
 
     private void SetRunning(OfferState state)

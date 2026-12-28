@@ -161,7 +161,7 @@ public sealed class PluginInstallerTests : IAsyncDisposable
         Assert.SkipUnless(OperatingSystem.IsWindows(), "只有 Windows 會因為資料夾開著而改不了名、刪不掉");
         var installer = new PluginInstaller(DataFolder, PluginsFolder, _log, (source, target) =>
         {
-            using var held = Path.GetFileName(source).StartsWith(PluginInstaller.StagePrefix, StringComparison.Ordinal) ? HeldFolder.Open(source) : null;
+            using var held = Path.GetFileName(source).StartsWith(PluginsDirectory.StagePrefix, StringComparison.Ordinal) ? HeldFolder.Open(source) : null;
             FolderMove.Move(source, target);
         });
 
