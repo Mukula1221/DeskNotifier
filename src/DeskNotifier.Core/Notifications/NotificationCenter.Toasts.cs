@@ -78,17 +78,9 @@ public sealed partial class NotificationCenter
             return;
         }
 
-        foreach (var handler in Delegate.EnumerateInvocationList(failed))
-        {
-            try
-            {
-                handler(error);
-            }
-            catch (Exception ex)
-            {
-                Trace.TraceError($"通知中心的 Failed handler 失敗：{ex}{Environment.NewLine}原本的例外：{error}");
-            }
-        }
+        EventHandlers.RaiseEach(
+            failed, handler => handler(error),
+            ex => Trace.TraceError($"通知中心的 Failed handler 失敗：{ex}{Environment.NewLine}原本的例外：{error}"));
     }
 
     // 每個 handler 各排一次，一個壞掉時其他的還是收得到

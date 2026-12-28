@@ -55,21 +55,8 @@ public sealed partial class NotificationStore
     }
 
     // 背景存檔沒有呼叫的人，handler 的例外丟出去程式會結束，所以寫進 Trace
-    // 每個 handler 各包一次，一個壞掉時其他的還是收得到
-    private static void RaiseInBackground<T>(T? handlers, Action<T> call, string detail) where T : Delegate
-    {
-        foreach (var handler in Delegate.EnumerateInvocationList(handlers))
-        {
-            try
-            {
-                call(handler);
-            }
-            catch (Exception ex)
-            {
-                Trace.TraceError($"通知清單存檔事件的 handler 失敗：{ex}{detail}");
-            }
-        }
-    }
+    private static void RaiseInBackground<T>(T? handlers, Action<T> call, string detail) where T : Delegate =>
+        EventHandlers.RaiseEach(handlers, call, ex => Trace.TraceError($"通知清單存檔事件的 handler 失敗：{ex}{detail}"));
 
     private Exception? TryWrite(Content content, bool isQueued)
     {

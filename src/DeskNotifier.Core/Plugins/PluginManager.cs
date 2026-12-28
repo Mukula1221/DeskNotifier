@@ -622,19 +622,5 @@ public sealed partial class PluginManager : IAsyncDisposable
         _alerts.Update(entry.ConnectionId, entry.DisplayName, entry.State);
     }
 
-    // 每個 handler 分開呼叫，一個壞掉時其他的還是收得到
-    private void RaiseChanged()
-    {
-        foreach (var handler in Delegate.EnumerateInvocationList(Changed))
-        {
-            try
-            {
-                handler();
-            }
-            catch (Exception ex)
-            {
-                _log.Write(LogSource, ex);
-            }
-        }
-    }
+    private void RaiseChanged() => EventHandlers.RaiseEach(Changed, handler => handler(), ex => _log.Write(LogSource, ex));
 }

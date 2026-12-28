@@ -287,21 +287,7 @@ public sealed class PluginRunner : IAsyncDisposable
         RaiseStateChanged();
     }
 
-    // 每個 handler 分開呼叫，一個壞掉時其他的還是收得到
-    private void RaiseStateChanged()
-    {
-        foreach (var handler in Delegate.EnumerateInvocationList(StateChanged))
-        {
-            try
-            {
-                handler(this);
-            }
-            catch (Exception ex)
-            {
-                _log.Write(Source, ex);
-            }
-        }
-    }
+    private void RaiseStateChanged() => EventHandlers.RaiseEach(StateChanged, handler => handler(this), ex => _log.Write(Source, ex));
 
     private sealed class Run(PluginContext context, CancellationToken stopping)
     {
