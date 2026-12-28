@@ -206,10 +206,10 @@ git clone https://github.com/Mukula1221/DeskNotifier.git desk-notifier
 
 少了 `deskkit`，或那邊的版本太舊，編譯會馬上停下來，並說明要怎麼做。**不要改成從 nuget.org 安裝**，DeskKit 還沒有發布，那裡如果有同名的套件，不是我們放的。
 
-這一版用 DeskKit 0.8.0，寫在 `Directory.Build.props` 的 `DeskKitVersion`。`deskkit` 要 checkout 同一版的 tag：
+這一版用 DeskKit 0.9.0，寫在 `Directory.Build.props` 的 `DeskKitVersion`。`deskkit` 要 checkout 同一版的 tag：
 
 ```bash
-git -C ../deskkit checkout v0.8.0
+git -C ../deskkit checkout v0.9.0
 ```
 
 發布前的檢查 `check` 會比對兩邊的版本號，不一樣就不能發布。
