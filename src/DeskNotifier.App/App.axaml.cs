@@ -182,9 +182,10 @@ internal sealed partial class App : Application
 
         // 右鍵選單是 Avalonia 自己開的視窗，要另外跟著設定裡的外觀。選單項目的圖示是點陣圖，外觀或 Windows 的主題色變了要重畫
         _trayLook = TrayMenuLook.Follow(() => services.Settings.Current.Appearance);
-        services.Settings.Changed += UpdateTrayColorsLater;
-        ActualThemeVariantChanged += (_, _) => UpdateTrayColorsLater();
-        if (PlatformSettings is { } system) system.ColorValuesChanged += (_, _) => UpdateTrayColorsLater();
+        var trayColors = new QueuedUpdate(UpdateTrayColors);
+        services.Settings.Changed += trayColors.Request;
+        ActualThemeVariantChanged += (_, _) => trayColors.Request();
+        if (PlatformSettings is { } system) system.ColorValuesChanged += (_, _) => trayColors.Request();
         UpdateTrayColors();
 
         // 走跟「結束」一樣的流程，插件和通知清單才會好好收掉。事件可能不在畫面執行緒上觸發。
@@ -193,12 +194,13 @@ internal sealed partial class App : Application
         {
             if (Choice.TryRestart()) Dispatcher.UIThread.Post(() => desktop.Shutdown());
         };
-        services.Notifications.Changed += UpdateTrayLater;
-        services.Notifications.PauseChanged += UpdateTrayLater;
-        services.Plugins.Changed += UpdateTrayLater;
-        services.ToastProblemChanged += UpdateTrayLater;
+        var trayState = new QueuedUpdate(UpdateTray);
+        services.Notifications.Changed += trayState.Request;
+        services.Notifications.PauseChanged += trayState.Request;
+        services.Plugins.Changed += trayState.Request;
+        services.ToastProblemChanged += trayState.Request;
         services.HostUpdateRequested += RequestUpdate;
-        if (services.HostUpdates is { } updates) updates.Changed += UpdateTrayLater;
+        if (services.HostUpdates is { } updates) updates.Changed += trayState.Request;
         services.Notifications.ListRequested += () => Dispatcher.UIThread.Post(() => ShowWindow(page => page.ShowListOnRequest()));
         services.Notifications.ReadRequested += (connectionId, itemId) => Dispatcher.UIThread.Post(() => ShowWindow(page => page.ShowItem(connectionId, itemId)));
         services.Notifications.StatusRequested += connectionId => Dispatcher.UIThread.Post(() => ShowWindow(page => page.ShowConnection(connectionId)));
@@ -317,9 +319,6 @@ internal sealed partial class App : Application
         log.Write("主程式", $"啟動失敗。{ErrorText.WithoutMessages(error)}");
     }
 
-    // 事件可能在背景執行緒觸發。用 Post 不用 Invoke，關閉時等插件停下來才不會互相等
-    private void UpdateTrayLater() => Dispatcher.UIThread.Post(UpdateTray);
-
     private void UpdateTray()
     {
         if (_services is not { } services || _tray is not { } tray) return;
@@ -329,9 +328,6 @@ internal sealed partial class App : Application
         tray.ShowUpdate(HostUpdateLook.ForTray(services.HostUpdates?.Status));
         tray.ShowPause(services.Notifications.PausedUntil?.ToLocalTime());
     }
-
-    // 設定可能在背景執行緒上存檔
-    private void UpdateTrayColorsLater() => Dispatcher.UIThread.Post(UpdateTrayColors);
 
     private void UpdateTrayColors()
     {

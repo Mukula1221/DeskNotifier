@@ -1,4 +1,3 @@
-using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DeskKit.UI;
@@ -20,10 +19,10 @@ public sealed partial class HostUpdateViewModel : ObservableObject, IDisposable
     ];
 
     private readonly AppServices _services;
+    private readonly QueuedUpdate _refresh;
     private HostUpdateLook _look;
     private (string Text, string? Button, HostAction Action)? _banner;
     private IReadOnlyList<string> _notes = [];
-    private int _isQueued;
     private bool _isDisposed;
 
     internal HostUpdateViewModel(AppServices services, SettingOption autoDownload)
@@ -35,8 +34,9 @@ public sealed partial class HostUpdateViewModel : ObservableObject, IDisposable
         _banner = Banner();
         _notes = NotesOf(_look);
 
-        if (services.HostUpdates is { } updates) updates.Changed += OnChanged;
-        services.Settings.Changed += OnChanged;
+        _refresh = new QueuedUpdate(Refresh);
+        if (services.HostUpdates is { } updates) updates.Changed += _refresh.Request;
+        services.Settings.Changed += _refresh.Request;
     }
 
     /// <summary>第一行，例如「目前版本 0.5.0」。</summary>
@@ -86,8 +86,8 @@ public sealed partial class HostUpdateViewModel : ObservableObject, IDisposable
     {
         if (_isDisposed) return;
         _isDisposed = true;
-        if (_services.HostUpdates is { } updates) updates.Changed -= OnChanged;
-        _services.Settings.Changed -= OnChanged;
+        if (_services.HostUpdates is { } updates) updates.Changed -= _refresh.Request;
+        _services.Settings.Changed -= _refresh.Request;
     }
 
     /// <summary>觸發 <see cref="ShowRequested"/>。</summary>
@@ -146,19 +146,10 @@ public sealed partial class HostUpdateViewModel : ObservableObject, IDisposable
 
     private static IReadOnlyList<string> NotesOf(HostUpdateLook look) => [.. look.Notes.Select(note => $"· {note}")];
 
-    // 可能在背景執行緒觸發，下載中最多 100 毫秒一次。一連串的變化只排一次
-    private void OnChanged()
-    {
-        if (Interlocked.Exchange(ref _isQueued, 1) == 1) return;
-        Dispatcher.UIThread.Post(() =>
-        {
-            Interlocked.Exchange(ref _isQueued, 0);
-            if (!_isDisposed) Refresh();
-        });
-    }
-
     private void Refresh()
     {
+        if (_isDisposed) return;
+
         _look = Look();
         _banner = Banner();
         if (!_notes.SequenceEqual(NotesOf(_look))) _notes = NotesOf(_look);

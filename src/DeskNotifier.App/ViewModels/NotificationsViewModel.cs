@@ -29,6 +29,7 @@ public sealed partial class NotificationsViewModel : ObservableObject, IDisposab
     private readonly PluginManager _plugins;
     private readonly JsonStore<AppSettings> _settings;
     private readonly TimeProvider _time;
+    private readonly QueuedUpdate _refresh;
     private readonly Action<Uri> _openLink;
     private Uri? _website;
     private readonly Dictionary<PluginEntry, PluginLook> _looks = new(ReferenceEqualityComparer.Instance);
@@ -64,7 +65,6 @@ public sealed partial class NotificationsViewModel : ObservableObject, IDisposab
     private ITimer? _ticker;
     private bool _isShown;
     private bool _isDisposed;
-    private int _isRefreshQueued;
 
     // 確認視窗開著的時候又按了一次，不再開第二個
     private bool _isAsking;
@@ -94,7 +94,8 @@ public sealed partial class NotificationsViewModel : ObservableObject, IDisposab
             if (_website is { } website) _openLink(website);
         });
 
-        center.Changed += OnCenterChanged;
+        _refresh = new QueuedUpdate(Refresh);
+        center.Changed += _refresh.Request;
         plugins.Changed += OnPluginsChanged;
         settings.Changed += OnSettingsChanged;
 
@@ -446,7 +447,7 @@ public sealed partial class NotificationsViewModel : ObservableObject, IDisposab
         if (_isDisposed) return;
         _isDisposed = true;
 
-        _center.Changed -= OnCenterChanged;
+        _center.Changed -= _refresh.Request;
         _plugins.Changed -= OnPluginsChanged;
         _settings.Changed -= OnSettingsChanged;
         _ticker?.Dispose();
@@ -655,19 +656,7 @@ public sealed partial class NotificationsViewModel : ObservableObject, IDisposab
         if (_isShown) Refresh();
     }
 
-    // 下面三個事件可能在任何執行緒上觸發。用 Post 不用 Invoke，關閉時等插件停下來才不會互相等
-    // 補漏一次送來上百則時每一則都會觸發，Refresh 每次都要走過整個收件夾，所以一連串的變化只排一次
-    private void OnCenterChanged()
-    {
-        if (Interlocked.Exchange(ref _isRefreshQueued, 1) == 1) return;
-        Dispatcher.UIThread.Post(() =>
-        {
-            // 先放開再讀通知中心，讀的時候又有變化的話會再排一次
-            Interlocked.Exchange(ref _isRefreshQueued, 0);
-            Refresh();
-        });
-    }
-
+    // 下面兩個事件可能在任何執行緒上觸發。用 Post 不用 Invoke，關閉時等插件停下來才不會互相等
     private void OnPluginsChanged() => Dispatcher.UIThread.Post(() =>
     {
         if (_isDisposed) return;

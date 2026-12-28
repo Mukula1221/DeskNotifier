@@ -30,6 +30,7 @@ public sealed partial class PluginsViewModel : ObservableObject, IDisposable
     private readonly FileLog _log;
     private readonly IFilePicker _files;
     private readonly PluginUpdates _updates;
+    private readonly QueuedUpdate _refresh;
 
     private IReadOnlyList<PluginEntry> _knownPlugins = [];
     private IReadOnlyList<BrokenPlugin> _knownBroken = [];
@@ -69,9 +70,10 @@ public sealed partial class PluginsViewModel : ObservableObject, IDisposable
         _log = services.Log;
         _files = files;
         _updates = services.Updates;
-        _plugins.Changed += OnPluginsChanged;
+        _refresh = new QueuedUpdate(Refresh);
+        _plugins.Changed += _refresh.Request;
         services.Installer.Changed += OnInstallsChanged;
-        _updates.Changed += OnUpdatesChanged;
+        _updates.Changed += _refresh.Request;
         _settings.Changed += OnSettingsChanged;
         Refresh();
         _pendingInstalls = DescribePending();
@@ -232,9 +234,9 @@ public sealed partial class PluginsViewModel : ObservableObject, IDisposable
         if (_isDisposed) return;
         _isDisposed = true;
 
-        _plugins.Changed -= OnPluginsChanged;
+        _plugins.Changed -= _refresh.Request;
         _services.Installer.Changed -= OnInstallsChanged;
-        _updates.Changed -= OnUpdatesChanged;
+        _updates.Changed -= _refresh.Request;
         _settings.Changed -= OnSettingsChanged;
         Detail?.Dispose();
     }
@@ -458,14 +460,8 @@ public sealed partial class PluginsViewModel : ObservableObject, IDisposable
     private static PluginOffer? UpdateOf(IReadOnlyList<PluginOffer> offers, string? id) =>
         id is null ? null : offers.FirstOrDefault(o => o.Kind == JobKind.Update && o.Latest.Id == id);
 
-    // 可能在任何執行緒上觸發。用 Post 不用 Invoke，關閉時等插件停下來才不會互相等
-    private void OnPluginsChanged() => Dispatcher.UIThread.Post(Refresh);
-
     // 排隊在背景執行緒上做完，事件也在那裡觸發
     private void OnInstallsChanged() => Dispatcher.UIThread.Post(ShowInstalls);
-
-    // 檢查和下載在背景執行緒上做，事件也在那裡觸發
-    private void OnUpdatesChanged() => Dispatcher.UIThread.Post(Refresh);
 
     // 匯入設定時在背景執行緒上觸發
     private void OnSettingsChanged() => Dispatcher.UIThread.Post(() =>

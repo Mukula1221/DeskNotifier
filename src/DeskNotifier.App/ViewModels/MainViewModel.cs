@@ -28,6 +28,8 @@ public enum Page
 public sealed partial class MainViewModel : ObservableObject, IDisposable
 {
     private readonly AppServices _services;
+    private readonly QueuedUpdate _pluginRowsUpdate;
+    private readonly QueuedUpdate _countsUpdate;
 
     // 插件那幾列各是「插件」畫面的哪一個，名稱和連線 Id 從那裡讀
     private readonly Dictionary<SideNavItem, PluginItemViewModel> _pluginRows = [];
@@ -37,8 +39,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private bool _showsWelcome;
     private string? _brokenFiles;
     private string? _toastProblem;
-    private bool _isPluginRowsQueued;
-    private int _isCountQueued;
     private bool _isDisposed;
 
     /// <param name="services">主程式的零件。</param>
@@ -72,9 +72,18 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _brokenFiles = DescribeBrokenFiles();
         _toastProblem = services.ToastProblem;
 
+        _pluginRowsUpdate = new QueuedUpdate(() =>
+        {
+            if (!_isDisposed) ShowPluginRows();
+        });
+        _countsUpdate = new QueuedUpdate(() =>
+        {
+            if (!_isDisposed) ShowCounts();
+        });
+
         AllNotificationsNav.PropertyChanged += OnAllNotificationsChanged;
         Plugins.Items.CollectionChanged += OnPluginItemsChanged;
-        services.Notifications.Changed += OnCenterChanged;
+        services.Notifications.Changed += _countsUpdate.Request;
         services.Settings.Changed += OnSettingsChanged;
         services.ToastProblemChanged += OnToastProblemChanged;
         services.Updates.Changed += OnUpdatesChanged;
@@ -264,7 +273,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         AllNotificationsNav.PropertyChanged -= OnAllNotificationsChanged;
         Plugins.Items.CollectionChanged -= OnPluginItemsChanged;
         foreach (var plugin in _pluginRows.Values) plugin.PropertyChanged -= OnPluginChanged;
-        _services.Notifications.Changed -= OnCenterChanged;
+        _services.Notifications.Changed -= _countsUpdate.Request;
         _services.Settings.Changed -= OnSettingsChanged;
         _services.ToastProblemChanged -= OnToastProblemChanged;
         _services.Updates.Changed -= OnUpdatesChanged;
@@ -372,16 +381,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     }
 
     // 「插件」畫面換清單時先清空再一個一個加，等加完再重排。清空的時候就拿掉的話，選到的插件會被 SideNav 改選成「所有通知」
-    private void OnPluginItemsChanged(object? sender, NotifyCollectionChangedEventArgs e)
-    {
-        if (_isPluginRowsQueued) return;
-        _isPluginRowsQueued = true;
-        Dispatcher.UIThread.Post(() =>
-        {
-            _isPluginRowsQueued = false;
-            if (!_isDisposed) ShowPluginRows();
-        });
-    }
+    private void OnPluginItemsChanged(object? sender, NotifyCollectionChangedEventArgs e) => _pluginRowsUpdate.Request();
 
     private void OnPluginChanged(object? sender, PropertyChangedEventArgs e)
     {
@@ -392,18 +392,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             row.Text = plugin.Name;
             if (row == _selectedNav) Notifications.Show(PlaceOf(row));
         }
-    }
-
-    // 可能在任何執行緒上觸發，所以排進畫面執行緒
-    // 收件夾有上千則，算一次要走過全部。一連串的變化只排一次
-    private void OnCenterChanged()
-    {
-        if (Interlocked.Exchange(ref _isCountQueued, 1) == 1) return;
-        Dispatcher.UIThread.Post(() =>
-        {
-            Interlocked.Exchange(ref _isCountQueued, 0);
-            if (!_isDisposed) ShowCounts();
-        });
     }
 
     private void ShowCounts()
