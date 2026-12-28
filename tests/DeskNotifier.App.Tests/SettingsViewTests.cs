@@ -600,6 +600,7 @@ public sealed partial class SettingsViewTests : IDisposable
         desk.Files.ToRead = "{ 壞掉的檔案";
         Click(window, ButtonWith(page, "匯入設定"));
         await HeadlessApp.Until(() => Texts(page).Contains("這不是 Desk Notifier 的設定檔"), "壞掉的檔案沒有說原因");
+        Assert.Contains("problem", page.GetVisualDescendants().OfType<TextBlock>().Single(t => t.IsEffectivelyVisible && t.Text == "這不是 Desk Notifier 的設定檔").Classes);
 
         desk.Files.ToRead = """{ "format": 2 }""";
         Click(window, ButtonWith(page, "匯入設定"));

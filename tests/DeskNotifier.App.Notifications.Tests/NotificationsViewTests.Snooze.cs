@@ -457,6 +457,12 @@ public sealed partial class NotificationsViewTests
         menu = OpenSnoozeMenu(window);
         Assert.Equal(["30 分鐘後 10:30", "1 小時後 11:00", "今天下班前 17:00", "明天上班時 週五 08:00", "下週一上班時 12/7 08:00", "自訂…"], MenuTexts(menu));
         menu.Hide();
+
+        // 過了下班時間就沒有「今天下班前」
+        _time.Advance(TimeSpan.FromHours(8));
+        menu = OpenSnoozeMenu(window);
+        Assert.Equal(["30 分鐘後 18:30", "1 小時後 19:00", "明天上班時 週五 08:00", "下週一上班時 12/7 08:00", "自訂…"], MenuTexts(menu));
+        menu.Hide();
     });
 
     [Fact]
@@ -622,6 +628,7 @@ public sealed partial class NotificationsViewTests
         Assert.Empty(notifications.Snoozed);
         Assert.Equal(3, Titles(window).Count);
         Assert.Equal(2, ListOf(desk).SelectedCount);
+        Assert.Same(ButtonWith(SelectionBar(window), "稍後提醒"), Focused(window));
 
         dialog = await OpenSelectionCustomSnoozeAsync(window);
         Named<NumericUpDown>(dialog, "天").Value = 1;
@@ -677,12 +684,9 @@ public sealed partial class NotificationsViewTests
         return menu;
     }
 
-    private static async Task<SnoozeDialog> OpenSelectionCustomSnoozeAsync(MainWindow window)
+    private static Task<SnoozeDialog> OpenSelectionCustomSnoozeAsync(MainWindow window)
     {
         Click(window, SnoozeMenuItem(OpenSelectionSnoozeMenu(window), "自訂…"));
-        await HeadlessApp.Until(() => window.OwnedWindows.Count == 1, "按了「自訂…」沒有打開小視窗");
-        var dialog = Assert.IsType<SnoozeDialog>(window.OwnedWindows[0]);
-        dialog.UpdateLayout();
-        return dialog;
+        return DialogAsync<SnoozeDialog>(window);
     }
 }

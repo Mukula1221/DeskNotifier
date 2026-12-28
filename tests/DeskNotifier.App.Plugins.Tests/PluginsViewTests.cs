@@ -704,6 +704,31 @@ public sealed partial class PluginsViewTests : IDisposable
     });
 
     [Fact]
+    public Task RemoveConnection_ThatCannotBeSaved_SaysWhy_AndKeepsIt() => HeadlessApp.RunAsync(async () =>
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "只有 Windows 會因為檔案開著而存不進去、刪不掉");
+        await using var desk = await OpenAsync(before: async services =>
+        {
+            await SaveDemoAsync(services, "normal");
+            await services.Plugins.AddConnectionAsync("demo");
+        });
+        var window = desk.Window;
+        var page = ShowPage(window);
+        Click(window, PluginButton(page, "示範插件 2"));
+        ClickMenuItem(window, page, "移除這組連線…");
+        var dialog = await DialogAsync<ConfirmDialog>(window);
+
+        using (new FileStream(Path.Combine(Data, "settings.json"), FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Click(dialog, ButtonWith(dialog, "移除"));
+            await HeadlessApp.Until(() => ProblemTexts(page).Contains(SettingsMessages.NotSaved), "存不進去沒有說原因");
+        }
+
+        Assert.Equal(["示範插件", "示範插件 2"], PluginNames(page));
+        Assert.True(HasMenuItem(window, page, "移除這組連線…"));
+    });
+
+    [Fact]
     public Task MoreMenu_Toggle_DisablesPlugin() => HeadlessApp.RunAsync(async () =>
     {
         await using var desk = await OpenAsync(before: async services =>
@@ -1718,6 +1743,7 @@ public sealed partial class PluginsViewTests : IDisposable
         Assert.Empty(ProblemTexts(page));
         Assert.False(window.ViewModel.Plugins.IsBlocked);
         Assert.False(Prompt(page).IsEffectivelyVisible);
+        await HeadlessApp.Until(() => Focused(window) == MoreButton(page), "移除之後焦點不見了");
         Assert.NotEqual("https://other.example.com", Input<TextBox>(page, "Server 網址（必填）").Text);
         Assert.Empty(desk.Services.Settings.Current.Connections);
         Assert.DoesNotContain(_secrets.Names, n => n.StartsWith(DemoSecrets, StringComparison.Ordinal));
@@ -2296,16 +2322,19 @@ public sealed partial class PluginsViewTests : IDisposable
         Type(window, Input<TextBox>(page, "帳號（必填）"), "tester");
         Type(window, Input<TextBox>(page, "密碼（必填）"), FakePassword);
         var detail = window.ViewModel.Plugins.Detail!;
-        var messages = new List<string>();
+        var messages = new List<(string Message, string Button)>();
         detail.PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName == nameof(PluginDetailViewModel.Message) && detail.Message is { } message) messages.Add(message);
+            if (e.PropertyName == nameof(PluginDetailViewModel.Message) && detail.Message is { } message) messages.Add((message, detail.PrimaryText));
         };
 
         Click(window, ButtonWith(page, "儲存並啟用"));
 
         await HeadlessApp.Until(() => Texts(page).Contains("已儲存並啟用"), "按了「儲存並啟用」沒有說存好並啟用了");
-        Assert.Equal(["儲存中…", "啟用中…", "已儲存並啟用"], messages);
+        Assert.Equal(["儲存中…", "啟用中…", "已儲存並啟用"], messages.Select(m => m.Message));
+
+        // 存好之後就沒有還沒存的修改了，按鈕上的字不能做到一半變成「啟用」
+        Assert.All(messages.Take(2), m => Assert.Equal("儲存並啟用", m.Button));
     });
 
     [Fact]
