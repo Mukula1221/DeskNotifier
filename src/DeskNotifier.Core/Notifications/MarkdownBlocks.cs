@@ -222,7 +222,7 @@ public static class MarkdownBlocks
         private List<RichSpan> Spans(ContainerInline? container)
         {
             var spans = new List<RichSpan>();
-            if (container is not null) Add(spans, container, RichStyle.None);
+            if (container is not null) Add(spans, container);
             return [.. spans.Select(Cleaned).Where(span => span is not RichTextSpan { Text.Length: 0 })];
         }
 
@@ -230,10 +230,22 @@ public static class MarkdownBlocks
         // 相鄰的文字併好才整理，不然一次寫一個組合符號就躲得過數量的上限
         private static RichSpan Cleaned(RichSpan span) => span is RichTextSpan text ? text with { Text = DisplayText.CleanFragment(text.Text) } : span;
 
-        private void Add(List<RichSpan> spans, ContainerInline container, RichStyle style)
+        // 不用遞迴：沒有關起來的 [ 會一層包一層，有人故意送幾千個時會把堆疊用完，整個程式跟著結束
+        private void Add(List<RichSpan> spans, ContainerInline container)
         {
-            foreach (var inline in container)
+            var (next, style) = (container.FirstChild, RichStyle.None);
+
+            // 進到裡面那一層之前，記下外面做到哪裡
+            var outside = new Stack<(Inline? Next, RichStyle Style)>();
+            while (next is not null || outside.Count > 0)
             {
+                if (next is not { } inline)
+                {
+                    (next, style) = outside.Pop();
+                    continue;
+                }
+
+                next = inline.NextSibling;
                 switch (inline)
                 {
                     case LiteralInline literal:
@@ -260,11 +272,12 @@ public static class MarkdownBlocks
                     case LinkInline link:
                         AddLink(spans, TextOf(link), link.Url, style);
                         break;
-                    case EmphasisInline emphasis:
-                        Add(spans, emphasis, style | StyleOf(emphasis));
-                        break;
-                    case ContainerInline other:
-                        Add(spans, other, style);
+                    case ContainerInline inside:
+                        // 沒有配對的 [ 和 ![，Markdig 留給畫的人自己寫出來
+                        if (inside is DelimiterInline unmatched) AddText(spans, unmatched.ToLiteral(), style);
+                        outside.Push((next, style));
+                        next = inside.FirstChild;
+                        if (inside is EmphasisInline emphasis) style |= StyleOf(emphasis);
                         break;
                 }
             }

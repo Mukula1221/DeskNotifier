@@ -373,6 +373,29 @@ public class MarkdownBlocksTests
         Assert.Equal([new RichParagraph([new RichTextSpan("長")])], MarkdownBlocks.Parse($"[長]({target})"), Same);
     }
 
+    [Theory]
+    [InlineData("陣列 list[0 是第一個")]
+    [InlineData("回覆 [急件 明天要")]
+    [InlineData("圖 ![這裡")]
+    [InlineData("[甲 [乙 丙")]
+    public void UnmatchedBracket_IsKept(string text)
+    {
+        Assert.Equal([new RichParagraph([new RichTextSpan(text)])], MarkdownBlocks.Parse(text), Same);
+    }
+
+    // 沒有關起來的 [ 會一層包一層。用遞迴轉的話，幾千個就把堆疊用完，整個程式跟著結束
+    [Theory]
+    [InlineData("[a")]
+    [InlineData("![")]
+    public void ManyOpenBrackets_StayText(string piece)
+    {
+        var text = string.Concat(Enumerable.Repeat(piece, ContentCleaner.MaxTextLength / piece.Length));
+
+        var spans = Assert.IsType<RichParagraph>(Assert.Single(MarkdownBlocks.Parse(text))).Spans;
+
+        Assert.Equal(text, Assert.IsType<RichTextSpan>(Assert.Single(spans)).Text);
+    }
+
     [Fact]
     public void Empty_IsNothing()
     {
