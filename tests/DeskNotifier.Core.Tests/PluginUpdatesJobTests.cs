@@ -431,17 +431,20 @@ public sealed class PluginUpdatesJobTests : IDisposable
     public async Task Jobs_RunOneAtATime_AndOthersWait()
     {
         _harness.Install("mattermost", "0.1.0");
-        _harness.Publish(5, ("mattermost", "0.2.0"), ("mail2000", "0.2.0"));
+        string[] ids = ["mattermost", "mail2000", "gitlab", "jira"];
+        _harness.Publish(5, [.. ids.Select(id => (id, "0.2.0"))]);
         var updates = await _harness.CreateCheckedAsync();
         _harness.Releases.Hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        updates.Download("mattermost");
-        updates.Download("mail2000");
+        foreach (var id in ids) updates.Download(id);
 
-        Assert.Equal(OfferState.Waiting, OfferOf(updates, "mail2000").State);
+        Assert.All(ids[1..], id => Assert.Equal(OfferState.Waiting, OfferOf(updates, id).State));
+
+        // 還沒輪到就移除了，其他的照樣下載
+        using (await _harness.ChangeLock.EnterAsync(TestContext.Current.CancellationToken))
+            updates.Forget("gitlab");
         _harness.Releases.Hold.SetResult();
         await Eventually.Done(updates.LastWork);
-        Assert.True(IsStaged("mattermost", "0.2.0"));
-        Assert.True(IsStaged("mail2000", "0.2.0"));
+        Assert.Equal(["jira", "mail2000", "mattermost"], _harness.Installer!.Pending.Select(p => p.Id).Order());
     }
 }
