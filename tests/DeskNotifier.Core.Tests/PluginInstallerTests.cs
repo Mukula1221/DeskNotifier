@@ -954,6 +954,28 @@ public sealed class PluginInstallerTests : IAsyncDisposable
         Assert.Contains("不能用", LogText);
     }
 
+    // 平常會對照 plugins 裡真的有的資料夾。列不出來的時候沒得對照，記到外面去的還是不能載入
+    [Theory]
+    [InlineData("..")]
+    [InlineData("..\\outside")]
+    [SupportedOSPlatform("windows")]
+    public void Prepare_RecordOutsideThePluginsFolder_IsNotLoaded_WhenTheFolderCannotBeListed(string folder)
+    {
+        var mail = InstalledFolder(NewFolderName(), "mail", "1.0.0", "信件");
+        Directory.CreateDirectory(DataFolder);
+        PluginList().Update(_ => new InstalledPlugins(
+        [
+            new InstalledPlugin("mail") { Current = Copy(mail, "1.0.0", "信件") },
+            new InstalledPlugin("demo") { Current = new PluginCopy(folder, folder, "示範插件", null) },
+        ]));
+        using var denied = DenyListing(PluginsFolder);
+
+        var candidate = Assert.Single(Create().Prepare());
+
+        Assert.Equal("mail", candidate.Id);
+        Assert.Contains("不能用", LogText);
+    }
+
     // 要刪的資料夾同時是別的插件現在用的那一份時，不能刪
     [Fact]
     public void Prepare_DiscardOfAnotherPluginsFolder_KeepsIt()
