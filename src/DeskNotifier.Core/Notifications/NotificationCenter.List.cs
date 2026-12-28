@@ -44,24 +44,22 @@ public sealed partial class NotificationCenter
         ChangeRead(KeysOf(items), false, () => _store.MarkUnread(items));
     }
 
-    private static List<(string ConnectionId, string ItemId)> KeysOf(IReadOnlyCollection<StoredItem> items) =>
-        [.. items.Select(i => (i.ConnectionId, i.Item.Id))];
+    private static List<(string ConnectionId, string ItemId)> KeysOf(IReadOnlyCollection<StoredItem> items) => [.. items.Select(i => i.Key)];
 
     // 改之前記下狀態不一樣的，改完在鎖裡比對，現在真的是新狀態的才算。比「store 說有沒有變」準：一次改好幾則時只知道有沒有任何一則變了
     private void ChangeRead(IReadOnlyCollection<(string ConnectionId, string ItemId)> keys, bool isRead, Action change, Action? decide = null)
     {
         var wanted = keys.ToHashSet();
-        var before = _store.Items.Where(i => i.IsRead != isRead && wanted.Contains((i.ConnectionId, i.Item.Id)))
-            .Select(i => (i.ConnectionId, i.Item.Id)).ToList();
+        var before = _store.Items.Where(i => i.IsRead != isRead && wanted.Contains(i.Key)).Select(i => i.Key).ToList();
         ChangeList(change, () =>
         {
             decide?.Invoke();
             if (before.Count == 0) return;
 
-            var now = _store.Items.Where(i => i.IsRead == isRead).Select(i => (i.ConnectionId, i.Item.Id)).ToHashSet();
+            var now = _store.Items.Where(i => i.IsRead == isRead).Select(i => i.Key).ToHashSet();
             foreach (var connection in before.Where(now.Contains).GroupBy(k => k.ConnectionId))
             {
-                IReadOnlyList<ReadChange> changes = [.. connection.Select(k => new ReadChange(k.Id, isRead))];
+                IReadOnlyList<ReadChange> changes = [.. connection.Select(k => new ReadChange(k.ItemId, isRead))];
                 Raise(ReadChangedHere, handler => handler(connection.Key, changes));
             }
         });

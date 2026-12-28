@@ -1879,6 +1879,36 @@ public sealed class NotificationStoreTests : IDisposable
         Assert.Equal(["i1999", "i2000"], store.Items.Where(i => i.IsInTrash).Select(i => i.Item.Id).Order());
     }
 
+    // 收件夾和回收桶都滿的時候，一次改好幾則只能動到給的那幾則，不能順便把別的擠走
+    [Theory]
+    [InlineData("標成未讀")]
+    [InlineData("稍後提醒")]
+    [InlineData("加星號")]
+    public void ChangingSeveral_WithBothPlacesFull_TouchesOnlyThose(string action)
+    {
+        var inbox = Enumerable.Range(1, NotificationStore.MaxInbox).Select(i => V2Entry($"i{i}", Start.AddHours(-1), isRead: true));
+        var trash = Enumerable.Range(1, NotificationStore.MaxTrash).Select(i => V2Entry($"t{i}", Start.AddHours(-2), isRead: true, trashedAt: Start.AddHours(-1)));
+        WriteVersion2([.. inbox, .. trash], []);
+        var store = Open();
+        var before = store.Items;
+        List<StoredItem> given = [Find(store, "i2"), Find(store, "i2000"), Find(store, "t1"), Find(store, "i3") with { ConnectionId = "chat" }];
+
+        var changed = action switch
+        {
+            "標成未讀" => store.MarkUnread(given),
+            "稍後提醒" => store.Snooze(given, Start.AddHours(1)),
+            _ => store.SetStarred(given, starred: true),
+        };
+
+        Assert.True(changed);
+        Assert.Equal(["i2", "i2000"], store.Items.Except(before).Select(i => i.Item.Id));
+        Assert.Equal(before.Select(i => i.Item.Id), Ids(store));
+
+        if (action != "稍後提醒") return;
+        Assert.True(store.CancelSnooze(given));
+        Assert.Equal(before, store.Items);
+    }
+
     [Fact]
     public void TrashedAtInTheFuture_CountsFromNow()
     {

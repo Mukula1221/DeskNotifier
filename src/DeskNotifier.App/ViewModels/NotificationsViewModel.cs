@@ -182,8 +182,10 @@ public sealed partial class NotificationsViewModel : ObservableObject, IDisposab
     /// <summary>在「所有通知」、一個插件的收件夾或「已加星號」，列的都是收件夾裡的。</summary>
     public bool IsInbox => _place.Kind is ListKind.All or ListKind.Plugin or ListKind.Starred;
 
-    /// <summary>在回收桶，而且回收桶不是空的，搜尋找不到的時候也算。清單上方要說超過 30 天會自動刪除，旁邊是「清空回收桶」。</summary>
+    /// <summary>在回收桶，而且回收桶不是空的，搜尋找不到的時候也算。清單上方要顯示 <see cref="TrashNotice"/>，旁邊是「清空回收桶」。</summary>
     public bool ShowsTrashNotice => IsTrash && _countHere > 0;
+
+    public string TrashNotice { get; } = $"超過 {NotificationStore.KeepFor.Days} 天的通知會自動刪除";
 
     /// <summary>
     /// 正在看的那一則，沒有在看是 null。開著的時候清單藏起來，不拿掉，捲動位置和畫面物件都留著。
@@ -349,7 +351,7 @@ public sealed partial class NotificationsViewModel : ObservableObject, IDisposab
         ArgumentNullException.ThrowIfNull(items);
 
         var keys = items.Select(KeyOf).ToHashSet();
-        List<StoredItem> trashed = [.. _center.Trash.Where(i => keys.Contains((i.ConnectionId, i.Item.Id)))];
+        List<StoredItem> trashed = [.. _center.Trash.Where(i => keys.Contains(i.Key))];
         if (trashed.Count > 0) _center.Restore(trashed);
     }
 
@@ -365,7 +367,7 @@ public sealed partial class NotificationsViewModel : ObservableObject, IDisposab
         {
             var key = KeyOf(item);
             _snoozedBefore.Remove(key, out var before);
-            if (_center.Snoozed.FirstOrDefault(i => (i.ConnectionId, i.Item.Id) == key) is not { } stored) continue;
+            if (_center.Snoozed.FirstOrDefault(i => i.Key == key) is not { } stored) continue;
 
             if (before is { } at) _center.Snooze([stored], at);
             else cancel.Add(stored);
@@ -528,7 +530,7 @@ public sealed partial class NotificationsViewModel : ObservableObject, IDisposab
         var items = ordered.Select(stored =>
         {
             var look = LookOf(byConnection.GetValueOrDefault(stored.ConnectionId));
-            if (existing.TryGetValue((stored.ConnectionId, stored.Item.Id), out var old) && ReferenceEquals(old.Look, look))
+            if (existing.TryGetValue(stored.Key, out var old) && ReferenceEquals(old.Look, look))
             {
                 old.Update(stored, now);
                 return old;
@@ -556,7 +558,7 @@ public sealed partial class NotificationsViewModel : ObservableObject, IDisposab
         SyncRows([.. groups.SelectMany(g => g.Items.Prepend<object>(g))]);
 
         // 搜尋、篩選改了，或在來源被刪掉，看不到的就不算勾選
-        var shownKeys = _shown.Select(i => (i.ConnectionId, i.Item.Id)).ToHashSet();
+        var shownKeys = _shown.Select(i => i.Key).ToHashSet();
         _selected.IntersectWith(shownKeys);
         if (_anchor is { } anchor && !shownKeys.Contains(anchor)) _anchor = null;
         ShowSelection();
@@ -581,14 +583,14 @@ public sealed partial class NotificationsViewModel : ObservableObject, IDisposab
         { Kind: ListKind.Trash } => _center.Trash,
         { Kind: ListKind.Snoozed } => _center.Snoozed,
         // 在這裡移除星號的留到離開，清單才不會在滑鼠底下少一則
-        { Kind: ListKind.Starred } => [.. _center.Inbox.Where(i => i.IsStarred || _kept.Contains((i.ConnectionId, i.Item.Id)))],
+        { Kind: ListKind.Starred } => [.. _center.Inbox.Where(i => i.IsStarred || _kept.Contains(i.Key))],
         { Kind: ListKind.Plugin, ConnectionId: { } connectionId } => [.. _center.Inbox.Where(i => i.ConnectionId == connectionId)],
         { Kind: ListKind.Plugin } => [],
         _ => _center.Inbox,
     };
 
     private bool IsWanted(StoredItem item) =>
-        (!IsInbox || _kept.Contains((item.ConnectionId, item.Item.Id)) || _filter switch
+        (!IsInbox || _kept.Contains(item.Key) || _filter switch
         {
             ReadFilter.Unread => !item.IsRead,
             ReadFilter.Read => item.IsRead,

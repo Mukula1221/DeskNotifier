@@ -255,7 +255,7 @@
         <Border Classes="notice" IsVisible="{Binding ShowsTrashNotice}">
           <DockPanel>
             <Button DockPanel.Dock="Right" Classes="flat accent" Content="清空回收桶" Click="OnEmptyTrashClick" />
-            <TextBlock Text="超過 30 天的通知會自動刪除" />
+            <TextBlock Text="{Binding TrashNotice}" />
           </DockPanel>
         </Border>
       </StackPanel>

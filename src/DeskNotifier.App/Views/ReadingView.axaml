@@ -134,7 +134,7 @@
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
-            <TextBlock Classes="caption" Text="只列出前 50 個附件" IsVisible="{Binding AttachmentsTruncated}" />
+            <TextBlock Classes="caption" Text="{Binding AttachmentsTruncatedText}" IsVisible="{Binding AttachmentsTruncated}" />
           </StackPanel>
         </StackPanel>
       </StackPanel>

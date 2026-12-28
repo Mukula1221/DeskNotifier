@@ -365,8 +365,9 @@ public sealed class PluginInstaller
                 plugins = Discarded(plugins, folders);
                 if (_rebuild) plugins.AddRange(Rebuilt(folders.Where(PluginsDirectory.IsInstalledFolder)));
                 var recorded = Recorded(plugins);
-                foreach (var name in folders.Where(n => n.StartsWith(PluginsDirectory.StagePrefix, StringComparison.Ordinal) || (PluginsDirectory.IsInstalledFolder(n) && !recorded.Contains(n))))
-                    _folders.TryDelete(name);
+                var leftovers = folders.Where(n => n.StartsWith(PluginsDirectory.StagePrefix, StringComparison.Ordinal)
+                    || (PluginsDirectory.IsInstalledFolder(n) && !recorded.Contains(n)));
+                foreach (var name in leftovers) _folders.TryDelete(name);
 
                 plugins.AddRange(folders
                     .Where(n => !n.StartsWith('.') && !PluginsDirectory.IsInstalledFolder(n) && !recorded.Contains(n))

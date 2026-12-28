@@ -21,6 +21,9 @@ namespace DeskNotifier.Core.Notifications;
 public sealed record StoredItem(
     string ConnectionId, NotificationItem Item, DateTimeOffset VisibleAt, bool IsRead, DateTimeOffset InboxSince, DateTimeOffset? TrashedAt)
 {
+    /// <summary>清單裡認得出這一則的東西。Id 由插件決定，不同的連線可能一樣，所以要連著連線一起看。</summary>
+    public (string ConnectionId, string ItemId) Key => (ConnectionId, Item.Id);
+
     /// <summary>在回收桶裡就是 true。</summary>
     public bool IsInTrash => TrashedAt is not null;
 

@@ -71,7 +71,7 @@ public sealed class ContentStore
         ArgumentNullException.ThrowIfNull(runInBackground);
 
         _folder = folder;
-        _key = SecretKey.GetOrCreate(secrets, "store-key");
+        _key = SecretKey.GetOrCreate(secrets, NotificationStore.KeyName);
         _notifications = notifications;
         _log = log;
         _runInBackground = runInBackground;
@@ -251,7 +251,7 @@ public sealed class ContentStore
             var failed = 0;
             lock (_gate)
             {
-                var listed = _notifications.Items.Select(i => (i.ConnectionId, i.Item.Id)).ToHashSet();
+                var listed = _notifications.Items.Select(i => i.Key).ToHashSet();
                 foreach (var (connectionId, itemId) in batch)
                 {
                     if (listed.Contains((connectionId, itemId)) || FolderOf(connectionId) is not { } folder) continue;

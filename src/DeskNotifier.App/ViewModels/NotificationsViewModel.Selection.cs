@@ -55,7 +55,7 @@ public sealed partial class NotificationsViewModel
     /// <summary>勾起清單上看得到的每一則，搜尋和「未讀」「已讀」篩過之後的。</summary>
     public void SelectAll()
     {
-        foreach (var item in _shown) _selected.Add((item.ConnectionId, item.Item.Id));
+        foreach (var item in _shown) _selected.Add(item.Key);
         ShowSelection();
     }
 
@@ -81,7 +81,7 @@ public sealed partial class NotificationsViewModel
         if (stored.Count == 0) return;
 
         // 清單還沒跟上時，有的可能已經在來源被刪掉，只說真的移進去的
-        var moved = _center.MoveToTrash(stored).Select(i => (i.ConnectionId, i.Item.Id)).ToHashSet();
+        var moved = _center.MoveToTrash(stored).Select(i => i.Key).ToHashSet();
         List<NotificationItemViewModel> items = [.. chosen.Where(i => moved.Contains(KeyOf(i)))];
         if (items.Count > 0) MovedToTrash?.Invoke(items);
     }
@@ -109,7 +109,7 @@ public sealed partial class NotificationsViewModel
         var stored = SelectedStored();
         if (IsTrash || stored.Count == 0) return;
 
-        if (_place.Kind == ListKind.Starred) foreach (var item in stored) _kept.Add((item.ConnectionId, item.Item.Id));
+        if (_place.Kind == ListKind.Starred) foreach (var item in stored) _kept.Add(item.Key);
         _center.SetStarred(stored, stored.Any(i => !i.IsStarred));
     }
 
@@ -124,7 +124,7 @@ public sealed partial class NotificationsViewModel
         ClearSelection();
         if (stored.Count == 0) return;
 
-        foreach (var item in stored) _snoozedBefore[(item.ConnectionId, item.Item.Id)] = item.RemindAt;
+        foreach (var item in stored) _snoozedBefore[item.Key] = item.RemindAt;
         _center.Snooze(stored, at);
         Snoozed?.Invoke(chosen, at);
     }
@@ -171,7 +171,7 @@ public sealed partial class NotificationsViewModel
 
     private List<NotificationItemViewModel> SelectedItems() => [.. ShownItems().Where(i => _selected.Contains(KeyOf(i)))];
 
-    private List<StoredItem> SelectedStored() => [.. _shown.Where(i => _selected.Contains((i.ConnectionId, i.Item.Id)))];
+    private List<StoredItem> SelectedStored() => [.. _shown.Where(i => _selected.Contains(i.Key))];
 
     private void ShowSelection()
     {

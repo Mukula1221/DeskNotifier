@@ -17,7 +17,8 @@ public sealed class StatusAlerts : IDisposable
 {
     private const int MaxNameLength = 50;
 
-    private static readonly TimeSpan AlertAfter = TimeSpan.FromMinutes(10);
+    /// <summary>連不上多久才跳通知。</summary>
+    public static TimeSpan AlertAfter { get; } = TimeSpan.FromMinutes(10);
 
     private readonly NotificationCenter _center;
     private readonly Func<bool> _alertWhenDisconnected;
@@ -146,7 +147,7 @@ public sealed class StatusAlerts : IDisposable
             connection.HasAlert = true;
         }
 
-        _center.ShowStatus(connectionId, $"{name} 已經 10 分鐘連不上", reason);
+        _center.ShowStatus(connectionId, $"{name} 已經 {AlertAfter.TotalMinutes:0} 分鐘連不上", reason);
     }
 
     private sealed class Connection

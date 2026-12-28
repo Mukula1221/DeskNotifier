@@ -166,12 +166,14 @@ public sealed class ReadingViewModel : ObservableObject
     /// <summary>有附件，要顯示附件那一塊和上面的分隔線。</summary>
     public bool HasAttachments => _attachments.Count > 0;
 
-    /// <summary>插件給的附件超過 50 個，最後一行寫「只列出前 50 個附件」。</summary>
+    /// <summary>插件給的附件太多，最後一行要顯示 <see cref="AttachmentsTruncatedText"/>。</summary>
     public bool AttachmentsTruncated
     {
         get => _attachmentsTruncated;
         private set => SetProperty(ref _attachmentsTruncated, value);
     }
+
+    public string AttachmentsTruncatedText { get; } = $"只列出前 {ContentCleaner.MaxAttachments} 個附件";
 
     /// <summary>內文不完整，最後寫「內容太長，只顯示開頭」。</summary>
     public bool IsTruncated

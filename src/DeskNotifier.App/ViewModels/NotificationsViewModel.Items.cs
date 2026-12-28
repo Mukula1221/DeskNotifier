@@ -55,7 +55,7 @@ public sealed partial class NotificationsViewModel
         if (stored is null) return;
 
         // 「復原」要回到原本的提醒時間，所以先記下來
-        _snoozedBefore[(stored.ConnectionId, stored.Item.Id)] = stored.RemindAt;
+        _snoozedBefore[stored.Key] = stored.RemindAt;
         _center.Snooze([stored], at);
 
         // 「復原」只看連線和 Id。那一則不在目前的清單上時（例如從系統通知打開），也要能復原

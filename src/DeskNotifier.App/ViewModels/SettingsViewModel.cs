@@ -6,6 +6,7 @@ using DeskKit.Core.Look;
 using DeskKit.UI;
 using DeskNotifier.Core;
 using DeskNotifier.Core.Notifications;
+using DeskNotifier.Core.Plugins;
 using DeskNotifier.Core.Transfer;
 
 namespace DeskNotifier.App.ViewModels;
@@ -99,7 +100,7 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
             Choice("arrangement", "依來源", s => s.GroupBySource, s => s with { GroupBySource = true })];
 
         StartWithSystem = new SettingOption("", "開機時自動啟動", () => _startsWithSystem, SetStartup);
-        AlertWhenDisconnected = Toggle("斷線超過 10 分鐘時通知我", s => s.AlertWhenDisconnected, (s, on) => s with { AlertWhenDisconnected = on });
+        AlertWhenDisconnected = Toggle($"斷線超過 {StatusAlerts.AlertAfter.TotalMinutes:0} 分鐘時通知我", s => s.AlertWhenDisconnected, (s, on) => s with { AlertWhenDisconnected = on });
         HideToastContent = Toggle("通知不顯示內容", s => s.HideToastContent, (s, on) => s with { HideToastContent = on });
         QuietOutsideWorkHours = Toggle("下班時間和週末不跳通知", s => s.ToastRules.QuietOutsideWorkHours, (s, on) => s with { ToastRules = s.ToastRules with { QuietOutsideWorkHours = on } });
         _onlyWithWordsText = Joined(Rules.OnlyWithWords);
@@ -137,7 +138,7 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
     /// <summary>開機時自動啟動。顯示的是作業系統裡真的狀態，不是設定檔裡的。</summary>
     public SettingOption StartWithSystem { get; }
 
-    /// <summary>斷線超過 10 分鐘時通知我。</summary>
+    /// <summary>斷線超過 <see cref="StatusAlerts.AlertAfter"/> 時通知我。</summary>
     public SettingOption AlertWhenDisconnected { get; }
 
     /// <summary>系統通知不顯示內容。</summary>

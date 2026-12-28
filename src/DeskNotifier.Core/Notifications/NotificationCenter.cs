@@ -513,7 +513,7 @@ public sealed partial class NotificationCenter : IDisposable
         }
 
         ChangeRead(
-            [(item.ConnectionId, item.Item.Id)], true,
+            [item.Key], true,
             () => _store.MarkRead(item.ConnectionId, item.Item.Id),
             () => Raise(ReadRequested, handler => handler(item.ConnectionId, item.Item.Id)));
     }
@@ -529,7 +529,7 @@ public sealed partial class NotificationCenter : IDisposable
         }
 
         var address = SafeAddress(item.Item.OpenUri);
-        ChangeRead([(item.ConnectionId, item.Item.Id)], true, () => _store.MarkRead(item.ConnectionId, item.Item.Id), () =>
+        ChangeRead([item.Key], true, () => _store.MarkRead(item.ConnectionId, item.Item.Id), () =>
         {
             if (address is null)
                 Raise(ListRequested, handler => handler());

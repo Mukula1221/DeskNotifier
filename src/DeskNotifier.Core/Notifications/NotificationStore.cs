@@ -30,11 +30,17 @@ namespace DeskNotifier.Core.Notifications;
 /// </remarks>
 public sealed partial class NotificationStore
 {
+    /// <summary>通知在收件夾放多久。移進回收桶之後，也再放這麼久。</summary>
+    public static TimeSpan KeepFor { get; } = TimeSpan.FromDays(30);
+
     /// <summary>收件夾最多放幾則，超過的把最舊的移進回收桶。</summary>
     public const int MaxInbox = 2000;
 
     /// <summary>回收桶最多放幾則，超過的把最舊的永久刪除。</summary>
     public const int MaxTrash = 2000;
+
+    /// <summary>加密用的金鑰在密碼庫裡的名稱。<see cref="ContentStore"/> 用同一把。</summary>
+    internal const string KeyName = "store-key";
 
     private const int FormatVersion = 2;
 
@@ -44,7 +50,6 @@ public sealed partial class NotificationStore
     private const int MaxEntryBytes = 20 * 1024;
     private const string NewerFileMessage = "通知清單是比較新的 Desk Notifier 存的，這一版讀不懂。請更新 Desk Notifier。";
 
-    private static readonly TimeSpan KeepFor = TimeSpan.FromDays(30);
     private static readonly TimeSpan LongestHold = TimeSpan.FromMinutes(1);
 
     private static readonly JsonSerializerOptions Options = new()
@@ -120,7 +125,7 @@ public sealed partial class NotificationStore
         _time = time;
         _runInBackground = runInBackground;
         _writeFile = writeFile ?? (write => write());
-        _file = new EncryptedJsonFile<Content>(path, "notifications", SecretKey.GetOrCreate(secrets, "store-key"), FormatVersion, Options);
+        _file = new EncryptedJsonFile<Content>(path, "notifications", SecretKey.GetOrCreate(secrets, KeyName), FormatVersion, Options);
 
         var content = Read(path, out var wasBroken);
         WasBroken = wasBroken;
@@ -244,129 +249,54 @@ public sealed partial class NotificationStore
     /// <param name="itemId"><see cref="NotificationItem.Id"/>。</param>
     /// <returns>有改變就是 true。找不到，或本來就是已讀，就是 false。</returns>
     /// <exception cref="ArgumentNullException">任何參數是 null。</exception>
-    public bool MarkRead(string connectionId, string itemId)
-    {
-        ArgumentNullException.ThrowIfNull(connectionId);
-        ArgumentNullException.ThrowIfNull(itemId);
-
-        return Change(() =>
-        {
-            var index = IndexOf(connectionId, itemId);
-            return index >= 0 && MarkReadAt(index, _time.GetUtcNow());
-        });
-    }
+    public bool MarkRead(string connectionId, string itemId) => MarkRead(KeysOf(connectionId, itemId));
 
     /// <summary>一次標成已讀，規則和 <see cref="MarkRead(string, string)"/> 一樣，只寫一次檔案。</summary>
     /// <param name="items">要標的。只看 <see cref="StoredItem.ConnectionId"/> 和 <see cref="NotificationItem.Id"/>，已經不在清單裡的會略過。</param>
     /// <returns>有任何一則改變就是 true。</returns>
     /// <exception cref="ArgumentNullException"><paramref name="items"/> 是 null。</exception>
-    public bool MarkRead(IReadOnlyCollection<StoredItem> items)
+    public bool MarkRead(IReadOnlyCollection<StoredItem> items) => MarkRead(KeysOf(items));
+
+    private bool MarkRead(HashSet<(string, string)> keys) => Change(() =>
     {
-        ArgumentNullException.ThrowIfNull(items);
+        var now = _time.GetUtcNow();
+        var changed = false;
 
-        var keys = KeysOf(items);
-        return Change(() =>
+        // 由後往前，刪掉的才不會讓還沒看的位置跑掉
+        for (var i = _entries.Count - 1; i >= 0; i--)
         {
-            var now = _time.GetUtcNow();
-            var changed = false;
+            if (keys.Contains(KeyOf(_entries[i]))) changed |= MarkReadAt(i, now);
+        }
 
-            // 由後往前，刪掉的才不會讓還沒看的位置跑掉
-            for (var i = _entries.Count - 1; i >= 0; i--)
-            {
-                if (keys.Contains((_entries[i].ConnectionId, _entries[i].Item.Id))) changed |= MarkReadAt(i, now);
-            }
-
-            return changed;
-        });
-    }
+        return changed;
+    });
 
     /// <summary>標成未讀。只對收件夾有效，回收桶裡的不能標。</summary>
     /// <param name="connectionId">哪一組連線的。</param>
     /// <param name="itemId"><see cref="NotificationItem.Id"/>。</param>
     /// <returns>有改變就是 true。找不到、在回收桶，或本來就是未讀，就是 false。</returns>
     /// <exception cref="ArgumentNullException">任何參數是 null。</exception>
-    public bool MarkUnread(string connectionId, string itemId)
-    {
-        ArgumentNullException.ThrowIfNull(connectionId);
-        ArgumentNullException.ThrowIfNull(itemId);
-
-        return Change(() =>
-        {
-            var index = IndexOf(connectionId, itemId);
-            if (index < 0 || _entries[index] is not { IsRead: true, TrashedAt: null } entry) return false;
-
-            _entries[index] = entry with { IsRead = false };
-            return true;
-        });
-    }
+    public bool MarkUnread(string connectionId, string itemId) => ChangeEach(KeysOf(connectionId, itemId), ToUnread);
 
     /// <summary>一次標成未讀，規則和 <see cref="MarkUnread(string, string)"/> 一樣，只寫一次檔案。</summary>
     /// <param name="items">要標的。只看 <see cref="StoredItem.ConnectionId"/> 和 <see cref="NotificationItem.Id"/>，已經不在清單裡的會略過。</param>
     /// <returns>有任何一則改變就是 true。</returns>
     /// <exception cref="ArgumentNullException"><paramref name="items"/> 是 null。</exception>
-    public bool MarkUnread(IReadOnlyCollection<StoredItem> items)
-    {
-        ArgumentNullException.ThrowIfNull(items);
-
-        var keys = KeysOf(items);
-        return Change(() =>
-        {
-            var changed = false;
-            for (var i = 0; i < _entries.Count; i++)
-            {
-                if (_entries[i] is not { IsRead: true, TrashedAt: null } entry || !keys.Contains((entry.ConnectionId, entry.Item.Id))) continue;
-
-                _entries[i] = entry with { IsRead = false };
-                changed = true;
-            }
-
-            return changed;
-        });
-    }
+    public bool MarkUnread(IReadOnlyCollection<StoredItem> items) => ChangeEach(KeysOf(items), ToUnread);
 
     /// <summary>從收件夾移進回收桶，已讀或未讀的狀態不變。在等稍後提醒的會取消提醒，已讀狀態照設定提醒之前的。回收桶滿了的話，最舊的會永久刪除。</summary>
     /// <param name="connectionId">哪一組連線的。</param>
     /// <param name="itemId"><see cref="NotificationItem.Id"/>。</param>
     /// <returns>有改變就是 true。找不到，或已經在回收桶，就是 false。</returns>
     /// <exception cref="ArgumentNullException">任何參數是 null。</exception>
-    public bool MoveToTrash(string connectionId, string itemId)
-    {
-        ArgumentNullException.ThrowIfNull(connectionId);
-        ArgumentNullException.ThrowIfNull(itemId);
-
-        return Change(() =>
-        {
-            var index = IndexOf(connectionId, itemId);
-            if (index < 0 || _entries[index].TrashedAt is not null) return false;
-
-            var now = _time.GetUtcNow();
-            _entries[index] = ToTrash(_entries[index], now);
-            TidyAt(now, new HashSet<(string, string)> { (connectionId, itemId) });
-            return true;
-        });
-    }
+    public bool MoveToTrash(string connectionId, string itemId) => MoveEach(KeysOf(connectionId, itemId), ToTrash).Count > 0;
 
     /// <summary>從回收桶移回收件夾，已讀或未讀的狀態不變。在收件夾的 30 天重新算。收件夾滿了的話，最舊的會移進回收桶。</summary>
     /// <param name="connectionId">哪一組連線的。</param>
     /// <param name="itemId"><see cref="NotificationItem.Id"/>。</param>
     /// <returns>有改變就是 true。找不到，或不在回收桶，就是 false。</returns>
     /// <exception cref="ArgumentNullException">任何參數是 null。</exception>
-    public bool Restore(string connectionId, string itemId)
-    {
-        ArgumentNullException.ThrowIfNull(connectionId);
-        ArgumentNullException.ThrowIfNull(itemId);
-
-        return Change(() =>
-        {
-            var index = IndexOf(connectionId, itemId);
-            if (index < 0 || _entries[index].TrashedAt is null) return false;
-
-            var now = _time.GetUtcNow();
-            _entries[index] = _entries[index] with { TrashedAt = null, InboxSince = now };
-            TidyAt(now, new HashSet<(string, string)> { (connectionId, itemId) });
-            return true;
-        });
-    }
+    public bool Restore(string connectionId, string itemId) => MoveEach(KeysOf(connectionId, itemId), ToInbox).Count > 0;
 
     /// <summary>
     /// 一次從收件夾移進回收桶，規則和 <see cref="MoveToTrash(string, string)"/> 一樣，只寫一次檔案。
@@ -375,12 +305,7 @@ public sealed partial class NotificationStore
     /// <param name="items">要移的。只看 <see cref="StoredItem.ConnectionId"/> 和 <see cref="NotificationItem.Id"/>，已經在回收桶或不在清單裡的會略過。</param>
     /// <returns>真的移進回收桶的那幾則，是移完的樣子，順序和 <see cref="Items"/> 一樣。</returns>
     /// <exception cref="ArgumentNullException"><paramref name="items"/> 是 null。</exception>
-    public IReadOnlyList<StoredItem> MoveToTrash(IReadOnlyCollection<StoredItem> items)
-    {
-        ArgumentNullException.ThrowIfNull(items);
-
-        return MoveMany(KeysOf(items), e => e.TrashedAt is null, ToTrash);
-    }
+    public IReadOnlyList<StoredItem> MoveToTrash(IReadOnlyCollection<StoredItem> items) => MoveEach(KeysOf(items), ToTrash);
 
     /// <summary>
     /// 一次從回收桶移回收件夾，規則和 <see cref="Restore(string, string)"/> 一樣，只寫一次檔案。
@@ -389,12 +314,7 @@ public sealed partial class NotificationStore
     /// <param name="items">要移回的。只看 <see cref="StoredItem.ConnectionId"/> 和 <see cref="NotificationItem.Id"/>，不在回收桶或不在清單裡的會略過。</param>
     /// <returns>移回了幾則。</returns>
     /// <exception cref="ArgumentNullException"><paramref name="items"/> 是 null。</exception>
-    public int Restore(IReadOnlyCollection<StoredItem> items)
-    {
-        ArgumentNullException.ThrowIfNull(items);
-
-        return MoveMany(KeysOf(items), e => e.TrashedAt is not null, (e, now) => e with { TrashedAt = null, InboxSince = now }).Count;
-    }
+    public int Restore(IReadOnlyCollection<StoredItem> items) => MoveEach(KeysOf(items), ToInbox).Count;
 
     /// <summary>
     /// 設定稍後提醒，到 <paramref name="until"/> 之前不算在收件夾裡，存成未讀。已經在等的只改時間，原本的已讀狀態還是第一次設定時的。
@@ -404,52 +324,17 @@ public sealed partial class NotificationStore
     /// <param name="until">提醒的時間。</param>
     /// <returns>有任何一則改變就是 true。</returns>
     /// <exception cref="ArgumentNullException"><paramref name="items"/> 是 null。</exception>
-    public bool Snooze(IReadOnlyCollection<StoredItem> items, DateTimeOffset until)
-    {
-        ArgumentNullException.ThrowIfNull(items);
-
-        var keys = KeysOf(items);
-        return Change(() =>
-        {
-            var now = _time.GetUtcNow();
-            var changed = false;
-            for (var i = 0; i < _entries.Count; i++)
-            {
-                var entry = _entries[i];
-                if (entry.TrashedAt is not null || VisibleAt(entry) > now || entry.RemindAt == until || !keys.Contains((entry.ConnectionId, entry.Item.Id))) continue;
-
-                _entries[i] = entry with { RemindAt = until, WasRead = entry.RemindAt is null ? entry.IsRead : entry.WasRead, IsRead = false };
-                changed = true;
-            }
-
-            return changed;
-        });
-    }
+    public bool Snooze(IReadOnlyCollection<StoredItem> items, DateTimeOffset until) => ChangeEach(KeysOf(items), (entry, now) =>
+        entry.TrashedAt is not null || VisibleAt(entry) > now || entry.RemindAt == until
+            ? null
+            : entry with { RemindAt = until, WasRead = entry.RemindAt is null ? entry.IsRead : entry.WasRead, IsRead = false });
 
     /// <summary>取消稍後提醒，回到收件夾，已讀狀態照設定提醒之前的。</summary>
     /// <param name="items">要取消的。只看 <see cref="StoredItem.ConnectionId"/> 和 <see cref="NotificationItem.Id"/>，沒在等的會略過。</param>
     /// <returns>有任何一則改變就是 true。</returns>
     /// <exception cref="ArgumentNullException"><paramref name="items"/> 是 null。</exception>
-    public bool CancelSnooze(IReadOnlyCollection<StoredItem> items)
-    {
-        ArgumentNullException.ThrowIfNull(items);
-
-        var keys = KeysOf(items);
-        return Change(() =>
-        {
-            var changed = false;
-            for (var i = 0; i < _entries.Count; i++)
-            {
-                var entry = _entries[i];
-                if (entry.RemindAt is null || !keys.Contains((entry.ConnectionId, entry.Item.Id))) continue;
-
-                _entries[i] = Unsnoozed(entry);
-                changed = true;
-            }
-
-            return changed;
-        });
-    }
+    public bool CancelSnooze(IReadOnlyCollection<StoredItem> items) =>
+        ChangeEach(KeysOf(items), (entry, _) => entry.RemindAt is null ? null : Unsnoozed(entry));
 
     /// <summary>
     /// 加星號或移除星號。有星號的不會因為超過 30 天或收件夾超過上限被移進回收桶。
@@ -459,27 +344,10 @@ public sealed partial class NotificationStore
     /// <param name="starred">true 是加星號，false 是移除星號。</param>
     /// <returns>有任何一則改變就是 true。</returns>
     /// <exception cref="ArgumentNullException"><paramref name="items"/> 是 null。</exception>
-    public bool SetStarred(IReadOnlyCollection<StoredItem> items, bool starred)
-    {
-        ArgumentNullException.ThrowIfNull(items);
-
-        var keys = KeysOf(items);
-        return Change(() =>
-        {
-            var now = _time.GetUtcNow();
-            var changed = false;
-            for (var i = 0; i < _entries.Count; i++)
-            {
-                var entry = _entries[i];
-                if (entry.TrashedAt is not null || entry.IsStarred == starred || !keys.Contains((entry.ConnectionId, entry.Item.Id))) continue;
-
-                _entries[i] = starred ? entry with { IsStarred = true } : entry with { IsStarred = false, InboxSince = now };
-                changed = true;
-            }
-
-            return changed;
-        });
-    }
+    public bool SetStarred(IReadOnlyCollection<StoredItem> items, bool starred) => ChangeEach(KeysOf(items), (entry, now) =>
+        entry.TrashedAt is not null || entry.IsStarred == starred ? null
+        : starred ? entry with { IsStarred = true }
+        : entry with { IsStarred = false, InboxSince = now });
 
     /// <summary>
     /// 稍後提醒到時間的回到收件夾，變成未讀，<see cref="StoredItem.RemindedAt"/> 和 <see cref="StoredItem.InboxSince"/> 都是現在。
@@ -523,11 +391,9 @@ public sealed partial class NotificationStore
     /// <exception cref="ArgumentNullException"><paramref name="items"/> 是 null。</exception>
     public int EmptyTrash(IReadOnlyCollection<StoredItem> items)
     {
-        ArgumentNullException.ThrowIfNull(items);
-
         var keys = KeysOf(items);
         var count = 0;
-        Change(() => (count = _entries.RemoveAll(e => e.TrashedAt is not null && keys.Contains((e.ConnectionId, e.Item.Id)))) > 0);
+        Change(() => (count = _entries.RemoveAll(e => e.TrashedAt is not null && keys.Contains(KeyOf(e)))) > 0);
         return count;
     }
 
@@ -593,7 +459,20 @@ public sealed partial class NotificationStore
         return true;
     }
 
-    private static HashSet<(string, string)> KeysOf(IReadOnlyCollection<StoredItem> items) => items.Select(i => (i.ConnectionId, i.Item.Id)).ToHashSet();
+    private static HashSet<(string, string)> KeysOf(IReadOnlyCollection<StoredItem> items)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        return [.. items.Select(i => i.Key)];
+    }
+
+    private static HashSet<(string, string)> KeysOf(string connectionId, string itemId)
+    {
+        ArgumentNullException.ThrowIfNull(connectionId);
+        ArgumentNullException.ThrowIfNull(itemId);
+        return [(connectionId, itemId)];
+    }
+
+    private static (string, string) KeyOf(Entry entry) => (entry.ConnectionId, entry.Item.Id);
 
     private IReadOnlyList<StoredItem> Snapshot() => [.. _entries.Select(Stored)];
 
@@ -607,32 +486,48 @@ public sealed partial class NotificationStore
 
     private static Entry Unsnoozed(Entry entry) => entry.RemindAt is null ? entry : entry with { IsRead = entry.WasRead ?? entry.IsRead, RemindAt = null, WasRead = null };
 
-    private static Entry ToTrash(Entry entry, DateTimeOffset now) => Unsnoozed(entry) with { TrashedAt = now };
+    // 下面三個是一則改好的樣子，不用改的是 null
+    private static Entry? ToUnread(Entry entry, DateTimeOffset now) => entry is { IsRead: true, TrashedAt: null } ? entry with { IsRead = false } : null;
 
-    // 一次移動好幾則：只看 keys 裡、符合 canMove 的，移完整理時保留這一批。回傳移動後的樣子
-    private IReadOnlyList<StoredItem> MoveMany(HashSet<(string, string)> keys, Func<Entry, bool> canMove, Func<Entry, DateTimeOffset, Entry> move)
+    private static Entry? ToTrash(Entry entry, DateTimeOffset now) => entry.TrashedAt is null ? Unsnoozed(entry) with { TrashedAt = now } : null;
+
+    private static Entry? ToInbox(Entry entry, DateTimeOffset now) => entry.TrashedAt is null ? null : entry with { TrashedAt = null, InboxSince = now };
+
+    // 改這幾則，只寫一次檔案。change 回傳改好的樣子，不用改的是 null
+    private bool ChangeEach(HashSet<(string, string)> keys, Func<Entry, DateTimeOffset, Entry?> change) =>
+        Change(() => ReplaceEach(keys, change, _time.GetUtcNow()).Count > 0);
+
+    // 在收件夾和回收桶之間移動這幾則，移完整理，整理時保留這一批。回傳移動後的樣子
+    private IReadOnlyList<StoredItem> MoveEach(HashSet<(string, string)> keys, Func<Entry, DateTimeOffset, Entry?> move)
     {
         IReadOnlyList<StoredItem> result = [];
         Change(() =>
         {
             var now = _time.GetUtcNow();
-            var moved = new HashSet<(string, string)>();
-            for (var i = 0; i < _entries.Count; i++)
-            {
-                var entry = _entries[i];
-                if (!canMove(entry) || !keys.Contains((entry.ConnectionId, entry.Item.Id))) continue;
-
-                _entries[i] = move(entry, now);
-                moved.Add((entry.ConnectionId, entry.Item.Id));
-            }
-
+            var moved = ReplaceEach(keys, move, now);
             if (moved.Count == 0) return false;
 
             TidyAt(now, moved);
-            result = [.. _entries.Where(e => moved.Contains((e.ConnectionId, e.Item.Id))).Select(Stored)];
+            result = [.. _entries.Where(e => moved.Contains(KeyOf(e))).Select(Stored)];
             return true;
         });
         return result;
+    }
+
+    // 只能在 Change 裡面呼叫。回傳改了哪幾則
+    private HashSet<(string, string)> ReplaceEach(HashSet<(string, string)> keys, Func<Entry, DateTimeOffset, Entry?> change, DateTimeOffset now)
+    {
+        var changed = new HashSet<(string, string)>();
+        for (var i = 0; i < _entries.Count; i++)
+        {
+            var key = KeyOf(_entries[i]);
+            if (!keys.Contains(key) || change(_entries[i], now) is not { } updated) continue;
+
+            _entries[i] = updated;
+            changed.Add(key);
+        }
+
+        return changed;
     }
 
     private static DateTimeOffset VisibleAt(Entry entry)
@@ -660,7 +555,7 @@ public sealed partial class NotificationStore
     {
         var changed = false;
         var cutoff = now - KeepFor;
-        bool IsKept(int index) => keep is not null && keep.Contains((_entries[index].ConnectionId, _entries[index].Item.Id));
+        bool IsKept(int index) => keep is not null && keep.Contains(KeyOf(_entries[index]));
 
         // 電腦的時間曾經太快的話，那時候的時間改成現在，不然會一直不過期，還排在新的前面
         // 這一步要最先做，後面的到期判斷才看得到修好的時間
