@@ -1127,6 +1127,31 @@ public sealed class AppServicesTests : IAsyncDisposable
         await closing.WaitAsync(Patience, TestToken);
     }
 
+    // 插件停下來之前可能又送了通知。剛好存不進去的話，關好之前要再存一次
+    [Fact]
+    public async Task Closing_SavesWhatArrivesWhileThePluginsAreStopping()
+    {
+        var secrets = new MemorySecretStore();
+        var plugin = HangingPlugin("hangs");
+        var folder = new PluginFolder();
+        folder.Add("Hangs", () => plugin);
+        var services = Create(secrets, plugins: folder.Path);
+        services.Start();
+        await services.Plugins.SetEnabledAsync("hangs", true);
+        var run = await plugin.NextRunAsync();
+        var closing = services.DisposeAsync().AsTask();
+        await Eventually.Until(() => run.Token.IsCancellationRequested);
+
+        Directory.CreateDirectory(NotificationsFile);
+        run.Context.Publish(Mail("1", "第一則"));
+        await Eventually.Until(() => services.Notifications.Inbox.Count == 1);
+        Directory.Delete(NotificationsFile);
+        _time.Advance(TimeSpan.FromSeconds(10));
+        await closing.WaitAsync(Patience, TestToken);
+
+        Assert.Single(new NotificationStore(NotificationsFile, secrets, _time).Items);
+    }
+
     [Fact]
     public void OnlyHttpsAddresses_AreOpened()
     {
