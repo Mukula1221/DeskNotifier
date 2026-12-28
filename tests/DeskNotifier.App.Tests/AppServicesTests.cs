@@ -239,7 +239,7 @@ public sealed class AppServicesTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task CameBack_ChecksBothIndexes()
+    public async Task CameBack_ChecksTheHostIndex()
     {
         var network = new FakeReleases();
         var services = Create(network: network, host: new FakeHostInstaller());
@@ -248,6 +248,18 @@ public sealed class AppServicesTests : IAsyncDisposable
         _wake.ComeBack();
 
         await Eventually.Until(() => network.Requests.Contains(HostReleases.IndexAddress(DeskNotifierReleases.Host, HostUpdatePolicy.ThisSystem)), "電腦醒來後沒有抓主程式索引");
+    }
+
+    // 有主程式更新的話，第一次啟動就會抓一次插件索引，看不出是不是醒來抓的，所以這裡不給
+    [Fact]
+    public async Task CameBack_ChecksThePluginIndex()
+    {
+        var network = new FakeReleases();
+        Create(network: network).Start();
+        Assert.Empty(network.Requests);
+
+        _wake.ComeBack();
+
         await Eventually.Until(() => network.Requests.Contains(PluginReleases.IndexAddress(PluginReleases.Default)), "電腦醒來後沒有抓插件索引");
     }
 
