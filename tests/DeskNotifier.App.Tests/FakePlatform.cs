@@ -8,8 +8,16 @@ namespace DeskNotifier.App.Tests;
 internal sealed class FakeStartup : IStartupRegistration
 {
     private readonly List<bool> _sets = [];
+    private bool _isEnabled;
 
-    public bool IsEnabled { get; set; }
+    public bool IsEnabled
+    {
+        get => ReadFailure is { } failure ? throw failure : _isEnabled;
+        set => _isEnabled = value;
+    }
+
+    /// <summary>不是 null 的話，讀 <see cref="IsEnabled"/> 丟這個例外。</summary>
+    public Exception? ReadFailure { get; set; }
 
     /// <summary>不是 null 的話，<see cref="Set"/> 丟這個例外，什麼都不改。</summary>
     public Exception? Failure { get; set; }

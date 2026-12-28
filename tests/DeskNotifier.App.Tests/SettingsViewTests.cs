@@ -214,6 +214,29 @@ public sealed partial class SettingsViewTests : IDisposable
     });
 
     // 使用者在工作管理員關掉的開機啟動，只有匯入的檔案真的改了這個選項時才會打開
+    // 讀不到不代表使用者關掉了，設定要留著。讀得到之後，那句話要自己消失
+    [Fact]
+    public Task StartWithSystem_ThatCannotBeRead_SaysSo_UntilItCanBeRead() => HeadlessApp.RunAsync(async () =>
+    {
+        const string notRead = "讀不到開機啟動的設定，詳細內容在 log";
+        await using var desk = await OpenAsync();
+        var window = desk.Window;
+        desk.Startup.ReadFailure = new UnauthorizedAccessException("不能讀");
+
+        var page = ShowPage(window);
+
+        Assert.Contains(notRead, Texts(page));
+        Assert.False(Option(page, StartWithSystem).IsChecked);
+        Assert.True(desk.Services.Settings.Current.StartWithSystem);
+
+        Click(window, NavRow(window, "所有通知"));
+        desk.Startup.ReadFailure = null;
+        page = ShowPage(window);
+
+        Assert.DoesNotContain(notRead, Texts(page));
+        Assert.True(Option(page, StartWithSystem).IsChecked);
+    });
+
     [Fact]
     public Task Import_ChangesStartWithSystem_OnlyWhenTheFileChangesIt() => HeadlessApp.RunAsync(async () =>
     {
