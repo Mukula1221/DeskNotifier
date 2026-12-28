@@ -1,43 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <OutputType>Exe</OutputType>
-  </PropertyGroup>
+  <Import Project="../AppTests.props" />
   <ItemGroup>
-    <PackageReference Include="Avalonia.Headless" />
-    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
-    <PackageReference Include="Microsoft.NET.Test.Sdk" />
-    <PackageReference Include="xunit.runner.visualstudio" />
-    <PackageReference Include="xunit.v3" />
-  </ItemGroup>
-  <ItemGroup>
-    <Using Include="Xunit" />
-    <!-- 中文名稱的排序照 zh-TW 的筆畫，GitHub Actions 的電腦是英文語系，排出來的順序不一樣 -->
-    <Content Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
-    <ProjectReference Include="../../samples/DemoPlugin/DemoPlugin.csproj" OutputItemType="DemoPluginOutput" />
     <ProjectReference Include="../NaughtyPlugin/NaughtyPlugin.csproj" OutputItemType="NaughtyPluginOutput" />
-    <ProjectReference Include="../../src/DeskNotifier.App/DeskNotifier.App.csproj" />
-    <!-- 輸出資料夾要有 DeskNotifier.PluginHost.exe，沙箱的測試才開得起來 -->
-    <ProjectReference Include="../../src/DeskNotifier.PluginHost/DeskNotifier.PluginHost.csproj" />
-    <ProjectReference Include="../../src/DeskNotifier.PluginSdk.Testing/DeskNotifier.PluginSdk.Testing.csproj" />
   </ItemGroup>
-  <ItemGroup>
-    <!-- 和 Core 的測試用同一份假的系統通知、假插件和拿著資料夾的工具，規則改了只要改一個地方 -->
-    <Compile Include="../DeskNotifier.Core.Tests/FakeReleases.cs" Link="Shared/FakeReleases.cs" />
-    <Compile Include="../DeskNotifier.Core.Tests/FakePlugin.cs" Link="Shared/FakePlugin.cs" />
-    <Compile Include="../DeskNotifier.Core.Tests/FakeToastService.cs" Link="Shared/FakeToastService.cs" />
-    <Compile Include="../DeskNotifier.Core.Tests/HeldFolder.cs" Link="Shared/HeldFolder.cs" />
-    <Compile Include="../DeskNotifier.Core.Tests/InProcessPluginLauncher.cs" Link="Shared/InProcessPluginLauncher.cs" />
-    <Compile Include="../DeskNotifier.Core.Tests/PluginFolder.cs" Link="Shared/PluginFolder.cs" />
-    <Compile Include="../DeskNotifier.Core.Tests/ScriptedLauncher.cs" Link="Shared/ScriptedLauncher.cs" />
-    <Compile Include="../DeskNotifier.Core.Tests/TestSecretStore.cs" Link="Shared/TestSecretStore.cs" />
-  </ItemGroup>
-  <!-- 整個流程要從資料夾載入示範插件，和主程式一樣。從自己的輸出資料夾拿，不用猜 DemoPlugin 輸出到哪裡 -->
-  <Target Name="CopyDemoPlugin" AfterTargets="Build">
-    <ItemGroup>
-      <DemoPluginFile Include="%(DemoPluginOutput.RootDir)%(DemoPluginOutput.Directory)**" />
-    </ItemGroup>
-    <Copy SourceFiles="@(DemoPluginFile)" DestinationFiles="@(DemoPluginFile->'$(OutDir)plugins/DemoPlugin/%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
-  </Target>
   <!-- 惡意的測試插件放在 plugins 外面，載入整個 plugins 資料夾的測試才不會載到它 -->
   <Target Name="CopyNaughtyPlugin" AfterTargets="Build">
     <ItemGroup>

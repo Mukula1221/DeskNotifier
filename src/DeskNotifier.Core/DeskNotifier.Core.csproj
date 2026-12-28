@@ -11,6 +11,9 @@
     <PackageReference Include="System.IO.Hashing" />
     <InternalsVisibleTo Include="DeskNotifier.Release" />
     <InternalsVisibleTo Include="DeskNotifier.Core.Tests" />
+    <InternalsVisibleTo Include="DeskNotifier.App.Keyboard.Tests" />
+    <InternalsVisibleTo Include="DeskNotifier.App.Notifications.Tests" />
+    <InternalsVisibleTo Include="DeskNotifier.App.Plugins.Tests" />
     <InternalsVisibleTo Include="DeskNotifier.App.Tests" />
   </ItemGroup>
 </Project>

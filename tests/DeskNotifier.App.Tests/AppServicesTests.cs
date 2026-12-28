@@ -53,7 +53,7 @@ public sealed class AppServicesTests : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         foreach (var services in _services) await services.DisposeAsync().AsTask().WaitAsync(Patience);
-        WhenNobodyHoldsTheFile(() => _root.Delete(recursive: true));
+        FileRetry.WhenNobodyHoldsTheFile(() => _root.Delete(recursive: true));
     }
 
     [Fact]
@@ -943,7 +943,7 @@ public sealed class AppServicesTests : IAsyncDisposable
         _time.Advance(TimeSpan.FromMinutes(1));
         Assert.Single(new NotificationStore(NotificationsFile, secrets, _time).Items);
 
-        WhenNobodyHoldsTheFile(() => File.Delete(NotificationsFile));
+        FileRetry.WhenNobodyHoldsTheFile(() => File.Delete(NotificationsFile));
         Directory.CreateDirectory(NotificationsFile);
         services.Notifications.Publish("demo", Demo.Name, Mail("2", "第二則"));
         Directory.Delete(NotificationsFile);
@@ -1234,24 +1234,6 @@ public sealed class AppServicesTests : IAsyncDisposable
         {
             Assert.True(Environment.TickCount64 < giveUp, because);
             await Task.Delay(TimeSpan.FromMilliseconds(20), TestToken);
-        }
-    }
-
-    // 防毒軟體還在掃剛寫好的檔案時，不能刪，會丟例外。等掃完再做一次
-    private static void WhenNobodyHoldsTheFile(Action act)
-    {
-        var giveUp = Environment.TickCount64 + (long)Patience.TotalMilliseconds;
-        while (true)
-        {
-            try
-            {
-                act();
-                return;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && Environment.TickCount64 < giveUp)
-            {
-                Thread.Sleep(20);
-            }
         }
     }
 

@@ -19,6 +19,9 @@
     <ProjectReference Include="../DeskNotifier.Core/DeskNotifier.Core.csproj" />
     <!-- 插件執行程式要和主程式放在同一個資料夾，沙箱只開放這個資料夾 -->
     <ProjectReference Include="../DeskNotifier.PluginHost/DeskNotifier.PluginHost.csproj" />
+    <InternalsVisibleTo Include="DeskNotifier.App.Keyboard.Tests" />
+    <InternalsVisibleTo Include="DeskNotifier.App.Notifications.Tests" />
+    <InternalsVisibleTo Include="DeskNotifier.App.Plugins.Tests" />
     <InternalsVisibleTo Include="DeskNotifier.App.Tests" />
   </ItemGroup>
 </Project>

@@ -53,11 +53,7 @@ public sealed class PluginRunnerTests : IAsyncDisposable
     {
         foreach (var runner in _runners) await StopOrAbandonAsync(runner);
         _center.Dispose();
-        NotificationStoreTests.WhenNobodyHoldsTheFile(() =>
-        {
-            _folder.Delete(recursive: true);
-            return true;
-        });
+        FileRetry.WhenNobodyHoldsTheFile(() => _folder.Delete(recursive: true));
     }
 
     [Fact]

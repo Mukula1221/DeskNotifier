@@ -32,11 +32,7 @@ public sealed class ContentStoreTests : IDisposable
     public void Dispose()
     {
         _center.Dispose();
-        NotificationStoreTests.WhenNobodyHoldsTheFile(() =>
-        {
-            _folder.Delete(recursive: true);
-            return true;
-        });
+        FileRetry.WhenNobodyHoldsTheFile(() => _folder.Delete(recursive: true));
     }
 
     private string ContentsFolder => Path.Combine(_folder.FullName, "contents");

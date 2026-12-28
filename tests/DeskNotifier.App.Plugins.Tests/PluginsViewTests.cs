@@ -61,22 +61,7 @@ public sealed partial class PluginsViewTests : IDisposable
 
     private string Data => Path.Combine(_root.FullName, "data");
 
-    public void Dispose()
-    {
-        // 防毒軟體還在掃剛寫好的檔案時刪不掉，等一下再試
-        for (var tries = 0; ; tries++)
-        {
-            try
-            {
-                _root.Delete(recursive: true);
-                return;
-            }
-            catch (IOException) when (tries < 50)
-            {
-                Thread.Sleep(20);
-            }
-        }
-    }
+    public void Dispose() => FileRetry.WhenNobodyHoldsTheFile(() => _root.Delete(recursive: true));
 
     [Fact]
     public Task SelectingAPlugin_ShowsItsForm() => HeadlessApp.RunAsync(async () =>
@@ -585,7 +570,7 @@ public sealed partial class PluginsViewTests : IDisposable
         Click(window, PluginButton(page, "示範插件 2"));
 
         ClickMenuItem(window, page, "移除這組連線…");
-        var dialog = await RemoveDialogAsync(window);
+        var dialog = await DialogAsync<ConfirmDialog>(window);
         var shown = Texts(dialog);
         Assert.Contains("要移除「示範插件 2」這組連線嗎？", shown);
         Assert.Contains("這組連線的設定、存起來的密碼和收到的通知都會一起刪除，刪除後救不回來。插件和其他連線不受影響。", shown);
@@ -596,7 +581,7 @@ public sealed partial class PluginsViewTests : IDisposable
         Assert.Equal(2, desk.Services.Settings.Current.Connections.Count);
 
         ClickMenuItem(window, page, "移除這組連線…");
-        dialog = await RemoveDialogAsync(window);
+        dialog = await DialogAsync<ConfirmDialog>(window);
         Click(dialog, ButtonWith(dialog, "移除"));
 
         await HeadlessApp.Until(
@@ -1148,7 +1133,7 @@ public sealed partial class PluginsViewTests : IDisposable
         desk.Files.ToReadBytes = PluginFile("0.1.0");
 
         Click(window, ButtonWith(page, InstallText));
-        var dialog = await DialogAsync(window);
+        var dialog = await DialogAsync<InstallDialog>(window);
 
         var shown = Texts(dialog);
         Assert.Contains("要安裝「示範插件」嗎？", shown);
@@ -1200,13 +1185,13 @@ public sealed partial class PluginsViewTests : IDisposable
         desk.Files.ToReadBytes = PluginFile("0.1.0");
 
         Click(window, ButtonWith(page, InstallText));
-        var dialog = await DialogAsync(window);
+        var dialog = await DialogAsync<InstallDialog>(window);
         Click(dialog, ButtonWith(dialog, "取消"));
         await HeadlessApp.Until(() => window.OwnedWindows.Count == 0 && !window.ViewModel.Plugins.IsBlocked, "按了取消，確認視窗沒有關掉");
 
         // 用 X 關掉也是取消
         Click(window, ButtonWith(page, InstallText));
-        dialog = await DialogAsync(window);
+        dialog = await DialogAsync<InstallDialog>(window);
         dialog.Close();
         await HeadlessApp.Until(() => window.OwnedWindows.Count == 0 && !window.ViewModel.Plugins.IsBlocked, "確認視窗沒有關掉");
 
@@ -1225,7 +1210,7 @@ public sealed partial class PluginsViewTests : IDisposable
         desk.Files.ToReadBytes = PluginFile("0.2.0");
 
         Click(window, ButtonWith(page, InstallText));
-        var dialog = await DialogAsync(window);
+        var dialog = await DialogAsync<InstallDialog>(window);
 
         var shown = Texts(dialog);
         Assert.Contains("要把「示範插件」換成 0.2.0 嗎？", shown);
@@ -1259,7 +1244,7 @@ public sealed partial class PluginsViewTests : IDisposable
         // 再選一次對的檔案，舊的原因就拿掉
         desk.Files.ToReadBytes = PluginFile("0.2.0");
         Click(window, ButtonWith(page, InstallText));
-        var dialog = await DialogAsync(window);
+        var dialog = await DialogAsync<InstallDialog>(window);
         Assert.Empty(ProblemTexts(page));
         Click(dialog, ButtonWith(dialog, "取消"));
         await HeadlessApp.Until(() => window.OwnedWindows.Count == 0, "按了取消，確認視窗沒有關掉");
@@ -1311,7 +1296,7 @@ public sealed partial class PluginsViewTests : IDisposable
         desk.Files.ToReadBytes = PluginFile("0.2.0");
 
         Click(window, ButtonWith(page, InstallText));
-        var dialog = await DialogAsync(window);
+        var dialog = await DialogAsync<InstallDialog>(window);
         Click(dialog, ButtonWith(dialog, "安裝"));
 
         await HeadlessApp.Until(() => ProblemTexts(page).Contains("插件存不進去，詳細內容在 log"), "存不進去沒有說原因");
@@ -1336,7 +1321,7 @@ public sealed partial class PluginsViewTests : IDisposable
         desk.Files.ToReadBytes = PluginFile("0.1.0");
 
         Click(window, ButtonWith(page, InstallText));
-        var dialog = await DialogAsync(window);
+        var dialog = await DialogAsync<InstallDialog>(window);
         using (HeldFolder.Open(folder.Path, FileShare.Read))
         {
             Click(dialog, ButtonWith(dialog, "安裝"));
@@ -1359,7 +1344,7 @@ public sealed partial class PluginsViewTests : IDisposable
 
         // 檢查只讀 zip 的目錄，壓縮資料壞掉要到解開時才知道，所以還是會問
         Click(window, ButtonWith(page, InstallText));
-        var dialog = await DialogAsync(window);
+        var dialog = await DialogAsync<InstallDialog>(window);
         Click(dialog, ButtonWith(dialog, "安裝"));
 
         await HeadlessApp.Until(() => ProblemTexts(page).Contains(NotAPlugin), "壓縮資料壞掉沒有說原因");
@@ -1405,7 +1390,7 @@ public sealed partial class PluginsViewTests : IDisposable
             _time.Advance(TimeSpan.FromSeconds(10));
         }
 
-        var dialog = await DialogAsync(window);
+        var dialog = await DialogAsync<InstallDialog>(window);
         Assert.True(plugins.IsBlocked);
         Assert.Contains("已儲存", DetailTexts(page));
 
@@ -1438,7 +1423,7 @@ public sealed partial class PluginsViewTests : IDisposable
         Assert.Empty(window.OwnedWindows);
 
         choosing.SetResult();
-        var install = await DialogAsync(window);
+        var install = await DialogAsync<InstallDialog>(window);
         Click(install, ButtonWith(install, "安裝"));
 
         await HeadlessApp.Until(() => window.OwnedWindows.Count == 1 && window.OwnedWindows[0] is ImportDialog, "安裝做完之後沒有開始匯入");
@@ -1508,7 +1493,7 @@ public sealed partial class PluginsViewTests : IDisposable
 
         TabTo(window, ButtonWith(page, InstallText));
         Press(window, PhysicalKey.Enter);
-        var dialog = await DialogAsync(window);
+        var dialog = await DialogAsync<InstallDialog>(window);
 
         // 只送按下去：裝了的話視窗會關掉，放開的按鍵送不進去
         dialog.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
@@ -1531,7 +1516,7 @@ public sealed partial class PluginsViewTests : IDisposable
 
         TabTo(window, ButtonWith(page, InstallText));
         Press(window, PhysicalKey.Enter);
-        var dialog = await DialogAsync(window);
+        var dialog = await DialogAsync<InstallDialog>(window);
         TabTo(dialog, ButtonWith(dialog, "安裝"));
 
         // 按下去視窗就關了，放開的按鍵送不進去
@@ -1616,7 +1601,7 @@ public sealed partial class PluginsViewTests : IDisposable
         // 還沒存的修改不用問，設定本來就要刪
         Replace(window, Input<TextBox>(page, "Server 網址（必填）"), "https://other.example.com");
         ClickMenuItem(window, page, "移除…");
-        var dialog = await RemoveDialogAsync(window);
+        var dialog = await DialogAsync<ConfirmDialog>(window);
         var shown = Texts(dialog);
         Assert.Contains("要移除「示範插件」嗎？", shown);
         Assert.Contains("設定、存起來的密碼和收到的通知都會一起刪除，刪除後救不回來。插件的檔案在重新啟動後刪除。", shown);
@@ -1659,13 +1644,13 @@ public sealed partial class PluginsViewTests : IDisposable
         var page = ShowPage(window);
 
         ClickMenuItem(window, page, "移除…");
-        var dialog = await RemoveDialogAsync(window);
+        var dialog = await DialogAsync<ConfirmDialog>(window);
         Click(dialog, ButtonWith(dialog, "取消"));
         await HeadlessApp.Until(() => window.OwnedWindows.Count == 0, "按了取消，確認視窗沒有關掉");
 
         // 用 X 關掉也是取消
         ClickMenuItem(window, page, "移除…");
-        dialog = await RemoveDialogAsync(window);
+        dialog = await DialogAsync<ConfirmDialog>(window);
         dialog.Close();
         await HeadlessApp.Until(() => window.OwnedWindows.Count == 0, "確認視窗沒有關掉");
 
@@ -1705,7 +1690,7 @@ public sealed partial class PluginsViewTests : IDisposable
         Dispatcher.UIThread.RunJobs();
 
         ClickMenuItem(window, page, "移除…");
-        var dialog = await RemoveDialogAsync(window);
+        var dialog = await DialogAsync<ConfirmDialog>(window);
         Assert.Contains("要移除「示範插件」嗎？", Texts(dialog));
         Assert.Contains("插件還沒裝好，移除後不會安裝。", Texts(dialog));
         Click(dialog, ButtonWith(dialog, "移除"));
@@ -1727,7 +1712,7 @@ public sealed partial class PluginsViewTests : IDisposable
         _secrets.FailsToDelete = _ => true;
 
         ClickMenuItem(window, page, "移除…");
-        var dialog = await RemoveDialogAsync(window);
+        var dialog = await DialogAsync<ConfirmDialog>(window);
         Click(dialog, ButtonWith(dialog, "移除"));
 
         await HeadlessApp.Until(
@@ -1746,7 +1731,7 @@ public sealed partial class PluginsViewTests : IDisposable
         var page = ShowPage(window);
 
         ClickMenuItem(window, page, "移除…");
-        var dialog = await RemoveDialogAsync(window);
+        var dialog = await DialogAsync<ConfirmDialog>(window);
 
         // 像別的程式開著 plugins.json
         using (new FileStream(Path.Combine(Data, "plugins.json"), FileMode.Open, FileAccess.Read, FileShare.None))
@@ -1794,7 +1779,7 @@ public sealed partial class PluginsViewTests : IDisposable
         var page = ShowPage(window);
 
         ClickMenuItem(window, page, "移除…");
-        var dialog = await RemoveDialogAsync(window);
+        var dialog = await DialogAsync<ConfirmDialog>(window);
         var buttons = dialog.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible).ToList();
         Assert.Equal(["移除", "取消"], buttons.Select(b => b.Content as string));
         Assert.False(buttons[0].IsDefault);
@@ -1933,7 +1918,7 @@ public sealed partial class PluginsViewTests : IDisposable
         var page = ShowPage(window);
 
         ClickMenuItem(window, page, "移除…");
-        var dialog = await RemoveDialogAsync(window);
+        var dialog = await DialogAsync<ConfirmDialog>(window);
 
         // 像別的程式開著 settings.json
         using (new FileStream(Path.Combine(Data, "settings.json"), FileMode.Open, FileAccess.Read, FileShare.None))
@@ -1972,7 +1957,7 @@ public sealed partial class PluginsViewTests : IDisposable
         Assert.False(desk.Services.Installer.IsRecorded(broken.Folder!));
 
         ClickMenuItem(window, page, "移除…");
-        var dialog = await RemoveDialogAsync(window);
+        var dialog = await DialogAsync<ConfirmDialog>(window);
         Click(dialog, ButtonWith(dialog, "移除"));
 
         await HeadlessApp.Until(
@@ -1994,7 +1979,7 @@ public sealed partial class PluginsViewTests : IDisposable
         Assert.Equal("沒有載入", StatusOf(page, "Broken"));
 
         ClickMenuItem(window, page, "移除…");
-        var dialog = await RemoveDialogAsync(window);
+        var dialog = await DialogAsync<ConfirmDialog>(window);
         Click(dialog, ButtonWith(dialog, "移除"));
 
         await HeadlessApp.Until(() => !window.ViewModel.Plugins.IsBlocked && StatusOf(page, "Broken") == "重新啟動後移除", "沒有載入的插件移除後，左欄沒有變成重新啟動後移除");
@@ -2514,9 +2499,6 @@ public sealed partial class PluginsViewTests : IDisposable
         return buffer.Format == PixelFormat.Bgra8888 ? Color.FromRgb(bytes[2], bytes[1], bytes[0]) : Color.FromRgb(bytes[0], bytes[1], bytes[2]);
     }
 
-    private static List<string> Texts(Visual root) =>
-        [.. root.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible && t.Text is { Length: > 0 }).Select(t => t.Text!)];
-
     // 頁面的大標題，和右欄插件名稱那種區塊標題
     private static List<string> Headings(Visual root) =>
         [.. root.GetVisualDescendants().OfType<TextBlock>()
@@ -2533,14 +2515,6 @@ public sealed partial class PluginsViewTests : IDisposable
 
     private static List<string> PluginNames(PluginsView page) => [.. PluginButtons(page).Select(r => Texts(r)[0])];
 
-    // 主視窗左側選單看得到的列，由上到下
-    private static List<RadioButton> NavRows(MainWindow window) =>
-        [.. window.GetVisualDescendants().OfType<DeskKit.UI.SideNav>().Single().GetVisualDescendants().OfType<RadioButton>()];
-
-    private static RadioButton NavRow(MainWindow window, string text) => NavRows(window).Single(r => ((DeskKit.UI.SideNavItem)r.DataContext!).Text == text);
-
-    private static List<string> NavTexts(MainWindow window) => [.. NavRows(window).Select(r => ((DeskKit.UI.SideNavItem)r.DataContext!).Text)];
-
     private static RadioButton PluginButton(PluginsView page, string name) => Assert.Single(PluginButtons(page), r => Texts(r)[0] == name);
 
     // 左欄的狀態是圖示，文字在 tooltip 和報讀名稱
@@ -2556,28 +2530,12 @@ public sealed partial class PluginsViewTests : IDisposable
     private static List<string> ProblemTexts(Visual root) =>
         [.. root.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible && t.Classes.Contains("problem") && t.Text is { Length: > 0 }).Select(t => t.Text!)];
 
-    private static async Task<InstallDialog> DialogAsync(MainWindow window)
-    {
-        await HeadlessApp.Until(() => window.OwnedWindows.Count == 1, "沒有打開安裝的確認視窗");
-        var dialog = Assert.IsType<InstallDialog>(window.OwnedWindows[0]);
-        dialog.UpdateLayout();
-        return dialog;
-    }
-
-    private static async Task<ConfirmDialog> RemoveDialogAsync(MainWindow window)
-    {
-        await HeadlessApp.Until(() => window.OwnedWindows.Count == 1, "沒有打開移除的確認視窗");
-        var dialog = Assert.IsType<ConfirmDialog>(window.OwnedWindows[0]);
-        dialog.UpdateLayout();
-        return dialog;
-    }
-
     // 選插件檔、按「安裝」，等到說要重新啟動
     private static async Task InstallAsync(Desk desk, PluginsView page, string version)
     {
         desk.Files.ToReadBytes = PluginFile(version);
         Click(desk.Window, ButtonWith(page, InstallText));
-        var dialog = await DialogAsync(desk.Window);
+        var dialog = await DialogAsync<InstallDialog>(desk.Window);
         Click(dialog, ButtonWith(dialog, "安裝"));
         await HeadlessApp.Until(
             () => desk.Window.OwnedWindows.Count == 0 && !desk.Window.ViewModel.Plugins.IsBlocked && PendingBar(page).IsEffectivelyVisible,
@@ -2650,15 +2608,9 @@ public sealed partial class PluginsViewTests : IDisposable
 
     private static Rect Area(Visual control, Visual root) => new(control.TranslatePoint(default, root)!.Value, control.Bounds.Size);
 
-    private static Button ButtonWith(Visual root, string text) =>
-        Assert.Single(root.GetVisualDescendants().OfType<Button>(), b => b.IsEffectivelyVisible && b.Content as string == text);
-
     // 「更多操作」是圖示按鈕，用螢幕報讀的名稱找
     private static Button MoreButton(Visual root) =>
         Assert.Single(root.GetVisualDescendants().OfType<Button>(), b => b.IsEffectivelyVisible && AutomationProperties.GetName(b) == "更多操作");
-
-    private static bool HasButton(Visual root, string text) =>
-        root.GetVisualDescendants().OfType<Button>().Any(b => b.IsEffectivelyVisible && b.Content as string == text);
 
     // 選單關著的時候項目不在畫面上，綁定的文字和能不能按都不會更新，所以要先按「更多操作」打開
     private static MenuFlyout OpenMenu(Window window, PluginsView page)
@@ -2706,17 +2658,6 @@ public sealed partial class PluginsViewTests : IDisposable
         Assert.False(menu.IsOpen, $"按了「{header}」選單沒有關起來");
     }
 
-    private static IInputElement? Focused(Window window) => window.FocusManager!.GetFocusedElement();
-
-    private static void TabTo(Window window, Control target)
-    {
-        for (var presses = 0; Focused(window) != target; presses++)
-        {
-            Assert.True(presses < 40, $"用 Tab 走不到 {target}");
-            Press(window, PhysicalKey.Tab);
-        }
-    }
-
     private static void Type(Window window, Control input, string text)
     {
         input.Focus();
@@ -2730,26 +2671,6 @@ public sealed partial class PluginsViewTests : IDisposable
         input.SelectAll();
         if (text.Length == 0) Press(window, PhysicalKey.Delete);
         else window.KeyTextInput(text);
-        Dispatcher.UIThread.RunJobs();
-    }
-
-    private static void Click(Window window, Control control)
-    {
-        window.UpdateLayout();
-        control.BringIntoView();
-        window.UpdateLayout();
-        var center = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
-        window.MouseMove(center);
-        window.MouseDown(center, MouseButton.Left);
-        window.MouseUp(center, MouseButton.Left);
-        Dispatcher.UIThread.RunJobs();
-        window.UpdateLayout();
-    }
-
-    private static void Press(Window window, PhysicalKey key)
-    {
-        window.KeyPressQwerty(key, RawInputModifiers.None);
-        window.KeyReleaseQwerty(key, RawInputModifiers.None);
         Dispatcher.UIThread.RunJobs();
     }
 

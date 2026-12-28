@@ -51,11 +51,7 @@ public sealed class PluginInstallerTests : IAsyncDisposable
     {
         foreach (var manager in _managers) await manager.DisposeAsync().AsTask().WaitAsync(Patience);
         foreach (var center in _centers) center.Dispose();
-        NotificationStoreTests.WhenNobodyHoldsTheFile(() =>
-        {
-            _root.Delete(recursive: true);
-            return true;
-        });
+        FileRetry.WhenNobodyHoldsTheFile(() => _root.Delete(recursive: true));
     }
 
     [Fact]

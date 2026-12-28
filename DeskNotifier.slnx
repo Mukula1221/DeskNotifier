@@ -29,6 +29,9 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Architecture.Tests/Architecture.Tests.csproj" />
+    <Project Path="tests/DeskNotifier.App.Keyboard.Tests/DeskNotifier.App.Keyboard.Tests.csproj" />
+    <Project Path="tests/DeskNotifier.App.Notifications.Tests/DeskNotifier.App.Notifications.Tests.csproj" />
+    <Project Path="tests/DeskNotifier.App.Plugins.Tests/DeskNotifier.App.Plugins.Tests.csproj" />
     <Project Path="tests/DeskNotifier.App.Tests/DeskNotifier.App.Tests.csproj" />
     <Project Path="tests/DeskNotifier.Core.Tests/DeskNotifier.Core.Tests.csproj" />
     <Project Path="tests/NaughtyPlugin/NaughtyPlugin.csproj" />

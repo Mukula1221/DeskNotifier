@@ -24,11 +24,7 @@ public sealed class DataBackupTests : IDisposable
 
     public void Dispose()
     {
-        NotificationStoreTests.WhenNobodyHoldsTheFile(() =>
-        {
-            _data.Delete(recursive: true);
-            return true;
-        });
+        FileRetry.WhenNobodyHoldsTheFile(() => _data.Delete(recursive: true));
     }
 
     private string Data => _data.FullName;
@@ -81,7 +77,7 @@ public sealed class DataBackupTests : IDisposable
         store.SavePending();
 
         var backup = Backup();
-        NotificationStoreTests.WhenNobodyHoldsTheFile(() =>
+        FileRetry.WhenNobodyHoldsTheFile(() =>
         {
             Directory.Delete(Path.Combine(Data, "contents"), recursive: true);
             File.Delete(Path.Combine(Data, "notifications.dat"));

@@ -29,11 +29,7 @@ public sealed class NotificationStoreTests : IDisposable
     {
         // 測試失敗時，停在一半的寫檔才不會等到 Patience 用完
         _held.Release();
-        WhenNobodyHoldsTheFile(() =>
-        {
-            _folder.Delete(recursive: true);
-            return true;
-        });
+        FileRetry.WhenNobodyHoldsTheFile(() => _folder.Delete(recursive: true));
     }
 
     private string FilePath => Path.Combine(_folder.FullName, "notifications.dat");
@@ -42,23 +38,6 @@ public sealed class NotificationStoreTests : IDisposable
 
     // 每呼叫一次就是重開一次程式。背景存檔要等 _background.Run() 才做，_held.Hold() 之後的下一次寫檔會停在一半
     private NotificationStore Open() => new(FilePath, _secrets, _time, _background.Add, _held.Write);
-
-    // 防毒軟體還在掃剛寫好的檔案時，不能改名也不能刪，會丟例外。等掃完再做一次
-    internal static T WhenNobodyHoldsTheFile<T>(Func<T> act)
-    {
-        var giveUp = Environment.TickCount64 + (long)Patience.TotalMilliseconds;
-        while (true)
-        {
-            try
-            {
-                return act();
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && Environment.TickCount64 < giveUp)
-            {
-                Thread.Sleep(20);
-            }
-        }
-    }
 
     // 給不是在測存檔的測試：背景存檔當場在呼叫的執行緒上做完，改變返回時檔案已經寫好
     // 測試結束刪掉資料夾之後，也不會有晚到的背景寫檔把資料夾建回來
@@ -486,7 +465,7 @@ public sealed class NotificationStoreTests : IDisposable
         Open().Add("mail", Mail("1"));
         var old = File.ReadAllBytes(FilePath);
 
-        var store = WhenNobodyHoldsTheFile(() => new NotificationStore(FilePath, new MemorySecretStore(), _time));
+        var store = FileRetry.WhenNobodyHoldsTheFile(() => new NotificationStore(FilePath, new MemorySecretStore(), _time));
 
         Assert.True(store.WasBroken);
         Assert.Empty(store.Items);
@@ -501,7 +480,7 @@ public sealed class NotificationStoreTests : IDisposable
         File.WriteAllText(BrokenPath, "from long ago");
         File.WriteAllText(FilePath, "not encrypted");
 
-        Assert.True(WhenNobodyHoldsTheFile(Open).WasBroken);
+        Assert.True(FileRetry.WhenNobodyHoldsTheFile(Open).WasBroken);
 
         Assert.Equal("not encrypted", File.ReadAllText(BrokenPath));
         Assert.False(Open().WasBroken);
@@ -525,7 +504,7 @@ public sealed class NotificationStoreTests : IDisposable
     {
         WriteEncrypted(content);
 
-        var store = WhenNobodyHoldsTheFile(Open);
+        var store = FileRetry.WhenNobodyHoldsTheFile(Open);
 
         Assert.True(store.WasBroken);
         Assert.Empty(store.Items);
@@ -2296,7 +2275,7 @@ public sealed class NotificationStoreTests : IDisposable
     }
 
     // 檔案的位置變成資料夾，寫檔會馬上失敗，不用等
-    private void BlockTheFile() => WhenNobodyHoldsTheFile(() =>
+    private void BlockTheFile() => FileRetry.WhenNobodyHoldsTheFile(() =>
     {
         File.Delete(FilePath);
         return Directory.CreateDirectory(FilePath);

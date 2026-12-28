@@ -9,6 +9,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using DeskKit.Core.Look;
+using DeskKit.UI;
 using DeskKit.UI.Look;
 using DeskKit.Updates;
 using DeskNotifier.App.Views;
@@ -121,7 +122,7 @@ public sealed partial class SettingsViewTests
 
         Click(window, ButtonWith(page, "檢查更新"));
 
-        var dialog = await ConfirmDialogAsync(window);
+        var dialog = await DialogAsync<ConfirmDialog>(window);
         Assert.Contains($"有新版 {Next}，要下載並更新嗎？", Texts(dialog));
         Assert.Contains($"下載好之後重新啟動就會更新。\n\n· {HostNotes}", Texts(dialog));
         Assert.Equal(["下載並更新", "取消"], dialog.GetVisualDescendants().OfType<Button>().Select(b => b.Content as string));

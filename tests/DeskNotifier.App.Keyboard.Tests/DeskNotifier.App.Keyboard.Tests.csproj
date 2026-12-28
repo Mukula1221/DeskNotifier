@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../AppTests.props" />
+  <ItemGroup>
+    <!-- 和「通知」畫面的其他測試用同一套打開視窗、找通知的方法 -->
+    <Compile Include="../DeskNotifier.App.Notifications.Tests/NotificationsViewTests.Helpers.cs" Link="Shared/NotificationsViewTests.Helpers.cs" />
+  </ItemGroup>
+</Project>

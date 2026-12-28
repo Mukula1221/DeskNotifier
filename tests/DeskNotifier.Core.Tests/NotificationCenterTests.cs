@@ -37,11 +37,7 @@ public sealed partial class NotificationCenterTests : IDisposable
     public void Dispose()
     {
         _center.Dispose();
-        NotificationStoreTests.WhenNobodyHoldsTheFile(() =>
-        {
-            _folder.Delete(recursive: true);
-            return true;
-        });
+        FileRetry.WhenNobodyHoldsTheFile(() => _folder.Delete(recursive: true));
     }
 
     private string FilePath => Path.Combine(_folder.FullName, "notifications.dat");
@@ -49,7 +45,7 @@ public sealed partial class NotificationCenterTests : IDisposable
     private void Open()
     {
         _toasts = new FakeToastService();
-        _store = NotificationStoreTests.WhenNobodyHoldsTheFile(() => new NotificationStore(FilePath, _secrets, _time, NotificationStoreTests.RunNow));
+        _store = FileRetry.WhenNobodyHoldsTheFile(() => new NotificationStore(FilePath, _secrets, _time, NotificationStoreTests.RunNow));
         _center = new NotificationCenter(_store, _toasts, _time);
         _center.OpenRequested += address => _opened.Add(address.OriginalString);
         _center.ReadRequested += (connectionId, itemId) => _read.Add($"{connectionId} {itemId}");
@@ -62,7 +58,7 @@ public sealed partial class NotificationCenterTests : IDisposable
     private void Restart()
     {
         _center.Dispose();
-        NotificationStoreTests.WhenNobodyHoldsTheFile(() =>
+        FileRetry.WhenNobodyHoldsTheFile(() =>
         {
             Exception? error = null;
             _store.SaveFailed += ex => error = ex;
@@ -1289,7 +1285,7 @@ public sealed partial class NotificationCenterTests : IDisposable
         _store.SaveFailed += _ => writes++;
 
         // 檔案的位置變成資料夾，每寫一次就失敗一次
-        NotificationStoreTests.WhenNobodyHoldsTheFile(() =>
+        FileRetry.WhenNobodyHoldsTheFile(() =>
         {
             File.Delete(FilePath);
             return Directory.CreateDirectory(FilePath);
@@ -2163,7 +2159,7 @@ public sealed partial class NotificationCenterTests : IDisposable
         _store.SaveFailed += _ => writes++;
 
         // 檔案的位置變成資料夾，每寫一次就失敗一次
-        NotificationStoreTests.WhenNobodyHoldsTheFile(() =>
+        FileRetry.WhenNobodyHoldsTheFile(() =>
         {
             File.Delete(FilePath);
             return Directory.CreateDirectory(FilePath);
@@ -2196,10 +2192,10 @@ public sealed partial class NotificationCenterTests : IDisposable
     {
         var time = new FakeTimeProvider(Start);
         var path = Path.Combine(_folder.FullName, "tidied.dat");
-        NotificationStoreTests.WhenNobodyHoldsTheFile(() => new NotificationStore(path, _secrets, time)).Add("mail", Mail(1));
+        FileRetry.WhenNobodyHoldsTheFile(() => new NotificationStore(path, _secrets, time)).Add("mail", Mail(1));
         time.Advance(TimeSpan.FromDays(31));
 
-        var store = NotificationStoreTests.WhenNobodyHoldsTheFile(() => new NotificationStore(path, _secrets, time));
+        var store = FileRetry.WhenNobodyHoldsTheFile(() => new NotificationStore(path, _secrets, time));
         var saved = 0;
         store.Saved += () => saved++;
         using var center = new NotificationCenter(store, new FakeToastService(), time);
@@ -2207,7 +2203,7 @@ public sealed partial class NotificationCenterTests : IDisposable
         Assert.Equal(1, saved);
 
         // 用比較早的時間讀回來：檔案裡沒有記回收桶的話，會是在收件夾
-        var reopened = NotificationStoreTests.WhenNobodyHoldsTheFile(() => new NotificationStore(path, _secrets, new FakeTimeProvider(Start)));
+        var reopened = FileRetry.WhenNobodyHoldsTheFile(() => new NotificationStore(path, _secrets, new FakeTimeProvider(Start)));
         Assert.True(Assert.Single(reopened.Items).IsInTrash);
     }
 

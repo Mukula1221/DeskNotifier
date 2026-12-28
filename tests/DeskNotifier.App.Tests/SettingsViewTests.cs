@@ -50,22 +50,7 @@ public sealed partial class SettingsViewTests : IDisposable
 
     private string SettingsFile => Path.Combine(Data, "settings.json");
 
-    public void Dispose()
-    {
-        // 防毒軟體還在掃剛寫好的檔案時刪不掉，等一下再試
-        for (var tries = 0; ; tries++)
-        {
-            try
-            {
-                _root.Delete(recursive: true);
-                return;
-            }
-            catch (IOException) when (tries < 50)
-            {
-                Thread.Sleep(20);
-            }
-        }
-    }
+    public void Dispose() => FileRetry.WhenNobodyHoldsTheFile(() => _root.Delete(recursive: true));
 
     [Fact]
     public Task Appearance_HasAllChoices() => HeadlessApp.RunAsync(async () =>
@@ -283,7 +268,7 @@ public sealed partial class SettingsViewTests : IDisposable
         using (new FileStream(SettingsFile, FileMode.Open, FileAccess.Read, FileShare.None))
         {
             Click(window, ButtonWith(page, "匯入設定"));
-            var dialog = await DialogAsync(window);
+            var dialog = await DialogAsync<ImportDialog>(window);
             Click(dialog, ButtonWith(dialog, "匯入"));
             await HeadlessApp.Until(() => Texts(page).Contains("設定檔存不進去，沒有匯入。可能有別的程式正開著，請再試一次。"), "存不進去，畫面上沒有說");
         }
@@ -424,7 +409,7 @@ public sealed partial class SettingsViewTests : IDisposable
         Assert.False(option.IsChecked);
 
         Click(window, option);
-        var dialog = await ConfirmDialogAsync(window);
+        var dialog = await DialogAsync<ConfirmDialog>(window);
         Assert.Contains("要允許從檔案安裝沒有簽章的插件嗎？", Texts(dialog));
         Assert.Contains(AllowPluginFilesWarning, Texts(dialog));
         HeadlessApp.SaveLook(dialog, "settings-allow-plugin-files.png");
@@ -434,7 +419,7 @@ public sealed partial class SettingsViewTests : IDisposable
         Assert.False(desk.Services.Settings.Current.AllowUnsignedPluginFiles);
 
         Click(window, option);
-        dialog = await ConfirmDialogAsync(window);
+        dialog = await DialogAsync<ConfirmDialog>(window);
         Click(dialog, ButtonWith(dialog, "允許"));
 
         await HeadlessApp.Until(() => window.OwnedWindows.Count == 0 && option.IsChecked == true, "按了允許，開關沒有打開");
@@ -527,7 +512,7 @@ public sealed partial class SettingsViewTests : IDisposable
         var saved = File.ReadAllText(SettingsFile);
 
         Click(window, ButtonWith(page, "匯入設定"));
-        var dialog = await DialogAsync(window);
+        var dialog = await DialogAsync<ImportDialog>(window);
 
         var shown = string.Join('\n', Texts(dialog));
         Assert.Contains("示範插件", shown, StringComparison.Ordinal);
@@ -560,7 +545,7 @@ public sealed partial class SettingsViewTests : IDisposable
         var saved = File.ReadAllText(SettingsFile);
 
         Click(window, ButtonWith(page, "匯入設定"));
-        var dialog = await DialogAsync(window);
+        var dialog = await DialogAsync<ImportDialog>(window);
         Click(dialog, ButtonWith(dialog, "取消"));
 
         await HeadlessApp.Until(() => window.OwnedWindows.Count == 0, "按了取消，預覽沒有關掉");
@@ -573,7 +558,7 @@ public sealed partial class SettingsViewTests : IDisposable
 
         // 用 X 關掉也是取消
         Click(window, ButtonWith(page, "匯入設定"));
-        dialog = await DialogAsync(window);
+        dialog = await DialogAsync<ImportDialog>(window);
         dialog.Close();
 
         await HeadlessApp.Until(() => window.OwnedWindows.Count == 0, "預覽沒有關掉");
@@ -673,7 +658,7 @@ public sealed partial class SettingsViewTests : IDisposable
             _time.Advance(TimeSpan.FromSeconds(10));
         }
 
-        var dialog = await DialogAsync(window);
+        var dialog = await DialogAsync<ImportDialog>(window);
         Assert.Equal("https://other.example.com", desk.Services.Plugins.Plugins.Single().Values["server"]);
         Assert.DoesNotContain("網址會改變", Texts(dialog));
         Click(dialog, ButtonWith(dialog, "匯入"));
@@ -696,7 +681,7 @@ public sealed partial class SettingsViewTests : IDisposable
         using (new FileStream(SettingsFile, FileMode.Open, FileAccess.Read, FileShare.None))
         {
             Click(window, ButtonWith(page, "匯入設定"));
-            var dialog = await DialogAsync(window);
+            var dialog = await DialogAsync<ImportDialog>(window);
             Click(dialog, ButtonWith(dialog, "匯入"));
             await HeadlessApp.Until(() => Texts(page).Contains("設定檔存不進去，沒有匯入。可能有別的程式正開著，請再試一次。"), "存不進去，畫面上沒有說");
         }
@@ -830,7 +815,7 @@ public sealed partial class SettingsViewTests : IDisposable
                 ExpectTextIsWhole(window, look);
 
                 Click(window, ButtonWith(page, "匯入設定"));
-                var dialog = await DialogAsync(window);
+                var dialog = await DialogAsync<ImportDialog>(window);
                 dialog.UpdateLayout();
                 HeadlessApp.SaveLook(dialog, $"settings-import-{style}-{mode}.png".ToLowerInvariant());
                 ExpectTextIsWhole(dialog, look);
@@ -840,15 +825,6 @@ public sealed partial class SettingsViewTests : IDisposable
         }
     });
 
-    private static void ExpectTextIsWhole(Window window, Appearance look)
-    {
-        foreach (var text in window.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible && t.Text is { Length: > 0 }))
-        {
-            Assert.True(text.Bounds.Height >= text.TextLayout.Height - 0.5, $"{look}：「{text.Text}」的上面或下面被切掉了。");
-            Assert.True(text.TextLayout.TextLines.All(l => !l.HasCollapsed), $"{look}：「{text.Text}」放不下，被截斷了。");
-        }
-    }
-
     private static PluginEntry DemoOf(Desk desk) => desk.Services.Plugins.Plugins.Single(p => p.ConnectionId == "demo");
 
     private static SettingsView ShowPage(MainWindow window)
@@ -857,35 +833,16 @@ public sealed partial class SettingsViewTests : IDisposable
         return window.GetVisualDescendants().OfType<SettingsView>().Single();
     }
 
-    private static async Task<ImportDialog> DialogAsync(MainWindow window)
-    {
-        await HeadlessApp.Until(() => window.OwnedWindows.Count == 1, "沒有打開匯入的預覽");
-        var dialog = Assert.IsType<ImportDialog>(window.OwnedWindows[0]);
-        dialog.UpdateLayout();
-        return dialog;
-    }
-
-    private static async Task<ConfirmDialog> ConfirmDialogAsync(MainWindow window)
-    {
-        await HeadlessApp.Until(() => window.OwnedWindows.Count == 1, "沒有打開確認視窗");
-        var dialog = Assert.IsType<ConfirmDialog>(window.OwnedWindows[0]);
-        dialog.UpdateLayout();
-        return dialog;
-    }
-
     // 匯入並等到結果出來
     private static async Task ImportAsync(MainWindow window, SettingsView page)
     {
         Click(window, ButtonWith(page, "匯入設定"));
-        var dialog = await DialogAsync(window);
+        var dialog = await DialogAsync<ImportDialog>(window);
         Click(dialog, ButtonWith(dialog, "匯入"));
         await HeadlessApp.Until(
             () => window.OwnedWindows.Count == 0 && !window.ViewModel.Plugins.IsBlocked && Texts(page).Any(t => t.StartsWith("已匯入", StringComparison.Ordinal)),
             "匯入沒有完成");
     }
-
-    private static List<string> Texts(Visual root) =>
-        [.. root.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible && t.Text is { Length: > 0 }).Select(t => t.Text!)];
 
     private static IEnumerable<RadioButton> Chips(Visual root) => root.GetVisualDescendants().OfType<RadioButton>().Where(r => r.IsEffectivelyVisible);
 
@@ -894,34 +851,10 @@ public sealed partial class SettingsViewTests : IDisposable
     // 主題色的色塊上沒有字，用螢幕報讀的名稱
     private static string? Label(RadioButton chip) => chip.Content as string ?? AutomationProperties.GetName(chip);
 
-    // 主視窗左側選單的一列，用文字找
-    private static RadioButton NavRow(MainWindow window, string text) =>
-        window.GetVisualDescendants().OfType<DeskKit.UI.SideNav>().Single().GetVisualDescendants().OfType<RadioButton>()
-            .Single(r => ((DeskKit.UI.SideNavItem)r.DataContext!).Text == text);
-
     // 馬上生效的設定是 ToggleSwitch，用螢幕報讀的名稱找。「包含我的帳號」是勾選框，用上面的字找
     private static ToggleButton Option(Visual root, string text) =>
         Assert.Single(root.GetVisualDescendants().OfType<ToggleButton>(), c => c.IsEffectivelyVisible && c is ToggleSwitch or CheckBox
             && (c.Content as string ?? AutomationProperties.GetName(c)) == text);
-
-    private static Button ButtonWith(Visual root, string text) =>
-        Assert.Single(root.GetVisualDescendants().OfType<Button>(), b => b.IsEffectivelyVisible && b.Content as string == text);
-
-    private static bool HasButton(Visual root, string text) =>
-        root.GetVisualDescendants().OfType<Button>().Any(b => b.IsEffectivelyVisible && b.Content as string == text);
-
-    private static void Click(Window window, Control control)
-    {
-        window.UpdateLayout();
-        control.BringIntoView();
-        window.UpdateLayout();
-        var center = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
-        window.MouseMove(center);
-        window.MouseDown(center, MouseButton.Left);
-        window.MouseUp(center, MouseButton.Left);
-        Dispatcher.UIThread.RunJobs();
-        window.UpdateLayout();
-    }
 
     /// <summary>
     /// 用這台電腦匯出的檔案，換掉第一組連線的網址。<paramref name="withMail"/> 的話，前面加一組這台電腦沒有安裝的信箱。

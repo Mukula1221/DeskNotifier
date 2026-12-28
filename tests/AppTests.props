@@ -1,0 +1,59 @@
+<Project>
+  <!-- 主程式的畫面測試分成好幾個專案。一個專案只有一條畫面執行緒，裡面的測試只能一個一個跑，分開才能同時跑。共用的設定都在這裡 -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AppTests>$(MSBuildThisFileDirectory)DeskNotifier.App.Tests/</AppTests>
+    <CoreTests>$(MSBuildThisFileDirectory)DeskNotifier.Core.Tests/</CoreTests>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Headless" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+    <Using Include="DeskNotifier.App.Tests.ViewActions" Static="true" />
+    <!-- 中文名稱的排序照 zh-TW 的筆畫，GitHub Actions 的電腦是英文語系，排出來的順序不一樣 -->
+    <Content Include="$(AppTests)xunit.runner.json" Link="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
+    <ProjectReference Include="$(MSBuildThisFileDirectory)../samples/DemoPlugin/DemoPlugin.csproj" OutputItemType="DemoPluginOutput" />
+    <ProjectReference Include="$(MSBuildThisFileDirectory)../src/DeskNotifier.App/DeskNotifier.App.csproj" />
+    <!-- 假的插件啟動器用裡面的程式。沙箱的測試還要輸出資料夾有 DeskNotifier.PluginHost.exe，才開得起來 -->
+    <ProjectReference Include="$(MSBuildThisFileDirectory)../src/DeskNotifier.PluginHost/DeskNotifier.PluginHost.csproj" />
+    <ProjectReference Include="$(MSBuildThisFileDirectory)../src/DeskNotifier.PluginSdk.Testing/DeskNotifier.PluginSdk.Testing.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- 和 Core 的測試用同一份假的系統通知、假插件和拿著資料夾的工具，規則改了只要改一個地方 -->
+    <Compile Include="$(CoreTests)FakeReleases.cs" Link="Shared/FakeReleases.cs" />
+    <Compile Include="$(CoreTests)FakePlugin.cs" Link="Shared/FakePlugin.cs" />
+    <Compile Include="$(CoreTests)FakeToastService.cs" Link="Shared/FakeToastService.cs" />
+    <Compile Include="$(CoreTests)FileRetry.cs" Link="Shared/FileRetry.cs" />
+    <Compile Include="$(CoreTests)HeldFolder.cs" Link="Shared/HeldFolder.cs" />
+    <Compile Include="$(CoreTests)InProcessPluginLauncher.cs" Link="Shared/InProcessPluginLauncher.cs" />
+    <Compile Include="$(CoreTests)PluginFolder.cs" Link="Shared/PluginFolder.cs" />
+    <Compile Include="$(CoreTests)ScriptedLauncher.cs" Link="Shared/ScriptedLauncher.cs" />
+    <Compile Include="$(CoreTests)TestSecretStore.cs" Link="Shared/TestSecretStore.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(MSBuildProjectName)' != 'DeskNotifier.App.Tests'">
+    <Compile Include="$(AppTests)FakePlatform.cs" Link="Shared/FakePlatform.cs" />
+    <Compile Include="$(AppTests)HeadlessApp.cs" Link="Shared/HeadlessApp.cs" />
+    <Compile Include="$(AppTests)ViewActions.cs" Link="Shared/ViewActions.cs" />
+  </ItemGroup>
+  <!-- 整個流程要從資料夾載入示範插件，和主程式一樣。從自己的輸出資料夾拿，不用猜 DemoPlugin 輸出到哪裡 -->
+  <Target Name="CopyDemoPlugin" AfterTargets="Build">
+    <ItemGroup>
+      <DemoPluginFile Include="%(DemoPluginOutput.RootDir)%(DemoPluginOutput.Directory)**" />
+    </ItemGroup>
+    <Copy SourceFiles="@(DemoPluginFile)" DestinationFiles="@(DemoPluginFile->'$(OutDir)plugins/DemoPlugin/%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+  </Target>
+  <!-- 畫圖的函式庫 Skia 帶著每一種作業系統的版本，每個專案的輸出資料夾會多 500 MB。只留這台用得到的 -->
+  <Target Name="KeepThisSystemOnly" AfterTargets="ResolvePackageAssets">
+    <PropertyGroup>
+      <ThisSystem>$(NETCoreSdkRuntimeIdentifier.Split('-')[0])</ThisSystem>
+    </PropertyGroup>
+    <ItemGroup>
+      <RuntimeTargetsCopyLocalItems Remove="@(RuntimeTargetsCopyLocalItems)" Condition="'%(RuntimeIdentifier)' != '$(NETCoreSdkRuntimeIdentifier)' and '%(RuntimeIdentifier)' != '$(ThisSystem)' and '%(RuntimeIdentifier)' != 'unix'" />
+    </ItemGroup>
+  </Target>
+</Project>

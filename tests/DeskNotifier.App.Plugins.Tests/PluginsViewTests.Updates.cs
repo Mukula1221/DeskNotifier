@@ -1,7 +1,6 @@
 using System.Net;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
-using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -106,14 +105,6 @@ public sealed partial class PluginsViewTests
         Assert.True(ButtonWith(page, "更新主程式").IsEffectivelyEnabled);
         Assert.False(HasButton(page, "安裝"));
     });
-
-    // 整塊的上下兩邊都在捲動的範圍裡
-    private static bool IsInView(Control control)
-    {
-        var viewer = control.FindAncestorOfType<ScrollViewer>()!;
-        var top = control.TranslatePoint(default, viewer)!.Value.Y;
-        return control.IsEffectivelyVisible && top >= 0 && top + control.Bounds.Height <= viewer.Viewport.Height + 0.5;
-    }
 
     [Fact]
     public Task Update_WhileDownloading_IsGreyedOut_ThenRetryWorks() => HeadlessApp.RunAsync(async () =>

@@ -263,7 +263,7 @@ public sealed partial class NotificationsViewTests
         if (deleteForever)
         {
             Click(window, ButtonWith(reading, "永久刪除"));
-            var dialog = await ConfirmDialogAsync(window);
+            var dialog = await DialogAsync<ConfirmDialog>(window);
             Assert.Contains("要永久刪除這則通知嗎？", Texts(dialog));
             Click(dialog, ButtonWith(dialog, "刪除"));
             await HeadlessApp.Until(() => center.Trash.Count == 0, "沒有永久刪除");
@@ -296,7 +296,7 @@ public sealed partial class NotificationsViewTests
         var button = ButtonWith(ReadingOf(window), "永久刪除");
         button.Focus(NavigationMethod.Tab);
         Press(window, PhysicalKey.Enter);
-        var dialog = await ConfirmDialogAsync(window);
+        var dialog = await DialogAsync<ConfirmDialog>(window);
         Click(dialog, ButtonWith(dialog, "取消"));
 
         await HeadlessApp.Until(() => window.OwnedWindows.Count == 0, "確認視窗沒有關掉");
@@ -324,7 +324,7 @@ public sealed partial class NotificationsViewTests
 
         if (asks)
         {
-            var dialog = await ConfirmDialogAsync(window);
+            var dialog = await DialogAsync<ConfirmDialog>(window);
             Assert.Contains("要打開沒有加密的網址嗎？", Texts(dialog));
             Assert.Empty(_opened);
             Click(dialog, ButtonWith(dialog, "打開"));
@@ -349,7 +349,7 @@ public sealed partial class NotificationsViewTests
         link.Focus(NavigationMethod.Tab);
         Press(window, PhysicalKey.Enter);
 
-        var dialog = await ConfirmDialogAsync(window);
+        var dialog = await DialogAsync<ConfirmDialog>(window);
         Assert.Contains("連結上寫的是 bank.example，實際會打開 evil.example。", Texts(dialog));
         Click(dialog, ButtonWith(dialog, "取消"));
 

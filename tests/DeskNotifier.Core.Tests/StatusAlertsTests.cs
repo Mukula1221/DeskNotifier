@@ -28,11 +28,7 @@ public sealed class StatusAlertsTests : IDisposable
     {
         _alerts.Dispose();
         _center.Dispose();
-        NotificationStoreTests.WhenNobodyHoldsTheFile(() =>
-        {
-            _folder.Delete(recursive: true);
-            return true;
-        });
+        FileRetry.WhenNobodyHoldsTheFile(() => _folder.Delete(recursive: true));
     }
 
     [Fact]

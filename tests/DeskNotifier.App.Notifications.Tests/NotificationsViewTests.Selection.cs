@@ -6,6 +6,7 @@ using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using DeskKit.Core.Look;
+using DeskKit.UI;
 using DeskNotifier.App.ViewModels;
 using DeskNotifier.App.Views;
 
@@ -362,7 +363,7 @@ public sealed partial class NotificationsViewTests
         Click(window, SelectBox(window, "同事 B"));
 
         Click(window, ButtonWith(SelectionBar(window), "永久刪除"));
-        var dialog = await ConfirmDialogAsync(window);
+        var dialog = await DialogAsync<ConfirmDialog>(window);
         Assert.Contains("要永久刪除選取的 2 則通知嗎？", Texts(dialog));
         Assert.Contains("刪除後找不回來。", Texts(dialog));
         Click(dialog, ButtonWith(dialog, "取消"));
@@ -372,7 +373,7 @@ public sealed partial class NotificationsViewTests
         Assert.Equal(["同事 A", "同事 B"], Selected(desk));
 
         Click(window, ButtonWith(SelectionBar(window), "永久刪除"));
-        dialog = await ConfirmDialogAsync(window);
+        dialog = await DialogAsync<ConfirmDialog>(window);
         Click(dialog, ButtonWith(dialog, "刪除"));
 
         await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 C"]), "勾選的兩則沒有永久刪除");
@@ -390,7 +391,7 @@ public sealed partial class NotificationsViewTests
         Click(window, SelectBox(window, "同事 A"));
         Click(window, SelectBox(window, "同事 B"));
         Click(window, ButtonWith(SelectionBar(window), "永久刪除"));
-        var dialog = await ConfirmDialogAsync(window);
+        var dialog = await DialogAsync<ConfirmDialog>(window);
 
         center.Restore("demo", "1");
         Publish(desk, Demo, "4", "同事 D", "新的訊息", TimeSpan.Zero);
@@ -436,7 +437,7 @@ public sealed partial class NotificationsViewTests
         await HeadlessApp.Until(() => Titles(window).Count == 3, "回收桶沒有三則");
         Item(window, "同事 A").Focus(NavigationMethod.Tab);
         Press(window, PhysicalKey.Delete);
-        var dialog = await ConfirmDialogAsync(window);
+        var dialog = await DialogAsync<ConfirmDialog>(window);
         Assert.Contains("要永久刪除這則通知嗎？", Texts(dialog));
         Click(dialog, ButtonWith(dialog, "取消"));
         await HeadlessApp.Until(() => window.OwnedWindows.Count == 0, "確認視窗沒有關掉");
@@ -630,9 +631,6 @@ public sealed partial class NotificationsViewTests
 
     private static List<string> Selected(Desk desk) =>
         [.. ListOf(desk).Groups.SelectMany(g => g.Items).Where(i => i.IsSelected).Select(i => i.Title)];
-
-    private static CheckBox SelectBox(MainWindow window, string title) =>
-        Item(window, title).GetVisualParent()!.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Classes.Contains("select"));
 
     private static Border SelectionBar(MainWindow window) => window.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "SelectionBar");
 

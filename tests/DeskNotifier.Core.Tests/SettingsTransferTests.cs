@@ -1043,11 +1043,7 @@ public sealed class SettingsTransferTests : IAsyncDisposable
         {
             await Manager.DisposeAsync().AsTask().WaitAsync(Patience);
             _center.Dispose();
-            NotificationStoreTests.WhenNobodyHoldsTheFile(() =>
-            {
-                _data.Delete(recursive: true);
-                return true;
-            });
+            FileRetry.WhenNobodyHoldsTheFile(() => _data.Delete(recursive: true));
         }
     }
 }
