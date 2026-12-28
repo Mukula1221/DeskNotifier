@@ -192,6 +192,7 @@ public sealed partial class NotificationsViewTests : IDisposable
 
     private static List<Button> DialogButtons(Window dialog) => [.. dialog.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible)];
 
+    // 不像共用的 Click 先捲到看得到：這裡的測試會看清單捲到哪裡，先捲的話就看不出點了之後有沒有動
     private static void Click(Window window, Control control) => ClickAt(window, CenterOf(window, control));
 
     private static PointerPressedEventArgs ClickAndRecord(Window window, Point at)

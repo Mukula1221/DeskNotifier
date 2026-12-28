@@ -379,11 +379,7 @@ public sealed partial class PluginsViewTests
                 Click(window, PluginButton(page, selected));
                 window.UpdateLayout();
                 HeadlessApp.SaveLook(window, $"plugins-update-{name}-{look.Style}-{look.Mode}.png".ToLowerInvariant());
-                foreach (var text in window.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible && t.Text is { Length: > 0 }))
-                {
-                    Assert.True(text.Bounds.Height >= text.TextLayout.Height - 0.5, $"{look}：「{text.Text}」的上面或下面被切掉了。");
-                    Assert.True(text.TextLayout.TextLines.All(l => !l.HasCollapsed), $"{look}：「{text.Text}」放不下，被截斷了。");
-                }
+                ExpectTextIsWhole(window, look);
 
                 Assert.Equal(StatusIcon(page, "示範插件").Bounds.Height, UpdateIcon(page, "示範插件").Bounds.Height, 0.5);
                 var arrow = Assert.Single(UpdateIcon(page, "示範插件").GetVisualDescendants().OfType<PathShape>());

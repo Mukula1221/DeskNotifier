@@ -1183,11 +1183,7 @@ public sealed partial class PluginsViewTests : IDisposable
 
             var file = look.Accent == AccentColor.Teal ? $"plugins-{look.Style}-{look.Mode}.png" : $"plugins-{look.Style}-{look.Mode}-{look.Accent}.png";
             HeadlessApp.SaveLook(window, file.ToLowerInvariant());
-            foreach (var text in window.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible && t.Text is { Length: > 0 }))
-            {
-                Assert.True(text.Bounds.Height >= text.TextLayout.Height - 0.5, $"{look}：「{text.Text}」的上面或下面被切掉了。");
-                Assert.True(text.TextLayout.TextLines.All(l => !l.HasCollapsed), $"{look}：「{text.Text}」放不下，被截斷了。");
-            }
+            ExpectTextIsWhole(window, look);
         }
     });
 
@@ -2542,11 +2538,7 @@ public sealed partial class PluginsViewTests : IDisposable
                 for (var j = 0; j < i; j++)
                     Assert.False(area.Intersects(Area(buttons[j], page).Deflate(0.5)), $"{look}：「{buttons[i].Content}」蓋到「{buttons[j].Content}」");
 
-                foreach (var text in buttons[i].GetVisualDescendants().OfType<TextBlock>().Where(t => t.Text is { Length: > 0 }))
-                {
-                    Assert.True(text.TextLayout.TextLines.All(l => !l.HasCollapsed), $"{look}：「{text.Text}」被截掉");
-                    Assert.True(text.Bounds.Height >= text.TextLayout.Height - 0.5, $"{look}：「{text.Text}」上下被切掉");
-                }
+                ExpectTextIsWhole(buttons[i], look);
             }
         }
     });
