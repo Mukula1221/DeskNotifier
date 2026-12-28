@@ -61,12 +61,13 @@
 
     <!-- 主題色的色塊：直徑 24 的圓，選到的外面一圈主題色，鍵盤焦點的那一圈用文字的顏色 -->
     <Style Selector="RadioButton.swatch">
+      <!-- DeskKit 替沒有 chip 的 RadioButton 畫焦點外框，這裡自己畫了 -->
+      <Setter Property="FocusAdorner" Value="{x:Null}" />
       <Setter Property="Theme">
         <ControlTheme TargetType="RadioButton">
           <Setter Property="Width" Value="32" />
           <Setter Property="Height" Value="32" />
           <Setter Property="Cursor" Value="Hand" />
-          <Setter Property="FocusAdorner" Value="{x:Null}" />
           <Setter Property="Template">
             <ControlTemplate>
               <Panel Background="Transparent">
@@ -89,9 +90,9 @@
     </Style>
   </UserControl.Styles>
 
-  <!-- 焦點外框會超出控制項 4 個單位，四周要留位置。ScrollViewer 往左移 4，標題才和其他頁對齊 -->
-  <ScrollViewer Margin="-4,0,0,0">
-    <StackPanel Margin="4,0,4,20" Spacing="8" ToggleButton.IsCheckedChanged="OnOptionChanged">
+  <!-- 焦點外框會超出控制項 4 個單位，四周要留位置。ScrollViewer 往左移 4，標題才和其他頁對齊，往右伸到視窗邊，捲軸才不會貼著卡片 -->
+  <ScrollViewer Margin="-4,0,-24,0">
+    <StackPanel Margin="4,0,24,20" Spacing="8" ToggleButton.IsCheckedChanged="OnOptionChanged">
       <ui:EvenTextBlock Classes="heading" Text="設定" Margin="0,0,0,4" />
 
       <ui:EvenTextBlock Classes="subheading" Text="外觀" />

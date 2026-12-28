@@ -5,7 +5,8 @@
              xmlns:views="using:DeskNotifier.App.Views"
              x:Class="DeskNotifier.App.Views.ReadingView"
              x:ClassModifier="internal"
-             x:DataType="vm:ReadingViewModel">
+             x:DataType="vm:ReadingViewModel"
+             ClipToBounds="False">
 
   <UserControl.Resources>
     <StreamGeometry x:Key="BackIcon">M19 12H5 M11 6l-6 6l6 6</StreamGeometry>
@@ -70,8 +71,9 @@
       </Button>
     </DockPanel>
 
-    <ScrollViewer x:Name="Scroll">
-      <StackPanel Margin="0,8,0,24">
+    <!-- 往右伸到視窗邊，和清單一樣 -->
+    <ScrollViewer x:Name="Scroll" Margin="0,0,-24,0">
+      <StackPanel Margin="0,8,24,24">
         <!-- 打開時焦點放在這裡，螢幕報讀程式念標題 -->
         <Border x:Name="Header" Classes="readingHeader" Focusable="True" AutomationProperties.Name="{Binding Title}">
           <StackPanel Spacing="4">

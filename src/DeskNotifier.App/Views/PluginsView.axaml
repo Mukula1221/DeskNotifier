@@ -108,8 +108,9 @@
       <Grid ColumnDefinitions="180,*" ColumnSpacing="20" IsVisible="{Binding HasPlugins}" IsEnabled="{Binding !IsBlocked}">
         <DockPanel>
           <TextBlock DockPanel.Dock="Top" Classes="caption" Text="已安裝" Margin="10,4,0,8" IsVisible="{Binding HasInstalled}" />
-          <ScrollViewer>
-            <StackPanel Margin="0,0,0,20">
+          <!-- 往右伸到兩欄中間的空白，捲軸才不會蓋到狀態 -->
+          <ScrollViewer Margin="0,0,-18,0">
+            <StackPanel Margin="0,0,18,20">
               <ItemsControl ItemsSource="{Binding Items}" ToggleButton.IsCheckedChanged="OnPluginCheckedChanged">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:PluginItemViewModel">
@@ -235,9 +236,9 @@
                     </StackPanel>
                   </StackPanel>
 
-                  <!-- 焦點外框會超出控制項 4 個單位，四周要留位置 -->
-                  <ScrollViewer IsEnabled="{Binding CanEdit}">
-                    <StackPanel Classes="forms" Margin="4">
+                  <!-- 焦點外框會超出控制項 4 個單位，四周要留位置。往右伸到視窗邊，和設定畫面一樣 -->
+                  <ScrollViewer Margin="-4,0,-24,0" IsEnabled="{Binding CanEdit}">
+                    <StackPanel Classes="forms" Margin="4,4,24,4">
                       <forms:FormView DataContext="{Binding NameForm}" />
                       <forms:FormView DataContext="{Binding Form}" />
                     </StackPanel>

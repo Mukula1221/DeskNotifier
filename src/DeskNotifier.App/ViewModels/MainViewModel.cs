@@ -57,7 +57,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         DismissWelcomeCommand = new RelayCommand(DismissWelcome);
         DismissBrokenFilesCommand = new RelayCommand(() => BrokenFiles = null);
 
-        AllNotificationsNav = new SideNavItem("all", "所有通知") { IsExpanded = !services.Settings.Current.IsAllNotificationsCollapsed };
+        AllNotificationsNav = new SideNavItem("all", "所有通知") { HighlightsCount = true, IsExpanded = !services.Settings.Current.IsAllNotificationsCollapsed };
         SnoozedNav = new SideNavItem("snoozed", "稍後提醒");
         StarredNav = new SideNavItem("starred", "已加星號");
         TrashNav = new SideNavItem("trash", "回收桶");

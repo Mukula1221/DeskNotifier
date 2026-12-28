@@ -6,7 +6,8 @@
              xmlns:views="using:DeskNotifier.App.Views"
              x:Class="DeskNotifier.App.Views.NotificationsView"
              x:ClassModifier="internal"
-             x:DataType="vm:NotificationsViewModel">
+             x:DataType="vm:NotificationsViewModel"
+             ClipToBounds="False">
 
   <UserControl.Styles>
     <Style Selector="TextBlock.group">
@@ -79,7 +80,7 @@
     <Style Selector=":is(Window).cards Grid.row.last">
       <Setter Property="Margin" Value="0,0,0,10" />
     </Style>
-    <Style Selector="Border.line">
+    <Style Selector="Grid.row Border.line">
       <Setter Property="IsVisible" Value="False" />
     </Style>
     <Style Selector=":is(Window).cards Grid.row Border.line">
@@ -367,9 +368,10 @@
                  IsVisible="{Binding EmptyText, Converter={x:Static ObjectConverters.IsNotNull}}" />
 
       <!-- 焦點移動時預設會捲過去。用滑鼠按的時候清單不能自己捲，不然滑鼠底下會換成別的，所以關掉，用鍵盤移動時由程式捲 -->
-      <ScrollViewer x:Name="ListScroll" Grid.Row="3" BringIntoViewOnFocusChange="False">
+      <!-- 往右伸到視窗邊，捲軸才不會貼著卡片，內容離右邊照舊 24 -->
+      <ScrollViewer x:Name="ListScroll" Grid.Row="3" Margin="0,0,-24,0" BringIntoViewOnFocusChange="False">
         <!-- 下面多留訊息列的高度，最後一則才捲得到訊息列上面 -->
-        <ItemsControl x:Name="List" ItemsSource="{Binding Rows}" Margin="0,0,0,72" Classes.selecting="{Binding HasSelection}" KeyDown="OnListKeyDown">
+        <ItemsControl x:Name="List" ItemsSource="{Binding Rows}" Margin="0,0,24,72" Classes.selecting="{Binding HasSelection}" KeyDown="OnListKeyDown">
           <!-- 只建看得到的列。收件夾平常就有上千則，全部建出來換一次地方要好幾秒 -->
           <ItemsControl.ItemsPanel>
             <ItemsPanelTemplate>

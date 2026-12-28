@@ -477,6 +477,22 @@ public sealed partial class NotificationsViewTests
         HeadlessApp.SaveLook(window, "reading-two-lines.png");
     });
 
+    // 標頭、內文、附件之間各有一條線
+    [Fact]
+    public Task Reading_LinesSeparateHeaderBodyAndAttachments() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open(seenWelcome: true);
+        var window = desk.Window;
+        PublishContent(desk, "1", "同事 A", new MessageContent("內文", ContentFormat.PlainText) { Attachments = Report.Attachments });
+        await HeadlessApp.Until(() => Titles(window).Count == 1, "清單沒有那一則");
+        await OpenReadingAsync(desk, "同事 A");
+        await HeadlessApp.Until(() => ListOf(desk).Reading?.HasAttachments == true, "附件沒有讀出來");
+        window.UpdateLayout();
+
+        var lines = ReadingOf(window).GetVisualDescendants().OfType<Border>().Where(b => b.Classes.Contains("line") && b.IsEffectivelyVisible && b.Bounds.Height > 0).ToList();
+        Assert.Equal(2, lines.Count);
+    });
+
     // 標題最後是寄件人的 email，切掉的話看不到真正的網域，認不出釣魚信
     [Fact]
     public Task Reading_LongTitle_IsNotCutOffAtTheMinimumWindowWidth() => HeadlessApp.RunAsync(async () =>

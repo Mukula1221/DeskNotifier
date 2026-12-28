@@ -7,7 +7,7 @@
         x:Class="DeskNotifier.App.Views.MainWindow"
         x:ClassModifier="internal"
         x:DataType="vm:MainViewModel"
-        Title="Desk Notifier" Width="860" Height="560" MinWidth="684" MinHeight="420">
+        Title="Desk Notifier" Width="860" Height="560" MinWidth="696" MinHeight="420">
 
   <!-- 左側選單的圖示。所有通知和常駐圖示用同一個鈴鐺。稍後提醒的 ClockIcon、已加星號的 StarIcon 和回收桶的 TrashIcon 和清單、閱讀畫面的按鈕共用，放在 App.axaml -->
   <Window.Resources>
@@ -61,8 +61,8 @@
     </Border>
 
     <!-- 插件那一列放得下圖示、「Mattermost」和兩位數未讀數的最小寬度（設計 §7）。改字型或樣式後要重量，看 Nav_IsJustWideEnoughForMattermostWithATwoDigitCount -->
-    <!-- 選單從 176 加寬時視窗的 MinWidth 跟著加 44，右邊的標題列才排得下搜尋框和按鈕，看 Header_FitsAtTheMinimumWindowWidth -->
-    <Border x:Name="NavPane" DockPanel.Dock="Left" Width="212" Padding="12,18">
+    <!-- 選單加寬時視窗的 MinWidth 要跟著加，右邊留 472，標題列和勾選列才排得下，看 Header_ 和 SelectionBar_FitsAtTheMinimumWindowWidth -->
+    <Border x:Name="NavPane" DockPanel.Dock="Left" Width="224" Padding="12,18">
       <ui:SideNav Items="{Binding Nav}" SelectedItem="{Binding SelectedNav}" ItemInvoked="OnNavInvoked" />
     </Border>
 
