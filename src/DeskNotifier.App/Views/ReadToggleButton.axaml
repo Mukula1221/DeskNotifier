@@ -1,0 +1,16 @@
+<Button xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:DeskNotifier.App.ViewModels"
+        x:Class="DeskNotifier.App.Views.ReadToggleButton"
+        x:ClassModifier="internal"
+        x:DataType="vm:NotificationStateViewModel"
+        Classes="flat icon"
+        Command="{Binding ToggleReadCommand}" IsVisible="{Binding ShowsReadToggle}"
+        ToolTip.Tip="{Binding ReadToggleText}" AutomationProperties.Name="{Binding ReadToggleText}">
+  <Viewbox>
+    <Canvas Width="24" Height="24">
+      <Path Data="{StaticResource MarkReadIcon}" IsVisible="{Binding !IsRead}" />
+      <Path Data="{StaticResource MarkUnreadIcon}" IsVisible="{Binding IsRead}" />
+    </Canvas>
+  </Viewbox>
+</Button>

@@ -1,9 +1,10 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using DeskNotifier.Core.Notifications;
 
 namespace DeskNotifier.App.ViewModels;
 
-/// <summary>一則通知的狀態，和跟著狀態變的已讀未讀、星號按鈕。清單的一列和閱讀畫面共用。</summary>
+/// <summary>一則通知的狀態，和已讀未讀、星號、刪除按鈕要用的東西。清單的一列和閱讀畫面共用。</summary>
 public abstract class NotificationStateViewModel : ObservableObject
 {
     private bool _isRead;
@@ -64,6 +65,15 @@ public abstract class NotificationStateViewModel : ObservableObject
 
     /// <summary>星號按鈕的提示和螢幕報讀：「加星號」或「移除星號」。</summary>
     public string StarText => IsStarred ? "移除星號" : "加星號";
+
+    /// <summary>標成已讀或標成未讀。</summary>
+    public abstract IRelayCommand ToggleReadCommand { get; }
+
+    /// <summary>加星號或移除星號。</summary>
+    public abstract IRelayCommand ToggleStarCommand { get; }
+
+    /// <summary>移到回收桶。</summary>
+    public abstract IRelayCommand DeleteCommand { get; }
 
     /// <summary>換成通知中心現在的狀態。</summary>
     /// <param name="stored">通知中心的那一則。</param>

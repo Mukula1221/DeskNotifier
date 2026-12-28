@@ -83,14 +83,11 @@ public sealed class NotificationItemViewModel : NotificationStateViewModel
     /// <summary>打開閱讀畫面，並標成已讀，留在原本的地方。等稍後提醒的不標。</summary>
     public IRelayCommand OpenCommand { get; }
 
-    /// <summary>標成已讀或標成未讀。</summary>
-    public IRelayCommand ToggleReadCommand { get; }
+    public override IRelayCommand ToggleReadCommand { get; }
 
-    /// <summary>加星號或移除星號。</summary>
-    public IRelayCommand ToggleStarCommand { get; }
+    public override IRelayCommand ToggleStarCommand { get; }
 
-    /// <summary>收件夾：移到回收桶。</summary>
-    public IRelayCommand DeleteCommand { get; }
+    public override IRelayCommand DeleteCommand { get; }
 
     /// <summary>回收桶：移回收件夾，已讀或未讀不變。</summary>
     public IRelayCommand RestoreCommand { get; }

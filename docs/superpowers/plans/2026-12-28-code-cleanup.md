@@ -193,6 +193,21 @@
 - [x] 跑 `dotnet test --solution DeskNotifier.slnx` 和三個效能測試，結果寫在這份最後
 - [x] Commit `chore: 清掉沒用到的 using，編譯設定的測試改看主程式`
 
+### Task 13: 星號、已讀和刪除的按鈕
+
+**Files:**
+- Create: `Views/StarButton.axaml(.cs)`、`Views/ReadToggleButton.axaml(.cs)`、`Views/DeleteButton.axaml(.cs)`
+- Modify: `Views/NotificationsView.axaml`、`Views/ReadingView.axaml`、`ViewModels/NotificationStateViewModel.cs`、`NotificationItemViewModel.cs`、`ReadingViewModel.cs`、`tests/DeskNotifier.App.Tests/NotificationsViewTests.cs`
+
+**Interfaces:**
+- Produces: `internal sealed partial class StarButton : Button`、`ReadToggleButton`、`DeleteButton`，`DataContext` 是 `NotificationStateViewModel`，樣式照一般的 `Button`
+- Produces: `NotificationStateViewModel` 加 `abstract IRelayCommand ToggleReadCommand`、`ToggleStarCommand`、`DeleteCommand`
+
+- [x] `Row_Icons_FollowTheState`、`Reading_Icons_FollowTheState`、`Row_Delete_IsATrashCan`、`Reading_Delete_IsATrashCan`：看得到的是哪個圖示、星號有沒有塗滿，改之前先跑一次要過。改完故意換掉共用那份的圖示，兩個畫面的都要失敗
+- [x] 按鈕要直接放在那一排裡面，不能多包一層：清單擋連點兩下的第二下，看的是按鈕的上一層是不是 `Actions`
+- [x] 比對截圖。清單的按鈕滑鼠移過去才看得到，原本的 114 張拍不到，所以另外拍 462 張：六種外觀，收件夾、稍後提醒、回收桶，有沒有星號、已讀未讀，各拍平常、滑鼠移過去、按住、鍵盤的焦點，Expected：每一張都一樣
+- [x] 跑全部測試，commit `refactor: 清單和閱讀畫面的星號、已讀、刪除按鈕共用一份`
+
 ---
 
 ## 結果
@@ -201,12 +216,12 @@
 
 | 量什麼 | 重構前（`main` 9921572） | 重構後 |
 |---|---|---|
-| `dotnet test --solution DeskNotifier.slnx` | 2145 個，0 失敗，9 個略過 | 2197 個，0 失敗，9 個略過 |
+| `dotnet test --solution DeskNotifier.slnx` | 2145 個，0 失敗，9 個略過 | 2201 個，0 失敗，9 個略過 |
 | 編譯警告 | 0 | 0 |
-| 連續 5 行以上一樣的程式 | 35 組，最長 12 行 | 17 組，最長 9 行，都在畫面的 XAML |
+| 連續 5 行以上一樣的程式 | 35 組，最長 12 行 | 15 組，最長 9 行，都在畫面的 XAML |
 | 有沒用到的 `using` 的檔 | 19 個 | 1 個，是 `docs/writing-plugins.md` 的範例，要和文件一樣 |
-| `src/` 的行數 | 新增 2044 行，刪除 2371 行 | |
-| 114 張畫面截圖 | | 內容都一樣 |
+| `src/` 的行數 | 新增 2155 行，刪除 2432 行 | |
+| 114 張畫面截圖 | | 內容都一樣。`settings-developer` 和 `settings-rules` 會拍到開關滑到一半，同一份程式每次拍也有一小塊不同 |
 
 效能沒有變。重構前後的程式在同樣的條件下輪流量：
 

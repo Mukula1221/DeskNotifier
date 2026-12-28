@@ -284,6 +284,72 @@ public sealed partial class NotificationsViewTests : IDisposable
         Assert.Equal("同事 A，測試環境好了，可以看了，2 分鐘前", AutomationProperties.GetName(Item(window, "同事 A")));
     });
 
+    // 按鈕上看得到的是哪一個圖示，有沒有塗滿。名稱對了，圖示還是可能放反
+    private static (string Icon, bool IsFilled) IconOn(Button button)
+    {
+        var shown = button.GetVisualDescendants().OfType<IconPath>().Single(p => p.IsEffectivelyVisible);
+        var icon = new[] { "StarIcon", "MarkReadIcon", "MarkUnreadIcon", "TrashIcon" }.Single(key => ReferenceEquals(Application.Current!.FindResource(key), shown.Data));
+        return (icon, shown.Fill is not null);
+    }
+
+    [Fact]
+    public Task Row_Icons_FollowTheState() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        var window = desk.Window;
+
+        Assert.Equal(("StarIcon", false), IconOn(ActionButton(window, "同事 A", "加星號")));
+        Assert.Equal(("MarkReadIcon", false), IconOn(ActionButton(window, "同事 A", "標成已讀")));
+
+        Star(desk, "1");
+        desk.Services.Notifications.MarkRead("demo", "1");
+
+        await HeadlessApp.Until(() => RowButtons(window, "同事 A").SequenceEqual(["移除星號", "標成未讀", "刪除"]), "加了星號、標成已讀，按鈕沒有跟著變");
+        Assert.Equal(("StarIcon", true), IconOn(ActionButton(window, "同事 A", "移除星號")));
+        Assert.Equal(("MarkUnreadIcon", false), IconOn(ActionButton(window, "同事 A", "標成未讀")));
+    });
+
+    [Fact]
+    public Task Reading_Icons_FollowTheState() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        var window = desk.Window;
+        await OpenReadingAsync(desk, "同事 A");
+
+        Assert.Equal(("StarIcon", false), IconOn(ReadingButton(window, "加星號")));
+        Assert.Equal(("MarkUnreadIcon", false), IconOn(ReadingButton(window, "標成未讀")));
+
+        Click(window, ReadingButton(window, "加星號"));
+        Click(window, ReadingButton(window, "標成未讀"));
+
+        await HeadlessApp.Until(() => ReadingButtonNames(window).SequenceEqual(["打開網頁", "移除星號", "標成已讀", "稍後提醒", "刪除", "返回"]), "加了星號、標成未讀，按鈕沒有跟著變");
+        Assert.Equal(("StarIcon", true), IconOn(ReadingButton(window, "移除星號")));
+        Assert.Equal(("MarkReadIcon", false), IconOn(ReadingButton(window, "標成已讀")));
+    });
+
+    [Fact]
+    public Task Row_Delete_IsATrashCan() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+
+        var delete = ActionButton(desk.Window, "同事 A", "刪除");
+
+        Assert.Equal(("TrashIcon", false), IconOn(delete));
+        Assert.Equal("刪除", ToolTip.GetTip(delete));
+    });
+
+    [Fact]
+    public Task Reading_Delete_IsATrashCan() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        await OpenReadingAsync(desk, "同事 A");
+
+        var delete = ReadingButton(desk.Window, "刪除");
+
+        Assert.Equal(("TrashIcon", false), IconOn(delete));
+        Assert.Equal("刪除", ToolTip.GetTip(delete));
+    });
+
     [Fact]
     public Task ClickItem_OpensTheReadingScreen_AndMarksRead_AndStays() => HeadlessApp.RunAsync(async () =>
     {

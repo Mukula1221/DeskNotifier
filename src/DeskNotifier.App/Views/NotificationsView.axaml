@@ -77,7 +77,7 @@
       <Setter Property="Margin" Value="0,4,0,4" />
     </Style>
     <!--
-      收件夾的兩個圖示按鈕和稍後提醒的「取消提醒」平常藏起來，滑鼠移到那一則或鍵盤停在裡面才出現，清單看起來才不像表格。
+      圖示按鈕和稍後提醒的「取消提醒」平常藏起來，滑鼠移到那一則或鍵盤停在裡面才出現，清單看起來才不像表格。
       用 Opacity 不用 IsVisible：按鈕要留在 Tab 順序和螢幕報讀裡，Tab 的處理也靠按鈕的可見性
     -->
     <Style Selector="Grid.row StackPanel.actions Button.icon, Grid.row StackPanel.actions Button.hoverOnly">
@@ -277,8 +277,8 @@
             </DataTemplate>
             <DataTemplate x:DataType="vm:NotificationItemViewModel">
               <!--
-                按整則打開閱讀畫面並標成已讀，稍後提醒的不標。右邊的兩個按鈕疊在整則上面，不放在整則按鈕裡面，螢幕報讀程式才念得到
-                收件夾是兩個圖示按鈕，稍後提醒是「取消提醒」和刪除，回收桶是兩個文字按鈕。同一列會拿去給每個地方的通知用，所以都放著，看在哪裡顯示
+                按整則打開閱讀畫面並標成已讀，稍後提醒的不標。右邊的按鈕疊在整則上面，不放在整則按鈕裡面，螢幕報讀程式才念得到
+                收件夾是星號、已讀和刪除，稍後提醒是「取消提醒」、星號和刪除，回收桶是兩個文字按鈕。同一列會拿去給每個地方的通知用，所以都放著，看在哪裡顯示
               -->
               <Grid Classes="row" Classes.selected="{Binding IsSelected}">
                 <Button Classes="item" Command="{Binding OpenCommand}" AutomationProperties.Name="{Binding ItemName}">
@@ -310,30 +310,9 @@
                           ToolTip.Tip="選取" AutomationProperties.Name="選取" />
                 <StackPanel x:Name="Actions" Classes="actions">
                   <Button Classes="flat hoverOnly" Content="取消提醒" Command="{Binding CancelSnoozeCommand}" Click="OnLeaveClick" IsVisible="{Binding IsSnoozed}" />
-                  <Button Classes="flat icon" Classes.starred="{Binding IsStarred}" Command="{Binding ToggleStarCommand}" IsVisible="{Binding ShowsStar}"
-                          ToolTip.Tip="{Binding StarText}" AutomationProperties.Name="{Binding StarText}">
-                    <Viewbox>
-                      <Canvas Width="24" Height="24">
-                        <Path Data="{StaticResource StarIcon}" Classes.filled="{Binding IsStarred}" />
-                      </Canvas>
-                    </Viewbox>
-                  </Button>                  <Button Classes="flat icon" Command="{Binding ToggleReadCommand}" IsVisible="{Binding ShowsReadToggle}"
-                          ToolTip.Tip="{Binding ReadToggleText}" AutomationProperties.Name="{Binding ReadToggleText}">
-                    <Viewbox>
-                      <Canvas Width="24" Height="24">
-                        <Path Data="{StaticResource MarkReadIcon}" IsVisible="{Binding !IsRead}" />
-                        <Path Data="{StaticResource MarkUnreadIcon}" IsVisible="{Binding IsRead}" />
-                      </Canvas>
-                    </Viewbox>
-                  </Button>
-                  <Button Classes="flat icon" Command="{Binding DeleteCommand}" Click="OnLeaveClick" IsVisible="{Binding !IsInTrash}"
-                          ToolTip.Tip="刪除" AutomationProperties.Name="刪除">
-                    <Viewbox>
-                      <Canvas Width="24" Height="24">
-                        <Path Data="{StaticResource TrashIcon}" />
-                      </Canvas>
-                    </Viewbox>
-                  </Button>
+                  <views:StarButton />
+                  <views:ReadToggleButton />
+                  <views:DeleteButton Click="OnLeaveClick" />
                   <Button Classes="flat" Content="移回收件夾" Command="{Binding RestoreCommand}" Click="OnLeaveClick" IsVisible="{Binding IsInTrash}" />
                   <Button Classes="flat" Content="永久刪除" Click="OnDeleteForeverClick" IsVisible="{Binding IsInTrash}" />
                 </StackPanel>

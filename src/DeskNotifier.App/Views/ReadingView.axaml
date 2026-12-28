@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ui="using:DeskKit.UI"
              xmlns:vm="using:DeskNotifier.App.ViewModels"
+             xmlns:views="using:DeskNotifier.App.Views"
              x:Class="DeskNotifier.App.Views.ReadingView"
              x:ClassModifier="internal"
              x:DataType="vm:ReadingViewModel">
@@ -40,23 +41,8 @@
     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
       <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
         <Button Classes="flat accent" Content="打開網頁" Command="{Binding OpenInBrowserCommand}" IsVisible="{Binding CanOpenInBrowser}" />
-        <Button Classes="flat icon" Command="{Binding ToggleStarCommand}" IsVisible="{Binding ShowsStar}"
-                ToolTip.Tip="{Binding StarText}" AutomationProperties.Name="{Binding StarText}">
-          <Viewbox>
-            <Canvas Width="24" Height="24">
-              <Path Data="{StaticResource StarIcon}" Classes.filled="{Binding IsStarred}" />
-            </Canvas>
-          </Viewbox>
-        </Button>
-        <Button Classes="flat icon" Command="{Binding ToggleReadCommand}" IsVisible="{Binding ShowsReadToggle}"
-                ToolTip.Tip="{Binding ReadToggleText}" AutomationProperties.Name="{Binding ReadToggleText}">
-          <Viewbox>
-            <Canvas Width="24" Height="24">
-              <Path Data="{StaticResource MarkReadIcon}" IsVisible="{Binding !IsRead}" />
-              <Path Data="{StaticResource MarkUnreadIcon}" IsVisible="{Binding IsRead}" />
-            </Canvas>
-          </Viewbox>
-        </Button>
+        <views:StarButton />
+        <views:ReadToggleButton />
         <!-- 選項的時間跟著現在的時間變，所以選單每次打開時才建 -->
         <Button x:Name="SnoozeButton" Classes="flat icon" IsVisible="{Binding ShowsSnooze}" ToolTip.Tip="稍後提醒" AutomationProperties.Name="稍後提醒">
           <Button.Flyout>
@@ -68,13 +54,7 @@
             </Canvas>
           </Viewbox>
         </Button>
-        <Button Classes="flat icon" Command="{Binding DeleteCommand}" IsVisible="{Binding !IsInTrash}" ToolTip.Tip="刪除" AutomationProperties.Name="刪除">
-          <Viewbox>
-            <Canvas Width="24" Height="24">
-              <Path Data="{StaticResource TrashIcon}" />
-            </Canvas>
-          </Viewbox>
-        </Button>
+        <views:DeleteButton />
         <Button Classes="flat" Content="移回收件夾" Command="{Binding RestoreCommand}" IsVisible="{Binding IsInTrash}" />
         <Button Classes="flat" Content="永久刪除" Click="OnDeleteForeverClick" IsVisible="{Binding IsInTrash}" />
       </StackPanel>

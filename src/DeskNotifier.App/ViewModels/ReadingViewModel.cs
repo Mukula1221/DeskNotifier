@@ -126,13 +126,12 @@ public sealed class ReadingViewModel : NotificationStateViewModel
     public IRelayCommand OpenInBrowserCommand { get; }
 
     /// <summary>「標成已讀」「標成未讀」，留在閱讀畫面。</summary>
-    public IRelayCommand ToggleReadCommand { get; }
+    public override IRelayCommand ToggleReadCommand { get; }
 
-    /// <summary>加星號或移除星號。</summary>
-    public IRelayCommand ToggleStarCommand { get; }
+    public override IRelayCommand ToggleStarCommand { get; }
 
     /// <summary>「刪除」：移到回收桶，回到清單。</summary>
-    public IRelayCommand DeleteCommand { get; }
+    public override IRelayCommand DeleteCommand { get; }
 
     /// <summary>「移回收件夾」，回到清單。</summary>
     public IRelayCommand RestoreCommand { get; }
