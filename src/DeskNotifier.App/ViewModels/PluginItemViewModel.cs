@@ -230,7 +230,7 @@ public sealed class PluginItemViewModel : ObservableObject, IPluginMenu
     /// <summary>插件識別碼。手動放的資料夾沒載入過、上次啟動資料夾刪不掉的是 null。</summary>
     internal string? PluginId => Entry?.Info.Id ?? Broken?.Id ?? Install?.Id ?? Offer?.Latest.Id;
 
-    // 沒有載入的插件沒有連線，借用插件 Id：連線 Id 現在和插件 Id 一樣（看 ConnectionSettings.ConnectionId）
+    // 沒有載入的插件沒有連線，借用插件 Id：插件預設的那一組連線，Id 和插件 Id 一樣（看 ConnectionSettings.ConnectionId）
     /// <summary>這個插件的通知存在哪一組連線，左側選單用來算未讀和篩選清單。不知道的話是 null，例如手動放的資料夾沒載入過。</summary>
     internal string? ConnectionId => Entry?.ConnectionId ?? Broken?.Id ?? Install?.Id;
 

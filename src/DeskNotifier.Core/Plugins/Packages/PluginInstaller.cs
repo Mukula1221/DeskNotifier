@@ -124,6 +124,7 @@ public sealed class PluginInstaller
     /// <summary>排隊中的安裝，順序照 <c>plugins.json</c>。排定移除的不算。</summary>
     public IReadOnlyList<PendingInstall> Pending =>
     [
+        // plugins.json 可能被改過，名稱顯示前要整理
         .. Latest()
             .Where(p => p is { Id: not null, IsRemoving: false, Pending: { Folder: not null, Name: not null, Version: not null } })
             .Select(p => new PendingInstall(p.Id!, PluginInspection.ShownName(p.Pending!.Name, p.Id!), p.Pending.Version!, p.Pending.Folder, p.Current is null)),
@@ -413,7 +414,7 @@ public sealed class PluginInstaller
             var unused = new List<string>();
             foreach (var result in results)
             {
-                var first = Path.GetFileName(Path.TrimEndingDirectorySeparator(result.Candidate.First.Path));
+                var first = result.Candidate.First.Name;
                 var index = plugins.FindIndex(p => IsSameFolder(p.Pending?.Folder, first));
                 if (index >= 0)
                 {

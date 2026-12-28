@@ -141,7 +141,7 @@ public sealed class NotificationItemViewModel : ObservableObject
     /// <summary>已讀未讀按鈕的名稱，滑鼠移上去和螢幕報讀程式都用這個。</summary>
     public string ReadToggleText => IsRead ? "標成未讀" : "標成已讀";
 
-    /// <summary>打開網頁，並標成已讀，留在原本的地方。</summary>
+    /// <summary>打開閱讀畫面，並標成已讀，留在原本的地方。等稍後提醒的不標。</summary>
     public IRelayCommand OpenCommand { get; }
 
     /// <summary>標成已讀或標成未讀。</summary>

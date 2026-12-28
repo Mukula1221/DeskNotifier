@@ -26,8 +26,6 @@ namespace DeskNotifier.Core.Plugins;
 /// </remarks>
 public sealed class PluginContext : IPluginContext
 {
-    private const string LogSource = "插件";
-
     private readonly string _connectionId;
     private readonly Func<string> _name;
     private readonly string _checkpointPath;
@@ -238,7 +236,7 @@ public sealed class PluginContext : IPluginContext
     /// <inheritdoc />
     public void Log(string message) => IfOpen(() =>
     {
-        if (message is not null) _log.Write($"{LogSource} {_connectionId}", message);
+        if (message is not null) Write(message);
     });
 
     // 以下兩個是主程式自己呼叫的，關掉之後也要有作用：停用或放棄時要告訴通知中心不會再補了
@@ -266,7 +264,7 @@ public sealed class PluginContext : IPluginContext
         return Path.Combine(folder, "checkpoints", connectionId + ".txt");
     }
 
-    private void Write(string message) => _log.Write($"{LogSource} {_connectionId}", message);
+    private void Write(string message) => _log.Write(PluginEntry.LogSourceOf(_connectionId), message);
 
     private void IfOpen(Action call)
     {

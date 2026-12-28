@@ -34,9 +34,7 @@ public sealed partial class PluginManager
         {
             ObjectDisposedException.ThrowIf(_isDisposed, this);
             var entry = Find(connectionId);
-            var updated = (entry.Connection ?? NewConnection(entry)) with { IsEnabled = isEnabled };
-            _settings.Update(s => s with { Connections = Replace(s.Connections, updated) });
-            entry.Apply(updated);
+            Store(entry, c => c with { IsEnabled = isEnabled });
 
             if (!isEnabled)
             {
@@ -72,10 +70,7 @@ public sealed partial class PluginManager
         await _busy.WaitAsync().ConfigureAwait(false);
         try
         {
-            var entry = Find(connectionId);
-            var updated = (entry.Connection ?? NewConnection(entry)) with { MuteToasts = isMuted };
-            _settings.Update(s => s with { Connections = Replace(s.Connections, updated) });
-            entry.Apply(updated);
+            Store(Find(connectionId), c => c with { MuteToasts = isMuted });
         }
         finally
         {
@@ -146,7 +141,7 @@ public sealed partial class PluginManager
                 await entry.Plugin.TestConnectionAsync(fieldValues!, cancelled).ConfigureAwait(false);
                 return true;
             },
-            _time, _log, $"插件 {entry.ConnectionId}", ct).ConfigureAwait(false);
+            _time, _log, entry.LogSource, ct).ConfigureAwait(false);
         return failure;
     }
 
@@ -178,14 +173,13 @@ public sealed partial class PluginManager
         var (entry, fieldValues, problem) = PrepareCall(connectionId, values, secrets, skip: f => f.LoadsChoices);
         if (problem is not null) throw new InvalidOperationException(problem);
 
-        var source = $"插件 {entry.ConnectionId}";
         var (loaded, failure) = await PluginCall.RunAsync(
-            cancelled => entry.Plugin.LoadChoicesAsync(fieldKey, fieldValues!, cancelled), _time, _log, source, ct).ConfigureAwait(false);
+            cancelled => entry.Plugin.LoadChoicesAsync(fieldKey, fieldValues!, cancelled), _time, _log, entry.LogSource, ct).ConfigureAwait(false);
         if (failure is not null) throw new InvalidOperationException(failure);
 
         if (loaded is null || loaded.Any(c => c?.Value is null || c.Label is null))
         {
-            _log.Write(source, $"欄位 {fieldKey} 的選項清單有 null");
+            _log.Write(entry.LogSource, $"欄位 {fieldKey} 的選項清單有 null");
             throw new InvalidOperationException(PluginCall.Crashed);
         }
 
@@ -275,16 +269,9 @@ public sealed partial class PluginManager
 
             _plugins = [.. _plugins.Where(e => !ReferenceEquals(e, entry))];
             var allDeleted = _connectionSecrets.DeleteAll(entry.Info.Id, [connectionId]);
-            try
-            {
-                PluginContext.ForgetCheckpoint(_folder, connectionId);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                // 留下的檔案沒有連線會再讀到，不影響別的連線
-                _log.Write($"插件 {connectionId}", ex);
-            }
 
+            // 刪不掉的話，留下的檔案沒有連線會再讀到，不影響別的連線
+            TryForgetCheckpoint(connectionId);
             _center.ForgetConnection(connectionId);
             return allDeleted;
         }

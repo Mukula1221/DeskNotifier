@@ -27,7 +27,8 @@ public sealed record BrokenPlugin(string Name, string Problem, string? Folder = 
 /// 設定檔、log、例外訊息和回傳的問題裡都沒有密碼。
 /// </para>
 /// <para>
-/// 這一階段一個插件只有一組連線，連線的識別碼等於插件的識別碼。設定檔裡沒有載入的插件的連線不會動到，除非用 <see cref="ForgetPluginAsync"/> 忘掉那個插件。
+/// 一個插件可以有好幾組連線。插件還沒存過設定時只有預設的一組，識別碼等於插件的識別碼，之後新增的是另外取的。
+/// 設定檔裡沒有載入的插件的連線不會動到，除非用 <see cref="ForgetPluginAsync"/> 忘掉那個插件。
 /// </para>
 /// <para>
 /// <see cref="ForgetPluginAsync"/> 忘掉的插件，重新啟動前還在 <see cref="Plugins"/> 裡，狀態是 <see cref="PluginCondition.Removing"/>，
@@ -170,7 +171,7 @@ public sealed partial class PluginManager : IAsyncDisposable
     public static string SandboxKey(PluginCandidate candidate)
     {
         ArgumentNullException.ThrowIfNull(candidate);
-        return candidate.Id ?? Path.GetFileName(Path.TrimEndingDirectorySeparator(candidate.First.Path));
+        return candidate.Id ?? candidate.First.Name;
     }
 
     /// <summary>
@@ -234,16 +235,8 @@ public sealed partial class PluginManager : IAsyncDisposable
                 entry.Apply(StoredConnection(entry.ConnectionId, entry.Info.Id));
                 if (entry.Binding(entry.Values) == before) continue;
 
-                try
-                {
-                    PluginContext.ForgetCheckpoint(_folder, entry.ConnectionId);
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                    // 接著舊的位置補，最多多送一些舊帳號的通知，不能因此不啟動
-                    _log.Write($"插件 {entry.ConnectionId}", ex);
-                }
-
+                // 刪不掉的話接著舊的位置補，最多多送一些舊帳號的通知，不能因此不啟動
+                TryForgetCheckpoint(entry.ConnectionId);
                 _center.ForgetConnection(entry.ConnectionId);
             }
 
@@ -367,10 +360,6 @@ public sealed partial class PluginManager : IAsyncDisposable
     private static List<PluginEntry> Sorted(IEnumerable<PluginEntry> entries) =>
         [.. entries.OrderBy(e => e.DisplayName, StringComparer.CurrentCulture).ThenBy(e => e.ConnectionId, StringComparer.Ordinal)];
 
-    // 補上預設值，拿掉密碼和插件沒有的欄位
-    private static Dictionary<string, string> Complete(IReadOnlyList<SettingField> fields, IReadOnlyDictionary<string, string> values) =>
-        fields.Where(f => f.Kind != FieldKind.Secret).ToDictionary(f => f.Key, f => values.GetValueOrDefault(f.Key) ?? f.Default);
-
     private static bool SameValues(IReadOnlyDictionary<string, string> values, IReadOnlyDictionary<string, string> other) =>
         values.Count == other.Count && values.All(v => other.TryGetValue(v.Key, out var value) && value == v.Value);
 
@@ -431,7 +420,7 @@ public sealed partial class PluginManager : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(secrets);
 
         var entry = Find(connectionId);
-        var complete = Complete(entry.PluginFields, values);
+        var complete = entry.Complete(values);
         var found = _connectionSecrets.Read(entry, complete, Typed(entry.PluginFields, complete, secrets));
 
         // 不完整的設定不交給插件，插件讀網址時會丟例外，使用者看到的只會是「插件發生錯誤」
@@ -450,7 +439,7 @@ public sealed partial class PluginManager : IAsyncDisposable
         PluginEntry entry, IReadOnlyDictionary<string, string> values, IReadOnlyDictionary<string, string> secrets, string? displayName)
     {
         var fields = entry.PluginFields;
-        var newValues = Complete(fields, values);
+        var newValues = entry.Complete(values);
         var typed = Typed(fields, newValues, secrets);
         var replacesAnotherPlugin = _settings.Current.Connections.Any(c => c.ConnectionId == entry.ConnectionId && c.PluginId != entry.Info.Id);
 
@@ -472,40 +461,24 @@ public sealed partial class PluginManager : IAsyncDisposable
 
         // 要等舊的執行真的停下來，checkpoint 和收過的通知才不會又被它寫回去
         await StopAsync(entry).ConfigureAwait(false);
-        if (isAnotherAccount)
+        if (isAnotherAccount && !TryForgetCheckpoint(entry.ConnectionId))
         {
-            try
-            {
-                PluginContext.ForgetCheckpoint(_folder, entry.ConnectionId);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                _log.Write($"插件 {entry.ConnectionId}", ex);
-                StartAgain(entry);
-                return [SaveProblem("「上次看到哪裡」的紀錄刪不掉，可能有別的程式正開著，請再按一次儲存。")];
-            }
+            StartAgain(entry);
+            return [SaveProblem("「上次看到哪裡」的紀錄刪不掉，可能有別的程式正開著，請再按一次儲存。")];
         }
 
-        var connection = entry.Connection ?? NewConnection(entry);
-        var updated = connection with
+        var isSaved = TryStore(entry, c => c with
         {
             Values = newValues,
             KnownChoices = _choiceNames.For(entry, newValues),
-            DisplayName = displayName is null ? connection.DisplayName : entry.StoredName(displayName),
-        };
-        try
+            DisplayName = displayName is null ? c.DisplayName : entry.StoredName(displayName),
+        });
+        if (!isSaved)
         {
-            _settings.Update(s => s with { Connections = Replace(s.Connections, updated) });
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            _log.Write(LogSource, ex);
             StartAgain(entry);
             return [SaveProblem(SettingsMessages.NotSaved)];
         }
 
-        entry.Apply(updated);
-        SortAgain();
         if (isAnotherAccount) _center.ForgetConnection(entry.ConnectionId);
 
         // 要等設定存好才能刪，不然存不成功的時候，舊的設定會少了密碼
@@ -514,22 +487,46 @@ public sealed partial class PluginManager : IAsyncDisposable
         return [];
     }
 
-    private IReadOnlyList<FieldProblem> SaveNameLocked(PluginEntry entry, string displayName)
+    private IReadOnlyList<FieldProblem> SaveNameLocked(PluginEntry entry, string displayName) =>
+        TryStore(entry, c => c with { DisplayName = entry.StoredName(displayName) }) ? [] : [SaveProblem(SettingsMessages.NotSaved)];
+
+    // 只能在 _busy 裡面呼叫。存不進設定檔的話丟例外，這組連線沒有變
+    private void Store(PluginEntry entry, Func<ConnectionSettings, ConnectionSettings> change)
     {
-        var updated = (entry.Connection ?? NewConnection(entry)) with { DisplayName = entry.StoredName(displayName) };
+        var updated = change(entry.Connection ?? NewConnection(entry));
+        _settings.Update(s => s with { Connections = Replace(s.Connections, updated) });
+        entry.Apply(updated);
+        SortAgain();
+    }
+
+    // 存不進去的原因記到 log
+    private bool TryStore(PluginEntry entry, Func<ConnectionSettings, ConnectionSettings> change)
+    {
         try
         {
-            _settings.Update(s => s with { Connections = Replace(s.Connections, updated) });
+            Store(entry, change);
+            return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             _log.Write(LogSource, ex);
-            return [SaveProblem(SettingsMessages.NotSaved)];
+            return false;
         }
+    }
 
-        entry.Apply(updated);
-        SortAgain();
-        return [];
+    // 刪掉「上次看到哪裡」，下次從現在開始算。刪不掉的原因記到 log
+    private bool TryForgetCheckpoint(string connectionId)
+    {
+        try
+        {
+            PluginContext.ForgetCheckpoint(_folder, connectionId);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _log.Write(PluginEntry.LogSourceOf(connectionId), ex);
+            return false;
+        }
     }
 
     // 只能在 _busy 裡面呼叫。順序沒變就留著同一份清單，畫面看到同一份才不會重建左欄，鍵盤的焦點才會留著

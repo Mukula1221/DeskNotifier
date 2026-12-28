@@ -262,7 +262,7 @@ public sealed class SettingsTransfer
             var needsSignIn = (stored is not null && !isSamePlugin) || plugin.PluginFields.Any(
                 f => f.Kind == FieldKind.Secret && f.IsRequired && f.IsVisible(values) && !plugin.HasSecret(f.Key, values));
             var changesAddress = stored is not null
-                && (!isSamePlugin || !CurrentAddresses(plugin, Values(plugin.PluginFields, stored.Values ?? new Dictionary<string, string>(), null)).SequenceEqual(addresses));
+                && (!isSamePlugin || !CurrentAddresses(plugin, plugin.Complete(stored.Values)).SequenceEqual(addresses));
             // 讓使用者確認的是匯入之後會看到的名稱
             plugins.Add(new(connection.PluginId, plugin.StoredName(displayName) ?? plugin.Info.Name, true, stored is not null, needsSignIn, changesAddress, addresses));
         }

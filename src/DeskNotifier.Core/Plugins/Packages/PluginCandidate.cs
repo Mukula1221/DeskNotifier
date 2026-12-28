@@ -5,7 +5,11 @@ namespace DeskNotifier.Core.Plugins.Packages;
 /// <summary>一個插件資料夾和裡面的主檔名稱。</summary>
 /// <param name="Path">插件資料夾的完整路徑。</param>
 /// <param name="MainName">主檔名稱，主檔是 <c>{MainName}.dll</c>。</param>
-public sealed record PluginFolder(string Path, string MainName);
+public sealed record PluginFolder(string Path, string MainName)
+{
+    /// <summary>資料夾名稱，沒有整理過，顯示前要先經過 <see cref="PluginInspection.ShownFolder"/>。</summary>
+    internal string Name => System.IO.Path.GetFileName(System.IO.Path.TrimEndingDirectorySeparator(Path));
+}
 
 /// <summary>啟動時要載入的一個插件。<see cref="First"/> 載入失敗時，有 <see cref="Fallback"/> 的話改載入它。</summary>
 /// <param name="First">先試的那一份。有排隊的新版時是新版，不然是現在用的那一份。</param>

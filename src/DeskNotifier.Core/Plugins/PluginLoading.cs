@@ -34,7 +34,6 @@ internal sealed class PluginLoading(IPluginProcessLauncher launcher, TimeProvide
         foreach (var (candidate, launch) in candidates.Zip(launches))
         {
             var name = PluginInspection.ShownFolder(candidate.Name);
-            var firstName = Path.GetFileName(Path.TrimEndingDirectorySeparator(candidate.First.Path));
             var first = Load(launch, usable);
             if (first.Plugin is { } loaded)
             {
@@ -61,12 +60,12 @@ internal sealed class PluginLoading(IPluginProcessLauncher launcher, TimeProvide
                 // 舊版也沒有載入，不能說「現在用的是…」。先講新版被丟掉了，使用者才知道要再裝一次。裝過舊版，所以是「要更新」
                 var oldProblem = Shown(fallback.Problem, fallbackFolder);
                 // Commit 會拿掉排隊的新版，之後 plugins.json 還記著的是舊版，所以 Folder 要帶舊版的名稱，移除才找得到紀錄
-                var oldName = Path.GetFileName(Path.TrimEndingDirectorySeparator(fallbackFolder.Path));
-                broken.Add(new(name, version is null ? oldProblem : $"{NotInstalled(name, version, first.Reason, true, null).TrimEnd('。')}。{oldProblem}", oldName, candidate.Id));
+                var shown = version is null ? oldProblem : $"{NotInstalled(name, version, first.Reason, true, null).TrimEnd('。')}。{oldProblem}";
+                broken.Add(new(name, shown, fallbackFolder.Name, candidate.Id));
             }
             else
             {
-                broken.Add(new(name, problem ?? Shown(first.Problem, candidate.First), firstName, candidate.Id));
+                broken.Add(new(name, problem ?? Shown(first.Problem, candidate.First), candidate.First.Name, candidate.Id));
             }
 
             results.Add(new(candidate, false, problem, Reason: first.Reason));
@@ -96,7 +95,7 @@ internal sealed class PluginLoading(IPluginProcessLauncher launcher, TimeProvide
 
     private Attempt Load(Launch launch, IReadOnlyList<InspectedPlugin> usable)
     {
-        var folderName = Path.GetFileName(Path.TrimEndingDirectorySeparator(launch.Folder.Path));
+        var folderName = launch.Folder.Name;
         if (launch.ManifestError is { } unreadableManifest)
         {
             var error = new InvalidOperationException($"插件資料夾「{PluginInspection.ShownFolder(folderName)}」沒有載入：讀不了說明檔，詳細內容在 log。", unreadableManifest);
@@ -131,7 +130,7 @@ internal sealed class PluginLoading(IPluginProcessLauncher launcher, TimeProvide
 
     // 從插件檔裝的資料夾名稱是 32 個亂碼，使用者看不懂，拿掉。手動放的資料夾名稱對開發者有意義，留著
     private static string Shown(string problem, PluginFolder folder) =>
-        PluginInstaller.IsInstalledFolder(Path.GetFileName(Path.TrimEndingDirectorySeparator(folder.Path))) ? WithoutFolder(problem) : problem;
+        PluginInstaller.IsInstalledFolder(folder.Name) ? WithoutFolder(problem) : problem;
 
     // DeskKit 的原因開頭是「插件資料夾「{資料夾名稱}」沒有載入：」
     private static string WithoutFolder(string problem)

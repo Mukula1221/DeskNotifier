@@ -23,8 +23,6 @@ namespace DeskNotifier.Core.Plugins;
 /// </remarks>
 public sealed class PluginRunner : IAsyncDisposable
 {
-    private const string LogSource = "插件";
-
     private static readonly SupervisorOptions Defaults = new();
 
     private readonly INotifierPlugin _plugin;
@@ -78,7 +76,7 @@ public sealed class PluginRunner : IAsyncDisposable
     /// </summary>
     public event Action<PluginRunner>? StateChanged;
 
-    private string Source => $"{LogSource} {Volatile.Read(ref _lastContext)?.ConnectionId}";
+    private string Source => PluginEntry.LogSourceOf(Volatile.Read(ref _lastContext)?.ConnectionId);
 
     /// <summary>開始執行，馬上返回。正在執行時不做任何事。需要重新登入、出錯已停止的，從頭開始重新算。</summary>
     /// <exception cref="ObjectDisposedException">已經呼叫過 <see cref="DisposeAsync"/>。</exception>
@@ -231,7 +229,7 @@ public sealed class PluginRunner : IAsyncDisposable
 
         foreach (var old in abandoned) old.Close();
 
-        var source = $"{LogSource} {context.ConnectionId}";
+        var source = PluginEntry.LogSourceOf(context.ConnectionId);
         try
         {
             context.StartCatchUp();

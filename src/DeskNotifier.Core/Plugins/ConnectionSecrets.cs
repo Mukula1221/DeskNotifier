@@ -42,7 +42,7 @@ internal sealed class ConnectionSecrets(ISecretStore secrets, FileLog log)
         }
         catch (Exception ex) when (ex is Win32Exception or IOException or UnauthorizedAccessException)
         {
-            log.Write($"插件 {entry.ConnectionId}", ex);
+            log.Write(entry.LogSource, ex);
             return "密碼存不進去，詳細內容在 log。";
         }
     }
@@ -62,7 +62,7 @@ internal sealed class ConnectionSecrets(ISecretStore secrets, FileLog log)
             catch (Exception ex) when (ex is Win32Exception or IOException or UnauthorizedAccessException)
             {
                 // 設定已經存好了。舊密碼留在密碼庫，但不會再被拿出來
-                log.Write($"插件 {entry.ConnectionId}", ex);
+                log.Write(entry.LogSource, ex);
             }
         }
     }
@@ -83,7 +83,7 @@ internal sealed class ConnectionSecrets(ISecretStore secrets, FileLog log)
             catch (Exception ex) when (ex is Win32Exception or IOException or UnauthorizedAccessException or ArgumentException)
             {
                 // ArgumentException：設定檔被改過的話，識別碼可能有 * 這種密碼庫不收的字元
-                log.Write($"插件 {pluginId}", ex);
+                log.Write(PluginEntry.LogSourceOf(pluginId), ex);
                 allDeleted = false;
             }
         }

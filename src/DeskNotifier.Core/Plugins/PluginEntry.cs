@@ -103,7 +103,11 @@ public sealed class PluginEntry
         set => _runner = value;
     }
 
-    private string LogSource => $"插件 {ConnectionId}";
+    /// <summary>這組連線寫進 log 的來源。</summary>
+    internal string LogSource => LogSourceOf(ConnectionId);
+
+    /// <summary>一組連線寫進 log 的來源，插件自己寫的 log 也一樣，才看得出是哪一組。</summary>
+    internal static string LogSourceOf(string? connectionId) => $"插件 {connectionId}";
 
     /// <summary>
     /// 在這些內容下有沒有存過這個密碼欄位的密碼，<paramref name="values"/> 可以是畫面上還沒存的。換了伺服器或帳號就沒有。
@@ -160,12 +164,16 @@ public sealed class PluginEntry
     internal string? StoredName(string? displayName) =>
         DisplayText.Clean(displayName ?? "", MaxDisplayNameLength) is { Length: > 0 } cleaned && cleaned != Info.Name ? cleaned : null;
 
+    /// <summary>補上預設值，拿掉密碼和插件沒有的欄位。</summary>
+    /// <param name="values">畫面上或設定檔裡的值，null 的話全部用預設值。</param>
+    internal Dictionary<string, string> Complete(IReadOnlyDictionary<string, string>? values) =>
+        PluginFields.Where(f => f.Kind != FieldKind.Secret).ToDictionary(f => f.Key, f => values?.GetValueOrDefault(f.Key) ?? f.Default);
+
     /// <summary>換成存在設定檔裡的這組連線，null 代表還沒存過。</summary>
     internal void Apply(ConnectionSettings? connection)
     {
         // 設定檔裡的連線少了 Values 時，JsonStore 讀出來是 null
-        var values = PluginFields.Where(f => f.Kind != FieldKind.Secret)
-            .ToDictionary(f => f.Key, f => connection?.Values?.GetValueOrDefault(f.Key) ?? f.Default);
+        var values = Complete(connection?.Values);
         var fields = PluginFields.Select(f => ForDisplay(f, connection?.KnownChoices.GetValueOrDefault(f.Key) ?? [])).ToList();
 
         // 存的時候整理過，但是設定檔可能被改過
