@@ -24,15 +24,23 @@ internal sealed class InProcessPluginLauncher : IPluginProcessLauncher
         await host.ConnectAsync(ct);
         await waiting;
         var stop = new CancellationTokenSource();
-        var exited = Task.Run(() => HostSession.RunAsync(host, request.Folder, request.MainName, stop.Token), CancellationToken.None);
-        return new Process(main, host, stop, exited, () => Interlocked.Increment(ref _kills));
+        var session = Task.Run(() => HostSession.RunAsync(host, request.Folder, request.MainName, stop.Token), CancellationToken.None);
+
+        // 真的程式被結束時馬上就沒了，不會等裡面卡住的插件
+        var killed = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        return new Process(main, host, Task.WhenAny(session, killed.Task).Unwrap(), kill: () =>
+        {
+            Interlocked.Increment(ref _kills);
+            stop.Cancel();
+            killed.TrySetResult(-1);
+        });
     }
 
     public void ForgetExcept(IReadOnlyCollection<string> keepKeys)
     {
     }
 
-    private sealed class Process(Stream main, Stream host, CancellationTokenSource stop, Task<int> exited, Action killed) : IPluginProcess
+    private sealed class Process(Stream main, Stream host, Task<int> exited, Action kill) : IPluginProcess
     {
         public Stream Stream => main;
 
@@ -40,8 +48,7 @@ internal sealed class InProcessPluginLauncher : IPluginProcessLauncher
 
         public void Kill()
         {
-            killed();
-            stop.Cancel();
+            kill();
             host.Dispose();
         }
 
@@ -49,7 +56,6 @@ internal sealed class InProcessPluginLauncher : IPluginProcessLauncher
         {
             await main.DisposeAsync();
             await exited;
-            stop.Dispose();
         }
     }
 }

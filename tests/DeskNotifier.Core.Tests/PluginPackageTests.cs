@@ -27,13 +27,21 @@ public sealed class PluginPackageTests : IDisposable
         // 名稱獨一無二的項目。Read 有把插件檔解到哪裡的話，找得到這個檔
         var marker = $"marker-{Guid.NewGuid():N}.txt";
         var bytes = Zip(Valid([new(marker, "x"u8.ToArray())]));
+        var before = Directory.GetFileSystemEntries(Path.GetTempPath()).ToHashSet();
 
         var package = PluginPackage.Read(bytes, Host);
 
         Assert.Equal(new PluginManifest("DemoPlugin", "demo", "示範插件", new(0, 1, 0), new(0, 1, 0)), package.Manifest);
         var shallow = new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 2, IgnoreInaccessible = true };
-        foreach (var place in new[] { Path.GetTempPath(), Environment.CurrentDirectory, AppContext.BaseDirectory })
+        foreach (var place in new[] { Environment.CurrentDirectory, AppContext.BaseDirectory })
             Assert.Empty(Directory.EnumerateFiles(place, marker, shallow));
+
+        // 暫存資料夾可能有好幾萬個項目，全部找過要半分鐘，所以只找剛才多出來的
+        foreach (var added in Directory.GetFileSystemEntries(Path.GetTempPath()).Where(e => !before.Contains(e)))
+        {
+            Assert.NotEqual(marker, Path.GetFileName(added));
+            if (Directory.Exists(added)) Assert.Empty(Directory.EnumerateFiles(added, marker, shallow));
+        }
     }
 
     [Theory]

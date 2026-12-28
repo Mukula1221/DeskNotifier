@@ -796,13 +796,14 @@ public sealed class PluginManagerTests : IAsyncDisposable
     public async Task Test_ThatHangs_EndsAfter30Seconds()
     {
         var called = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var hanging = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var plugin = new FakePlugin
         {
             Info = Info("hangs"),
             Test = (_, _) =>
             {
                 called.TrySetResult();
-                return new TaskCompletionSource().Task;
+                return hanging.Task;
             },
         };
         var folder = new PluginFolder();
@@ -818,6 +819,9 @@ public sealed class PluginManagerTests : IAsyncDisposable
         _time.Advance(TimeSpan.FromSeconds(1));
 
         Assert.Equal("等太久沒有回應", await testing.WaitAsync(Patience, TestToken));
+
+        // 一直卡著的話，關掉插件時會真的等它 10 秒
+        hanging.SetResult();
     }
 
     // 例如插件用了同步的 HttpClient.Send。設定畫面在畫面執行緒上呼叫，卡住的話整個視窗都不會動
