@@ -1042,6 +1042,23 @@ public sealed class AppServicesTests : IAsyncDisposable
         Assert.Equal("https://demo.example.com", Assert.Single(services.Plugins.Plugins, p => p.ConnectionId == "demo").Values["server"]);
     }
 
+    // macOS 的 CI 也看 log 有沒有這一句，才知道更新之後讀不讀得到原本的通知
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BrokenNotificationList_IsLogged(bool isBroken)
+    {
+        if (isBroken)
+        {
+            Directory.CreateDirectory(Data);
+            File.WriteAllText(NotificationsFile, "壞掉的內容");
+        }
+
+        Create();
+
+        Assert.Equal(isBroken, LogText.Contains("通知清單壞掉", StringComparison.Ordinal));
+    }
+
     // 規格寫「開機時自動啟動，預設開啟」。只有第一次執行時打開，之後使用者在工作管理員停用就不能再打開
     [Fact]
     public async Task FirstStart_StartsWithWindows_UntilTheUserTurnsItOff()

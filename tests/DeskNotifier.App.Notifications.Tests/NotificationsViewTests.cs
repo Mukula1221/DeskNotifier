@@ -2040,5 +2040,10 @@ public sealed partial class NotificationsViewTests
                 ExpectIcons(window, look);
             }
         }
+
+        // 只換主題色，明暗沒有變，圖示也要跟著換
+        var purple = new Appearance(LookStyle.Compact, ColorMode.Dark, AccentColor.Purple);
+        await ApplyLookAsync(desk, purple);
+        ExpectIcons(window, purple);
     });
 }
