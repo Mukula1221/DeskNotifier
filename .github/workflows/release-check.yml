@@ -71,7 +71,9 @@ jobs:
         shell: bash
         run: dotnet run --project src/DeskNotifier.Release --no-build -- check --tag "$GITHUB_REF_NAME"
 
-      # 用 pwsh：從 Git Bash 啟動的程式不受檔案權限限制，檢查權限的測試會略過
+      # 用 pwsh：從 Git Bash 啟動的程式不受檔案權限限制，檢查權限的測試會略過。
+      # 平常兩分鐘內跑完，卡住的話 15 分鐘就停，不用等到整個工作的上限
       - name: 測試
+        timeout-minutes: 15
         shell: pwsh
         run: dotnet test --solution DeskNotifier.slnx --no-build

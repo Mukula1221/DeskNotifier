@@ -55,7 +55,8 @@ install_app() {
   check "安裝檔裝得起來" installer -pkg "$packed/DeskNotifierApp-macOS-Setup.pkg" -target CurrentUserHomeDirectory
   check "簽章完整" codesign --verify --deep --strict --verbose=2 "$app"
   check "裝好之後自己打開，看得到主視窗" within 60 has_window
-  has_window || { open "$app"; within 30 has_window; }
+  # 視窗打不開的話，後面每一項都會等到逾時才失敗，所以直接停
+  has_window || { open "$app"; within 30 has_window; } || finish
 }
 
 # 全部做完時呼叫，有一項不對就失敗
