@@ -1,20 +1,15 @@
 using Avalonia.Media;
-using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DeskNotifier.Core.Notifications;
 
 namespace DeskNotifier.App.ViewModels;
 
 /// <summary>清單裡的一則通知。按鈕交給 <see cref="NotificationsViewModel"/> 處理。</summary>
-public sealed class NotificationItemViewModel : ObservableObject
+public sealed class NotificationItemViewModel : NotificationStateViewModel
 {
     private DateTimeOffset _time;
     private string _timeText = "";
     private IBrush? _iconBrush;
-    private bool _isRead;
-    private bool _isInTrash;
-    private bool _isSnoozed;
-    private bool _isStarred;
     private bool _isSelected;
 
     internal NotificationItemViewModel(StoredItem stored, PluginLook look, NotificationsViewModel list, DateTimeOffset now)
@@ -75,59 +70,6 @@ public sealed class NotificationItemViewModel : ObservableObject
         internal set => SetProperty(ref _iconBrush, value);
     }
 
-    /// <summary>讀過了。通知中心變了才會跟著變，按下按鈕的當下還不會變。等稍後提醒的看設定提醒之前是不是已讀。</summary>
-    public bool IsRead
-    {
-        get => _isRead;
-        private set
-        {
-            if (!SetProperty(ref _isRead, value)) return;
-            OnPropertyChanged(nameof(ReadToggleText));
-            OnPropertyChanged(nameof(ItemName));
-        }
-    }
-
-    /// <summary>在回收桶裡。</summary>
-    public bool IsInTrash
-    {
-        get => _isInTrash;
-        private set
-        {
-            if (!SetProperty(ref _isInTrash, value)) return;
-            OnPropertyChanged(nameof(ShowsReadToggle));
-            OnPropertyChanged(nameof(ShowsStar));
-        }
-    }
-
-    /// <summary>在等稍後提醒。</summary>
-    public bool IsSnoozed
-    {
-        get => _isSnoozed;
-        private set
-        {
-            if (SetProperty(ref _isSnoozed, value)) OnPropertyChanged(nameof(ShowsReadToggle));
-        }
-    }
-
-    /// <summary>有已讀未讀按鈕。回收桶和稍後提醒的沒有。</summary>
-    public bool ShowsReadToggle => !IsInTrash && !IsSnoozed;
-
-    /// <summary>有星號。</summary>
-    public bool IsStarred
-    {
-        get => _isStarred;
-        private set
-        {
-            if (SetProperty(ref _isStarred, value)) OnPropertyChanged(nameof(StarText));
-        }
-    }
-
-    /// <summary>星號按鈕的提示和螢幕報讀：「加星號」或「移除星號」。</summary>
-    public string StarText => IsStarred ? "移除星號" : "加星號";
-
-    /// <summary>有星號按鈕。回收桶的沒有。</summary>
-    public bool ShowsStar => !IsInTrash;
-
     /// <summary>勾選了。由 <see cref="NotificationsViewModel"/> 決定，勾選框按下去要交給 <see cref="NotificationsViewModel.Select"/>。</summary>
     public bool IsSelected
     {
@@ -137,9 +79,6 @@ public sealed class NotificationItemViewModel : ObservableObject
 
     /// <summary>螢幕報讀程式念的整則名稱。畫面上靠粗體分已讀未讀，報讀程式看不到，所以未讀的前面加「未讀」。</summary>
     public string ItemName => string.Join("，", new[] { IsRead ? null : "未讀", Title, BodyLine, TimeText }.Where(s => !string.IsNullOrEmpty(s)));
-
-    /// <summary>已讀未讀按鈕的名稱，滑鼠移上去和螢幕報讀程式都用這個。</summary>
-    public string ReadToggleText => IsRead ? "標成未讀" : "標成已讀";
 
     /// <summary>打開閱讀畫面，並標成已讀，留在原本的地方。等稍後提醒的不標。</summary>
     public IRelayCommand OpenCommand { get; }
@@ -163,10 +102,10 @@ public sealed class NotificationItemViewModel : ObservableObject
 
     internal void Update(StoredItem stored, DateTimeOffset now)
     {
-        IsRead = stored.WasRead ?? stored.IsRead;
-        IsInTrash = stored.IsInTrash;
-        IsSnoozed = stored.IsSnoozed;
-        IsStarred = stored.IsStarred;
+        // 等稍後提醒的看設定提醒之前是不是已讀
+        var wasRead = IsRead;
+        ShowState(stored, stored.WasRead ?? stored.IsRead);
+        if (IsRead != wasRead) OnPropertyChanged(nameof(ItemName));
         Time = TimeOf(stored);
         TimeText = stored.IsSnoozed ? SnoozeTimes.ListText(Time, now) : RelativeTime.Describe(Time, now);
     }

@@ -33,12 +33,7 @@ public sealed partial class NotificationsViewModel
     {
         var stored = FindNotInTrash(reading);
         if (stored is null || !_center.MoveToTrash(reading.ConnectionId, reading.ItemId)) return;
-
-        // 「復原」只看連線和 Id。那一則不在目前的清單上時（例如從系統通知打開），也要能復原
-        var item = FindShown(reading.ConnectionId, reading.ItemId) ?? reading.OpenedFrom
-            ?? new NotificationItemViewModel(stored, _unknownPlugin ??= PluginLook.Of(null, null), this, _time.GetLocalNow());
-        CloseReading();
-        MovedToTrash?.Invoke([item]);
+        MovedToTrash?.Invoke([CloseReading(reading, stored)]);
     }
 
     internal IReadOnlyList<SnoozeChoice> SnoozeChoices()
@@ -57,12 +52,16 @@ public sealed partial class NotificationsViewModel
         // 「復原」要回到原本的提醒時間，所以先記下來
         _snoozedBefore[stored.Key] = stored.RemindAt;
         _center.Snooze([stored], at);
+        Snoozed?.Invoke([CloseReading(reading, stored)], at);
+    }
 
+    // 正在看的那一則處理完，回到清單。回傳「復原」要用的那一列
+    private NotificationItemViewModel CloseReading(ReadingViewModel reading, StoredItem stored)
+    {
         // 「復原」只看連線和 Id。那一則不在目前的清單上時（例如從系統通知打開），也要能復原
-        var item = FindShown(reading.ConnectionId, reading.ItemId) ?? reading.OpenedFrom
-            ?? new NotificationItemViewModel(stored, _unknownPlugin ??= PluginLook.Of(null, null), this, _time.GetLocalNow());
+        var item = FindShown(reading.ConnectionId, reading.ItemId) ?? reading.OpenedFrom ?? new NotificationItemViewModel(stored, LookOf(null), this, _time.GetLocalNow());
         CloseReading();
-        Snoozed?.Invoke([item], at);
+        return item;
     }
 
     // 收件夾和稍後提醒裡的那一則

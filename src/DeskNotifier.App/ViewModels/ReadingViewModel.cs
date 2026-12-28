@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using Avalonia.Media;
 using Avalonia.Threading;
-using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DeskKit.Core.Text;
 using DeskKit.UI;
@@ -18,14 +17,10 @@ public sealed record AttachmentRow(string Name, string? Size);
 /// 閱讀畫面：一則通知的標題、完整內文和附件，上面一列是返回和這一則的按鈕。
 /// 用連線和 Id 認那一則，不抓住清單上的 <see cref="NotificationItemViewModel"/>，清單重排時那個物件可能被換掉。只能在畫面執行緒上使用。
 /// </summary>
-public sealed class ReadingViewModel : ObservableObject
+public sealed class ReadingViewModel : NotificationStateViewModel
 {
     private readonly NotificationCenter _center;
     private readonly NotificationsViewModel _list;
-    private bool _isRead;
-    private bool _isInTrash;
-    private bool _isSnoozed;
-    private bool _isStarred;
     private IReadOnlyList<RichBlock>? _blocks;
     private IReadOnlyList<AttachmentRow> _attachments = [];
     private bool _attachmentsTruncated;
@@ -44,10 +39,7 @@ public sealed class ReadingViewModel : ObservableObject
         IconBrush = iconBrush;
         OpenedFrom = shown;
         CanOpenInBrowser = NotificationCenter.SafeAddress(stored.Item.OpenUri) is not null;
-        _isRead = stored.IsRead;
-        _isInTrash = stored.IsInTrash;
-        _isSnoozed = stored.IsSnoozed;
-        _isStarred = stored.IsStarred;
+        ShowState(stored, stored.IsRead);
 
         BackCommand = new RelayCommand(list.CloseReading);
         OpenInBrowserCommand = new RelayCommand(() => center.Open(ConnectionId, ItemId));
@@ -85,66 +77,11 @@ public sealed class ReadingViewModel : ObservableObject
     /// <summary>通知的網址可以用瀏覽器打開。打不開的話不顯示「打開網頁」。</summary>
     public bool CanOpenInBrowser { get; }
 
-    /// <summary>已讀。</summary>
-    public bool IsRead
-    {
-        get => _isRead;
-        private set
-        {
-            if (SetProperty(ref _isRead, value)) OnPropertyChanged(nameof(ReadToggleText));
-        }
-    }
-
-    /// <summary>在回收桶。回收桶裡的按鈕是「移回收件夾」和「永久刪除」。</summary>
-    public bool IsInTrash
-    {
-        get => _isInTrash;
-        private set
-        {
-            if (!SetProperty(ref _isInTrash, value)) return;
-            OnPropertyChanged(nameof(ShowsReadToggle));
-            OnPropertyChanged(nameof(ShowsSnooze));
-            OnPropertyChanged(nameof(ShowsStar));
-        }
-    }
-
-    /// <summary>在等稍後提醒。「稍後提醒」的選單多一項「取消提醒」，沒有已讀未讀按鈕。</summary>
-    public bool IsSnoozed
-    {
-        get => _isSnoozed;
-        private set
-        {
-            if (SetProperty(ref _isSnoozed, value)) OnPropertyChanged(nameof(ShowsReadToggle));
-        }
-    }
-
-    /// <summary>有已讀未讀按鈕。回收桶和稍後提醒的沒有。</summary>
-    public bool ShowsReadToggle => !IsInTrash && !IsSnoozed;
-
-    /// <summary>有星號。</summary>
-    public bool IsStarred
-    {
-        get => _isStarred;
-        private set
-        {
-            if (SetProperty(ref _isStarred, value)) OnPropertyChanged(nameof(StarText));
-        }
-    }
-
-    /// <summary>星號按鈕的提示和螢幕報讀：「加星號」或「移除星號」。</summary>
-    public string StarText => IsStarred ? "移除星號" : "加星號";
-
-    /// <summary>有星號按鈕。回收桶的沒有。</summary>
-    public bool ShowsStar => !IsInTrash;
-
     /// <summary>有「稍後提醒」按鈕。回收桶的沒有。</summary>
     public bool ShowsSnooze => !IsInTrash;
 
     /// <summary>現在的外觀，打開確認視窗時用。</summary>
     public DeskKit.Core.Look.Appearance Appearance => _list.Appearance;
-
-    /// <summary>「標成已讀」或「標成未讀」。</summary>
-    public string ReadToggleText => IsRead ? "標成未讀" : "標成已讀";
 
     /// <summary>內文的段落。還在讀檔的時候是 null，畫面先空著。</summary>
     public IReadOnlyList<RichBlock>? Blocks
@@ -269,10 +206,9 @@ public sealed class ReadingViewModel : ObservableObject
 
     internal void Update(StoredItem stored)
     {
-        IsRead = stored.IsRead;
-        IsInTrash = stored.IsInTrash;
-        IsSnoozed = stored.IsSnoozed;
-        IsStarred = stored.IsStarred;
+        var wasInTrash = IsInTrash;
+        ShowState(stored, stored.IsRead);
+        if (IsInTrash != wasInTrash) OnPropertyChanged(nameof(ShowsSnooze));
     }
 
     private void ToggleRead()
