@@ -669,7 +669,12 @@ public sealed partial class NotificationsViewTests
 
             var last = inOrder[^1];
             Assert.True(last.TranslatePoint(new Point(last.Bounds.Width, 0), bar)!.Value.X <= bar.Bounds.Width + 0.5, $"{look}：勾選列的按鈕超出畫面");
-            Assert.True(count.TextLayout.TextLines.All(l => !l.HasCollapsed), $"{look}：「已選 3 則」被截掉");
+
+            // 收件夾平常有上千則，全選的時候數字也要看得到
+            var most = new TextBlock { Text = "已選 2000 則", FontFamily = count.FontFamily, FontSize = count.FontSize, FontWeight = count.FontWeight };
+            most.Measure(Size.Infinity);
+            var room = inOrder[1].TranslatePoint(default, window)!.Value.X - count.TranslatePoint(default, window)!.Value.X;
+            Assert.True(room >= most.DesiredSize.Width, $"{look}：「{most.Text}」要 {most.DesiredSize.Width:0} 寬，只有 {room:0}");
         }
         HeadlessApp.SaveLook(window, "selection-bar-narrow.png");
     });

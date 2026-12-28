@@ -337,21 +337,21 @@
             <CheckBox x:Name="SelectAll" Classes="all" IsChecked="{Binding AllSelected, Mode=OneWay}" Click="OnSelectAllClick"
                       ToolTip.Tip="全選" AutomationProperties.Name="全選" />
             <TextBlock Grid.Column="1" Text="{Binding SelectionText}" VerticalAlignment="Center" />
-            <!-- 第一顆按鈕自己有內距，不用再空 12，視窗最窄時五顆才排得下 -->
+            <!-- 五顆按鈕的內距小一點，左邊不用再空 12，視窗最窄時才排得下，「已選 2000 則」也看得到 -->
             <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="-8,0,0,0">
               <!-- 順序和每一則右邊的按鈕一樣 -->
-              <Button Classes="flat accent" Content="取消提醒" Click="OnCancelSnoozeSelectedClick" IsVisible="{Binding IsSnoozed}" />
-              <Button Classes="flat accent" Content="{Binding StarSelectedText}" Click="OnStarSelectedClick" IsVisible="{Binding !IsTrash}" />
-              <Button Classes="flat accent" Content="{Binding MarkSelectedText}" Click="OnMarkSelectedClick" IsVisible="{Binding IsInbox}" />
-              <Button x:Name="SnoozeSelectedButton" Classes="flat accent" Content="稍後提醒" IsVisible="{Binding IsInbox}">
+              <Button Classes="flat accent" Padding="6,7" Content="取消提醒" Click="OnCancelSnoozeSelectedClick" IsVisible="{Binding IsSnoozed}" />
+              <Button Classes="flat accent" Padding="6,7" Content="{Binding StarSelectedText}" Click="OnStarSelectedClick" IsVisible="{Binding !IsTrash}" />
+              <Button Classes="flat accent" Padding="6,7" Content="{Binding MarkSelectedText}" Click="OnMarkSelectedClick" IsVisible="{Binding IsInbox}" />
+              <Button x:Name="SnoozeSelectedButton" Classes="flat accent" Padding="6,7" Content="稍後提醒" IsVisible="{Binding IsInbox}">
                 <Button.Flyout>
                   <MenuFlyout Placement="BottomEdgeAlignedRight" />
                 </Button.Flyout>
               </Button>
-              <Button Classes="flat accent" Content="刪除" Click="OnDeleteSelectedClick" IsVisible="{Binding !IsTrash}" />
-              <Button Classes="flat accent" Content="移回收件夾" Click="OnRestoreSelectedClick" IsVisible="{Binding IsTrash}" />
-              <Button Classes="flat accent" Content="永久刪除" Click="OnDeleteSelectedForeverClick" IsVisible="{Binding IsTrash}" />
-              <Button Classes="flat accent" Content="取消選取" Click="OnClearSelectionClick" />
+              <Button Classes="flat accent" Padding="6,7" Content="刪除" Click="OnDeleteSelectedClick" IsVisible="{Binding !IsTrash}" />
+              <Button Classes="flat accent" Padding="6,7" Content="移回收件夾" Click="OnRestoreSelectedClick" IsVisible="{Binding IsTrash}" />
+              <Button Classes="flat accent" Padding="6,7" Content="永久刪除" Click="OnDeleteSelectedForeverClick" IsVisible="{Binding IsTrash}" />
+              <Button Classes="flat accent" Padding="6,7" Content="取消選取" Click="OnClearSelectionClick" />
             </StackPanel>
           </Grid>
         </Border>
