@@ -34,6 +34,7 @@ public sealed class AppServicesTests : IAsyncDisposable
     private readonly FakeToastService _toasts = new();
     private readonly FakeStartup _startup = new();
     private readonly FakeWakeMonitor _wake = new();
+    private readonly InProcessPluginLauncher _launcher = new();
     private readonly ConcurrentQueue<Uri> _opened = new();
     private readonly List<AppServices> _services = [];
 
@@ -238,7 +239,7 @@ public sealed class AppServicesTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task CameBack_ChecksTheHostIndex()
+    public async Task CameBack_ChecksBothIndexes()
     {
         var network = new FakeReleases();
         var services = Create(network: network, host: new FakeHostInstaller());
@@ -247,6 +248,7 @@ public sealed class AppServicesTests : IAsyncDisposable
         _wake.ComeBack();
 
         await Eventually.Until(() => network.Requests.Contains(HostReleases.IndexAddress(DeskNotifierReleases.Host, HostUpdatePolicy.ThisSystem)), "電腦醒來後沒有抓主程式索引");
+        await Eventually.Until(() => network.Requests.Contains(PluginReleases.IndexAddress(PluginReleases.Default)), "電腦醒來後沒有抓插件索引");
     }
 
     [Theory]
@@ -634,6 +636,19 @@ public sealed class AppServicesTests : IAsyncDisposable
         Assert.Equal(new Version(0, 2, 0), Assert.Single(second.Plugins.Plugins).Info.Version);
         Assert.Empty(second.Plugins.Broken);
         Assert.Equal([next], AllSubfolders(folder));
+    }
+
+    // 移除的插件下次啟動就不在了，它的沙箱要跟著刪掉
+    [Fact]
+    public void Start_KeepsOnlyTheSandboxesOfThePluginsItLoads()
+    {
+        var folder = new PluginFolder();
+        folder.Add("Alpha", () => new FakePlugin { Info = Demo with { Id = "alpha" } });
+        folder.Add("Beta", () => new FakePlugin { Info = Demo with { Id = "beta" } });
+
+        Create(plugins: folder.Path).Start();
+
+        Assert.Equal(["Alpha", "Beta"], _launcher.Kept?.Order(StringComparer.Ordinal));
     }
 
     [Fact]
@@ -1168,7 +1183,7 @@ public sealed class AppServicesTests : IAsyncDisposable
     private AppServices Create(ISecretStore? secrets = null, string? plugins = null, Action<Uri>? browser = null, FakeReleases? network = null, IHostInstaller? host = null)
     {
         // 測試不能連到真的 GitHub
-        var platform = new PlatformServices(secrets ?? new MemorySecretStore(), _toasts, _startup, _wake, new InProcessPluginLauncher())
+        var platform = new PlatformServices(secrets ?? new MemorySecretStore(), _toasts, _startup, _wake, _launcher)
         {
             OpenBrowser = browser ?? _opened.Enqueue,
             Network = network ?? new FakeReleases(),

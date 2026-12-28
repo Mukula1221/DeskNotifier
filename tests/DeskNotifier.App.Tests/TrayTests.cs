@@ -152,6 +152,38 @@ public sealed class TrayTests
         return Task.CompletedTask;
     });
 
+    [Fact]
+    public Task Show_PutsTheIconOnTheTaskbar_WithItsText() => HeadlessApp.RunAsync(() =>
+    {
+        using var tray = new Tray(Application.Current!, () => { }, () => { }, () => { }, isMac: false);
+        var icon = TrayIcon.GetIcons(Application.Current!)![0];
+        Assert.False(icon.IsVisible);
+
+        tray.Show(new TrayAppearance("3", false, "3 則未讀"));
+
+        Assert.True(icon.IsVisible);
+        Assert.NotNull(icon.Icon);
+        Assert.Equal("3 則未讀", icon.ToolTipText);
+
+        var first = icon.Icon;
+        tray.Show(new TrayAppearance(null, false, "沒有新通知"));
+        Assert.NotSame(first, icon.Icon);
+        Assert.Equal("沒有新通知", icon.ToolTipText);
+        return Task.CompletedTask;
+    });
+
+    // 正常是綠底鈴鐺，有異常是橘底驚嘆號。中間那個點，空心的鈴鐺看得到底色，驚嘆號是白線
+    [Fact]
+    public Task Windows_ProblemChangesTheColorAndTheShape() => HeadlessApp.RunAsync(() =>
+    {
+        using var normal = Tray.Draw(new TrayAppearance(null, false, "沒有新通知"), isMac: false);
+        using var problem = Tray.Draw(new TrayAppearance(null, true, "連不上"), isMac: false);
+
+        Assert.Equal((Color.Parse("#0F6E56"), Color.Parse("#0F6E56")), (Strongest(normal), ColorAt(normal, 32, 30)));
+        Assert.Equal((Color.Parse("#993C1D"), Colors.White), (Strongest(problem), ColorAt(problem, 32, 30)));
+        return Task.CompletedTask;
+    });
+
     // macOS 的圖示只有一個顏色，由系統照選單列的深淺填，所以未讀數寫在旁邊，出問題時換形狀
     [Fact]
     public Task Mac_IconIsATemplate_WithTheCountBeside() => HeadlessApp.RunAsync(() =>
@@ -186,21 +218,27 @@ public sealed class TrayTests
     // 線條邊緣是半透明，取最不透明的那個點。線的中間完全不透明，預乘透明度也不會改到顏色
     private static Color Strongest(Bitmap bitmap)
     {
+        var best = Pixels(bitmap).MaxBy(c => c.A);
+        return Color.FromRgb(best.R, best.G, best.B);
+    }
+
+    private static Color ColorAt(Bitmap bitmap, int x, int y) => Pixels(bitmap)[(y * bitmap.PixelSize.Width) + x];
+
+    private static Color[] Pixels(Bitmap bitmap)
+    {
         var (width, height) = (bitmap.PixelSize.Width, bitmap.PixelSize.Height);
         using var copy = new WriteableBitmap(bitmap.PixelSize, bitmap.Dpi, PixelFormat.Bgra8888, AlphaFormat.Premul);
         using var buffer = copy.Lock();
         bitmap.CopyPixels(buffer);
         var bytes = new byte[buffer.RowBytes * height];
         Marshal.Copy(buffer.Address, bytes, 0, bytes.Length);
-        var best = 0;
-        for (var y = 0; y < height; y++)
+        var colors = new Color[width * height];
+        for (var i = 0; i < colors.Length; i++)
         {
-            for (var x = 0; x < width; x++)
-            {
-                var i = (y * buffer.RowBytes) + (x * 4);
-                if (bytes[i + 3] > bytes[best + 3]) best = i;
-            }
+            var at = (i / width * buffer.RowBytes) + (i % width * 4);
+            colors[i] = Color.FromArgb(bytes[at + 3], bytes[at + 2], bytes[at + 1], bytes[at]);
         }
-        return Color.FromRgb(bytes[best + 2], bytes[best + 1], bytes[best]);
+
+        return colors;
     }
 }

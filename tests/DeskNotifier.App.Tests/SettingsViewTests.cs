@@ -576,7 +576,7 @@ public sealed partial class SettingsViewTests : IDisposable
         Assert.Same(settings, desk.Services.Settings.Current);
         Assert.Equal(saved, File.ReadAllText(SettingsFile));
         Assert.True(DemoOf(desk).HasSecret("password", DemoOf(desk).Values));
-        Assert.DoesNotContain(Texts(page), t => t.StartsWith("已匯入", StringComparison.Ordinal));
+        Assert.DoesNotContain(Texts(page), t => t.Contains("匯入中", StringComparison.Ordinal) || t.StartsWith("已匯入", StringComparison.Ordinal));
         Assert.False(window.ViewModel.Plugins.IsBlocked);
 
         // 用 X 關掉也是取消

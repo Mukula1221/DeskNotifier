@@ -238,6 +238,57 @@ public sealed partial class PluginsViewTests
         Assert.Contains("重新啟動後才會裝好：示範插件 0.2.0", Texts(PendingBar(page)));
     });
 
+    // 程式開著的時候又發布了新版，左欄和右欄都要換成新的內容
+    [Fact]
+    public Task Available_ShowsTheNewDetails_WhenANewerOneIsPublished() => HeadlessApp.RunAsync(async () =>
+    {
+        _host = new FakeHostInstaller();
+        await using var desk = await OpenAsync();
+        _releases.Publish(6, Named("alpha", "Alpha"));
+        var page = ShowPage(desk.Window);
+        await CheckedAsync(desk);
+        Click(desk.Window, PluginButton(page, "Alpha"));
+        Assert.True(HasButton(page, "安裝"));
+        Assert.False(HasButton(page, "更新主程式"));
+
+        var newer = Named("alpha", "Alpha Pro");
+        newer["version"] = "0.3.0";
+        newer["file"] = "alpha-0.3.0.dnplugin";
+        newer["minimumHostVersion"] = "9.0.0";
+        _releases.Publish(7, newer);
+        await desk.Services.Updates.CheckAsync(byUser: true);
+        Dispatcher.UIThread.RunJobs();
+        desk.Window.UpdateLayout();
+
+        Assert.Equal(["示範插件", "Alpha Pro"], PluginNames(page));
+        Assert.Contains("Alpha Pro", Headings(page));
+        Assert.Contains("版本 0.3.0", DetailTexts(page));
+        Assert.Contains(PluginPackage.NeedsNewerHost, DetailTexts(page));
+        Assert.True(HasButton(page, "更新主程式"));
+        Assert.False(HasButton(page, "安裝"));
+    });
+
+    [Fact]
+    public Task Available_DownloadThatFails_SaysWhy_ThenRetryWorks() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync(new PluginFolder());
+        var window = desk.Window;
+        var file = PluginFile("0.2.0");
+        _releases.Publish(5, Demo(5, "0.2.0", file));
+        var address = PluginReleases.FileAddress(FakeReleases.Source, FakeReleases.TagOf(5), "demo-0.2.0.dnplugin");
+        _releases.Serve(address, [.. file.Take(file.Length - 1), (byte)(file[^1] ^ 1)]);
+        var page = ShowPage(window);
+        await CheckedAsync(desk);
+
+        Click(window, ButtonWith(page, "安裝"));
+        await HeadlessApp.Until(() => ProblemTexts(page).Any(t => t.Contains(Tampered, StringComparison.Ordinal)), "下載失敗沒有說原因");
+
+        _releases.Serve(address, file);
+        Click(window, ButtonWith(page, "再試一次"));
+        await HeadlessApp.Until(() => PendingBar(page).IsEffectivelyVisible, "再試一次沒有排進去");
+        Assert.Empty(ProblemTexts(page));
+    });
+
     [Fact]
     public Task SwitchingToAvailable_WithUnsavedChanges_AsksFirst() => HeadlessApp.RunAsync(async () =>
     {

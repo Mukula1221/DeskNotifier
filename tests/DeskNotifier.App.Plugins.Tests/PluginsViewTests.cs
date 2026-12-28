@@ -174,13 +174,17 @@ public sealed partial class PluginsViewTests : IDisposable
         Assert.Equal("sign-in", desk.Window.ViewModel.Plugins.Detail!.Form.Values["scenario"]);
         Click(window, ButtonWith(page, "測試連線"));
 
-        await HeadlessApp.Until(() => Texts(page).Contains("帳號或密碼錯誤"), "測試連線失敗，沒有用白話說原因");
+        await HeadlessApp.Until(() => ProblemTexts(page).Contains("帳號或密碼錯誤"), "測試連線失敗，沒有用白話說原因");
 
+        // 改了設定，剛才的結果就不算數了
         Input<ComboBox>(page, "模擬狀況（必填）").SelectedIndex = 0;
+        window.UpdateLayout();
+        Assert.DoesNotContain("帳號或密碼錯誤", Texts(page));
+
         Click(window, ButtonWith(page, "測試連線"));
 
         await HeadlessApp.Until(() => Texts(page).Contains("連線成功"), "測試連線成功，沒有說成功");
-        Assert.DoesNotContain("帳號或密碼錯誤", Texts(page));
+        Assert.Empty(ProblemTexts(page));
 
         // 測試連線不會存任何東西
         Assert.Empty(desk.Services.Settings.Current.Connections);
@@ -188,7 +192,7 @@ public sealed partial class PluginsViewTests : IDisposable
     });
 
     [Fact]
-    public Task Test_IsCancelledByLeavingThePage() => HeadlessApp.RunAsync(async () =>
+    public Task Test_IsCancelled_ByLeavingThePage_OrDiscarding_OrChoosingAnotherPlugin() => HeadlessApp.RunAsync(async () =>
     {
         var started = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
         var mail = new FakePlugin
@@ -203,19 +207,23 @@ public sealed partial class PluginsViewTests : IDisposable
         };
         var folder = new PluginFolder();
         folder.Add("Mail", () => mail);
+        folder.Add("Other", () => new FakePlugin { Info = Mail with { Id = "other", Name = "Other" } });
         await using var desk = await OpenAsync(folder);
         var window = desk.Window;
         var page = ShowPage(window);
+        Click(window, PluginButton(page, "信箱"));
 
         Click(window, ButtonWith(page, "測試連線"));
         var token = await started.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
         Assert.Contains("測試中…", Texts(page));
+        Assert.True(ShowsProgress());
 
         Click(window, NavRow(window, "所有通知"));
 
         await HeadlessApp.Until(() => token.IsCancellationRequested, "離開插件畫面，測試連線沒有取消");
         ShowPage(window);
         Assert.DoesNotContain("測試中…", Texts(page));
+        Assert.False(ShowsProgress());
 
         // 關掉視窗也是離開
         started = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -226,6 +234,27 @@ public sealed partial class PluginsViewTests : IDisposable
         await HeadlessApp.Until(() => token.IsCancellationRequested, "關掉視窗，測試連線沒有取消");
         window.Show();
         Assert.DoesNotContain("測試中…", Texts(page));
+
+        // 放棄修改之後，測試的結果講的是已經不要的設定
+        started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Replace(window, Input<TextBox>(page, "信箱網址（必填）"), "https://other.example.com");
+        Click(window, ButtonWith(page, "測試連線"));
+        token = await started.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        Click(window, ButtonWith(page, "放棄修改"));
+
+        await HeadlessApp.Until(() => token.IsCancellationRequested, "放棄修改，測試連線沒有取消");
+        Assert.DoesNotContain("測試中…", Texts(page));
+        Assert.True(ButtonWith(page, "測試連線").IsEffectivelyEnabled);
+
+        // 換到別的插件
+        started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Click(window, ButtonWith(page, "測試連線"));
+        token = await started.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        Click(window, PluginButton(page, "Other"));
+
+        await HeadlessApp.Until(() => token.IsCancellationRequested, "換到別的插件，測試連線沒有取消");
+
+        bool ShowsProgress() => page.GetVisualDescendants().OfType<ProgressBar>().Any(p => p.IsEffectivelyVisible);
     });
 
     // 點了「信箱 需要重新登入」這類通知
@@ -462,6 +491,24 @@ public sealed partial class PluginsViewTests : IDisposable
         Assert.Empty(desk.Services.Notifications.MutedConnections);
     });
 
+    [Fact]
+    public Task MoreMenu_MuteThatCannotBeSaved_SaysWhy() => HeadlessApp.RunAsync(async () =>
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "只有 Windows 會因為檔案開著而存不進去、刪不掉");
+        await using var desk = await OpenAsync(before: services => SaveDemoAsync(services, "normal"));
+        var window = desk.Window;
+        var page = ShowPage(window);
+
+        using (new FileStream(Path.Combine(Data, "settings.json"), FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            ClickMenuItem(window, page, "不跳通知");
+            await HeadlessApp.Until(() => ProblemTexts(page).Contains(SettingsMessages.NotSaved), "存不進去沒有說原因");
+        }
+
+        Assert.True(HasMenuItem(window, page, "不跳通知"));
+        Assert.Empty(desk.Services.Notifications.MutedConnections);
+    });
+
     // 改了別的插件的名稱，順序跟著變，左欄會整份重建。選到的插件沒有載入，也要留在原來那一個
     [Fact]
     public Task BrokenPlugin_StaysSelected_WhenTheListIsRebuilt() => HeadlessApp.RunAsync(async () =>
@@ -477,6 +524,23 @@ public sealed partial class PluginsViewTests : IDisposable
         await HeadlessApp.Until(() => PluginNames(page).SequenceEqual(["Beta", "Gamma", "Broken"]), "左欄沒有照新名稱重排");
 
         Assert.True(PluginButton(page, "Broken").IsChecked);
+        Assert.False(PluginButton(page, "Beta").IsChecked);
+    });
+
+    [Fact]
+    public Task PendingInstall_StaysSelected_WhenTheListIsRebuilt() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync(Named(("alpha", "Alpha"), ("beta", "Beta")));
+        var page = ShowPage(desk.Window);
+        await InstallAsync(desk, page, "0.1.0");
+        await HeadlessApp.Until(() => PluginNames(page).Contains("示範插件"), "左欄沒有列出排隊的插件");
+        Click(desk.Window, PluginButton(page, "示範插件"));
+        Assert.True(PluginButton(page, "示範插件").IsChecked);
+
+        Assert.Empty(await desk.Services.Plugins.SaveAsync("alpha", new Dictionary<string, string>(), new Dictionary<string, string>(), "Gamma"));
+        await HeadlessApp.Until(() => PluginNames(page).Where(n => n != "示範插件").SequenceEqual(["Beta", "Gamma"]), "左欄沒有照新名稱重排");
+
+        Assert.True(PluginButton(page, "示範插件").IsChecked);
         Assert.False(PluginButton(page, "Beta").IsChecked);
     });
 
@@ -1506,6 +1570,7 @@ public sealed partial class PluginsViewTests : IDisposable
 
         Assert.Equal(1, restarts);
         Assert.False(Prompt(page).IsEffectivelyVisible);
+        Assert.NotEqual("tester", Input<TextBox>(page, "帳號（必填）").Text);
     });
 
     [Fact]
@@ -2015,6 +2080,7 @@ public sealed partial class PluginsViewTests : IDisposable
     {
         var folder = WithDemo();
         folder.Add("Broken", () => throw new InvalidOperationException("建構式壞掉了"));
+        folder.Add("Other", () => throw new InvalidOperationException("建構式壞掉了"));
         await using var desk = await OpenAsync(folder);
         var window = desk.Window;
         var page = ShowPage(window);
@@ -2026,9 +2092,35 @@ public sealed partial class PluginsViewTests : IDisposable
         Click(dialog, ButtonWith(dialog, "移除"));
 
         await HeadlessApp.Until(() => !window.ViewModel.Plugins.IsBlocked && StatusOf(page, "Broken") == "重新啟動後移除", "沒有載入的插件移除後，左欄沒有變成重新啟動後移除");
-        Assert.Equal(["示範插件", "Broken"], PluginNames(page));
+        Assert.Equal(["示範插件", "Broken", "Other"], PluginNames(page));
+        Assert.Equal("沒有載入", StatusOf(page, "Other"));
         Assert.Contains("重新啟動後才會移除：Broken", Texts(PendingBar(page)));
         Assert.False(CanUseMenuItem(window, page, "移除…"));
+    });
+
+    [Fact]
+    public Task Remove_BrokenPlugin_ListCannotBeSaved_ShowsMessageAndKeepsIt() => HeadlessApp.RunAsync(async () =>
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "只有 Windows 會因為檔案開著而存不進去、刪不掉");
+        var folder = WithDemo();
+        folder.Add("Broken", () => throw new InvalidOperationException("建構式壞掉了"));
+        await using var desk = await OpenAsync(folder);
+        var window = desk.Window;
+        var page = ShowPage(window);
+        Click(window, PluginButton(page, "Broken"));
+        ClickMenuItem(window, page, "移除…");
+        var dialog = await DialogAsync<ConfirmDialog>(window);
+
+        using (new FileStream(Path.Combine(Data, "plugins.json"), FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Click(dialog, ButtonWith(dialog, "移除"));
+            await HeadlessApp.Until(
+                () => ProblemTexts(page).Any(t => t.StartsWith("沒辦法移除，已安裝的插件紀錄存不進去", StringComparison.Ordinal)),
+                "已安裝的插件紀錄存不進去沒有說");
+        }
+
+        Assert.Equal("沒有載入", StatusOf(page, "Broken"));
+        Assert.True(CanUseMenuItem(window, page, "移除…"));
     });
 
     [Fact]

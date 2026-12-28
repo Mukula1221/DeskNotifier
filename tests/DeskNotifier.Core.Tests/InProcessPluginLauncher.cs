@@ -14,6 +14,9 @@ internal sealed class InProcessPluginLauncher : IPluginProcessLauncher
 
     public int Kills => Volatile.Read(ref _kills);
 
+    /// <summary>最後一次 <see cref="ForgetExcept"/> 要留下的沙箱。</summary>
+    public IReadOnlyCollection<string>? Kept { get; private set; }
+
     public async Task<IPluginProcess> StartAsync(PluginHostRequest request, CancellationToken ct)
     {
         Interlocked.Increment(ref _started);
@@ -36,9 +39,7 @@ internal sealed class InProcessPluginLauncher : IPluginProcessLauncher
         });
     }
 
-    public void ForgetExcept(IReadOnlyCollection<string> keepKeys)
-    {
-    }
+    public void ForgetExcept(IReadOnlyCollection<string> keepKeys) => Kept = keepKeys;
 
     private sealed class Process(Stream main, Stream host, Task<int> exited, Action kill) : IPluginProcess
     {
