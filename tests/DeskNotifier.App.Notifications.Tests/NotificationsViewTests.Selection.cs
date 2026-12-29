@@ -197,6 +197,26 @@ public sealed partial class NotificationsViewTests
         Assert.Null(list.RenderTransform);
     });
 
+    // 換得比 250 ms 的動畫還快時，原本前一段會在最後又滑一次，點兩下看到三次
+    [Fact]
+    public Task Filters_SwitchedQuickly_DoNotSlideAgainAtTheEnd() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        var window = desk.Window;
+        window.Classes.Add("motion");
+        var scroll = ListViewer(window);
+        var shifts = RecordShifts(scroll);
+
+        // 用滑鼠點的話，第一下的動畫會先跑完才輪到第二下
+        ListOf(desk).Filter = ReadFilter.Unread;
+        ListOf(desk).Filter = ReadFilter.All;
+
+        // 停下來之後再多等幾格，才知道不會又動起來
+        var still = 0;
+        HeadlessApp.PlayAnimationsUntil(() => scroll.Opacity == 1 && ShiftOf(scroll) == 0 && ++still > 10);
+        Assert.Equal([-16], shifts.Where(x => Math.Abs(x) == 16));
+    });
+
     private static double ChipX(MainWindow window, ReadFilter filter) => FilterChip(window, filter).TranslatePoint(default, window)!.Value.X;
 
     private static double ShiftOf(Visual visual) => (visual.RenderTransform as TranslateTransform)?.X ?? 0;
