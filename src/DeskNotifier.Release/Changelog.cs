@@ -22,6 +22,11 @@ internal static partial class Changelog
     // 主程式索引的 notes 最多收 20 行、每行 200 字，多的主程式會丟掉
     private const int MaxItems = 20;
     private const int MaxItemLength = 200;
+
+    // 1.3.0 以前的版本，按「檢查更新」跳出的視窗不能捲，說明太長就看不到「下載並更新」。
+    // 1920×1080、縮放 150% 的螢幕放得下 23 行，一行 30 個中文字
+    private const int MaxDialogLines = 23;
+    private const int DialogLineLength = 30;
     private const string Notice = "### 要注意";
 
     /// <summary>讀出每一版，順序和檔案裡一樣。格式不對的地方略過，要知道哪裡不對用 <see cref="Problems"/>。</summary>
@@ -50,6 +55,13 @@ internal static partial class Changelog
 
         if (current is not null && entries[0].Version != current)
             problems.Add($"{FileName} 最上面一版是 {entries[0].Version}，和版本號 {version} 不一樣。");
+        if (entries[0].Items.Sum(DialogLines) is var lines and > MaxDialogLines)
+        {
+            problems.Add(
+                $"「## {entries[0].Version}」的說明在更新的視窗裡大約 {lines} 行，最多 {MaxDialogLines} 行（一行算 {DialogLineLength} 個字）。" +
+                "1.3.0 以前的視窗不能捲，太長會看不到「下載並更新」。寫短一點，或把幾件事併成一件。");
+        }
+
         for (var i = 1; i < entries.Count; i++)
         {
             if (entries[i].Version >= entries[i - 1].Version)
@@ -58,6 +70,9 @@ internal static partial class Changelog
 
         return problems;
     }
+
+    // 視窗裡每件事前面多「· 」
+    private static int DialogLines(string item) => (item.Length + 2 + DialogLineLength - 1) / DialogLineLength;
 
     private static (List<ChangelogEntry> Entries, List<string> Problems, bool HeadingsBroken) Read(string text)
     {

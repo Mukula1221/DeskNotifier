@@ -90,4 +90,21 @@ public sealed class ChangelogTests
         Assert.Contains("20", Assert.Single(Changelog.Problems(many, "0.5.1", tag: null)));
         Assert.Contains("200", Assert.Single(Changelog.Problems(longer, "0.5.1", tag: null)));
     }
+
+    // 1.3.0 以前的確認視窗不能捲，說明太長就看不到「下載並更新」。1.3.0 寫了 39 行，縮放 125% 的螢幕就放不下
+    [Fact]
+    public void Problems_NotesTallerThanTheOldDialog_AreReported()
+    {
+        const string only = "- 修正搜尋有時候找不到剛收到的通知。";
+        // 視窗裡每件事前面多「· 」，加起來剛好兩行
+        var twoLines = $"- {new string('字', 58)}";
+        var fits = Good.Replace(only, string.Join('\n', [.. Enumerable.Repeat(twoLines, 11), "- 一行"]), StringComparison.Ordinal);
+        var tooTall = Good.Replace(only, string.Join('\n', Enumerable.Repeat(twoLines, 12)), StringComparison.Ordinal);
+        // 發布過的版本改不了
+        var published = Good.Replace("- 可以用安裝檔安裝，之後自己更新。", string.Join('\n', Enumerable.Repeat(twoLines, 12)), StringComparison.Ordinal);
+
+        Assert.Empty(Changelog.Problems(fits, "0.5.1", tag: null));
+        Assert.Contains("24 行", Assert.Single(Changelog.Problems(tooTall, "0.5.1", tag: null)));
+        Assert.Empty(Changelog.Problems(published, "0.5.1", tag: null));
+    }
 }
