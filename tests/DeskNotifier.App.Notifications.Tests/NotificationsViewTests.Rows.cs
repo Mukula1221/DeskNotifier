@@ -3,6 +3,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using DeskKit.Core.Look;
@@ -245,18 +246,34 @@ public sealed partial class NotificationsViewTests
         Rect AreaOf(Visual visual) => new(visual.TranslatePoint(default, window)!.Value, visual.Bounds.Size);
     });
 
-    // 勾選框疊在圖示的正中間，換過去時看起來是同一個東西
+    // 勾選框疊在圖示的正中間，換過去時看起來是同一個東西。每個系統的字高不一樣，所以換幾種高度試。
+    // 圖示和勾選框各自對齊到整數像素，上下最多會差 1
     [Fact]
     public Task Checkbox_SitsOnTheIcon() => HeadlessApp.RunAsync(async () =>
     {
         await using var desk = await OpenWithThreeAsync();
         var window = desk.Window;
+        var off = new List<string>();
         foreach (var look in EveryLook())
         {
             await ApplyLookAsync(desk, look);
-            Assert.Equal(CenterOf(window, TileOf(window, "同事 A")).X, CenterOf(window, SelectBox(window, "同事 A")).X, 0.6);
-            Assert.Equal(CenterOf(window, TileOf(window, "同事 A")).Y, CenterOf(window, SelectBox(window, "同事 A")).Y, 0.6);
+            foreach (var title in Three)
+            {
+                var texts = Item(window, title).GetVisualDescendants().OfType<DockPanel>().First();
+                var height = Math.Ceiling(texts.Bounds.Height);
+                for (var taller = 0; taller < 4; taller++)
+                {
+                    texts.MinHeight = height + taller;
+                    var (icon, box) = (CenterOf(window, TileOf(window, title)), CenterOf(window, SelectBox(window, title)));
+                    if (Math.Abs(icon.X - box.X) > 0.6 || Math.Abs(icon.Y - box.Y) > 1)
+                        off.Add($"{look.Style}、{look.Mode}，「{title}」字高 {texts.MinHeight}：圖示在 {icon}，勾選框在 {box}");
+                }
+
+                texts.ClearValue(Layoutable.MinHeightProperty);
+            }
         }
+
+        Assert.True(off.Count == 0, string.Join('\n', off));
     });
 
     // 有任何一則勾了，每一則的圖示都換成勾選框，時間還在
