@@ -284,6 +284,34 @@ public sealed class GitHubPublisherTests : IDisposable
         Assert.DoesNotContain(_shell.Commands, command => command.StartsWith("gh release create", StringComparison.Ordinal));
     }
 
+    // git 推的時候會開一個小程式拿登入資料。2026-12-29 發布 1.3.1 時它一打開就當掉，再推一次就過了
+    [Fact]
+    public async Task PublishHost_PushFailsOnce_PushesAgain()
+    {
+        _shell.Respond("git push origin v0.5.1", (1, "sh.exe: *** fatal error - add_item failed\nStack trace:\nfatal: could not read Username"), (0, ""));
+        _shell.Respond(RunList, (0, "[]"), (0, Runs(Run(7))));
+        _shell.Respond("gh run view 7", (0, Run(7)));
+
+        await Publisher().PublishHostAsync(Host());
+
+        Assert.Equal(2, _shell.Commands.Count(command => command == "git push origin v0.5.1"));
+        Assert.Contains(Publish, _shell.Commands);
+        Assert.Contains("5 秒後再推一次：fatal: could not read Username", _output.ToString());
+        Assert.DoesNotContain("Stack trace", _output.ToString());
+    }
+
+    [Fact]
+    public async Task PublishHost_PushKeepsFailing_StopsAfterFourTries()
+    {
+        _shell.Respond("git push origin v0.5.1", (1, "fatal: could not read Username"));
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Publisher().PublishHostAsync(Host()));
+
+        Assert.Equal(4, _shell.Commands.Count(command => command == "git push origin v0.5.1"));
+        Assert.Equal(TimeSpan.FromSeconds(15), Waited);
+        Assert.Contains("推標籤失敗：fatal: could not read Username", error.Message);
+    }
+
     [Fact]
     public async Task PublishHost_CheckPublishedFailsOnce_TriesAgain()
     {

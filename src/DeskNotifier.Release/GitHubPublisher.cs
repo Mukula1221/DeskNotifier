@@ -76,6 +76,9 @@ internal sealed class GitHubPublisher(IReleaseShell shell, TextWriter output, Fu
     private const string RunFields = "databaseId,headBranch,headSha,status,conclusion,url";
     private const int RunLimit = 20;
 
+    // git 推的時候會開 Git 附的 sh.exe 拿登入資料，它偶爾一打開就當掉，再推一次就好
+    private const int PushTimes = 4;
+
     // Actions 通常幾秒內就開始跑。5 分鐘還沒出現，多半是 workflow 被停用了
     private const int FindTimes = 30;
 
@@ -88,6 +91,7 @@ internal sealed class GitHubPublisher(IReleaseShell shell, TextWriter output, Fu
     // 改成正式之後，GitHub 的 latest/download 要過幾分鐘才換過去。第一次馬上確認，再試 10 次剛好等 5 分鐘
     private const int CheckTimes = 11;
 
+    private static readonly TimeSpan PushInterval = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan FindInterval = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan WatchInterval = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan CheckInterval = TimeSpan.FromSeconds(30);
@@ -142,7 +146,7 @@ internal sealed class GitHubPublisher(IReleaseShell shell, TextWriter output, Fu
 
         output.WriteLine($"打標籤 {tag}，推上 GitHub");
         Run(upload.Repo, "git", ["tag", "-a", tag, "-m", $"deskkit {upload.DeskKitCommit}"], failure => Lines($"打標籤失敗：{failure}", $"重跑之前刪掉 {upload.Released}。"));
-        Run(upload.Repo, "git", ["push", "origin", tag], failure => Lines($"推標籤失敗：{failure}", $"要重來的話，先跑 git tag -d {tag}，再刪掉 {upload.Released}。"));
+        await PushTagAsync(upload);
 
         output.WriteLine("上傳到 Release 草稿，同事還看不到。檔案大，要幾分鐘");
         var draft = Run(
@@ -201,6 +205,23 @@ internal sealed class GitHubPublisher(IReleaseShell shell, TextWriter output, Fu
     private static string Lines(params string[] lines) => string.Join(Environment.NewLine, lines);
 
     private static IEnumerable<string> Paths(string folder, IEnumerable<string> files) => files.Select(file => Path.Combine(folder, file));
+
+    private async Task PushTagAsync(HostUpload upload)
+    {
+        for (var time = 1; ; time++)
+        {
+            var (exitCode, printed) = shell.Run("git", ["push", "origin", upload.Tag], upload.Repo);
+            if (exitCode == 0) return;
+
+            var failure = printed.Trim();
+            if (time == PushTimes)
+                throw new InvalidOperationException(Lines($"推標籤失敗：{failure}", $"要重來的話，先跑 git tag -d {upload.Tag}，再刪掉 {upload.Released}。"));
+
+            // 當掉時前面有幾十行除錯資料，最後一行才是 git 說的原因
+            output.WriteLine($"推標籤失敗，{PushInterval.TotalSeconds:0} 秒後再推一次：{failure.Split('\n')[^1]}");
+            await wait(PushInterval);
+        }
+    }
 
     private async Task<long> FindCheckAsync(HostUpload upload, HashSet<long> before, string startOver)
     {

@@ -100,7 +100,7 @@ dotnet list package --outdated
    - 編譯，安裝檔裡帶著最新的 .NET 10，這台電腦的 SDK 比較舊也一樣。編譯完檢查檔案裡寫的 .NET 版本，不對就停下來。
    - 掃描編譯結果裡有沒有這台電腦的 Windows 帳號名稱、電腦名稱、家目錄路徑和第 2 步清單裡的字。
    - 打包，產生主程式索引並簽章，寫出 Release 說明。macOS 版有自己的主程式索引 `host-index-macos.json`，放在同一個 Release。做完的檔案在 `artifacts\releases\v0.5.1`。
-   - 打標籤 `v0.5.1`，推上 GitHub。標籤訊息記著 `deskkit` 的 commit，GitHub Actions 照這個 commit 編譯 `deskkit`。
+   - 打標籤 `v0.5.1`，推上 GitHub。推不上去會自己再推，最多 4 次。標籤訊息記著 `deskkit` 的 commit，GitHub Actions 照這個 commit 編譯 `deskkit`。
    - 建 Release 草稿，上傳主程式索引、安裝檔、portable 版和更新套件。草稿不會出現在「最新版」的下載網址，同事的主程式還看不到新版。
    - 等 GitHub Actions 的 Release check 在 Windows 和 macOS 都跑完，大約 10 分鐘。沒過就停下來，不會改成正式。GitHub 沒有電腦可以跑、還沒開始就取消的話，會自己重跑，最多 3 次。
    - 問「要把 v0.5.1 改成正式版嗎？」。打 `y` 才改成正式、標成最新版，同事的主程式下次檢查就會下載。直接按 Enter 或打其他字，草稿留著不改。
