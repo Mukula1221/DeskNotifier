@@ -146,6 +146,31 @@ public sealed partial class SettingsViewTests
         HeadlessApp.SaveLook(window, "version-found.png");
     });
 
+    // 說明最多 20 行、每行 200 字。寫滿時視窗也不能比螢幕高，不然看不到「下載並更新」
+    [Fact]
+    public Task Version_AsksWithTheLongestNotes_ButtonsStayVisible() => HeadlessApp.RunAsync(async () =>
+    {
+        var releases = new FakeReleases();
+        PublishHost(releases, Next, string.Join('\n', Enumerable.Repeat(new string('長', 200), 20)));
+        await using var desk = await OpenInstalledAsync(new FakeHostInstaller(), releases);
+        var window = desk.Window;
+
+        Click(window, ButtonWith(ShowPage(window), "檢查更新"));
+
+        var dialog = await DialogAsync<ConfirmDialog>(window);
+        dialog.UpdateLayout();
+        Assert.True(dialog.ClientSize.Height <= 560, $"確認視窗高 {dialog.ClientSize.Height}");
+        foreach (var text in new[] { "下載並更新", "取消" })
+        {
+            var button = ButtonWith(dialog, text);
+            Assert.True(button.TranslatePoint(new Point(0, button.Bounds.Height), dialog)!.Value.Y <= dialog.ClientSize.Height, $"看不到「{text}」");
+        }
+
+        HeadlessApp.SaveLook(dialog, "version-ask-long.png");
+        Click(dialog, ButtonWith(dialog, "取消"));
+        await HeadlessApp.Until(() => window.OwnedWindows.Count == 0, "確認視窗沒有關掉");
+    });
+
     // 「再試一次」是使用者自己按的下載，不用再問
     [Fact]
     public Task Version_Retry_DoesNotAsk() => HeadlessApp.RunAsync(async () =>
@@ -351,7 +376,7 @@ public sealed partial class SettingsViewTests
             ["tag"] = tag,
             ["version"] = version,
             ["system"] = HostUpdatePolicy.ThisSystem == HostSystem.MacOS ? "macos" : null,
-            ["notes"] = notes is null ? new JsonArray() : new JsonArray(notes),
+            ["notes"] = notes is null ? new JsonArray() : new JsonArray([.. notes.Split('\n').Select(note => (JsonNode?)note)]),
             ["packages"] = new JsonArray(new JsonObject
             {
                 ["kind"] = "full",
