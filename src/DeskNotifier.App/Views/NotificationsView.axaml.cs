@@ -279,6 +279,15 @@ internal sealed partial class NotificationsView : UserControl
             e.Handled = true;
     }
 
+    // 選取列和訊息列疊在清單外面，滑鼠停在上面時滾輪傳不到清單，要轉過去
+    private void OnFloatingBarWheel(object? sender, PointerWheelEventArgs e)
+    {
+        if (_list is not { IsReading: false } || ListScroll.Presenter is not { } presenter) return;
+
+        presenter.RaiseEvent(e);
+        e.Handled = true;
+    }
+
     // 觸控按下去可能是要捲動清單，不能當成點了一下
     private bool IsLeftClickOnList(PointerPressedEventArgs e) =>
         e.Pointer.Type == PointerType.Mouse && e.GetCurrentPoint(this).Properties.PointerUpdateKind == PointerUpdateKind.LeftButtonPressed

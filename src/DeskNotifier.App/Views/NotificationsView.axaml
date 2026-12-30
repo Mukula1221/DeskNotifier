@@ -387,7 +387,7 @@
       </Border>
 
       <!-- 看起來在清單下面，但宣告在清單前面：清單可能有上千則，排在後面的話用 Tab 走不到。ZIndex 讓它疊在清單上面 -->
-      <Border x:Name="SelectionBar" Grid.Row="2" ZIndex="1" Classes="floating" IsVisible="False" look:Entrance.IsOpen="{Binding HasSelection}" KeyDown="OnListKeyDown">
+      <Border x:Name="SelectionBar" Grid.Row="2" ZIndex="1" Classes="floating" IsVisible="False" look:Entrance.IsOpen="{Binding HasSelection}" KeyDown="OnListKeyDown" PointerWheelChanged="OnFloatingBarWheel">
         <StackPanel Orientation="Horizontal">
           <TextBlock Text="{Binding SelectionText}" VerticalAlignment="Center" />
           <Border Classes="divider" />
@@ -491,7 +491,7 @@
       <views:ReadingView x:Name="Reading" DataContext="{Binding Reading}" />
     </Panel>
 
-    <ui:MessageBar x:Name="UndoBar" MaxWidth="480" MinWidth="280"
+    <ui:MessageBar x:Name="UndoBar" PointerWheelChanged="OnFloatingBarWheel" MaxWidth="480" MinWidth="280"
                    HorizontalAlignment="Center" VerticalAlignment="Bottom" />
   </Grid>
 </UserControl>

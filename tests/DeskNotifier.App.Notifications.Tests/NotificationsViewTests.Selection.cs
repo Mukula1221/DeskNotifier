@@ -875,6 +875,31 @@ public sealed partial class NotificationsViewTests
         await HeadlessApp.Until(() => Titles(window).Count == 2, "按了「復原」沒有回來");
     });
 
+    // 按了選取列之後滑鼠沒移開就接著滾，清單要會動。「復原」訊息也是浮著的，一樣
+    [Fact]
+    public Task FloatingBars_PassTheWheelToTheList() => HeadlessApp.RunAsync(async () =>
+    {
+        WriteInboxAndTrash(300, 0, body: "測試環境好了，可以看了");
+        await using var desk = Open(seenWelcome: true);
+        var window = desk.Window;
+        await HeadlessApp.Until(() => Titles(window).Count > 5, "清單沒有準備好");
+        var viewer = ListViewer(window);
+        Click(window, ActionButton(window, Titles(window)[0], "刪除"));
+        Click(window, SelectBox(window, Titles(window)[1]));
+        window.UpdateLayout();
+
+        foreach (var bar in new Control[] { SelectionBar(window), UndoBar(window) })
+        {
+            var before = viewer.Offset.Y;
+            window.MouseWheel(CenterOf(window, bar), new Vector(0, -2));
+            window.UpdateLayout();
+            Assert.Equal(before + 100, viewer.Offset.Y);
+        }
+
+        window.MouseWheel(CenterOf(window, SelectionBar(window)), new Vector(0, 9));
+        Assert.Equal(0, viewer.Offset.Y);
+    });
+
     // 使用者 2026-12-30 決定：選取列消失時和出現時一樣有動畫。收起來的途中字和圖示不變，連點兩下的第二下也不會按到後面的那一則
     [Fact]
     public Task SelectionBar_LeavesWithMotion_StillShowingWhatWasSelected() => HeadlessApp.RunAsync(async () =>
