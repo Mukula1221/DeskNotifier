@@ -783,6 +783,34 @@ public sealed partial class NotificationsViewTests
         }
     });
 
+    // 選取列會蓋到下面那一則的按鈕，所以有勾選時滑鼠移過去不出現，時間留著。用鍵盤走到的照樣出現，不會在選取列後面
+    [Fact]
+    public Task RowButtons_StayAwayFromTheMouse_WhileSelecting() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        var window = desk.Window;
+        window.MouseMove(CenterOf(window, Item(window, "同事 B")));
+        RunJobs(window);
+        Assert.Equal((1, false), Shown("同事 B"));
+
+        Click(window, SelectBox(window, "同事 A"));
+        window.MouseMove(CenterOf(window, Item(window, "同事 B")));
+        RunJobs(window);
+        Assert.Equal((0, true), Shown("同事 B"));
+        Assert.False(ActionButton(window, "同事 B", "刪除").IsHitTestVisible);
+
+        Item(window, "同事 C").Focus(NavigationMethod.Tab);
+        RunJobs(window);
+        Assert.Equal((1, false), Shown("同事 C"));
+
+        ListOf(desk).ClearSelection();
+        RunJobs(window);
+        Assert.Equal((1, false), Shown("同事 B"));
+
+        (double Buttons, bool Time) Shown(string title) =>
+            (ActionButton(window, title, "刪除").Opacity, Item(window, title).GetVisualDescendants().OfType<StackPanel>().Single(p => p.Classes.Contains("meta")).IsVisible);
+    });
+
     // 使用者 2026-12-30 問：會不會蓋住最後一項。捲到底時，最後一則要整則在選取列上面
     [Fact]
     public Task SelectionBar_NeverHidesTheLastRow() => HeadlessApp.RunAsync(async () =>
@@ -863,7 +891,8 @@ public sealed partial class NotificationsViewTests
         Assert.Equal(usual.Bottom, bar.Bottom, 0.5);
 
         // 勾著的時候刪別則，訊息直接出現在上面
-        Click(window, ActionButton(window, "同事 C", "刪除"));
+        ActionButton(window, "同事 C", "刪除").Focus(NavigationMethod.Tab);
+        Press(window, PhysicalKey.Enter);
         await HeadlessApp.Until(() => Titles(window).Count == 1, "沒有刪掉");
         window.UpdateLayout();
         Assert.True(AreaIn(window, UndoBar(window)).Bottom < AreaIn(window, SelectionBar(window)).Top);

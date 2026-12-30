@@ -151,23 +151,24 @@
       按鈕要的寬度這時才讓出來（space），平常標題可以寫到時間旁邊。
       勾選框和按鈕用 Opacity 藏，不用 IsVisible：要留在 Tab 順序和螢幕報讀裡，Tab 的處理也靠按鈕的可見性。
       「稍後提醒」的選單開著時（snoozing 由程式加上）滑鼠在選單上，那一則的按鈕照樣留著，才看得出選單是從哪裡打開的。
+      有勾選時滑鼠移過去不換成按鈕：選取列會蓋到下面那一則的按鈕，要做的事選取列上都有，也可以按右鍵。用鍵盤走到的照樣出現，那一則會先捲到選取列上面。
       看不到的按鈕不能按：用觸控按時間沒有「滑鼠移過去」，會按到看不見的「刪除」
     -->
     <Style Selector="Grid.row StackPanel.actions Button.icon, Grid.row StackPanel.actions Button.hoverOnly">
       <Setter Property="Opacity" Value="0" />
       <Setter Property="IsHitTestVisible" Value="False" />
     </Style>
-    <Style Selector="Grid.row:pointerover StackPanel.actions Button.icon, Grid.row:pointerover StackPanel.actions Button.hoverOnly, Grid.row.snoozing StackPanel.actions Button.icon, ItemsControl.keyboard Grid.row:focus-within StackPanel.actions Button.icon, ItemsControl.keyboard Grid.row:focus-within StackPanel.actions Button.hoverOnly">
+    <Style Selector="ItemsControl#List:not(.selecting) Grid.row:pointerover StackPanel.actions Button.icon, ItemsControl#List:not(.selecting) Grid.row:pointerover StackPanel.actions Button.hoverOnly, Grid.row.snoozing StackPanel.actions Button.icon, ItemsControl.keyboard Grid.row:focus-within StackPanel.actions Button.icon, ItemsControl.keyboard Grid.row:focus-within StackPanel.actions Button.hoverOnly">
       <Setter Property="Opacity" Value="1" />
       <Setter Property="IsHitTestVisible" Value="True" />
     </Style>
     <Style Selector="Grid.row Panel.space">
       <Setter Property="IsVisible" Value="False" />
     </Style>
-    <Style Selector="Grid.row:pointerover Panel.space, Grid.row.snoozing Panel.space, ItemsControl.keyboard Grid.row:focus-within Panel.space">
+    <Style Selector="ItemsControl#List:not(.selecting) Grid.row:pointerover Panel.space, Grid.row.snoozing Panel.space, ItemsControl.keyboard Grid.row:focus-within Panel.space">
       <Setter Property="IsVisible" Value="True" />
     </Style>
-    <Style Selector="Grid.row:pointerover StackPanel.meta, Grid.row.snoozing StackPanel.meta, ItemsControl.keyboard Grid.row:focus-within StackPanel.meta">
+    <Style Selector="ItemsControl#List:not(.selecting) Grid.row:pointerover StackPanel.meta, Grid.row.snoozing StackPanel.meta, ItemsControl.keyboard Grid.row:focus-within StackPanel.meta">
       <Setter Property="IsVisible" Value="False" />
     </Style>
     <!-- 回收桶只有「移回收件夾」「永久刪除」兩顆，放得下，所以按鈕和時間都一直看得到 -->

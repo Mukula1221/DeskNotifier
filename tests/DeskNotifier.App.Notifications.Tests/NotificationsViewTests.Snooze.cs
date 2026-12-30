@@ -648,7 +648,6 @@ public sealed partial class NotificationsViewTests
     {
         await using var desk = await OpenWithThreeAsync();
         var window = desk.Window;
-        Click(window, SelectBox(window, "同事 A"));
         var button = ActionButton(window, "同事 B", "稍後提醒");
         Assert.Equal("稍後提醒", ToolTip.GetTip(button));
 
@@ -660,10 +659,8 @@ public sealed partial class NotificationsViewTests
         Assert.Equal((1, 0), (button.Opacity, ActionButton(window, "同事 C", "稍後提醒").Opacity));
         Click(window, SnoozeMenuItem(menu, "1 小時後"));
 
-        // 只處理按的那一則，勾選的不動
         await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 A", "同事 C"]), "那一則沒有離開清單");
         Assert.Equal(_time.GetUtcNow() + Hour, Assert.Single(desk.Services.Notifications.Snoozed).RemindAt);
-        Assert.Equal(["同事 A"], Selected(desk));
         Assert.Contains("會在 今天 11:00 提醒", Texts(UndoBar(window)));
 
         // 補上來的那一則不能還是選單開著的樣子
@@ -692,12 +689,14 @@ public sealed partial class NotificationsViewTests
         await HeadlessApp.Until(() => window.OwnedWindows.Count == 0 && Focused(window) == ActionButton(window, "同事 B", "稍後提醒"), "取消之後焦點沒有回到「稍後提醒」");
         Assert.Empty(desk.Services.Notifications.Snoozed);
 
-        // 選了時間，那一則離開清單，焦點到下一則
+        // 選了時間，那一則離開清單，焦點到下一則。只處理按的那一則，勾選的不動
+        ListOf(desk).Select((NotificationItemViewModel)Item(window, "同事 A").DataContext!, true, false);
         Press(window, PhysicalKey.Enter);
         Avalonia.Threading.Dispatcher.UIThread.RunJobs();
         Click(window, SnoozeMenuItem(menu, "30 分鐘後"));
         await HeadlessApp.Until(() => Focused(window) == Item(window, "同事 C"), "焦點沒有移到下一則");
         Assert.Equal("2", Assert.Single(desk.Services.Notifications.Snoozed).Item.Id);
+        Assert.Equal(["同事 A"], Selected(desk));
     });
 
     private static MenuFlyout OpenRowSnoozeMenu(MainWindow window, string title)
