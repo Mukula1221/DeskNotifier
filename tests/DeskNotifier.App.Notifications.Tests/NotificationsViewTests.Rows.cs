@@ -547,6 +547,9 @@ public sealed partial class NotificationsViewTests
         window.MouseMove(CenterOf(window, Items(window).ElementAt(3)));
         var (selected, viewer) = (Resource(window, "DeskKitAccentBackgroundBrush"), ListViewer(window));
 
+        // 剛勾選的底色會漸變，先等一開始就在畫面上的那幾列變完。之後才是要看的：換給別則用的列，一出現就要是對的
+        HeadlessApp.PlayAnimationsUntil(() => Items(window).All(HasItsOwnBackground));
+
         for (var step = 0; step < 30; step++)
         {
             viewer.Offset += new Vector(0, step < 20 ? 230 : -410);
@@ -558,13 +561,15 @@ public sealed partial class NotificationsViewTests
                 var item = (NotificationItemViewModel)row.DataContext!;
                 var parts = row.GetVisualParent()!;
                 Assert.Equal(item.Title, TextsWithClass(row, "title").Single());
-                Assert.Equal(item.IsSelected, (row.Background as ISolidColorBrush)?.Color == selected);
+                Assert.True(HasItsOwnBackground(row), $"第 {step} 次捲動，「{item.Title}」勾選是 {item.IsSelected}，底色是 {row.Background}");
                 Assert.Equal(item.IsSelected, SelectBox(window, item.Title).IsChecked);
                 Assert.Equal(item.IsRead ? 0 : 1, row.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Ellipse>().Single().Opacity);
                 Assert.Equal(item.IsStarred, IconOn(ActionButton(window, item.Title, item.StarText)).IsFilled);
                 Assert.True(((InputElement)parts).IsPointerOver || ActionButton(window, item.Title, "刪除").Opacity == 0, $"滑鼠不在「{item.Title}」上，按鈕卻看得到");
             }
         }
+
+        bool HasItsOwnBackground(Button row) => ((NotificationItemViewModel)row.DataContext!).IsSelected == ((row.Background as ISolidColorBrush)?.Color == selected);
     });
 
     // 選單開著時那一則不見了，那一列給別則用，不能還是選單開著的樣子
