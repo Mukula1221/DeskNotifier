@@ -1,12 +1,12 @@
 ﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
-發布主程式或插件，一個指令做完：打包、簽章、上傳到 GitHub、等檢查過、問過你再改成正式版。
+發布主程式或插件，一個指令做完：打包、簽章、上傳到 GitHub、等檢查過、改成正式版。
 
 .DESCRIPTION
 在 desk-notifier 的根目錄執行，步驟寫在 CONTRIBUTING.md「發布新版」。Windows 上雙擊旁邊的 release.bat 也可以，會問要做哪一件。
 第一次執行會問金鑰檔和「不能出現在程式裡的字」清單放在哪裡，記在這台電腦的使用者設定資料夾，不放進 repo。
-金鑰的密碼每次都要自己輸入。
+要問的都在最前面問完，最後一個是金鑰的密碼，每次都要自己輸入。之後不用守著。
 Windows 內建的 PowerShell 5.1 和 PowerShell 7 都能跑。
 
 .EXAMPLE

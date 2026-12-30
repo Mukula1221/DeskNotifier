@@ -17,7 +17,7 @@ namespace DeskNotifier.Release;
 /// <param name="Source">Releases 的網址，插件索引的 <c>source</c>。</param>
 /// <param name="First">第一次發布，還沒有任何 Release。</param>
 /// <param name="Drop">目前發布的插件裡，這次要拿掉的識別碼。</param>
-/// <param name="Publish">做完接著上傳成 Release 草稿，問過維護者再改成正式。沒有的話只印出上傳的指令。</param>
+/// <param name="Publish">做完接著上傳成 Release 草稿，再改成正式。沒有的話只印出上傳的指令。</param>
 internal sealed record ReleaseOptions(string PluginsRepo, string KeyPath, string Output, Uri Source, bool First, IReadOnlyList<string> Drop, bool Publish = false);
 
 /// <summary>打包好的插件檔，和插件索引要用、說明檔沒有的介紹。</summary>
@@ -65,12 +65,12 @@ internal sealed class ReleaseCommands(
 
     /// <summary>
     /// <c>release</c>：打包每個插件，和目前發布的插件索引比過版本，產生下一份插件索引並簽章，寫到 <c>{Output}/{tag}</c>，tag 是今天的日期。
-    /// 全部檢查過才寫檔。接著加了 <c>--publish</c> 就上傳，沒加就印出上傳的指令。
+    /// 全部檢查過才寫檔。接著加了 <c>--publish</c> 就上傳，沒加就印出上傳的指令。要問的在打包之前一次問完。
     /// </summary>
-    public async Task ReleaseAsync(ReleaseOptions options, string password)
+    /// <param name="options">指令的參數。</param>
+    /// <param name="maintainer">問要不要改成正式版，和金鑰的密碼。</param>
+    public async Task ReleaseAsync(ReleaseOptions options, IMaintainer maintainer)
     {
-        using var key = ReleaseKey.LoadTrusted(options.KeyPath, password, trustedKeys);
-
         // 標籤打在這個 commit。插件 repo 有沒推上去的改動的話，打包的程式和標籤上的程式會不一樣
         var pluginsRepo = Path.GetFullPath(options.PluginsRepo);
         string? commit = null;
@@ -79,6 +79,11 @@ internal sealed class ReleaseCommands(
             publisher.CheckSignedIn();
             commit = publisher.PushedCommit(pluginsRepo);
         }
+
+        var goLive = options.Publish && maintainer.Confirm(
+            "這次發布插件。上傳好了就改成正式版嗎？改了之後，同事的 Desk Notifier 下次檢查就會看到新的插件。不要的話只留草稿。");
+        using var key = ReleaseKey.Ask(options.KeyPath, maintainer, output, trustedKeys);
+        if (options.Publish) output.WriteLine("密碼對了。接下來不用再回答問題，要等幾分鐘。中途停下來的話，最後會寫原因和怎麼接著做。");
 
         PluginIndex? current = null;
         if (options.First) await IndexFile.RefusePublishedAsync(downloader, PluginReleases.IndexAddress(options.Source), PluginIndex.MaxBytes, "插件索引");
@@ -110,7 +115,7 @@ internal sealed class ReleaseCommands(
         {
             await publisher.PublishPluginsAsync(new PluginUpload(
                 GitHubReleases.OwnerAndName(options.Source), pluginsRepo, tag, commit, folder, Path.Combine(folder, ReleaseFolder.NotesFileName), Uploaded(plugins),
-                () => CheckPublishedAsync(options.Source, serial), CheckCommand(options.Source, serial)));
+                goLive, () => CheckPublishedAsync(options.Source, serial), CheckCommand(options.Source, serial)));
         }
         else
         {

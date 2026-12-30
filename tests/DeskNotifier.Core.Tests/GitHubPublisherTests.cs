@@ -22,9 +22,8 @@ public sealed class GitHubPublisherTests : IDisposable
     private readonly ScriptedShell _shell = new();
     private readonly DirectoryInfo _downloads = Directory.CreateTempSubdirectory("desk-notifier-mac-");
     private readonly StringWriter _output = new();
-    private readonly List<string> _questions = [];
     private readonly List<TimeSpan> _waits = [];
-    private bool _answer = true;
+    private bool _goLive = true;
     private int _checks;
     private TimeSpan _switchesAfter;
 
@@ -141,8 +140,6 @@ public sealed class GitHubPublisherTests : IDisposable
             _shell.Commands);
         Assert.All(_shell.Folders, folder => Assert.Equal(Local, folder));
         Assert.Equal(1, _checks);
-        var question = Assert.Single(_questions);
-        Assert.Contains("v0.5.1", question);
         Assert.Contains("https://github.com/owner/desk-notifier/actions/runs/7", _output.ToString());
     }
 
@@ -170,7 +167,6 @@ public sealed class GitHubPublisherTests : IDisposable
         Assert.Contains("https://github.com/owner/desk-notifier/actions/runs/7", error.Message);
         AssertStartOver(error.Message);
         Assert.DoesNotContain(Publish, _shell.Commands);
-        Assert.Empty(_questions);
     }
 
     [Fact]
@@ -255,17 +251,18 @@ public sealed class GitHubPublisherTests : IDisposable
     }
 
     [Fact]
-    public async Task PublishHost_MaintainerSaysNo_LeavesTheDraft()
+    public async Task PublishHost_NotGoingLive_LeavesTheDraft()
     {
-        _answer = false;
+        _goLive = false;
         _shell.Respond(RunList, (0, "[]"), (0, Runs(Run(7))));
         _shell.Respond("gh run view 7", (0, Run(7)));
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Publisher().PublishHostAsync(Host()));
+        await Publisher().PublishHostAsync(Host());
 
-        Assert.Contains("草稿", error.Message);
-        Assert.Contains(Publish, error.Message);
-        AssertStartOver(error.Message);
+        var printed = _output.ToString();
+        Assert.Contains("草稿", printed);
+        Assert.Contains(Publish, printed);
+        AssertStartOver(printed);
         Assert.DoesNotContain(Publish, _shell.Commands);
         Assert.Equal(0, _checks);
     }
@@ -356,7 +353,6 @@ public sealed class GitHubPublisherTests : IDisposable
             ],
             _shell.Commands);
         Assert.Equal(1, _checks);
-        Assert.Contains("2026.12.11", Assert.Single(_questions));
     }
 
     [Fact]
@@ -380,14 +376,15 @@ public sealed class GitHubPublisherTests : IDisposable
     }
 
     [Fact]
-    public async Task PublishPlugins_MaintainerSaysNo_LeavesTheDraft()
+    public async Task PublishPlugins_NotGoingLive_LeavesTheDraft()
     {
-        _answer = false;
+        _goLive = false;
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Publisher().PublishPluginsAsync(Plugins()));
+        await Publisher().PublishPluginsAsync(Plugins());
 
-        Assert.Contains($"gh release edit 2026.12.11 --repo {PluginsRepo} --draft=false --latest", error.Message);
-        Assert.Contains($"gh release delete 2026.12.11 --repo {PluginsRepo} --yes", error.Message);
+        var printed = _output.ToString();
+        Assert.Contains($"gh release edit 2026.12.11 --repo {PluginsRepo} --draft=false --latest", printed);
+        Assert.Contains($"gh release delete 2026.12.11 --repo {PluginsRepo} --yes", printed);
         Assert.DoesNotContain(_shell.Commands, command => command.StartsWith("gh release edit", StringComparison.Ordinal));
         Assert.Equal(0, _checks);
     }
@@ -474,11 +471,6 @@ public sealed class GitHubPublisherTests : IDisposable
     private GitHubPublisher Publisher() => new(
         _shell,
         _output,
-        question =>
-        {
-            _questions.Add(question);
-            return _answer;
-        },
         delay =>
         {
             _waits.Add(delay);
@@ -490,12 +482,12 @@ public sealed class GitHubPublisherTests : IDisposable
     private string Verify(string file) =>
         $"gh attestation verify {Path.Combine(_downloads.FullName, file)} --repo {HostRepo} --signer-workflow {HostRepo}/.github/workflows/package-macos.yml --source-ref refs/heads/main --source-digest {Head} --deny-self-hosted-runners";
 
-    private HostUpload Host() => new(HostRepo, Local, "v0.5.1", Head, DeskKitHead, Released, Notes, HostFiles, CheckPublishedAsync, CheckHost);
+    private HostUpload Host() => new(HostRepo, Local, "v0.5.1", Head, DeskKitHead, Released, Notes, HostFiles, _goLive, CheckPublishedAsync, CheckHost);
 
     private PluginUpload Plugins()
     {
         var released = Path.Combine(Local, "artifacts", "releases", "2026.12.11");
-        return new(PluginsRepo, Local, "2026.12.11", Head, released, Path.Combine(released, "release-notes.md"), PluginFiles, CheckPublishedAsync, CheckPlugins);
+        return new(PluginsRepo, Local, "2026.12.11", Head, released, Path.Combine(released, "release-notes.md"), PluginFiles, _goLive, CheckPublishedAsync, CheckPlugins);
     }
 
     private Task CheckPublishedAsync()

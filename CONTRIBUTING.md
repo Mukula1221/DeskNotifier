@@ -89,12 +89,16 @@ dotnet list package --outdated
 
    第一次發布、GitHub 上還沒有任何主程式的 Release 時，加 `--first`：`./release.ps1 host --first`。
 
-   第一次執行會問金鑰檔和第 2 步的清單放在哪裡，記在 `%APPDATA%\DeskNotifier.Release\settings.json`（macOS 是 `~/.config/DeskNotifier.Release/settings.json`），之後不用再打。接著問金鑰的密碼，然後依序做這些事。任何一步不對就停下來，印出做到哪裡、要跑哪幾行才能重來：
+   第一次執行會問金鑰檔和第 2 步的清單放在哪裡，記在 `%APPDATA%\DeskNotifier.Release\settings.json`（macOS 是 `~/.config/DeskNotifier.Release/settings.json`），之後不用再打。
+
+   要回答的都在最前面，打完金鑰的密碼就不用守著，大約 20 分鐘發布完成。依序做這些事，任何一步不對就停下來，印出做到哪裡、要跑哪幾行才能重來：
    - 檢查 `desk-notifier` 在 `main`、沒有沒 commit 的改動、和 GitHub 上的 `main` 一樣，標籤 `v0.5.1` 還不存在。沒加進 git 的檔案和資料夾也算改動，先刪掉或寫進 `.gitignore`。
    - 檢查旁邊的 `deskkit` 沒有沒 commit 的改動，目前的 commit 已經在 GitHub 的 `main` 上。
    - 確認 `gh` 登入了。
    - 抓目前發布的主程式索引，確認新的版本號比較大。主程式索引是一份簽過章的清單，主程式靠它知道最新版是哪一版、每個檔案的 SHA-256。
    - 查微軟最新的 .NET 10 是哪一版。
+   - 問檢查都過了要不要改成正式版，寫明是哪一版、有沒有 macOS。打 `y` 才會改，直接按 Enter 或打其他字，最後只留草稿。
+   - 問金鑰的密碼，當場確認對不對，打錯可以再打，最多 3 次。這是最後一個要回答的。
    - 有選 macOS 版的話，抓 GitHub 從這個 commit 打包好的 macOS 版，還在打包就等它做完。驗過來源證明，再檢查 .NET 版本和不能出現的字。沒有打包好的話，到 [Package macOS](https://github.com/Mukula1221/DeskNotifier/actions/workflows/package-macos.yml) 按「Run workflow」。
    - 跑全部的測試，要幾分鐘。測試用的是這台電腦裝的 .NET。
    - 編譯，安裝檔裡帶著最新的 .NET 10，這台電腦的 SDK 比較舊也一樣。編譯完檢查檔案裡寫的 .NET 版本，不對就停下來。
@@ -103,7 +107,7 @@ dotnet list package --outdated
    - 打標籤 `v0.5.1`，推上 GitHub。推不上去會自己再推，最多 4 次。標籤訊息記著 `deskkit` 的 commit，GitHub Actions 照這個 commit 編譯 `deskkit`。
    - 建 Release 草稿，上傳主程式索引、安裝檔、portable 版和更新套件。草稿不會出現在「最新版」的下載網址，同事的主程式還看不到新版。
    - 等 GitHub Actions 的 Release check 在 Windows 和 macOS 都跑完，大約 10 分鐘。沒過就停下來，不會改成正式。GitHub 沒有電腦可以跑、還沒開始就取消的話，會自己重跑，最多 3 次。
-   - 問「要把 v0.5.1 改成正式版嗎？」。打 `y` 才改成正式、標成最新版，同事的主程式下次檢查就會下載。直接按 Enter 或打其他字，草稿留著不改。
+   - 改成正式、標成最新版，同事的主程式下次檢查就會下載。一開始回答不要的話，做到草稿為止，印出改成正式和刪掉的指令。
    - 用主程式抓的網址重新下載一次，確認簽章和每個檔案的 SHA-256 都對。GitHub 換成新版要一點時間，最多等 5 分鐘。印出「v0.5.1 發布好了：…」才算完成。5 分鐘還沒過的話，會印出之後再確認一次的指令。
 
    不用 `gh` 的話，直接執行發布指令、不加 `--publish`：`dotnet run --project src/DeskNotifier.Release -- host-release --key <金鑰檔> --forbidden <清單> --output artifacts\releases`。指令做到寫出檔案為止，最後印出要自己跑的指令。

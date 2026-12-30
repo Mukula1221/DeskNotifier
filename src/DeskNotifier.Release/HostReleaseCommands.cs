@@ -18,7 +18,7 @@ namespace DeskNotifier.Release;
 /// <param name="Output">放 <c>v{版本}</c> 資料夾的地方。</param>
 /// <param name="Source">Releases 的網址，主程式索引的 <c>source</c>。</param>
 /// <param name="First">第一次發布，還沒有任何 Release。</param>
-/// <param name="Publish">做完接著打標籤、上傳、等 Release check，問過維護者再改成正式。沒有的話只印出接下來要跑的指令。</param>
+/// <param name="Publish">做完接著打標籤、上傳、等 Release check，過了就改成正式。沒有的話只印出接下來要跑的指令。</param>
 /// <param name="Mac">一起發布 GitHub 打包好的 macOS 版。</param>
 internal sealed record HostReleaseOptions(
     string Repo, string KeyPath, string ForbiddenPath, string Output, Uri Source, bool First, bool Publish = false, bool Mac = false);
@@ -74,8 +74,11 @@ internal sealed class HostReleaseCommands(
     /// <summary>
     /// <c>host-release</c>：照設計第 18.3 節的順序檢查 git 和版本、編譯並跑全部測試、掃描、打包、簽章，
     /// 寫到 <c>{Output}/v{版本}</c>。全部做完才寫檔。接著加了 <c>--publish</c> 就上傳，沒加就印出接下來要跑的指令。
+    /// 幾秒內查得出來的先查，再把要問的一次問完，最後才做要等很久的。
     /// </summary>
-    public async Task HostReleaseAsync(HostReleaseOptions options, string password)
+    /// <param name="options">指令的參數。</param>
+    /// <param name="maintainer">問要不要改成正式版，和金鑰的密碼。</param>
+    public async Task HostReleaseAsync(HostReleaseOptions options, IMaintainer maintainer)
     {
         var repo = Path.GetFullPath(options.Repo);
         var deskKit = Path.GetFullPath(Path.Combine(repo, "..", "deskkit"));
@@ -101,10 +104,14 @@ internal sealed class HostReleaseCommands(
         var oldMac = options.Mac || previous is null ? null : await FindPublishedAsync(options.Source, HostSystem.MacOS);
         if (oldMac is not null) output.WriteLine($"macOS 版維持 {oldMac.Index.Tag}");
 
-        using var key = ReleaseKey.LoadTrusted(options.KeyPath, password, trustedKeys);
         var words = ForbiddenWords(options.ForbiddenPath);
         CheckTools(repo);
         var runtime = (await DotNetReleases.GetAsync(downloader)).Latest;
+
+        var goLive = options.Publish && maintainer.Confirm(
+            $"這次發布 {tag}，{(options.Mac ? "Windows 和 macOS" : "只有 Windows")}。GitHub 的檢查都過了就改成正式版嗎？改了之後，同事的主程式下次檢查就會下載。不要的話只留草稿。");
+        using var key = ReleaseKey.Ask(options.KeyPath, maintainer, output, trustedKeys);
+        if (options.Publish) output.WriteLine("密碼對了。接下來不用再回答問題，大約要 20 分鐘。中途停下來的話，最後會寫原因和怎麼接著做。");
 
         string[] upload;
         var work = Directory.CreateTempSubdirectory("desk-notifier-host-release-");
@@ -170,7 +177,7 @@ internal sealed class HostReleaseCommands(
         {
             await publisher.PublishHostAsync(new HostUpload(
                 GitHubReleases.OwnerAndName(options.Source), repo, tag, head, deskKitCommit, folder, Path.Combine(folder, ReleaseFolder.NotesFileName), upload,
-                () => CheckPublishedAsync(options.Source, tag, options.Mac), CheckCommand(options.Source, tag, options.Mac)));
+                goLive, () => CheckPublishedAsync(options.Source, tag, options.Mac), CheckCommand(options.Source, tag, options.Mac)));
         }
         else
         {

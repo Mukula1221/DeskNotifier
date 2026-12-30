@@ -24,6 +24,7 @@ public sealed class HostReleaseCommandsTests : IDisposable
     private readonly FakeReleases _releases = new();
     private readonly FakeShell _shell = new();
     private readonly FakePublisher _publisher;
+    private readonly FakeMaintainer _maintainer;
     private readonly StringWriter _output = new();
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 12, 20, 8, 0, 0, TimeSpan.Zero));
     private byte[] _publicKey = [];
@@ -31,6 +32,7 @@ public sealed class HostReleaseCommandsTests : IDisposable
     public HostReleaseCommandsTests()
     {
         _publisher = new FakePublisher(_shell.Commands);
+        _maintainer = new FakeMaintainer(Password, _shell.Commands);
         WriteRepo("0.5.1");
         _publicKey = ReleaseKey.Create(KeyPath, Password);
         File.WriteAllText(ForbiddenPath, "# 公司的名稱和內部主機\nexample-corp\n\nintranet.example.test\n");
@@ -116,7 +118,7 @@ public sealed class HostReleaseCommandsTests : IDisposable
         PublishPrevious("0.5.0", serial: 4);
         PackMac();
 
-        await Commands().HostReleaseAsync(Options(publish: true, mac: true), Password);
+        await Commands().HostReleaseAsync(Options(publish: true, mac: true), _maintainer);
 
         var mac = HostIndex.Read(
             File.ReadAllBytes(Path.Combine(Released, "host-index-macos.json")), File.ReadAllBytes(Path.Combine(Released, "host-index-macos.json.sig")), Source, HostSystem.MacOS, [_publicKey]);
@@ -148,7 +150,7 @@ public sealed class HostReleaseCommandsTests : IDisposable
     {
         PublishPrevious("0.5.0", serial: 4);
 
-        await Commands().HostReleaseAsync(Options(publish: true), Password);
+        await Commands().HostReleaseAsync(Options(publish: true), _maintainer);
 
         Assert.Null(_publisher.Mac);
         Assert.DoesNotContain(Directory.GetFiles(Released), path => Path.GetFileName(path).Contains("macos", StringComparison.Ordinal));
@@ -164,7 +166,7 @@ public sealed class HostReleaseCommandsTests : IDisposable
         PublishPrevious("0.5.0", serial: 4);
         var previous = ServeMacIndex("0.4.0", serial: 3);
 
-        await Commands().HostReleaseAsync(Options(publish: true), Password);
+        await Commands().HostReleaseAsync(Options(publish: true), _maintainer);
 
         Assert.Equal(previous, File.ReadAllBytes(Path.Combine(Released, "host-index-macos.json")));
         HostIndex.Read(previous, File.ReadAllBytes(Path.Combine(Released, "host-index-macos.json.sig")), Source, HostSystem.MacOS, _releases.Keys);
@@ -185,7 +187,7 @@ public sealed class HostReleaseCommandsTests : IDisposable
         ServeMacIndex("0.4.0", serial: 3);
         _releases.Serve(HostReleases.SignatureAddress(Source, "v0.4.0", HostSystem.MacOS), _releases.Sign("別的內容"u8.ToArray()));
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().HostReleaseAsync(Options(publish: true), Password));
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().HostReleaseAsync(Options(publish: true), _maintainer));
 
         Assert.Contains("驗不過", error.Message);
         Assert.Null(_publisher.Host);
@@ -201,7 +203,7 @@ public sealed class HostReleaseCommandsTests : IDisposable
         PublishPrevious("0.5.0", serial: 4);
         PackMac(runtime, extra);
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().HostReleaseAsync(Options(publish: true, mac: true), Password));
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().HostReleaseAsync(Options(publish: true, mac: true), _maintainer));
 
         Assert.Contains(expected, error.Message);
         Assert.Null(_publisher.Host);
@@ -213,7 +215,7 @@ public sealed class HostReleaseCommandsTests : IDisposable
     {
         PublishPrevious("0.5.0", serial: 4);
         PackMac();
-        await Commands().HostReleaseAsync(Options(mac: true), Password);
+        await Commands().HostReleaseAsync(Options(mac: true), _maintainer);
         ServeReleased("v0.5.1");
         await Commands().CheckPublishedAsync(Source, "v0.5.1", mac: true);
         Assert.Contains("6 個檔案", _output.ToString());
@@ -228,7 +230,7 @@ public sealed class HostReleaseCommandsTests : IDisposable
     {
         _releases.Fail(HostReleases.IndexAddress(Source, HostSystem.Windows), HttpStatusCode.NotFound);
 
-        await Commands().HostReleaseAsync(Options(first: true), Password);
+        await Commands().HostReleaseAsync(Options(first: true), _maintainer);
 
         var json = File.ReadAllBytes(Path.Combine(Released, HostReleases.IndexFileName(HostSystem.Windows)));
         var index = HostIndex.Read(json, File.ReadAllBytes(Path.Combine(Released, HostReleases.SignatureFileName(HostSystem.Windows))), Source, HostSystem.Windows, [_publicKey]);
@@ -251,7 +253,7 @@ public sealed class HostReleaseCommandsTests : IDisposable
     {
         _releases.Fail(HostReleases.IndexAddress(Source, HostSystem.Windows), HttpStatusCode.NotFound);
 
-        await Commands().HostReleaseAsync(Options(first: true), Password);
+        await Commands().HostReleaseAsync(Options(first: true), _maintainer);
 
         var test = _shell.Commands.FindIndex(c => c.StartsWith("dotnet test --solution DeskNotifier.slnx", StringComparison.Ordinal));
         var publish = _shell.Commands.FindIndex(c => c.StartsWith("dotnet publish ", StringComparison.Ordinal));
@@ -269,7 +271,7 @@ public sealed class HostReleaseCommandsTests : IDisposable
         _releases.Fail(HostReleases.IndexAddress(Source, HostSystem.Windows), HttpStatusCode.NotFound);
         File.WriteAllText(Path.Combine(Repo, "CHANGELOG.md"), Changelog("0.5.1", "### 要注意\n\n- 用解壓縮版的人，先按「結束」。\n"));
 
-        await Commands().HostReleaseAsync(Options(first: true), Password);
+        await Commands().HostReleaseAsync(Options(first: true), _maintainer);
 
         var notes = File.ReadAllText(Path.Combine(Released, "release-notes.md"));
         Assert.Contains("- 修正搜尋有時候找不到剛收到的通知。", notes);
@@ -289,7 +291,7 @@ public sealed class HostReleaseCommandsTests : IDisposable
     {
         _releases.Fail(HostReleases.IndexAddress(Source, HostSystem.Windows), HttpStatusCode.NotFound);
 
-        await Commands().HostReleaseAsync(Options(first: true), Password);
+        await Commands().HostReleaseAsync(Options(first: true), _maintainer);
 
         var printed = _output.ToString();
         Assert.Contains($"git tag -a v0.5.1 -m \"deskkit {DeskKitHead}\"", printed);
@@ -301,12 +303,85 @@ public sealed class HostReleaseCommandsTests : IDisposable
         Assert.DoesNotContain(_shell.Commands, c => c.StartsWith(FakePublisher.Prefix, StringComparison.Ordinal));
     }
 
+    // 使用者 2026-12-30 決定：要問的先問完，最後一個是密碼，打完就等發布完成。幾秒內查得出來的問題，在問之前就要停下來
+    [Fact]
+    public async Task HostRelease_Publish_AsksEverythingBeforeTheLongPart_EndingWithThePassword()
+    {
+        PublishPrevious("0.5.0", serial: 4);
+        PackMac();
+
+        await Commands().HostReleaseAsync(Options(publish: true, mac: true), _maintainer);
+
+        var asked = _shell.Commands.Select((command, at) => (command, at)).Where(c => c.command.StartsWith(FakeMaintainer.Prefix, StringComparison.Ordinal)).ToList();
+        Assert.Equal([$"{FakeMaintainer.Prefix}Confirm", $"{FakeMaintainer.Prefix}Password"], asked.Select(a => a.command));
+        Assert.InRange(_shell.Commands.FindLastIndex(c => c.StartsWith("git ", StringComparison.Ordinal)), 0, asked[0].at - 1);
+        Assert.InRange(_shell.Commands.IndexOf($"{FakePublisher.Prefix}CheckSignedIn"), 0, asked[0].at - 1);
+        Assert.InRange(_shell.Commands.IndexOf($"{FakePublisher.Prefix}DownloadMac"), asked[^1].at + 1, int.MaxValue);
+        Assert.InRange(_shell.Commands.FindIndex(c => c.StartsWith("dotnet ", StringComparison.Ordinal)), asked[^1].at + 1, int.MaxValue);
+
+        // 打密碼之前看得到要發布哪一版、有沒有 macOS
+        var question = Assert.Single(_maintainer.Questions);
+        Assert.Contains("v0.5.1", question);
+        Assert.Contains("macOS", question);
+        Assert.True(_publisher.Host!.GoLive);
+    }
+
+    [Fact]
+    public async Task HostRelease_Publish_MaintainerSaysNo_KeepsTheDraft()
+    {
+        _releases.Fail(HostReleases.IndexAddress(Source, HostSystem.Windows), HttpStatusCode.NotFound);
+        _maintainer.Answer = false;
+
+        await Commands().HostReleaseAsync(Options(first: true, publish: true), _maintainer);
+
+        Assert.False(_publisher.Host!.GoLive);
+    }
+
+    // 沒有要上傳，就沒有要不要改成正式版
+    [Fact]
+    public async Task HostRelease_WithoutPublish_OnlyAsksForThePassword()
+    {
+        _releases.Fail(HostReleases.IndexAddress(Source, HostSystem.Windows), HttpStatusCode.NotFound);
+
+        await Commands().HostReleaseAsync(Options(first: true), _maintainer);
+
+        Assert.Empty(_maintainer.Questions);
+        Assert.Equal(1, _maintainer.PasswordsAsked);
+    }
+
+    [Fact]
+    public async Task HostRelease_WrongPassword_CanBeTypedAgain()
+    {
+        _releases.Fail(HostReleases.IndexAddress(Source, HostSystem.Windows), HttpStatusCode.NotFound);
+        _maintainer.Typed.Enqueue("wrong");
+        _maintainer.Typed.Enqueue("");
+
+        await Commands().HostReleaseAsync(Options(first: true), _maintainer);
+
+        Assert.Equal(3, _maintainer.PasswordsAsked);
+        Assert.Contains("密碼不對", _output.ToString());
+        Assert.True(File.Exists(Path.Combine(Released, "host-index.json.sig")));
+    }
+
+    [Fact]
+    public async Task HostRelease_WrongPasswordThreeTimes_BuildsNothing()
+    {
+        _releases.Fail(HostReleases.IndexAddress(Source, HostSystem.Windows), HttpStatusCode.NotFound);
+        foreach (var typed in new[] { "wrong", "wrong", "wrong" }) _maintainer.Typed.Enqueue(typed);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().HostReleaseAsync(Options(first: true), _maintainer));
+
+        Assert.Contains("密碼不對", error.Message);
+        Assert.Equal(3, _maintainer.PasswordsAsked);
+        AssertNothingBuilt();
+    }
+
     [Fact]
     public async Task HostRelease_Publish_ChecksGhBeforeBuilding_AndHandsOverWhatWasBuilt()
     {
         _releases.Fail(HostReleases.IndexAddress(Source, HostSystem.Windows), HttpStatusCode.NotFound);
 
-        await Commands().HostReleaseAsync(Options(first: true, publish: true), Password);
+        await Commands().HostReleaseAsync(Options(first: true, publish: true), _maintainer);
 
         var signedIn = _shell.Commands.IndexOf($"{FakePublisher.Prefix}CheckSignedIn");
         var test = _shell.Commands.FindIndex(c => c.StartsWith("dotnet test ", StringComparison.Ordinal));
@@ -336,7 +411,7 @@ public sealed class HostReleaseCommandsTests : IDisposable
     {
         _publisher.SignInFailure = new InvalidOperationException("gh 還沒登入 GitHub，先執行 gh auth login。");
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().HostReleaseAsync(Options(first: true, publish: true), Password));
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().HostReleaseAsync(Options(first: true, publish: true), _maintainer));
 
         Assert.Contains("gh auth login", error.Message);
         AssertNothingBuilt();
@@ -349,7 +424,7 @@ public sealed class HostReleaseCommandsTests : IDisposable
         var previousFull = PublishPrevious("0.5.0", serial: 3);
         _shell.ExpectPrevious = ("DeskNotifierApp-0.5.0-full.nupkg", previousFull);
 
-        await Commands().HostReleaseAsync(Options(), Password);
+        await Commands().HostReleaseAsync(Options(), _maintainer);
 
         var index = ReadIndex();
         Assert.Equal(4, index.Serial);
@@ -366,7 +441,7 @@ public sealed class HostReleaseCommandsTests : IDisposable
     {
         PublishPrevious(published, serial: 3);
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().HostReleaseAsync(Options(), Password));
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().HostReleaseAsync(Options(), _maintainer));
 
         Assert.Contains(published, error.Message);
         AssertNothingBuilt();
@@ -377,7 +452,7 @@ public sealed class HostReleaseCommandsTests : IDisposable
     {
         PublishPrevious("0.5.0", serial: 1);
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().HostReleaseAsync(Options(first: true), Password));
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().HostReleaseAsync(Options(first: true), _maintainer));
 
         Assert.Contains("--first", error.Message);
         AssertNothingBuilt();
@@ -402,7 +477,7 @@ public sealed class HostReleaseCommandsTests : IDisposable
         _releases.Fail(HostReleases.IndexAddress(Source, HostSystem.Windows), HttpStatusCode.NotFound);
         _shell.Respond(command, output, Path.Combine(_root.FullName, repo), exitCode);
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().HostReleaseAsync(Options(first: true), Password));
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().HostReleaseAsync(Options(first: true), _maintainer));
 
         Assert.Contains(expected, error.Message);
         AssertNothingBuilt();
@@ -414,7 +489,7 @@ public sealed class HostReleaseCommandsTests : IDisposable
         WriteRepo("0.5.2");
         File.WriteAllText(Path.Combine(Repo, "CHANGELOG.md"), Changelog("0.5.1"));
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().HostReleaseAsync(Options(first: true), Password));
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().HostReleaseAsync(Options(first: true), _maintainer));
 
         Assert.Contains("最上面", error.Message);
         AssertNothingBuilt();
@@ -425,7 +500,7 @@ public sealed class HostReleaseCommandsTests : IDisposable
     {
         _releases.Fail(HostReleases.IndexAddress(Source, HostSystem.Windows), HttpStatusCode.NotFound);
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands(trustMaintainer: false).HostReleaseAsync(Options(first: true), Password));
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands(trustMaintainer: false).HostReleaseAsync(Options(first: true), _maintainer));
 
         Assert.Contains("公鑰清單", error.Message);
         AssertNothingBuilt();
@@ -437,7 +512,7 @@ public sealed class HostReleaseCommandsTests : IDisposable
         _releases.Fail(HostReleases.IndexAddress(Source, HostSystem.Windows), HttpStatusCode.NotFound);
         File.WriteAllText(Path.Combine(Repo, ".config", "dotnet-tools.json"), ToolManifest("1.2.158"));
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().HostReleaseAsync(Options(first: true), Password));
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().HostReleaseAsync(Options(first: true), _maintainer));
 
         Assert.Contains("1.2.158", error.Message);
         Assert.Contains("1.2.161", error.Message);
@@ -450,7 +525,7 @@ public sealed class HostReleaseCommandsTests : IDisposable
         _releases.Fail(HostReleases.IndexAddress(Source, HostSystem.Windows), HttpStatusCode.NotFound);
         _shell.Respond("dotnet test --solution DeskNotifier.slnx", "測試失敗 1 個\n", Repo, exitCode: 1);
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().HostReleaseAsync(Options(first: true), Password));
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().HostReleaseAsync(Options(first: true), _maintainer));
 
         Assert.Contains("測試失敗 1 個", error.Message);
         Assert.DoesNotContain(_shell.Commands, c => c.StartsWith("dotnet publish", StringComparison.Ordinal));
@@ -463,7 +538,7 @@ public sealed class HostReleaseCommandsTests : IDisposable
     {
         _releases.Fail(HostReleases.IndexAddress(Source, HostSystem.Windows), HttpStatusCode.NotFound);
 
-        await Commands().HostReleaseAsync(Options(first: true), Password);
+        await Commands().HostReleaseAsync(Options(first: true), _maintainer);
 
         Assert.Contains("-p:RuntimeFrameworkVersion=10.0.16", Assert.Single(_shell.Commands, c => c.StartsWith("dotnet publish ", StringComparison.Ordinal)));
     }
@@ -476,7 +551,7 @@ public sealed class HostReleaseCommandsTests : IDisposable
         _releases.Fail(HostReleases.IndexAddress(Source, HostSystem.Windows), HttpStatusCode.NotFound);
         _shell.PublishExtra = (file, Encoding.UTF8.GetBytes(FakeShell.RuntimeConfig("10.0.14")));
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().HostReleaseAsync(Options(first: true), Password));
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().HostReleaseAsync(Options(first: true), _maintainer));
 
         Assert.Contains(file, error.Message);
         Assert.Contains("10.0.14", error.Message);
@@ -490,7 +565,7 @@ public sealed class HostReleaseCommandsTests : IDisposable
         _releases.Fail(HostReleases.IndexAddress(Source, HostSystem.Windows), HttpStatusCode.NotFound);
         _releases.Fail(DotNetReleases.Address, HttpStatusCode.ServiceUnavailable);
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().HostReleaseAsync(Options(first: true), Password));
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().HostReleaseAsync(Options(first: true), _maintainer));
 
         Assert.Contains(".NET", error.Message);
         AssertNothingBuilt();
@@ -511,7 +586,7 @@ public sealed class HostReleaseCommandsTests : IDisposable
         _releases.Fail(HostReleases.IndexAddress(Source, HostSystem.Windows), HttpStatusCode.NotFound);
         _releases.Serve(DotNetReleases.Address, Encoding.UTF8.GetBytes(json));
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().HostReleaseAsync(Options(first: true), Password));
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().HostReleaseAsync(Options(first: true), _maintainer));
 
         Assert.Contains(".NET", error.Message);
         AssertNothingBuilt();
@@ -610,7 +685,7 @@ public sealed class HostReleaseCommandsTests : IDisposable
         _releases.Fail(HostReleases.IndexAddress(Source, HostSystem.Windows), HttpStatusCode.NotFound);
         _shell.PublishExtra = ("Plugins/Default/Leaked.dll", (wide ? Encoding.Unicode : Encoding.UTF8).GetBytes($"build at {word} done"));
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().HostReleaseAsync(Options(first: true), Password));
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().HostReleaseAsync(Options(first: true), _maintainer));
 
         Assert.Contains(expected, error.Message);
         Assert.Contains("Leaked.dll", error.Message);
@@ -627,7 +702,7 @@ public sealed class HostReleaseCommandsTests : IDisposable
         Directory.CreateDirectory(Path.Combine(Repo, ".git"));
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => Commands().HostReleaseAsync(Options(first: true) with { ForbiddenPath = inside }, Password));
+            () => Commands().HostReleaseAsync(Options(first: true) with { ForbiddenPath = inside }, _maintainer));
 
         Assert.Contains("repo", error.Message);
         AssertNothingBuilt();
@@ -639,7 +714,7 @@ public sealed class HostReleaseCommandsTests : IDisposable
         _releases.Fail(HostReleases.IndexAddress(Source, HostSystem.Windows), HttpStatusCode.NotFound);
         _shell.FullEntries = ["lib/app/DeskNotifier.dll", "lib/app/DeskNotifier.pdb"];
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().HostReleaseAsync(Options(first: true), Password));
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().HostReleaseAsync(Options(first: true), _maintainer));
 
         Assert.Contains("DeskNotifier.pdb", error.Message);
         Assert.False(Directory.Exists(Output));
@@ -651,7 +726,7 @@ public sealed class HostReleaseCommandsTests : IDisposable
         _releases.Fail(HostReleases.IndexAddress(Source, HostSystem.Windows), HttpStatusCode.NotFound);
         _shell.FullSize = 60L * 1024 * 1024 + 1;
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().HostReleaseAsync(Options(first: true), Password));
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().HostReleaseAsync(Options(first: true), _maintainer));
 
         Assert.Contains("60 MB", error.Message);
         Assert.False(Directory.Exists(Output));
@@ -666,7 +741,7 @@ public sealed class HostReleaseCommandsTests : IDisposable
         _releases.Fail(HostReleases.IndexAddress(Source, HostSystem.Windows), HttpStatusCode.NotFound);
         _shell.Skip = missing;
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().HostReleaseAsync(Options(first: true), Password));
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().HostReleaseAsync(Options(first: true), _maintainer));
 
         Assert.Contains(missing, error.Message);
         Assert.False(Directory.Exists(Output));
@@ -679,7 +754,7 @@ public sealed class HostReleaseCommandsTests : IDisposable
         Directory.CreateDirectory(Released);
         File.WriteAllText(Path.Combine(Released, "keep.txt"), "原本的");
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().HostReleaseAsync(Options(first: true), Password));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Commands().HostReleaseAsync(Options(first: true), _maintainer));
 
         Assert.Equal(["keep.txt"], Directory.GetFiles(Released).Select(Path.GetFileName));
         Assert.Equal([Released], Directory.GetDirectories(Output));
@@ -689,7 +764,7 @@ public sealed class HostReleaseCommandsTests : IDisposable
     public async Task CheckPublished_DownloadsEveryFile_AndChecksTheTag()
     {
         _releases.Fail(HostReleases.IndexAddress(Source, HostSystem.Windows), HttpStatusCode.NotFound);
-        await Commands().HostReleaseAsync(Options(first: true), Password);
+        await Commands().HostReleaseAsync(Options(first: true), _maintainer);
         ServeReleased("v0.5.1");
 
         await Commands().CheckPublishedAsync(Source, "v0.5.1", mac: false);

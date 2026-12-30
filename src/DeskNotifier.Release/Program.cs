@@ -17,7 +17,7 @@ const string Usage = """
       查套件的漏洞    dotnet run --project src/DeskNotifier.Release -- check-advisories <編譯過的資料夾>
       最新的 .NET     dotnet run --project src/DeskNotifier.Release -- latest-runtime
     主程式的指令要在 desk-notifier 的資料夾執行。
-    加 --publish 會接著用 gh 上傳，改成正式版之前會問你。沒加的話只印出要自己跑的指令。
+    加 --publish 會接著用 gh 上傳。要不要改成正式版，打密碼之前就問，之後不用守著。沒加的話只印出要自己跑的指令。
     加 --macos 會把 GitHub 打包好的 macOS 版抓回來，檢查、簽章，和 Windows 版一起發布。
     """;
 
@@ -108,9 +108,9 @@ static int PackInThisProcess(string publishFolder, string output, bool describe)
 
 static int Keygen(string path)
 {
-    var password = ReadPassword("設定金鑰的密碼：");
+    var password = ConsoleMaintainer.ReadPassword("設定金鑰的密碼：");
     if (password.Length < MinPasswordLength) throw new InvalidOperationException($"密碼至少要 {MinPasswordLength} 個字。");
-    if (ReadPassword("再輸入一次：") != password) throw new InvalidOperationException("兩次輸入的密碼不一樣。");
+    if (ConsoleMaintainer.ReadPassword("再輸入一次：") != password) throw new InvalidOperationException("兩次輸入的密碼不一樣。");
     Commands().Keygen(path, password);
     return 0;
 }
@@ -121,8 +121,8 @@ static async Task<int> ReleaseAsync(string[] rest)
     if (options?.Value("--plugins") is not { } plugins || options.Value("--key") is not { } key || options.Value("--output") is not { } output) return PrintUsage();
 
     var source = Source(options, "--plugin-releases", PluginReleases.Default);
-    var password = ReadPassword("金鑰的密碼：");
-    await Commands().ReleaseAsync(new ReleaseOptions(plugins, key, output, source, options.Has("--first"), options.Values("--drop"), options.Has("--publish")), password);
+    await Commands().ReleaseAsync(
+        new ReleaseOptions(plugins, key, output, source, options.Has("--first"), options.Values("--drop"), options.Has("--publish")), new ConsoleMaintainer());
     return 0;
 }
 
@@ -150,9 +150,8 @@ static async Task<int> HostReleaseAsync(string[] rest)
     if (options?.Value("--key") is not { } key || options.Value("--forbidden") is not { } forbidden || options.Value("--output") is not { } output) return PrintUsage();
 
     var source = Source(options, "--host-releases", DeskNotifierReleases.Host);
-    var password = ReadPassword("金鑰的密碼：");
     await HostCommands().HostReleaseAsync(new HostReleaseOptions(
-        Directory.GetCurrentDirectory(), key, forbidden, output, source, options.Has("--first"), options.Has("--publish"), options.Has("--macos")), password);
+        Directory.GetCurrentDirectory(), key, forbidden, output, source, options.Has("--first"), options.Has("--publish"), options.Has("--macos")), new ConsoleMaintainer());
     return 0;
 }
 
@@ -179,14 +178,7 @@ static HostReleaseCommands HostCommands() => new(
 // 帳號名稱、電腦名稱和家目錄不能出現在公開的程式裡（主程式設計第 18.3 節第 7 步）
 static string[] ThisComputer() => [Environment.UserName, Environment.MachineName, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)];
 
-static GitHubPublisher Publisher() => new(new ReleaseShell(), Console.Out, Confirm, delay => Task.Delay(delay));
-
-// 預設是不要，打 y 才算
-static bool Confirm(string question)
-{
-    Console.Write($"{question}(y/N) ");
-    return Console.ReadLine()?.Trim().ToLowerInvariant() is "y" or "yes";
-}
+static GitHubPublisher Publisher() => new(new ReleaseShell(), Console.Out, delay => Task.Delay(delay));
 
 // 驗收時換成測試用的 repo
 static Uri Source(CommandOptions options, string name, Uri usual) => options.Value(name) is { } address ? Https(address, name) : usual;
@@ -196,26 +188,3 @@ static Uri Https(string text, string option) =>
     Uri.TryCreate(text, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps && uri.UserInfo.Length == 0
         ? uri
         : throw new InvalidOperationException($"{option} 後面要接 https 的網址。");
-
-// 不回顯、不收參數和環境變數，密碼才不會留在畫面上或指令的歷史紀錄裡
-static string ReadPassword(string prompt)
-{
-    Console.Write(prompt);
-    if (Console.IsInputRedirected) return Console.In.ReadLine() ?? "";
-
-    var text = new StringBuilder();
-    for (var key = Console.ReadKey(intercept: true); key.Key != ConsoleKey.Enter; key = Console.ReadKey(intercept: true))
-    {
-        if (key.Key == ConsoleKey.Backspace)
-        {
-            if (text.Length > 0) text.Length--;
-        }
-        else if (!char.IsControl(key.KeyChar))
-        {
-            text.Append(key.KeyChar);
-        }
-    }
-
-    Console.WriteLine();
-    return text.ToString();
-}

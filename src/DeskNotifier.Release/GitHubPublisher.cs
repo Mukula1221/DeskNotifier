@@ -12,11 +12,12 @@ namespace DeskNotifier.Release;
 /// <param name="Released">發布指令寫好的資料夾。</param>
 /// <param name="Notes"><c>release-notes.md</c> 的完整路徑。</param>
 /// <param name="Files">要上傳的檔名，都在 <paramref name="Released"/> 裡。</param>
+/// <param name="GoLive">維護者一開始就答應檢查過了改成正式。沒有的話留著草稿。</param>
 /// <param name="CheckPublished">改成正式之後，用主程式抓的網址確認下載得到。</param>
 /// <param name="CheckCommand">之後想再確認一次時，維護者自己跑的那一行。</param>
 internal sealed record HostUpload(
     string GitHubRepo, string Repo, string Tag, string Commit, string DeskKitCommit, string Released, string Notes, IReadOnlyList<string> Files,
-    Func<Task> CheckPublished, string CheckCommand);
+    bool GoLive, Func<Task> CheckPublished, string CheckCommand);
 
 /// <summary>插件的 Release 要上傳什麼。</summary>
 /// <param name="GitHubRepo">GitHub 上的 repo，例如 <c>Mukula1221/DeskNotifierPlugins</c>。</param>
@@ -26,11 +27,12 @@ internal sealed record HostUpload(
 /// <param name="Released">發布指令寫好的資料夾。</param>
 /// <param name="Notes"><c>release-notes.md</c> 的完整路徑。</param>
 /// <param name="Files">要上傳的檔名，都在 <paramref name="Released"/> 裡。</param>
+/// <param name="GoLive">維護者一開始就答應檢查過了改成正式。沒有的話留著草稿。</param>
 /// <param name="CheckPublished">改成正式之後，用主程式抓的網址確認下載得到。</param>
 /// <param name="CheckCommand">之後想再確認一次時，維護者自己跑的那一行。</param>
 internal sealed record PluginUpload(
     string GitHubRepo, string Repo, string Tag, string Commit, string Released, string Notes, IReadOnlyList<string> Files,
-    Func<Task> CheckPublished, string CheckCommand);
+    bool GoLive, Func<Task> CheckPublished, string CheckCommand);
 
 /// <summary>要抓 GitHub 打包好的哪一份 macOS 版。</summary>
 /// <param name="GitHubRepo">GitHub 上的 repo，例如 <c>Mukula1221/DeskNotifier</c>。</param>
@@ -56,21 +58,20 @@ internal interface IReleasePublisher
     /// <exception cref="InvalidOperationException">沒有打包、打包失敗、少了檔案，或檔案的來源不對。</exception>
     Task DownloadMacAsync(MacDownload download);
 
-    /// <summary>打標籤、推上去、建 Release 草稿，等 Release check 在每個系統都過，問過維護者再改成正式，最後確認下載得到。</summary>
-    /// <exception cref="InvalidOperationException">有一步失敗或維護者回答不要。訊息寫要跑哪幾行才能重來。</exception>
+    /// <summary>打標籤、推上去、建 Release 草稿，等 Release check 在每個系統都過。<see cref="HostUpload.GoLive"/> 的話改成正式，最後確認下載得到。</summary>
+    /// <exception cref="InvalidOperationException">有一步失敗。訊息寫要跑哪幾行才能重來。</exception>
     Task PublishHostAsync(HostUpload upload);
 
-    /// <summary>建 Release 草稿，問過維護者再改成正式，最後確認下載得到。</summary>
-    /// <exception cref="InvalidOperationException">有一步失敗或維護者回答不要。訊息寫要跑哪幾行才能重來。</exception>
+    /// <summary>建 Release 草稿。<see cref="PluginUpload.GoLive"/> 的話改成正式，最後確認下載得到。</summary>
+    /// <exception cref="InvalidOperationException">有一步失敗。訊息寫要跑哪幾行才能重來。</exception>
     Task PublishPluginsAsync(PluginUpload upload);
 }
 
 /// <summary>用 git 和 gh 做 <see cref="IReleasePublisher"/> 的事（主程式設計第 18.3 節、插件更新設計第 16 節）。</summary>
 /// <param name="shell">執行 git 和 gh。</param>
 /// <param name="output">印給維護者看的進度。</param>
-/// <param name="confirm">問維護者一個是非題，回答要才回傳 true。</param>
 /// <param name="wait">等一段時間再查 Actions。測試換成不等。</param>
-internal sealed class GitHubPublisher(IReleaseShell shell, TextWriter output, Func<string, bool> confirm, Func<TimeSpan, Task> wait) : IReleasePublisher
+internal sealed class GitHubPublisher(IReleaseShell shell, TextWriter output, Func<TimeSpan, Task> wait) : IReleasePublisher
 {
     private const string ReleaseCheck = "release-check.yml";
     private const string RunFields = "databaseId,headBranch,headSha,status,conclusion,url";
@@ -168,10 +169,9 @@ internal sealed class GitHubPublisher(IReleaseShell shell, TextWriter output, Fu
                 Edit(tag, repo)),
             Lines("跑完而且過了的話，自己改成正式：", Edit(tag, repo), startOver)));
 
-        if (!confirm($"Release check 都過了。要把 {tag} 改成正式版嗎？改了之後，同事的主程式下次檢查就會下載。"))
-            throw new InvalidOperationException(Lines($"沒有改成正式版，草稿留在 GitHub 上。要改成正式的話跑：", Edit(tag, repo), startOver));
-
-        await PublishAsync(upload.Repo, repo, tag, upload.CheckPublished, upload.CheckCommand);
+        output.WriteLine("Release check 都過了");
+        if (upload.GoLive) await PublishAsync(upload.Repo, repo, tag, upload.CheckPublished, upload.CheckCommand);
+        else KeepDraft(tag, repo, startOver);
     }
 
     public async Task PublishPluginsAsync(PluginUpload upload)
@@ -188,11 +188,12 @@ internal sealed class GitHubPublisher(IReleaseShell shell, TextWriter output, Fu
             failure => Lines($"建 Release 草稿失敗：{failure}", startOver));
         output.WriteLine($"草稿：{draft}");
 
-        if (!confirm($"要把 {tag} 改成正式版嗎？改了之後，同事的 Desk Notifier 下次檢查就會看到新的插件。"))
-            throw new InvalidOperationException(Lines($"沒有改成正式版，草稿留在 GitHub 上。要改成正式的話跑：", Edit(tag, repo), startOver));
-
-        await PublishAsync(upload.Repo, repo, tag, upload.CheckPublished, upload.CheckCommand);
+        if (upload.GoLive) await PublishAsync(upload.Repo, repo, tag, upload.CheckPublished, upload.CheckCommand);
+        else KeepDraft(tag, repo, startOver);
     }
+
+    private void KeepDraft(string tag, string repo, string startOver) =>
+        output.WriteLine(Lines($"照一開始的回答，{tag} 只留草稿，同事還看不到。要改成正式的話跑：", Edit(tag, repo), startOver));
 
     private static string HostStartOver(HostUpload upload) => Lines(
         $"要重來的話，照順序跑這三行（說找不到可以略過），再刪掉 {upload.Released}：",

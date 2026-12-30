@@ -28,6 +28,7 @@ public sealed class ReleaseCommandsTests : IDisposable
     private readonly Dictionary<string, (string Id, string Version)> _sources = [];
     private string? _withBuildPath;
     private readonly FakePublisher _publisher = new();
+    private readonly FakeMaintainer _maintainer = new(Password);
     private readonly FakeTimeProvider _time = InUtcPlus8(new DateTimeOffset(2026, 12, 11, 1, 0, 0, TimeSpan.Zero));
 
     private string KeyPath => Path.Combine(_root.FullName, "keys", "signing.pem");
@@ -108,7 +109,7 @@ public sealed class ReleaseCommandsTests : IDisposable
         Commands().Keygen(KeyPath, Password);
         AddPlugin("Mattermost", "mattermost", "0.1.0");
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands(trusted: []).ReleaseAsync(Options(first: true), Password));
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands(trusted: []).ReleaseAsync(Options(first: true), _maintainer));
 
         Assert.Equal("這把金鑰的公鑰不在主程式的公鑰清單裡，簽出去主程式不會接受", error.Message);
         Assert.False(Directory.Exists(Output));
@@ -122,7 +123,7 @@ public sealed class ReleaseCommandsTests : IDisposable
         AddPlugin("Mattermost", "mattermost", "0.1.0", "## 0.1.0\n第一版\n");
         AddPlugin("Mail2000", "mail2000", "0.1.0", "## 0.1.0\n收件匣的新信\n");
 
-        await Commands(trusted: [publicKey]).ReleaseAsync(Options(first: true), Password);
+        await Commands(trusted: [publicKey]).ReleaseAsync(Options(first: true), _maintainer);
 
         var folder = Path.Combine(Output, Today);
         Assert.Equal(
@@ -154,7 +155,7 @@ public sealed class ReleaseCommandsTests : IDisposable
         var publicKey = Commands().Keygen(KeyPath, Password);
         AddPlugin("Mattermost", "mattermost", "0.1.0", "## 0.1.0\n第一版\n");
 
-        await Commands(trusted: [publicKey]).ReleaseAsync(Options(first: true, publish: true), Password);
+        await Commands(trusted: [publicKey]).ReleaseAsync(Options(first: true, publish: true), _maintainer);
 
         var folder = Path.Combine(Output, Today);
         Assert.Equal(
@@ -184,6 +185,21 @@ public sealed class ReleaseCommandsTests : IDisposable
             upload.CheckCommand);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Release_Publish_AsksBeforePacking_EndingWithThePassword(bool answer)
+    {
+        var publicKey = Commands().Keygen(KeyPath, Password);
+        AddPlugin("Mattermost", "mattermost", "0.1.0", "## 0.1.0\n第一版\n");
+        _maintainer.Answer = answer;
+
+        await Commands(trusted: [publicKey]).ReleaseAsync(Options(first: true, publish: true), _maintainer);
+
+        Assert.Equal([$"{FakeMaintainer.Prefix}Confirm", $"{FakeMaintainer.Prefix}Password"], _maintainer.Calls);
+        Assert.Equal(answer, _publisher.Plugins!.GoLive);
+    }
+
     [Fact]
     public async Task Release_Publish_PluginsRepoNotPushed_PacksNothing()
     {
@@ -191,9 +207,10 @@ public sealed class ReleaseCommandsTests : IDisposable
         AddPlugin("Mattermost", "mattermost", "0.1.0", "## 0.1.0\n第一版\n");
         _publisher.PushedFailure = new InvalidOperationException("插件 repo 的 main 和 origin/main 不一樣，先推上去或拉下來。");
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands(trusted: [publicKey]).ReleaseAsync(Options(first: true, publish: true), Password));
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands(trusted: [publicKey]).ReleaseAsync(Options(first: true, publish: true), _maintainer));
 
         Assert.Contains("origin/main", error.Message);
+        Assert.Empty(_maintainer.Calls);
         Assert.Empty(_releases.Requests);
         Assert.False(Directory.Exists(Output));
         Assert.Null(_publisher.Plugins);
@@ -206,7 +223,7 @@ public sealed class ReleaseCommandsTests : IDisposable
         AddPlugin("Mattermost", "mattermost", "0.1.0", "## 0.1.0\n第一版\n");
         _releases.Publish(3);
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands(trusted: [publicKey]).ReleaseAsync(Options(first: true), Password));
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands(trusted: [publicKey]).ReleaseAsync(Options(first: true), _maintainer));
 
         Assert.Contains("--first", error.Message);
         Assert.False(Directory.Exists(Output));
@@ -220,7 +237,7 @@ public sealed class ReleaseCommandsTests : IDisposable
         AddPlugin("Mail2000", "mail2000", "0.1.0", "## 0.1.0\n收件匣的新信\n");
         var oldMail = Publish(4, ("Mattermost", "mattermost", "0.1.0", "第一版"), ("原本發布的名稱", "mail2000", "0.1.0", "收件匣的新信"));
 
-        await Commands(trusted: [publicKey]).ReleaseAsync(Options(), Password);
+        await Commands(trusted: [publicKey]).ReleaseAsync(Options(), _maintainer);
 
         var folder = Path.Combine(Output, Today);
         var index = ReadIndex(folder, publicKey);
@@ -245,7 +262,7 @@ public sealed class ReleaseCommandsTests : IDisposable
         var publicKey = Commands().Keygen(KeyPath, Password);
         AddPlugin("Mattermost", "mattermost", "0.1.0", "## 0.1.0\n第一版\n");
 
-        await Commands(trusted: [publicKey]).ReleaseAsync(Options(first: true), Password);
+        await Commands(trusted: [publicKey]).ReleaseAsync(Options(first: true), _maintainer);
 
         Assert.Equal("2026.12.12", ReadIndex(Path.Combine(Output, "2026.12.12"), publicKey).Tag);
     }
@@ -257,7 +274,7 @@ public sealed class ReleaseCommandsTests : IDisposable
         AddPlugin("Mattermost", "mattermost", "0.2.0", "## 0.2.0\n修正私訊有時候不跳通知\n\n## 0.1.0\n第一版\n");
         PublishTagged(4, Today, ("Mattermost", "mattermost", "0.1.0", "第一版"));
 
-        await Commands(trusted: [publicKey]).ReleaseAsync(Options(), Password);
+        await Commands(trusted: [publicKey]).ReleaseAsync(Options(), _maintainer);
 
         var index = ReadIndex(Path.Combine(Output, $"{Today}.2"), publicKey);
         Assert.Equal((5L, $"{Today}.2"), (index.Serial, index.Tag));
@@ -271,7 +288,7 @@ public sealed class ReleaseCommandsTests : IDisposable
         AddPlugin("Mattermost", "mattermost", "1.0.0", "## 1.0.0\n第一個正式版。\n\n## 0.4.1\n同步已讀\n");
         PublishTagged(1, "release-1", ("Mattermost", "mattermost", "0.4.1", "同步已讀"));
 
-        await Commands(trusted: [publicKey]).ReleaseAsync(Options(), Password);
+        await Commands(trusted: [publicKey]).ReleaseAsync(Options(), _maintainer);
 
         var index = ReadIndex(Path.Combine(Output, Today), publicKey);
         Assert.Equal((2L, Today), (index.Serial, index.Tag));
@@ -285,7 +302,7 @@ public sealed class ReleaseCommandsTests : IDisposable
         var old = Publish(4, ("Mail2000", "mail2000", "0.1.0", "收件匣的新信"));
         _releases.Serve(PluginReleases.FileAddress(FakeReleases.Source, FakeReleases.TagOf(4), "Mail2000-0.1.0.dnplugin"), [.. old.Take(old.Length - 1), (byte)(old[^1] ^ 1)]);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => Commands(trusted: [publicKey]).ReleaseAsync(Options(), Password));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Commands(trusted: [publicKey]).ReleaseAsync(Options(), _maintainer));
 
         Assert.False(Directory.Exists(Output));
     }
@@ -297,7 +314,7 @@ public sealed class ReleaseCommandsTests : IDisposable
         AddPlugin("Mattermost", "mattermost", "0.1.0", "## 0.1.0\n第一版\n");
         Publish(4, ("Mattermost", "mattermost", "0.2.0", "第二版"));
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands(trusted: [publicKey]).ReleaseAsync(Options(), Password));
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands(trusted: [publicKey]).ReleaseAsync(Options(), _maintainer));
 
         Assert.Contains("0.2.0", error.Message);
         Assert.False(Directory.Exists(Output));
@@ -310,11 +327,11 @@ public sealed class ReleaseCommandsTests : IDisposable
         AddPlugin("Mattermost", "mattermost", "0.1.0", "## 0.1.0\n第一版\n");
         Publish(4, ("Mattermost", "mattermost", "0.1.0", "第一版"), ("Mail2000", "mail2000", "0.1.0", "收件匣的新信"));
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands(trusted: [publicKey]).ReleaseAsync(Options(), Password));
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands(trusted: [publicKey]).ReleaseAsync(Options(), _maintainer));
         Assert.Contains("--drop mail2000", error.Message);
         Assert.False(Directory.Exists(Output));
 
-        await Commands(trusted: [publicKey]).ReleaseAsync(Options(drop: ["mail2000"]), Password);
+        await Commands(trusted: [publicKey]).ReleaseAsync(Options(drop: ["mail2000"]), _maintainer);
 
         Assert.Equal(["mattermost"], ReadIndex(Path.Combine(Output, Today), publicKey).Plugins.Select(p => p.Id));
     }
@@ -326,7 +343,7 @@ public sealed class ReleaseCommandsTests : IDisposable
         AddPlugin("Mattermost", "mattermost", "0.2.0", "## 0.1.0\n第一版\n");
         Publish(4, ("Mattermost", "mattermost", "0.1.0", "第一版"));
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands(trusted: [publicKey]).ReleaseAsync(Options(), Password));
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands(trusted: [publicKey]).ReleaseAsync(Options(), _maintainer));
 
         Assert.Contains("CHANGELOG.md", error.Message);
         Assert.Contains("0.2.0", error.Message);
@@ -344,7 +361,7 @@ public sealed class ReleaseCommandsTests : IDisposable
         AddPlugin("Mattermost", "mattermost", version, "## 0.2.0\n修正私訊有時候不跳通知\n\n## 0.1.0\n第一版\n");
         Publish(4, ("Mattermost", "mattermost", "0.1.0", "第一版"));
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands(trusted: [publicKey]).ReleaseAsync(Options(), Password));
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands(trusted: [publicKey]).ReleaseAsync(Options(), _maintainer));
 
         Assert.Contains("這台電腦", error.Message);
         Assert.Contains($"Mattermost-{version}.dnplugin", error.Message);
@@ -360,7 +377,7 @@ public sealed class ReleaseCommandsTests : IDisposable
         var folder = Directory.CreateDirectory(Path.Combine(Output, Today)).FullName;
         File.WriteAllText(Path.Combine(folder, "plugin-index.json"), "原本的");
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => Commands(trusted: [publicKey]).ReleaseAsync(Options(first: true), Password));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Commands(trusted: [publicKey]).ReleaseAsync(Options(first: true), _maintainer));
 
         Assert.Equal("原本的", File.ReadAllText(Path.Combine(folder, "plugin-index.json")));
     }

@@ -11,6 +11,8 @@ internal static class ReleaseKey
     // OWASP 對 PBKDF2-HMAC-SHA256 建議的次數，一次大約半秒，猜密碼的人每猜一次也要這麼久
     private const int Iterations = 600_000;
 
+    private const int PasswordTimes = 3;
+
     /// <summary>產生新的金鑰，用 <paramref name="password"/> 加密寫到 <paramref name="path"/>。</summary>
     /// <returns>公鑰（SubjectPublicKeyInfo 的 DER），要放進主程式的公鑰清單。</returns>
     /// <exception cref="InvalidOperationException">檔案已經存在，或路徑在 git repo 裡。</exception>
@@ -70,6 +72,27 @@ internal static class ReleaseKey
 
         key.Dispose();
         throw new InvalidOperationException("這把金鑰的公鑰不在主程式的公鑰清單裡，簽出去主程式不會接受");
+    }
+
+    /// <summary>問密碼，然後和 <see cref="LoadTrusted"/> 一樣。打錯了可以再打，最多 3 次。</summary>
+    /// <param name="path">金鑰檔。</param>
+    /// <param name="maintainer">問密碼。</param>
+    /// <param name="output">告訴維護者打錯了。</param>
+    /// <param name="trustedKeys">主程式內建的公鑰清單。</param>
+    /// <exception cref="InvalidOperationException">密碼打錯 3 次、讀不了金鑰檔，或公鑰不在清單裡。</exception>
+    public static ECDsa Ask(string path, IMaintainer maintainer, TextWriter output, IReadOnlyList<ReadOnlyMemory<byte>> trustedKeys)
+    {
+        for (var time = 1; ; time++)
+        {
+            try
+            {
+                return LoadTrusted(path, maintainer.Password(), trustedKeys);
+            }
+            catch (InvalidOperationException ex) when (ex.InnerException is CryptographicException && time < PasswordTimes)
+            {
+                output.WriteLine($"{ex.Message}再打一次。");
+            }
+        }
     }
 
     /// <summary><paramref name="path"/> 往上找得到 <c>.git</c>（資料夾，或 worktree 和 submodule 用的檔案）。</summary>
