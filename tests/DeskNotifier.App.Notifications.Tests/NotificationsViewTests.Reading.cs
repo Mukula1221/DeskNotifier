@@ -286,7 +286,7 @@ public sealed partial class NotificationsViewTests
 
         if (deleteForever)
         {
-            Click(window, ButtonWith(reading, "永久刪除"));
+            Click(window, ReadingButton(window, "永久刪除"));
             var dialog = await DialogAsync<ConfirmDialog>(window);
             Assert.Contains("要永久刪除這則通知嗎？", Texts(dialog));
             Click(dialog, ButtonWith(dialog, "刪除"));
@@ -295,7 +295,7 @@ public sealed partial class NotificationsViewTests
         }
         else
         {
-            Click(window, ButtonWith(reading, "移回收件夾"));
+            Click(window, ReadingButton(window, "移回收件夾"));
             await HeadlessApp.Until(() => center.Inbox.Count == 1, "沒有移回收件夾");
             Assert.Empty(center.Trash);
         }
@@ -317,7 +317,7 @@ public sealed partial class NotificationsViewTests
         Click(window, Item(window, "同事 A"));
         await HeadlessApp.Until(() => ListOf(desk).Reading is not null, "沒有打開閱讀畫面");
 
-        var button = ButtonWith(ReadingOf(window), "永久刪除");
+        var button = ReadingButton(window, "永久刪除");
         button.Focus(NavigationMethod.Tab);
         Press(window, PhysicalKey.Enter);
         var dialog = await DialogAsync<ConfirmDialog>(window);

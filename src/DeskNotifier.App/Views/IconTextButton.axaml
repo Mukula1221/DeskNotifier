@@ -1,0 +1,14 @@
+<Button xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:views="using:DeskNotifier.App.Views"
+        x:Class="DeskNotifier.App.Views.IconTextButton"
+        x:ClassModifier="internal">
+  <Button.ContentTemplate>
+    <DataTemplate x:DataType="x:String">
+      <StackPanel Orientation="Horizontal" Spacing="6">
+        <views:LineIcon Data="{Binding $parent[views:IconTextButton].Icon}" VerticalAlignment="Center" />
+        <TextBlock Classes="label" Text="{Binding}" VerticalAlignment="Center" />
+      </StackPanel>
+    </DataTemplate>
+  </Button.ContentTemplate>
+</Button>

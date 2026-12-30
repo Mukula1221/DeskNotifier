@@ -55,8 +55,8 @@
           </Viewbox>
         </Button>
         <views:DeleteButton />
-        <Button Classes="flat" Content="移回收件夾" Command="{Binding RestoreCommand}" IsVisible="{Binding IsInTrash}" />
-        <Button Classes="flat" Content="永久刪除" Click="OnDeleteForeverClick" IsVisible="{Binding IsInTrash}" />
+        <views:RestoreButton />
+        <views:DeleteForeverButton Click="OnDeleteForeverClick" />
         <!-- 看完最常做的事，所以是實心的 -->
         <Button Classes="primary" Content="打開網頁" Margin="8,0,0,0" Command="{Binding OpenInBrowserCommand}" IsVisible="{Binding CanOpenInBrowser}" />
       </StackPanel>

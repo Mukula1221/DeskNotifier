@@ -4,7 +4,7 @@ using DeskNotifier.Core.Notifications;
 
 namespace DeskNotifier.App.ViewModels;
 
-/// <summary>一則通知的狀態，和已讀未讀、星號、刪除按鈕要用的東西。清單的一列和閱讀畫面共用。</summary>
+/// <summary>一則通知的狀態，和已讀未讀、星號、刪除、移回收件夾按鈕要用的東西。清單的一列和閱讀畫面共用。</summary>
 public abstract class NotificationStateViewModel : ObservableObject
 {
     private bool _isRead;
@@ -80,6 +80,9 @@ public abstract class NotificationStateViewModel : ObservableObject
 
     /// <summary>移到回收桶。</summary>
     public abstract IRelayCommand DeleteCommand { get; }
+
+    /// <summary>從回收桶移回收件夾。</summary>
+    public abstract IRelayCommand RestoreCommand { get; }
 
     /// <summary>換成通知中心現在的狀態。</summary>
     /// <param name="stored">通知中心的那一則。</param>

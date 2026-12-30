@@ -189,8 +189,9 @@ public sealed partial class NotificationsViewTests : IDisposable
     private static CheckBox SelectBox(MainWindow window, string title) =>
         Item(window, title).GetVisualParent()!.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Classes.Contains("select"));
 
-    // 回收桶的按鈕是文字按鈕，用按鈕上的字找
-    private static Button TrashButton(MainWindow window, string title, string text) => ButtonWith(Item(window, title).GetVisualParent()!, text);
+    // 回收桶和稍後提醒的一則，右邊的按鈕
+    private static Button TrashButton(MainWindow window, string title, string name) =>
+        RowButtonControls(window, title).Single(b => NameOf(b) == name);
 
     // 疊在整則上面的按鈕，照畫面物件的順序。勾選框也是 Button，另外看
     private static List<Button> RowButtonControls(MainWindow window, string title) =>
@@ -198,7 +199,10 @@ public sealed partial class NotificationsViewTests : IDisposable
             .Where(b => b.IsEffectivelyVisible && !b.Classes.Contains("item") && b is not CheckBox)];
 
     private static List<string?> RowButtons(MainWindow window, string title) =>
-        [.. RowButtonControls(window, title).Select(b => b.Content as string ?? AutomationProperties.GetName(b))];
+        [.. RowButtonControls(window, title).Select(NameOf)];
+
+    // 「取消提醒」是字，其他的都是圖示
+    private static string? NameOf(Button button) => button.Content as string ?? AutomationProperties.GetName(button);
 
     private static List<Button> DialogButtons(Window dialog) => [.. dialog.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible)];
 

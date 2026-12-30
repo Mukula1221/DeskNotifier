@@ -116,7 +116,7 @@ public sealed class NotificationItemViewModel : NotificationStateViewModel
     public override IRelayCommand DeleteCommand { get; }
 
     /// <summary>回收桶：移回收件夾，已讀或未讀不變。</summary>
-    public IRelayCommand RestoreCommand { get; }
+    public override IRelayCommand RestoreCommand { get; }
 
     /// <summary>稍後提醒：取消提醒，回到收件夾，已讀或未讀照設定提醒之前的。</summary>
     public IRelayCommand CancelSnoozeCommand { get; }

@@ -152,7 +152,7 @@ public sealed class ReadingViewModel : NotificationStateViewModel
     public override IRelayCommand DeleteCommand { get; }
 
     /// <summary>「移回收件夾」，回到清單。</summary>
-    public IRelayCommand RestoreCommand { get; }
+    public override IRelayCommand RestoreCommand { get; }
 
     /// <summary>從清單點開的那一列，回到清單時焦點放回去。從系統通知打開的是 null。</summary>
     internal NotificationItemViewModel? OpenedFrom { get; }

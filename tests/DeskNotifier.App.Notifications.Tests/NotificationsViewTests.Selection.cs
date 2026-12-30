@@ -676,6 +676,89 @@ public sealed partial class NotificationsViewTests
     private static List<string> Selected(Desk desk) =>
         [.. ListOf(desk).Groups.SelectMany(g => g.Items).Where(i => i.IsSelected).Select(i => i.Title)];
 
+    // 使用者 2026-12-30 回報：選取列只有字，很難一眼認出是哪個按鈕。圖示和每一則右邊的按鈕、右鍵選單一樣
+    [Fact]
+    public Task SelectionBar_ButtonsHaveIcons_AndText() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        var window = desk.Window;
+        Click(window, SelectAllBox(window, viaFirstCheckbox: true));
+
+        Assert.Equal(
+            [("加星號", "StarIcon", true), ("標成已讀", "MarkReadIcon", true), ("稍後提醒", "ClockIcon", true), ("刪除", "TrashIcon", true), ("取消選取", "CloseIcon", false)],
+            Shown(window));
+
+        Click(window, ButtonWith(SelectionBar(window), "標成已讀"));
+        await HeadlessApp.Until(() => HasButton(SelectionBar(window), "標成未讀"), "沒有換成標成未讀");
+        Assert.Contains(("標成未讀", "MarkUnreadIcon", true), Shown(window));
+
+        desk.Services.Notifications.Snooze([.. desk.Services.Notifications.Inbox.Where(i => i.Item.Id == "1")], _time.GetUtcNow() + Hour);
+        desk.Services.Notifications.MoveToTrash(Demo.Id, "2");
+        Click(window, NavRow(window, "稍後提醒"));
+        await HeadlessApp.Until(() => Titles(window).Count == 1, "稍後提醒沒有那一則");
+        Click(window, SelectBox(window, Titles(window)[0]));
+        Assert.Equal([("取消提醒", "ClockIcon", true), ("加星號", "StarIcon", true), ("刪除", "TrashIcon", true), ("取消選取", "CloseIcon", false)], Shown(window));
+
+        Click(window, NavRow(window, "回收桶"));
+        await HeadlessApp.Until(() => Titles(window).Count == 1 && ListOf(desk).IsTrash, "回收桶沒有那一則");
+        Assert.Equal(("EmptyTrashIcon", true), LookOf(ButtonWith(window, "清空回收桶")));
+        Click(window, SelectBox(window, Titles(window)[0]));
+        Assert.Equal([("移回收件夾", "RestoreIcon", true), ("永久刪除", "TrashIcon", true), ("取消選取", "CloseIcon", false)], Shown(window));
+
+        static List<(string, string, bool)> Shown(MainWindow window) =>
+            [.. SelectionBar(window).GetVisualDescendants().OfType<IconTextButton>().Where(b => b.IsEffectivelyVisible).Select(b => ((string)b.Content!, LookOf(b).Icon, LookOf(b).HasText))];
+    });
+
+    // 視窗預設的寬度放得下最長的字。再窄就只留圖示，名稱放在提示文字。不管多寬，按鈕都不能蓋到「已選 2000 則」或跑到外面
+    [Fact]
+    public Task SelectionBar_KeepsOnlyIcons_WhenTheTextDoesNotFit() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        var window = desk.Window;
+        var defaultWidth = window.Width;
+        desk.Services.Notifications.SetStarred([.. desk.Services.Notifications.Inbox], true);
+        desk.Services.Notifications.MarkAllRead([.. desk.Services.Notifications.Inbox]);
+        Click(window, SelectAllBox(window, viaFirstCheckbox: true));
+        await HeadlessApp.Until(() => HasButton(SelectionBar(window), "移除星號") && HasButton(SelectionBar(window), "標成未讀"), "選取列不是最長的字");
+
+        foreach (var look in EveryLook())
+        {
+            await ApplyLookAsync(desk, look);
+            var hasText = new HashSet<bool>();
+            for (var width = window.MinWidth; width <= defaultWidth + 60; width += 4)
+            {
+                window.Width = width;
+                window.UpdateLayout();
+                Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+
+                var bar = SelectionBar(window);
+                var count = bar.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "已選 3 則");
+                var most = new TextBlock { Text = "已選 2000 則", FontFamily = count.FontFamily, FontSize = count.FontSize, FontWeight = count.FontWeight };
+                most.Measure(Size.Infinity);
+                var buttons = bar.GetVisualDescendants().OfType<IconTextButton>().Where(b => b.IsEffectivelyVisible).ToList();
+                var (left, right) = (buttons[0].TranslatePoint(default, bar)!.Value.X, buttons[^1].TranslatePoint(new Point(buttons[^1].Bounds.Width, 0), bar)!.Value.X);
+                Assert.True(count.TranslatePoint(default, bar)!.Value.X + most.DesiredSize.Width <= left, $"{look}，寬 {width}：按鈕蓋到「已選 2000 則」");
+                Assert.True(right <= bar.Bounds.Width + 0.5, $"{look}，寬 {width}：按鈕跑到選取列外面");
+
+                var withText = Assert.Single(buttons.SkipLast(1).Select(b => LookOf(b).HasText).Distinct());
+                Assert.All(buttons, b => Assert.Equal(LookOf(b).HasText ? null : b.Content, ToolTip.GetTip(b)));
+                if (width >= defaultWidth) Assert.True(withText, $"{look}，寬 {width}：放得下字卻沒有字");
+                hasText.Add(withText);
+            }
+
+            Assert.Equal(2, hasText.Count);
+        }
+    });
+
+    private static (string Icon, bool HasText) LookOf(Button button)
+    {
+        var icon = Assert.Single(button.GetVisualDescendants().OfType<LineIcon>(), i => i.IsEffectivelyVisible).Data;
+        var name = new[] { "StarIcon", "MarkReadIcon", "MarkUnreadIcon", "ClockIcon", "TrashIcon", "RestoreIcon", "CloseIcon", "EmptyTrashIcon", "MarkAllIcon" }
+            .Single(key => ReferenceEquals(Application.Current!.FindResource(key), icon));
+        return (name, Texts(button).Contains((string)button.Content!));
+    }
+
     private static Border SelectionBar(MainWindow window) => window.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "SelectionBar");
 
     private static CheckBox ListSelectAll(MainWindow window) =>

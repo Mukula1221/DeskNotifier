@@ -164,9 +164,13 @@
     <Style Selector="Grid.row:pointerover StackPanel.meta, ItemsControl.keyboard Grid.row:focus-within StackPanel.meta">
       <Setter Property="IsVisible" Value="False" />
     </Style>
-    <!-- 回收桶的「移回收件夾」「永久刪除」是字，一直看得到，時間也一直在 -->
+    <!-- 回收桶只有「移回收件夾」「永久刪除」兩顆，放得下，所以按鈕和時間都一直看得到 -->
     <Style Selector="Grid.row.trash Panel.space, Grid.row.trash StackPanel.meta">
       <Setter Property="IsVisible" Value="True" />
+    </Style>
+    <Style Selector="Grid.row.trash StackPanel.actions Button.icon">
+      <Setter Property="Opacity" Value="1" />
+      <Setter Property="IsHitTestVisible" Value="True" />
     </Style>
     <Style Selector="Grid.row:pointerover Panel.badge, ItemsControl.keyboard Grid.row:focus-within Panel.badge, ItemsControl.selecting Panel.badge">
       <Setter Property="Opacity" Value="0" />
@@ -238,6 +242,35 @@
     <Style Selector="Border#SelectionBar">
       <Setter Property="Background" Value="{DynamicResource DeskKitAccentBackgroundBrush}" />
     </Style>
+    <Style Selector="Border#SelectionBar Border.divider">
+      <Setter Property="Width" Value="1" />
+      <Setter Property="Height" Value="16" />
+      <Setter Property="Margin" Value="4,0" />
+      <Setter Property="Background" Value="{DynamicResource DeskKitAccentBrush}" />
+      <Setter Property="Opacity" Value="0.3" />
+    </Style>
+    <Style Selector="Button#MarkSelectedButton">
+      <Setter Property="views:IconTextButton.Icon" Value="{StaticResource MarkReadIcon}" />
+    </Style>
+    <Style Selector="Button#MarkSelectedButton.unread">
+      <Setter Property="views:IconTextButton.Icon" Value="{StaticResource MarkUnreadIcon}" />
+    </Style>
+    <!-- 只剩圖示的按鈕，名稱放在提示文字 -->
+    <Style Selector="Border#SelectionBar Button.iconOnly">
+      <Setter Property="ToolTip.Tip" Value="{Binding $self.Content}" />
+    </Style>
+    <Style Selector="Border#SelectionBar Button.iconOnly TextBlock.label">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <!-- 視窗比預設的窄，圖示加文字排不下時只留圖示。寬度要放得下「移除星號」和「已選 2000 則」，看 SelectionBar_ 開頭的測試 -->
+    <ContainerQuery Name="toolbar" Query="max-width:560">
+      <Style Selector="Border#SelectionBar Button">
+        <Setter Property="ToolTip.Tip" Value="{Binding $self.Content}" />
+      </Style>
+      <Style Selector="Border#SelectionBar TextBlock.label">
+        <Setter Property="IsVisible" Value="False" />
+      </Style>
+    </ContainerQuery>
     <Style Selector="CheckBox.all">
       <Setter Property="MinWidth" Value="0" />
       <Setter Property="MinHeight" Value="0" />
@@ -303,7 +336,7 @@
         </Border>
       </DockPanel>
 
-      <Panel Grid.Row="1" Margin="0,0,0,6" IsVisible="{Binding ShowsToolbar}">
+      <Panel Grid.Row="1" Margin="0,0,0,6" Container.Name="toolbar" Container.Sizing="Width" IsVisible="{Binding ShowsToolbar}">
         <Border x:Name="Toolbar" Classes="bar" Classes.away="{Binding HasSelection}">
           <!-- 照看到的順序寫，用 Tab 走的順序才會一樣 -->
           <Grid ColumnDefinitions="*,Auto">
@@ -318,17 +351,8 @@
                 <RadioButton x:Name="FilterRead" Classes="chip" Content="已讀" IsChecked="{Binding ShowsRead}" />
               </StackPanel>
             </StackPanel>
-            <Button Grid.Column="1" Classes="flat" Content="全部標成已讀" VerticalAlignment="Center"
-                    Command="{Binding MarkAllReadCommand}" Click="OnMarkAllReadClick" IsVisible="{Binding CanMarkAllRead}">
-              <Button.ContentTemplate>
-                <DataTemplate x:DataType="x:String">
-                  <StackPanel Orientation="Horizontal" Spacing="8">
-                    <views:LineIcon Data="{StaticResource MarkAllIcon}" />
-                    <TextBlock Text="{Binding}" />
-                  </StackPanel>
-                </DataTemplate>
-              </Button.ContentTemplate>
-            </Button>
+            <views:IconTextButton Grid.Column="1" Classes="flat" Icon="{StaticResource MarkAllIcon}" Content="全部標成已讀" VerticalAlignment="Center"
+                                  Command="{Binding MarkAllReadCommand}" Click="OnMarkAllReadClick" IsVisible="{Binding CanMarkAllRead}" />
           </Grid>
         </Border>
         <!-- 左邊的「全選」寫在前面，用 Tab 走的順序才會和看到的一樣 -->
@@ -337,21 +361,23 @@
             <CheckBox x:Name="SelectAll" Classes="all" IsChecked="{Binding AllSelected, Mode=OneWay}" Click="OnSelectAllClick"
                       ToolTip.Tip="全選" AutomationProperties.Name="全選" />
             <TextBlock Grid.Column="1" Text="{Binding SelectionText}" VerticalAlignment="Center" />
-            <!-- 五顆按鈕的內距小一點，左邊不用再空 12，視窗最窄時才排得下，「已選 2000 則」也看得到 -->
+            <!-- 內距小一點，左邊不用再空 12，視窗預設的寬度才排得下圖示加文字，「已選 2000 則」也看得到 -->
             <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="-8,0,0,0">
-              <!-- 順序和每一則右邊的按鈕一樣 -->
-              <Button Classes="flat accent" Padding="6,7" Content="取消提醒" Click="OnCancelSnoozeSelectedClick" IsVisible="{Binding IsSnoozed}" />
-              <Button Classes="flat accent" Padding="6,7" Content="{Binding StarSelectedText}" Click="OnStarSelectedClick" IsVisible="{Binding !IsTrash}" />
-              <Button Classes="flat accent" Padding="6,7" Content="{Binding MarkSelectedText}" Click="OnMarkSelectedClick" IsVisible="{Binding IsInbox}" />
-              <Button x:Name="SnoozeSelectedButton" Classes="flat accent" Padding="6,7" Content="稍後提醒" IsVisible="{Binding IsInbox}">
+              <!-- 順序和圖示都和每一則右邊的按鈕、右鍵選單一樣 -->
+              <views:IconTextButton Classes="flat accent" Padding="6,7" Icon="{StaticResource ClockIcon}" Content="取消提醒" Click="OnCancelSnoozeSelectedClick" IsVisible="{Binding IsSnoozed}" />
+              <views:IconTextButton Classes="flat accent" Padding="6,7" Icon="{StaticResource StarIcon}" Content="{Binding StarSelectedText}" Click="OnStarSelectedClick" IsVisible="{Binding !IsTrash}" />
+              <views:IconTextButton x:Name="MarkSelectedButton" Classes="flat accent" Classes.unread="{Binding MarksSelectedUnread}" Padding="6,7" Content="{Binding MarkSelectedText}" Click="OnMarkSelectedClick" IsVisible="{Binding IsInbox}" />
+              <views:IconTextButton x:Name="SnoozeSelectedButton" Classes="flat accent" Padding="6,7" Icon="{StaticResource ClockIcon}" Content="稍後提醒" IsVisible="{Binding IsInbox}">
                 <Button.Flyout>
                   <MenuFlyout Placement="BottomEdgeAlignedRight" />
                 </Button.Flyout>
-              </Button>
-              <Button Classes="flat accent" Padding="6,7" Content="刪除" Click="OnDeleteSelectedClick" IsVisible="{Binding !IsTrash}" />
-              <Button Classes="flat accent" Padding="6,7" Content="移回收件夾" Click="OnRestoreSelectedClick" IsVisible="{Binding IsTrash}" />
-              <Button Classes="flat accent" Padding="6,7" Content="永久刪除" Click="OnDeleteSelectedForeverClick" IsVisible="{Binding IsTrash}" />
-              <Button Classes="flat accent" Padding="6,7" Content="取消選取" Click="OnClearSelectionClick" />
+              </views:IconTextButton>
+              <views:IconTextButton Classes="flat accent" Padding="6,7" Icon="{StaticResource TrashIcon}" Content="刪除" Click="OnDeleteSelectedClick" IsVisible="{Binding !IsTrash}" />
+              <views:IconTextButton Classes="flat accent" Padding="6,7" Icon="{StaticResource RestoreIcon}" Content="移回收件夾" Click="OnRestoreSelectedClick" IsVisible="{Binding IsTrash}" />
+              <views:IconTextButton Classes="flat accent" Padding="6,7" Icon="{StaticResource TrashIcon}" Content="永久刪除" Click="OnDeleteSelectedForeverClick" IsVisible="{Binding IsTrash}" />
+              <Border Classes="divider" />
+              <!-- 不是對通知做的事，用叉叉和前面的分開，省下的寬度讓前面的都放得下字 -->
+              <views:IconTextButton Classes="flat accent iconOnly" Padding="6,7" Icon="{StaticResource CloseIcon}" Content="取消選取" Click="OnClearSelectionClick" />
             </StackPanel>
           </Grid>
         </Border>
@@ -359,7 +385,7 @@
 
       <Border Grid.Row="2" Classes="notice" IsVisible="{Binding ShowsTrashNotice}">
         <DockPanel>
-          <Button DockPanel.Dock="Right" Classes="flat accent" Content="清空回收桶" Click="OnEmptyTrashClick" />
+          <views:IconTextButton DockPanel.Dock="Right" Classes="flat accent" Icon="{StaticResource EmptyTrashIcon}" Content="清空回收桶" Click="OnEmptyTrashClick" />
           <TextBlock Text="{Binding TrashNotice}" />
         </DockPanel>
       </Border>
@@ -386,7 +412,7 @@
             <DataTemplate x:DataType="vm:NotificationItemViewModel">
               <!--
                 按整則打開閱讀畫面並標成已讀，稍後提醒的不標。右邊的按鈕疊在整則上面，不放在整則按鈕裡面，螢幕報讀程式才念得到
-                收件夾是「打開網頁」、星號、已讀和刪除，稍後提醒是「取消提醒」「打開網頁」、星號和刪除，回收桶是兩個文字按鈕。同一列會拿去給每個地方的通知用，所以都放著，看在哪裡顯示
+                收件夾是「打開網頁」、星號、已讀和刪除，稍後提醒是「取消提醒」「打開網頁」、星號和刪除，回收桶是移回收件夾和永久刪除。同一列會拿去給每個地方的通知用，所以都放著，看在哪裡顯示
               -->
               <Grid Classes="row" Classes.selected="{Binding IsSelected}" Classes.first="{Binding IsFirst}" Classes.last="{Binding IsLast}" Classes.trash="{Binding IsInTrash}">
                 <Button Classes="item" Command="{Binding OpenCommand}" AutomationProperties.Name="{Binding ItemName}">
@@ -434,8 +460,8 @@
                   <views:StarButton />
                   <views:ReadToggleButton />
                   <views:DeleteButton Click="OnLeaveClick" />
-                  <Button Classes="flat" Content="移回收件夾" Command="{Binding RestoreCommand}" Click="OnLeaveClick" IsVisible="{Binding IsInTrash}" />
-                  <Button Classes="flat" Content="永久刪除" Click="OnDeleteForeverClick" IsVisible="{Binding IsInTrash}" />
+                  <views:RestoreButton Click="OnLeaveClick" />
+                  <views:DeleteForeverButton Click="OnDeleteForeverClick" />
                 </StackPanel>
               </Grid>
             </DataTemplate>

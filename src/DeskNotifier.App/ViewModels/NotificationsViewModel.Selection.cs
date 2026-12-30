@@ -7,7 +7,10 @@ namespace DeskNotifier.App.ViewModels;
 public sealed partial class NotificationsViewModel
 {
     /// <summary>收件夾選取列上的按鈕：勾的裡面有未讀的是「標成已讀」，全是已讀是「標成未讀」。</summary>
-    public string MarkSelectedText => SelectedStored().Any(i => !i.IsRead) ? "標成已讀" : "標成未讀";
+    public string MarkSelectedText => MarksSelectedUnread ? "標成未讀" : "標成已讀";
+
+    /// <summary><see cref="MarkSelectedText"/> 是「標成未讀」。</summary>
+    public bool MarksSelectedUnread => SelectedStored().All(i => i.IsRead);
 
     /// <summary>選取列的「加星號」或「移除星號」：勾的有一則沒有星號就是「加星號」。</summary>
     public string StarSelectedText => SelectedStored().Any(i => !i.IsStarred) ? "加星號" : "移除星號";
@@ -169,6 +172,7 @@ public sealed partial class NotificationsViewModel
         OnPropertyChanged(nameof(SelectionText));
         OnPropertyChanged(nameof(AllSelected));
         OnPropertyChanged(nameof(MarkSelectedText));
+        OnPropertyChanged(nameof(MarksSelectedUnread));
         OnPropertyChanged(nameof(StarSelectedText));
     }
 }

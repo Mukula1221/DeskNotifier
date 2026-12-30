@@ -346,7 +346,33 @@ public sealed partial class NotificationsViewTests
         Assert.Equal(["移回收件夾", "永久刪除"], RowButtons(window, "同事 A"));
     });
 
-    // 回收桶的按鈕是字，平常就看得到，時間也一直在
+    // 使用者 2026-12-30 決定：回收桶每一則的兩顆按鈕只留圖示，名稱放在提示文字。閱讀畫面的也一樣
+    [Fact]
+    public Task Trash_ButtonsAreIcons_WithTheNameInTheTooltip() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenTrashWithThreeAsync();
+        var window = desk.Window;
+
+        ExpectIcons(name => TrashButton(window, "同事 A", name));
+
+        Click(window, Item(window, "同事 A"));
+        await HeadlessApp.Until(() => ListOf(desk).Reading is { IsInTrash: true }, "沒有打開閱讀畫面");
+        window.UpdateLayout();
+        ExpectIcons(name => ReadingButton(window, name));
+
+        static void ExpectIcons(Func<string, Button> find)
+        {
+            foreach (var (name, icon) in new[] { ("移回收件夾", "RestoreIcon"), ("永久刪除", "TrashIcon") })
+            {
+                var button = find(name);
+                Assert.Equal(name, ToolTip.GetTip(button));
+                Assert.Empty(Texts(button));
+                Assert.Same(Application.Current!.FindResource(icon), Assert.Single(button.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>()).Data);
+            }
+        }
+    });
+
+    // 回收桶的按鈕平常就看得到，時間也一直在
     [Fact]
     public Task Trash_ShowsTheTimeAndTheButtons() => HeadlessApp.RunAsync(async () =>
     {
