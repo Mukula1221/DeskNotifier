@@ -374,6 +374,12 @@ internal sealed partial class NotificationsView : UserControl
         box.SetCurrentValue(ToggleButton.IsCheckedProperty, item.IsSelected);
     }
 
+    // 勾選框旁邊的空白，和點勾選框一樣
+    private void OnGutterTapped(object? sender, TappedEventArgs e)
+    {
+        if (sender is Control { DataContext: NotificationItemViewModel item }) _list?.Select(item, !item.IsSelected, _extend);
+    }
+
     // 已經全選時是全部取消，其他時候是全選
     private void OnSelectAllClick(object? sender, RoutedEventArgs e)
     {

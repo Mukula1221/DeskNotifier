@@ -90,7 +90,7 @@ public sealed partial class NotificationsViewTests
     });
 
     [Fact]
-    public Task Hover_SwapsTheIconAndTheTime_ForTheCheckboxAndTheButtons() => HeadlessApp.RunAsync(async () =>
+    public Task Hover_ShowsTheCheckbox_AndSwapsTheTimeForTheButtons() => HeadlessApp.RunAsync(async () =>
     {
         await using var desk = await OpenWithThreeAsync();
         var window = desk.Window;
@@ -113,7 +113,7 @@ public sealed partial class NotificationsViewTests
         }
 
         void ExpectNormal(params string[] titles) => Assert.All(titles, title => Assert.Equal((1, 0, true, 0), StateOf(window, title)));
-        void ExpectSwapped(string title) => Assert.Equal((0, 1, false, 1), StateOf(window, title));
+        void ExpectSwapped(string title) => Assert.Equal((1, 1, false, 1), StateOf(window, title));
     });
 
     // 平常看不到按鈕，那裡是時間。用觸控按時間沒有「滑鼠移過去」，不能按到看不見的「刪除」
@@ -170,11 +170,11 @@ public sealed partial class NotificationsViewTests
         var window = desk.Window;
 
         TabTo(window, Item(window, "同事 B"));
-        Assert.Equal((0, 1, false, 1), StateOf(window, "同事 B"));
+        Assert.Equal((1, 1, false, 1), StateOf(window, "同事 B"));
         Assert.Equal((1, 0, true, 0), StateOf(window, "同事 A"));
 
         TabTo(window, ActionButton(window, "同事 B", "刪除"));
-        Assert.Equal((0, 1, false, 1), StateOf(window, "同事 B"));
+        Assert.Equal((1, 1, false, 1), StateOf(window, "同事 B"));
     });
 
     // 視窗最窄、標題和內文都很長：平常可以寫到時間旁邊，滑鼠移過去時在按鈕前面用「…」截掉
@@ -246,10 +246,10 @@ public sealed partial class NotificationsViewTests
         Rect AreaOf(Visual visual) => new(visual.TranslatePoint(default, window)!.Value, visual.Bounds.Size);
     });
 
-    // 勾選框疊在圖示的正中間，換過去時看起來是同一個東西。每個系統的字高不一樣，所以換幾種高度試。
+    // 勾選框在圖示左邊自己一格，和圖示的中間一樣高。每個系統的字高不一樣，所以換幾種高度試。
     // 圖示和勾選框各自對齊到整數像素，上下最多會差 1
     [Fact]
-    public Task Checkbox_SitsOnTheIcon() => HeadlessApp.RunAsync(async () =>
+    public Task Checkbox_SitsLeftOfTheIcon() => HeadlessApp.RunAsync(async () =>
     {
         await using var desk = await OpenWithThreeAsync();
         var window = desk.Window;
@@ -265,7 +265,8 @@ public sealed partial class NotificationsViewTests
                 {
                     texts.MinHeight = height + taller;
                     var (icon, box) = (CenterOf(window, TileOf(window, title)), CenterOf(window, SelectBox(window, title)));
-                    if (Math.Abs(icon.X - box.X) > 0.6 || Math.Abs(icon.Y - box.Y) > 1)
+                    var gap = icon.X - (TileOf(window, title).Bounds.Width / 2) - (box.X + (SelectBox(window, title).Bounds.Width / 2));
+                    if (gap is < 10 or > 14 || Math.Abs(icon.Y - box.Y) > 1)
                         off.Add($"{look.Style}、{look.Mode}，「{title}」字高 {texts.MinHeight}：圖示在 {icon}，勾選框在 {box}");
                 }
 
@@ -276,9 +277,41 @@ public sealed partial class NotificationsViewTests
         Assert.True(off.Count == 0, string.Join('\n', off));
     });
 
-    // 有任何一則勾了，每一則的圖示都換成勾選框，時間還在
+    // 沒點準方框，點到旁邊的空白也勾得起來，不會打開那一則。再點一次取消，Shift 一樣是勾一整段
     [Fact]
-    public Task Selecting_SwapsEveryIcon_ButKeepsTheTime() => HeadlessApp.RunAsync(async () =>
+    public Task Gutter_SelectsLikeTheCheckbox() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        var window = desk.Window;
+        foreach (var style in Enum.GetValues<LookStyle>())
+        {
+            await ApplyLookAsync(desk, new Appearance(style, ColorMode.Light, AccentColor.Teal));
+            var row = Item(window, "同事 B").TranslatePoint(default, window)!.Value;
+            var tile = TileOf(window, "同事 B").TranslatePoint(default, window)!.Value;
+
+            // 那一格的左上角，和圖示左邊緊貼著的地方
+            foreach (var at in new[] { row + new Point(2, 3), new Point(tile.X - 2, tile.Y + 2) })
+            {
+                ClickAt(window, at);
+                Assert.Equal(["同事 B"], Selected(desk));
+                Assert.False(ListOf(desk).IsReading, $"{style}：點 {at - row} 打開了那一則");
+                Click(window, SelectBox(window, "同事 B"));
+                Assert.Empty(Selected(desk));
+            }
+        }
+
+        Click(window, SelectBox(window, "同事 A"));
+        var last = Item(window, "同事 C").TranslatePoint(new Point(2, 3), window)!.Value;
+        window.MouseMove(last, RawInputModifiers.Shift);
+        window.MouseDown(last, MouseButton.Left, RawInputModifiers.Shift);
+        window.MouseUp(last, MouseButton.Left, RawInputModifiers.Shift);
+        RunJobs(window);
+        Assert.Equal(Three, Selected(desk));
+    });
+
+    // 有任何一則勾了，每一則都出現勾選框，圖示和時間還在
+    [Fact]
+    public Task Selecting_ShowsEveryCheckbox_AndKeepsTheIconAndTheTime() => HeadlessApp.RunAsync(async () =>
     {
         await using var desk = await OpenWithThreeAsync();
         var window = desk.Window;
@@ -287,7 +320,7 @@ public sealed partial class NotificationsViewTests
         window.MouseMove(new Point(1, 1));
         RunJobs(window);
 
-        Assert.All(Three, title => Assert.Equal((0, 1, true, 0), StateOf(window, title)));
+        Assert.All(Three, title => Assert.Equal((1, 1, true, 0), StateOf(window, title)));
     });
 
     [Fact]
@@ -387,7 +420,7 @@ public sealed partial class NotificationsViewTests
                 if (hovers) Hover(window, Item(window, "同事 A"));
                 else window.MouseMove(new Point(1, 1));
                 RunJobs(window);
-                Assert.Equal((hovers ? 0 : 1, hovers ? 1 : 0, true, 1), StateOf(window, "同事 A"));
+                Assert.Equal((1, hovers ? 1 : 0, true, 1), StateOf(window, "同事 A"));
                 var time = Item(window, "同事 A").GetVisualDescendants().OfType<TextBlock>().Single(t => t.Classes.Contains("caption"));
                 var right = time.TranslatePoint(new Point(time.Bounds.Width, 0), window)!.Value.X;
                 var left = RowButtonControls(window, "同事 A")[0].TranslatePoint(default, window)!.Value.X;
@@ -441,7 +474,7 @@ public sealed partial class NotificationsViewTests
         Assert.Contains("全部標成已讀", Texts(markAll));
     });
 
-    // 圖示、勾選框的不透明度，時間看不看得到，按鈕的不透明度。圖示和勾選框一次只看得到一個
+    // 圖示、勾選框的不透明度，時間看不看得到，按鈕的不透明度
     private static (double Icon, double Checkbox, bool Time, double Buttons) StateOf(MainWindow window, string title)
     {
         window.UpdateLayout();

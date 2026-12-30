@@ -54,13 +54,13 @@
 
     <!--
       「卡片」風格一段是一張卡片：第一則上面兩個角是圓的，最後一則下面兩個角是圓的，中間的只有左右的框線
-      每則之間一條線，從標題的左邊開始，就是框線 1 + 內距 14 + 圖示 38 + 間隔 12
+      每則之間一條線，從標題的左邊開始，就是框線 1 + 內距 46 + 圖示 38 + 間隔 12。內距 46 是勾選框那一格：14 + 勾選框 20 + 間隔 12
     -->
     <Style Selector=":is(Window).cards TextBlock.group">
       <Setter Property="Margin" Value="0,6,0,8" />
     </Style>
     <Style Selector=":is(Window).cards Grid.row Button.item">
-      <Setter Property="Padding" Value="14,10" />
+      <Setter Property="Padding" Value="46,10,14,10" />
       <Setter Property="Margin" Value="0" />
       <Setter Property="CornerRadius" Value="0" />
       <Setter Property="BorderThickness" Value="1,0" />
@@ -85,7 +85,7 @@
     </Style>
     <Style Selector=":is(Window).cards Grid.row Border.line">
       <Setter Property="IsVisible" Value="True" />
-      <Setter Property="Margin" Value="65,0,1,0" />
+      <Setter Property="Margin" Value="97,0,1,0" />
       <Setter Property="VerticalAlignment" Value="Bottom" />
       <Setter Property="BorderThickness" Value="0,0,0,1" />
       <Setter Property="BorderBrush" Value="{DynamicResource DeskKitLineBrush}" />
@@ -142,7 +142,7 @@
       <Setter Property="Margin" Value="0,4,0,4" />
     </Style>
     <!--
-      平常左邊是圖示、右邊是星號和時間。滑鼠移到那一則，或用鍵盤走到那一則（keyboard 由程式加上），換成勾選框和按鈕。
+      平常右邊是星號和時間。滑鼠移到那一則，或用鍵盤走到那一則（keyboard 由程式加上），時間換成按鈕，左邊空的那一格出現勾選框。圖示不變。
       按鈕要的寬度這時才讓出來（space），平常標題可以寫到時間旁邊。
       勾選框和按鈕用 Opacity 藏，不用 IsVisible：要留在 Tab 順序和螢幕報讀裡，Tab 的處理也靠按鈕的可見性。
       看不到的按鈕不能按：用觸控按時間沒有「滑鼠移過去」，會按到看不見的「刪除」
@@ -172,13 +172,6 @@
       <Setter Property="Opacity" Value="1" />
       <Setter Property="IsHitTestVisible" Value="True" />
     </Style>
-    <!-- 平常的 1 要寫出來。不寫的話，淡掉的動畫播到一半滑鼠離開，Avalonia 會先播完、圖示整個不見才回來 -->
-    <Style Selector="Panel.badge">
-      <Setter Property="Opacity" Value="1" />
-    </Style>
-    <Style Selector="Grid.row:pointerover Panel.badge, ItemsControl.keyboard Grid.row:focus-within Panel.badge, ItemsControl.selecting Panel.badge">
-      <Setter Property="Opacity" Value="0" />
-    </Style>
     <!-- 滑鼠在右邊的按鈕上時，也還在同一則上。右鍵選單開著時（menu 由程式加上）看得出是哪一則的選單 -->
     <Style Selector="Grid.row:pointerover Button.item, Grid.row.menu Button.item">
       <Setter Property="Background" Value="{DynamicResource DeskKitSubtleHoverBrush}" />
@@ -187,7 +180,22 @@
       <Setter Property="Background" Value="{DynamicResource DeskKitSubtlePressedBrush}" />
     </Style>
 
-    <!-- 勾選框疊在圖示的正中間。有任何一則勾了就全部出現 -->
+    <!-- 圖示左邊留一格給勾選框。有任何一則勾了就全部出現。內距和「卡片」一樣，都是勾選框的左邊 + 20 + 間隔 12 -->
+    <Style Selector=":is(Window).lines Grid.row Button.item">
+      <Setter Property="Padding" Value="36,12,4,12" />
+    </Style>
+    <Style Selector=":is(Window).compact Grid.row Button.item">
+      <Setter Property="Padding" Value="36,3,4,3" />
+    </Style>
+    <!-- 整格都點得到，沒點準方框才不會打開那一則 -->
+    <Style Selector="Border.gutter">
+      <Setter Property="HorizontalAlignment" Value="Left" />
+      <Setter Property="Width" Value="36" />
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector=":is(Window).cards Border.gutter">
+      <Setter Property="Width" Value="47" />
+    </Style>
     <Style Selector="CheckBox.select">
       <Setter Property="HorizontalAlignment" Value="Left" />
       <Setter Property="VerticalAlignment" Value="Center" />
@@ -203,13 +211,13 @@
       <Setter Property="Height" Value="20" />
     </Style>
     <Style Selector=":is(Window).cards CheckBox.select">
-      <Setter Property="Margin" Value="24,0,0,0" />
+      <Setter Property="Margin" Value="15,0,0,0" />
     </Style>
     <Style Selector=":is(Window).lines CheckBox.select">
-      <Setter Property="Margin" Value="6,0,0,0" />
+      <Setter Property="Margin" Value="4,0,0,0" />
     </Style>
     <Style Selector=":is(Window).compact CheckBox.select">
-      <Setter Property="Margin" Value="4,0,0,0" />
+      <Setter Property="Margin" Value="5,0,0,0" />
     </Style>
     <Style Selector="Grid.row CheckBox.select">
       <Setter Property="Opacity" Value="0" />
@@ -230,14 +238,14 @@
     <Style Selector="Border.bar">
       <Setter Property="MinHeight" Value="36" />
       <Setter Property="CornerRadius" Value="{DynamicResource DeskKitCardCornerRadius}" />
-      <Setter Property="Padding" Value="24,0,4,0" />
+      <Setter Property="Padding" Value="15,0,4,0" />
     </Style>
     <!-- 「全選」和每一則的勾選框對齊 -->
     <Style Selector=":is(Window).lines Border.bar">
-      <Setter Property="Padding" Value="6,0,4,0" />
+      <Setter Property="Padding" Value="4,0,4,0" />
     </Style>
     <Style Selector=":is(Window).compact Border.bar">
-      <Setter Property="Padding" Value="4,0,4,0" />
+      <Setter Property="Padding" Value="5,0,4,0" />
     </Style>
     <!-- 清單是空的時候「全選」看不到也按不到，但位置留著，「全部／未讀／已讀」才不會左右移動 -->
     <Style Selector="CheckBox#ListSelectAll:disabled">
@@ -288,17 +296,6 @@
           <look:FadeTransition Property="Opacity" Duration="0:0:0.083" />
           <look:BackgroundTransition Property="Background" Duration="0:0:0.083" />
           <BrushTransition Property="Foreground" Duration="0:0:0.083" />
-        </Transitions>
-      </Setter>
-    </Style>
-    <!--
-      圖示和勾選框互換。滑鼠停一下才換，由上往下掃過去時彩色的圖示才不會一個接一個閃。勾選框看不到的時候照樣按得到，不用等。
-      兩個的時間要一樣，不然中間會有兩個都看不到的時候
-    -->
-    <Style Selector=":is(Window).motion Panel.badge, :is(Window).motion CheckBox.select">
-      <Setter Property="Transitions">
-        <Transitions>
-          <look:FadeTransition Property="Opacity" Delay="0:0:0.12" Duration="0:0:0.25" />
         </Transitions>
       </Setter>
     </Style>
@@ -452,6 +449,7 @@
                   </Grid>
                 </Button>
                 <Border Classes="line" IsHitTestVisible="False" />
+                <Border Classes="gutter" Tapped="OnGutterTapped" />
                 <!-- 排在整則後面、右邊的按鈕前面：用 Tab 從上一則進來時先到整則，和沒有勾選框時一樣 -->
                 <CheckBox x:Name="SelectBox" Classes="select" IsChecked="{Binding IsSelected, Mode=OneWay}" Click="OnSelectClick"
                           ToolTip.Tip="選取" AutomationProperties.Name="選取" />

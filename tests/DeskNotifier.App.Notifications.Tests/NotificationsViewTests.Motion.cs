@@ -56,73 +56,30 @@ public sealed partial class NotificationsViewTests
         }
     });
 
-    // 使用者 2026-12-30 回報：滑鼠在通知之間移動時，圖示和勾選框互換會閃。原本很快掃過去的那幾則，圖示會整個不見再回來
+    // 使用者 2026-12-30 決定：圖示左邊留一格給勾選框，圖示不管怎樣都不變，滑鼠掃過去才不會閃
     [Fact]
-    public Task SweepingOverRows_LeavesTheIconsAlone() => HeadlessApp.RunAsync(async () =>
+    public Task Icon_NeverChanges() => HeadlessApp.RunAsync(async () =>
     {
         await using var desk = await OpenWithThreeAsync();
         var window = desk.Window;
         window.Classes.Add("motion");
         RunJobs(window);
-        var icons = Three.Select(title => Item(window, title).GetVisualDescendants().OfType<Panel>().Single(p => p.Classes.Contains("badge"))).ToList();
-        var checkboxes = Three.Select(title => SelectBox(window, title)).ToList();
-        var points = Three.Select(title => CenterOf(window, Item(window, title))).Append(new Point(1, 1)).ToList();
+        var changed = new List<double>();
+        foreach (var part in Three.SelectMany(title => TileOf(window, title).GetSelfAndVisualAncestors().TakeWhile(v => v is not Button)).OfType<Visual>().Distinct())
+            part.PropertyChanged += (_, e) => { if (e.Property == Visual.OpacityProperty) changed.Add(part.Opacity); };
 
-        // 第一次滑過去要編譯程式，會慢很多，先走一趟
-        Sweep();
-        var (faintestIcon, strongestCheckbox) = (1.0, 0.0);
-        foreach (var icon in icons) icon.PropertyChanged += (_, e) => { if (e.Property == Visual.OpacityProperty) faintestIcon = Math.Min(faintestIcon, icon.Opacity); };
-        foreach (var checkbox in checkboxes) checkbox.PropertyChanged += (_, e) => { if (e.Property == Visual.OpacityProperty) strongestCheckbox = Math.Max(strongestCheckbox, checkbox.Opacity); };
-        Sweep();
-
-        // CI 很忙時，滑鼠還沒離開可能就等夠久而開始換了，所以不要求完全沒動
-        Assert.True(faintestIcon > 0.5, $"掃過去的時候，圖示淡到只剩 {faintestIcon:0.00}");
-        Assert.True(strongestCheckbox < 0.5, $"掃過去的時候，勾選框跳出來，濃度 {strongestCheckbox:0.00}");
-
-        // 掃完再等動畫跑完。原本是滑鼠離開之後才開始淡掉
-        void Sweep()
-        {
-            foreach (var point in points) window.MouseMove(point);
-            var frames = 0;
-            HeadlessApp.PlayAnimationsUntil(() => ++frames > 30);
-        }
-    });
-
-    // 停一下才換，慢慢換，兩個一起
-    [Fact]
-    public Task IconAndCheckbox_WaitBeforeSwapping_AndFadeTogether() => HeadlessApp.RunAsync(async () =>
-    {
-        await using var desk = await OpenWithThreeAsync();
-        var window = desk.Window;
-        window.Classes.Add("motion");
-        RunJobs(window);
-
-        var icon = Item(window, "同事 B").GetVisualDescendants().OfType<Panel>().Single(p => p.Classes.Contains("badge"));
-        var checkbox = SelectBox(window, "同事 B");
-        var (first, second) = (Fade(icon), Fade(checkbox));
-        Assert.Equal((first.Delay, first.Duration), (second.Delay, second.Duration));
-        Assert.True(first.Delay >= TimeSpan.FromMilliseconds(100), $"只等 {first.Delay.TotalMilliseconds} ms 就換");
-        Assert.True(first.Duration >= TimeSpan.FromMilliseconds(200), $"只花 {first.Duration.TotalMilliseconds} ms 換完");
-
-        // 停在上面照樣會換完，中間一直看得到其中一個。每一格兩個都更新完才量，那才是畫出來的樣子。
-        // 值一變就量的話，會量到一個更新了、另一個還沒，電腦慢、一格跳得多的時候會低很多
-        var faintest = 2.0;
-        Hover(window, Item(window, "同事 B"));
-        HeadlessApp.PlayAnimationsUntil(() =>
-        {
-            faintest = Math.Min(faintest, Math.Max(icon.Opacity, checkbox.Opacity));
-            return (icon.Opacity, checkbox.Opacity) == (0, 1);
-        });
-        Assert.True(faintest >= 0.4, $"換到一半兩個都快看不到，只剩 {faintest:0.00}");
-
+        foreach (var title in Three) Hover(window, Item(window, title));
+        Click(window, SelectBox(window, "同事 B"));
         window.MouseMove(new Point(1, 1));
-        HeadlessApp.PlayAnimationsUntil(() => (icon.Opacity, checkbox.Opacity) == (1, 0));
+        TabTo(window, SelectBox(window, "同事 C"));
+        var frames = 0;
+        HeadlessApp.PlayAnimationsUntil(() => ++frames > 10);
 
-        static FadeTransition Fade(Control control) =>
-            Assert.Single(control.Transitions!.OfType<FadeTransition>(), t => t.Property == Visual.OpacityProperty);
+        Assert.Empty(changed);
+        Assert.Equal(1, SelectBox(window, "同事 C").Opacity);
     });
 
-    // 圖示還沒換成勾選框時，按那個位置就勾得起來，不用等動畫
+    // 滑鼠一到就勾得起來，不用等動畫
     [Fact]
     public Task Checkbox_CanBeClicked_BeforeItShows() => HeadlessApp.RunAsync(async () =>
     {
