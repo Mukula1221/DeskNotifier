@@ -265,10 +265,11 @@
     <Style Selector="CheckBox#ListSelectAll:disabled">
       <Setter Property="Opacity" Value="0" />
     </Style>
-    <!-- 選取列浮在清單下面，左右都留空，被蓋到的那一則還看得到勾選框和時間。清單最下面有留位置，最後一則捲得到選取列上面 -->
+    <!-- 選取列浮在清單下面，左右都留空，被蓋到的那一則還看得到勾選框和時間。高度和離下面多遠寫在 NotificationsView.axaml.cs -->
     <Style Selector="Border#SelectionBar">
-      <Setter Property="Padding" Value="14,4,6,4" />
-      <Setter Property="Margin" Value="0,0,0,16" />
+      <Setter Property="Height" Value="{x:Static views:NotificationsView.SelectionBarHeight}" />
+      <Setter Property="Padding" Value="14,0,6,0" />
+      <Setter Property="Margin" Value="{x:Static views:NotificationsView.AtTheBottom}" />
       <Setter Property="HorizontalAlignment" Value="Center" />
       <Setter Property="VerticalAlignment" Value="Bottom" />
     </Style>
@@ -291,12 +292,12 @@
     <Style Selector="Border#SelectionBar TextBlock.label">
       <Setter Property="IsVisible" Value="False" />
     </Style>
-    <!-- 訊息列和選取列在同一個位置。兩個都在的時候，訊息列排在選取列上面：16 + 選取列 44 + 間隔 8 -->
+    <!-- 訊息列和選取列在同一個位置。兩個都在的時候，訊息列排在選取列上面 -->
     <Style Selector="ui|MessageBar#UndoBar">
-      <Setter Property="Margin" Value="0,0,0,16" />
+      <Setter Property="Margin" Value="{x:Static views:NotificationsView.AtTheBottom}" />
     </Style>
     <Style Selector="ui|MessageBar#UndoBar.above">
-      <Setter Property="Margin" Value="0,0,0,68" />
+      <Setter Property="Margin" Value="{x:Static views:NotificationsView.AboveTheSelectionBar}" />
     </Style>
     <!-- 看得到的時候才慢慢移。看不到時先換好位置，下次才不會從上面掉下來 -->
     <Style Selector=":is(Window).motion ui|MessageBar#UndoBar[IsVisible=True]">
@@ -416,7 +417,7 @@
       <!-- 往右伸到視窗邊，捲軸才不會貼著卡片，內容離右邊照舊 24 -->
       <ScrollViewer x:Name="ListScroll" Grid.Row="2" Margin="0,0,-24,0" BringIntoViewOnFocusChange="False">
         <!-- 下面多留訊息列和選取列的高度，最後一則才捲得到上面 -->
-        <views:RowsControl x:Name="List" ItemsSource="{Binding Rows}" Margin="0,0,24,72" Classes.selecting="{Binding HasSelection}" KeyDown="OnListKeyDown">
+        <views:RowsControl x:Name="List" ItemsSource="{Binding Rows}" Margin="{x:Static views:NotificationsView.AroundTheList}" Classes.selecting="{Binding HasSelection}" KeyDown="OnListKeyDown">
           <!-- 只建看得到的列。收件夾平常就有上千則，全部建出來換一次地方要好幾秒 -->
           <views:RowsControl.ItemsPanel>
             <ItemsPanelTemplate>

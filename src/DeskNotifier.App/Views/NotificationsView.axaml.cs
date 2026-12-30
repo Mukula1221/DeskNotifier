@@ -17,6 +17,21 @@ namespace DeskNotifier.App.Views;
 /// <summary>「通知」畫面，<c>DataContext</c> 是 <see cref="NotificationsViewModel"/>。</summary>
 internal sealed partial class NotificationsView : UserControl
 {
+    // 浮在清單下面的選取列和訊息列，離下面多遠、清單最後要留多少空白，都從這裡算
+    private const double Bottom = 16;
+
+    /// <summary>選取列的高度。</summary>
+    public const double SelectionBarHeight = 44;
+
+    /// <summary>選取列和訊息列平常的位置。</summary>
+    public static Thickness AtTheBottom { get; } = new(0, 0, 0, Bottom);
+
+    /// <summary>選取列也在的時候，訊息列的位置。</summary>
+    public static Thickness AboveTheSelectionBar { get; } = new(0, 0, 0, Bottom + SelectionBarHeight + 8);
+
+    /// <summary>清單的四周。右邊留給捲軸，下面留到最後一則捲得到選取列和訊息列上面。</summary>
+    public static Thickness AroundTheList { get; } = new(0, 0, 24, Bottom + SelectionBarHeight + 12);
+
     private NotificationsViewModel? _list;
 
     // 按「復原」時訊息列先關掉，焦點跟著不見，事後看不出是用鍵盤還是滑鼠按的，所以自己記
