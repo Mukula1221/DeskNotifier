@@ -124,7 +124,8 @@ public sealed partial class SettingsViewTests
 
         var dialog = await DialogAsync<ConfirmDialog>(window);
         Assert.Contains($"有新版 {Next}，要下載並更新嗎？", Texts(dialog));
-        Assert.Contains($"下載好之後重新啟動就會更新。\n\n· {HostNotes}", Texts(dialog));
+        Assert.Contains("下載好之後重新啟動就會更新。", Texts(dialog));
+        Assert.Contains(HostNotes, Texts(dialog));
         Assert.Equal(["下載並更新", "取消"], dialog.GetVisualDescendants().OfType<Button>().Select(b => b.Content as string));
         Assert.False(host.IsPreparing);
         if (agree) HeadlessApp.SaveLook(dialog, "version-ask.png");
@@ -169,6 +170,35 @@ public sealed partial class SettingsViewTests
         HeadlessApp.SaveLook(dialog, "version-ask-long.png");
         Click(dialog, ButtonWith(dialog, "取消"));
         await HeadlessApp.Until(() => window.OwnedWindows.Count == 0, "確認視窗沒有關掉");
+    });
+
+    // 使用者 2026-12-30 回報：新版的說明全部擠在一起。一條自己一段，換行對齊第一行，和上面的版本、下面的開關用線隔開
+    [Fact]
+    public Task Version_Notes_AreSeparateItems_InTheirOwnRow() => HeadlessApp.RunAsync(async () =>
+    {
+        string[] notes = ["短的一條", new string('長', 90), "最後一條"];
+        var releases = new FakeReleases();
+        PublishHost(releases, Next, string.Join('\n', notes));
+        await using var desk = await OpenInstalledAsync(new FakeHostInstaller(), releases, autoDownload: false);
+        var window = desk.Window;
+        var page = ShowPage(window);
+        await desk.Services.HostUpdates!.CheckAsync(byUser: false);
+        await HeadlessApp.Until(() => Texts(page).Contains("最後一條"), "沒有新版的說明");
+        window.UpdateLayout();
+
+        var shown = notes.Select(Text).ToList();
+        Assert.Single(shown.Select(t => t.TranslatePoint(default, page)!.Value.X).Distinct());
+        Assert.True(shown[1].TextLayout.TextLines.Count > 1, "長的那一條沒有換行");
+        for (var i = 1; i < shown.Count; i++) Assert.True(Top(shown[i]) - Bottom(shown[i - 1]) >= 8, "條和條之間太擠");
+
+        var rows = new[] { Text($"目前版本 {Current}"), shown[0], Text(AutoDownload) }.Select(t => t.GetVisualAncestors().OfType<Border>().First(b => b.Classes.Contains("setting"))).ToList();
+        Assert.Equal(3, rows.Distinct().Count());
+        Assert.Equal([0, 1, 1], rows.Select(r => r.BorderThickness.Top));
+        Assert.True(Bottom(rows[0]) <= Top(rows[1]) + 0.5 && Bottom(rows[1]) <= Top(rows[2]) + 0.5, "版本、說明、開關沒有照順序往下排");
+
+        TextBlock Text(string text) => page.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == text && t.IsEffectivelyVisible);
+        double Top(Control control) => control.TranslatePoint(default, page)!.Value.Y;
+        double Bottom(Control control) => control.TranslatePoint(new Point(0, control.Bounds.Height), page)!.Value.Y;
     });
 
     // 「再試一次」是使用者自己按的下載，不用再問
@@ -219,7 +249,7 @@ public sealed partial class SettingsViewTests
         await HeadlessApp.Until(() => Texts(Banner(window)).Contains($"有新版 {Next}"), "自動下載關著，有新版時主視窗上方沒有橫條");
         var page = ShowPage(window);
         Assert.Contains($"有新版 {Next}", Texts(page));
-        Assert.Contains($"· {HostNotes}", Texts(page));
+        Assert.Contains(HostNotes, Texts(page));
         Assert.True(HasButton(page, "下載並更新"));
 
         Click(window, ButtonWith(Banner(window), "下載並更新"));

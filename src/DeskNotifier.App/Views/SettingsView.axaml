@@ -242,26 +242,28 @@
       <StackPanel x:Name="VersionSection" Spacing="8" DataContext="{Binding HostUpdate}" x:DataType="vm:HostUpdateViewModel">
         <ui:EvenTextBlock Classes="subheading" Text="版本" />
         <Border Classes="group">
-          <StackPanel Margin="16,12" Spacing="8">
-            <!-- 按鈕和「目前版本」同一列，狀態寫在「目前版本」下面 -->
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
-              <StackPanel Classes="label" VerticalAlignment="Center">
-                <TextBlock Text="{Binding CurrentText}" />
-                <TextBlock Text="{Binding StatusText}" IsVisible="{Binding StatusText, Converter={x:Static ObjectConverters.IsNotNull}}" />
+          <StackPanel>
+            <Border Classes="setting" Padding="16,12">
+              <StackPanel Spacing="12" VerticalAlignment="Center">
+                <!-- 按鈕和「目前版本」同一列，狀態寫在「目前版本」下面 -->
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                  <StackPanel Classes="label" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding CurrentText}" />
+                    <TextBlock Text="{Binding StatusText}" IsVisible="{Binding StatusText, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                  </StackPanel>
+                  <Button Grid.Column="1" VerticalAlignment="Center" Content="{Binding ButtonText}" Click="OnVersionButtonClick"
+                          IsEnabled="{Binding CanPress}" IsVisible="{Binding ButtonText, Converter={x:Static ObjectConverters.IsNotNull}}"
+                          ToolTip.Tip="{Binding ButtonTip}" ToolTip.ShowOnDisabled="True" />
+                </Grid>
+                <ProgressBar Minimum="0" Maximum="100" Value="{Binding Progress}" IsVisible="{Binding ShowsProgress}" />
               </StackPanel>
-              <Button Grid.Column="1" VerticalAlignment="Center" Content="{Binding ButtonText}" Click="OnVersionButtonClick"
-                      IsEnabled="{Binding CanPress}" IsVisible="{Binding ButtonText, Converter={x:Static ObjectConverters.IsNotNull}}"
-                      ToolTip.Tip="{Binding ButtonTip}" ToolTip.ShowOnDisabled="True" />
-            </Grid>
-            <ProgressBar Minimum="0" Maximum="100" Value="{Binding Progress}" IsVisible="{Binding ShowsProgress}" />
-            <ItemsControl ItemsSource="{Binding Notes}" IsVisible="{Binding HasNotes}">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="x:String">
-                  <TextBlock Text="{Binding}" TextWrapping="Wrap" />
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-            <ContentControl Content="{Binding AutoDownload}" ContentTemplate="{StaticResource Switch}" IsVisible="{Binding ShowsAutoDownload}" />
+            </Border>
+            <Border Classes="setting" Padding="16,16" IsVisible="{Binding HasNotes}">
+              <ItemsControl Classes="points" ItemsSource="{Binding Notes}" />
+            </Border>
+            <Border Classes="setting" IsVisible="{Binding ShowsAutoDownload}">
+              <ContentControl Content="{Binding AutoDownload}" ContentTemplate="{StaticResource Switch}" />
+            </Border>
           </StackPanel>
         </Border>
       </StackPanel>

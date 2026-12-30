@@ -113,11 +113,8 @@ public sealed record HostUpdateLook(
     /// <summary>按「檢查更新」找到新版時，問要不要下載並更新。</summary>
     /// <param name="version">新版的版本。</param>
     /// <param name="notes">新版的說明，一行一件事。</param>
-    public static ConfirmViewModel AskToDownload(Version version, IReadOnlyList<string> notes)
-    {
-        var details = notes.Count == 0 ? AfterDownload : $"{AfterDownload}\n\n{string.Join('\n', notes.Select(note => $"· {note}"))}";
-        return new ConfirmViewModel($"有新版 {version}，要下載並更新嗎？", details, DownloadText);
-    }
+    public static ConfirmViewModel AskToDownload(Version version, IReadOnlyList<string> notes) =>
+        new($"有新版 {version}，要下載並更新嗎？", AfterDownload, DownloadText) { Points = notes };
 
     /// <summary>常駐圖示選單「結束」上面那一項，只有下載好、等重新啟動時才有。</summary>
     /// <param name="status">主程式更新的狀態，不是安裝版時是 null。</param>

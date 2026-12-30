@@ -32,7 +32,7 @@ public sealed partial class HostUpdateViewModel : ObservableObject, IDisposable
         CurrentText = $"目前版本 {PluginManager.HostVersion.ToString(3)}";
         _look = Look();
         _banner = Banner();
-        _notes = NotesOf(_look);
+        _notes = _look.Notes;
 
         _refresh = new QueuedUpdate(Refresh);
         if (services.HostUpdates is { } updates) updates.Changed += _refresh.Request;
@@ -60,7 +60,7 @@ public sealed partial class HostUpdateViewModel : ObservableObject, IDisposable
     /// <summary>下載的進度，0 到 100。</summary>
     public double Progress => _look.Progress;
 
-    /// <summary>新版的說明，一行一件事，前面加「·」。</summary>
+    /// <summary>新版的說明，一條一件事。</summary>
     public IReadOnlyList<string> Notes => _notes;
 
     /// <summary>有新版的說明。</summary>
@@ -144,15 +144,13 @@ public sealed partial class HostUpdateViewModel : ObservableObject, IDisposable
     private (string Text, string? Button, HostAction Action)? Banner() =>
         HostUpdateLook.ForBanner(_services.HostUpdates?.Status, _services.Settings.Current.AutoDownloadHostUpdates);
 
-    private static IReadOnlyList<string> NotesOf(HostUpdateLook look) => [.. look.Notes.Select(note => $"· {note}")];
-
     private void Refresh()
     {
         if (_isDisposed) return;
 
         _look = Look();
         _banner = Banner();
-        if (!_notes.SequenceEqual(NotesOf(_look))) _notes = NotesOf(_look);
+        if (!_notes.SequenceEqual(_look.Notes)) _notes = _look.Notes;
         foreach (var name in Shown) OnPropertyChanged(name);
     }
 }
