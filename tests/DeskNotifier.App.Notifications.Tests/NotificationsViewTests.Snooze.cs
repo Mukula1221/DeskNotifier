@@ -642,6 +642,77 @@ public sealed partial class NotificationsViewTests
         Assert.Contains("2 則會在 明天 10:00 提醒", Texts(UndoBar(window)));
     });
 
+    // 使用者 2026-12-30 決定：清單的每一則右邊也有「稍後提醒」，和閱讀畫面一樣，不用先打開
+    [Fact]
+    public Task Row_Snooze_OffersTheSameTimes_AndCanBeUndone() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        var window = desk.Window;
+        Click(window, SelectBox(window, "同事 A"));
+        var button = ActionButton(window, "同事 B", "稍後提醒");
+        Assert.Equal("稍後提醒", ToolTip.GetTip(button));
+
+        var menu = OpenRowSnoozeMenu(window, "同事 B");
+
+        // 滑鼠移到選單上之後，那一則的按鈕還在，看得出選單是哪一則的。別則沒有
+        window.MouseMove(new Point(5, window.Bounds.Height - 5));
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Assert.Equal((1, 0), (button.Opacity, ActionButton(window, "同事 C", "稍後提醒").Opacity));
+        Click(window, SnoozeMenuItem(menu, "1 小時後"));
+
+        // 只處理按的那一則，勾選的不動
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(["同事 A", "同事 C"]), "那一則沒有離開清單");
+        Assert.Equal(_time.GetUtcNow() + Hour, Assert.Single(desk.Services.Notifications.Snoozed).RemindAt);
+        Assert.Equal(["同事 A"], Selected(desk));
+        Assert.Contains("會在 今天 11:00 提醒", Texts(UndoBar(window)));
+
+        // 補上來的那一則不能還是選單開著的樣子
+        window.UpdateLayout();
+        Assert.All(new[] { "同事 A", "同事 C" }, title => Assert.Equal(0, ActionButton(window, title, "稍後提醒").Opacity));
+
+        Click(window, ButtonWith(UndoBar(window), "復原"));
+        await HeadlessApp.Until(() => Titles(window).SequenceEqual(Three), "按了「復原」沒有回來");
+    });
+
+    [Fact]
+    public Task Row_Snooze_FromTheKeyboard() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        var window = desk.Window;
+
+        // 「自訂…」按取消，焦點回到同一顆按鈕
+        TabTo(window, ActionButton(window, "同事 B", "稍後提醒"));
+        Press(window, PhysicalKey.Enter);
+        var menu = Assert.IsType<MenuFlyout>(ActionButton(window, "同事 B", "稍後提醒").Flyout);
+        Assert.True(menu.IsOpen, "按 Enter 沒有打開選單");
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Click(window, SnoozeMenuItem(menu, "自訂…"));
+        var dialog = await DialogAsync<SnoozeDialog>(window);
+        Click(dialog, ButtonWith(dialog, "取消"));
+        await HeadlessApp.Until(() => window.OwnedWindows.Count == 0 && Focused(window) == ActionButton(window, "同事 B", "稍後提醒"), "取消之後焦點沒有回到「稍後提醒」");
+        Assert.Empty(desk.Services.Notifications.Snoozed);
+
+        // 選了時間，那一則離開清單，焦點到下一則
+        Press(window, PhysicalKey.Enter);
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Click(window, SnoozeMenuItem(menu, "30 分鐘後"));
+        await HeadlessApp.Until(() => Focused(window) == Item(window, "同事 C"), "焦點沒有移到下一則");
+        Assert.Equal("2", Assert.Single(desk.Services.Notifications.Snoozed).Item.Id);
+    });
+
+    private static MenuFlyout OpenRowSnoozeMenu(MainWindow window, string title)
+    {
+        var button = ActionButton(window, title, "稍後提醒");
+        window.MouseMove(CenterOf(window, button));
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Click(window, button);
+        var menu = Assert.IsType<MenuFlyout>(button.Flyout);
+        Assert.True(menu.IsOpen, "按了那一則的「稍後提醒」沒有打開選單");
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+        return menu;
+    }
+
     private static MenuFlyout OpenSelectionSnoozeMenu(MainWindow window)
     {
         var button = ButtonWith(SelectionBar(window), "稍後提醒");

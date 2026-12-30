@@ -369,9 +369,9 @@ public sealed partial class NotificationsViewTests
             "4", "同事 D", "網址是 http", _time.GetUtcNow(), new Uri("http://demo.example.com/messages/4"), new NotificationKind("則", "私訊"), IsCatchUp: false));
         await HeadlessApp.Until(() => Titles(window).Count == 4, "清單沒有四則");
 
-        Assert.Equal(["打開網頁", "加星號", "標成已讀", "刪除"], RowButtons(window, "同事 A"));
+        Assert.Equal(["打開網頁", "加星號", "標成已讀", "稍後提醒", "刪除"], RowButtons(window, "同事 A"));
         Assert.Equal("打開網頁", ToolTip.GetTip(ActionButton(window, "同事 A", "打開網頁")));
-        Assert.Equal(["加星號", "標成已讀", "刪除"], RowButtons(window, "同事 D"));
+        Assert.Equal(["加星號", "標成已讀", "稍後提醒", "刪除"], RowButtons(window, "同事 D"));
 
         desk.Services.Notifications.MoveToTrash("demo", "1");
         Click(window, NavRow(window, "回收桶"));

@@ -1,0 +1,12 @@
+<Button xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="DeskNotifier.App.Views.SnoozeButton"
+        x:ClassModifier="internal"
+        Classes="flat icon"
+        ToolTip.Tip="稍後提醒" AutomationProperties.Name="稍後提醒">
+  <Viewbox>
+    <Canvas Width="24" Height="24">
+      <Path Data="{StaticResource ClockIcon}" />
+    </Canvas>
+  </Viewbox>
+</Button>

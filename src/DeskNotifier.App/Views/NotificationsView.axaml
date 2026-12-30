@@ -9,6 +9,11 @@
              x:DataType="vm:NotificationsViewModel"
              ClipToBounds="False">
 
+  <UserControl.Resources>
+    <!-- 每一則的「稍後提醒」共用一份，打開時才看是哪一則 -->
+    <MenuFlyout x:Key="RowSnoozeMenu" Placement="BottomEdgeAlignedRight" />
+  </UserControl.Resources>
+
   <UserControl.Styles>
     <Style Selector="TextBlock.group">
       <Setter Property="Margin" Value="0,4,0,8" />
@@ -145,23 +150,24 @@
       平常右邊是星號和時間。滑鼠移到那一則，或用鍵盤走到那一則（keyboard 由程式加上），時間換成按鈕，左邊空的那一格出現勾選框。圖示不變。
       按鈕要的寬度這時才讓出來（space），平常標題可以寫到時間旁邊。
       勾選框和按鈕用 Opacity 藏，不用 IsVisible：要留在 Tab 順序和螢幕報讀裡，Tab 的處理也靠按鈕的可見性。
+      「稍後提醒」的選單開著時（snoozing 由程式加上）滑鼠在選單上，那一則的按鈕照樣留著，才看得出選單是從哪裡打開的。
       看不到的按鈕不能按：用觸控按時間沒有「滑鼠移過去」，會按到看不見的「刪除」
     -->
     <Style Selector="Grid.row StackPanel.actions Button.icon, Grid.row StackPanel.actions Button.hoverOnly">
       <Setter Property="Opacity" Value="0" />
       <Setter Property="IsHitTestVisible" Value="False" />
     </Style>
-    <Style Selector="Grid.row:pointerover StackPanel.actions Button.icon, Grid.row:pointerover StackPanel.actions Button.hoverOnly, ItemsControl.keyboard Grid.row:focus-within StackPanel.actions Button.icon, ItemsControl.keyboard Grid.row:focus-within StackPanel.actions Button.hoverOnly">
+    <Style Selector="Grid.row:pointerover StackPanel.actions Button.icon, Grid.row:pointerover StackPanel.actions Button.hoverOnly, Grid.row.snoozing StackPanel.actions Button.icon, ItemsControl.keyboard Grid.row:focus-within StackPanel.actions Button.icon, ItemsControl.keyboard Grid.row:focus-within StackPanel.actions Button.hoverOnly">
       <Setter Property="Opacity" Value="1" />
       <Setter Property="IsHitTestVisible" Value="True" />
     </Style>
     <Style Selector="Grid.row Panel.space">
       <Setter Property="IsVisible" Value="False" />
     </Style>
-    <Style Selector="Grid.row:pointerover Panel.space, ItemsControl.keyboard Grid.row:focus-within Panel.space">
+    <Style Selector="Grid.row:pointerover Panel.space, Grid.row.snoozing Panel.space, ItemsControl.keyboard Grid.row:focus-within Panel.space">
       <Setter Property="IsVisible" Value="True" />
     </Style>
-    <Style Selector="Grid.row:pointerover StackPanel.meta, ItemsControl.keyboard Grid.row:focus-within StackPanel.meta">
+    <Style Selector="Grid.row:pointerover StackPanel.meta, Grid.row.snoozing StackPanel.meta, ItemsControl.keyboard Grid.row:focus-within StackPanel.meta">
       <Setter Property="IsVisible" Value="False" />
     </Style>
     <!-- 回收桶只有「移回收件夾」「永久刪除」兩顆，放得下，所以按鈕和時間都一直看得到 -->
@@ -424,7 +430,7 @@
             <DataTemplate x:DataType="vm:NotificationItemViewModel">
               <!--
                 按整則打開閱讀畫面並標成已讀，稍後提醒的不標。右邊的按鈕疊在整則上面，不放在整則按鈕裡面，螢幕報讀程式才念得到
-                收件夾是「打開網頁」、星號、已讀和刪除，稍後提醒是「取消提醒」「打開網頁」、星號和刪除，回收桶是移回收件夾和永久刪除。同一列會拿去給每個地方的通知用，所以都放著，看在哪裡顯示
+                收件夾是「打開網頁」、星號、已讀、稍後提醒和刪除，稍後提醒是「取消提醒」「打開網頁」、星號和刪除，回收桶是移回收件夾和永久刪除。同一列會拿去給每個地方的通知用，所以都放著，看在哪裡顯示
               -->
               <Grid Classes="row" Classes.selected="{Binding IsSelected}" Classes.first="{Binding IsFirst}" Classes.last="{Binding IsLast}" Classes.trash="{Binding IsInTrash}">
                 <Button Classes="item" Command="{Binding OpenCommand}" AutomationProperties.Name="{Binding ItemName}">
@@ -472,6 +478,8 @@
                   </Button>
                   <views:StarButton />
                   <views:ReadToggleButton />
+                  <!-- 和「標成已讀」一樣只有收件夾有，等稍後提醒的那幾則是「取消提醒」 -->
+                  <views:SnoozeButton Flyout="{StaticResource RowSnoozeMenu}" IsVisible="{Binding ShowsReadToggle}" />
                   <views:DeleteButton Click="OnLeaveClick" />
                   <views:RestoreButton Click="OnLeaveClick" />
                   <views:DeleteForeverButton Click="OnDeleteForeverClick" />

@@ -33,7 +33,7 @@ internal sealed partial class NotificationsView
     /// <summary>選單要處理的東西。</summary>
     /// <param name="Item">按右鍵的那一則。</param>
     /// <param name="IsSelection">那一則是勾選的，而且勾了不只一則，要對勾選的全部做。</param>
-    /// <param name="Back">「永久刪除」按取消之後焦點要回去的地方。</param>
+    /// <param name="Back">「永久刪除」或「自訂…」按取消之後焦點要回去的地方。</param>
     /// <param name="Method">用鍵盤還是滑鼠打開的，決定做完之後畫不畫焦點外框。</param>
     private sealed record MenuTarget(NotificationItemViewModel Item, bool IsSelection, Control Back, NavigationMethod Method);
 
@@ -61,12 +61,15 @@ internal sealed partial class NotificationsView
         _menuDelete = Add("刪除", "TrashIcon", t => Leave(t, () => t.Item.DeleteCommand.Execute(null), () => _list?.DeleteSelected()));
         _menuDeleteForever = Add("永久刪除", "TrashIcon", DeleteForever);
 
-        _menu.Closed += (_, _) =>
-        {
-            _menuRow?.Classes.Remove("menu");
-            _menuRow = null;
-        };
+        _menu.Closed += (_, _) => ReleaseRow();
         List.AddHandler(ContextRequestedEvent, OnContextRequested);
+
+        SnoozeMenu.Fill(RowSnooze, () => _list?.SnoozeChoices(), choice =>
+        {
+            if (FindTarget() is { } target) Snooze(target, choice.At);
+        }, CustomSnooze);
+        RowSnooze.Opening += OnRowSnoozeOpening;
+        RowSnooze.Closed += (_, _) => ReleaseRow();
 
         // run 是 null 的那一項只打開下一層
         MenuItem Add(string text, string icon, Action<MenuTarget>? run)
@@ -79,6 +82,32 @@ internal sealed partial class NotificationsView
             _menu.Items.Add(item);
             return item;
         }
+    }
+
+    private MenuFlyout RowSnooze => (MenuFlyout)Resources["RowSnoozeMenu"]!;
+
+    // 按了一則右邊的「稍後提醒」。就算那一則是勾選的，也只處理那一則，和旁邊的「刪除」一樣
+    private void OnRowSnoozeOpening(object? sender, EventArgs e)
+    {
+        if (RowSnooze.Target is not Button { DataContext: NotificationItemViewModel item } button || List.ContainerFromItem(item) is not { } container) return;
+
+        _menuTarget = new MenuTarget(item, IsSelection: false, button, Focusing.MethodOf(button));
+        HoldRow(container, "snoozing");
+    }
+
+    // 選單開著時滑鼠在選單上，那一則要看得出來是它的選單
+    private void HoldRow(Control container, params string[] classes)
+    {
+        ReleaseRow();
+        _menuRow = container.GetVisualDescendants().OfType<Grid>().First(g => g.Classes.Contains("row"));
+        _menuRow.Classes.Add("menu");
+        _menuRow.Classes.AddRange(classes);
+    }
+
+    private void ReleaseRow()
+    {
+        _menuRow?.Classes.RemoveAll(["menu", "snoozing"]);
+        _menuRow = null;
     }
 
     private static Geometry IconOf(string key) =>
@@ -115,8 +144,7 @@ internal sealed partial class NotificationsView
         _menuDeleteForever.IsVisible = list.IsTrash;
         _showSnoozeChoices();
 
-        _menuRow = container.GetVisualDescendants().OfType<Grid>().First(g => g.Classes.Contains("row"));
-        _menuRow.Classes.Add("menu");
+        HoldRow(container);
         _menu.Placement = isPointer ? PlacementMode.Pointer : PlacementMode.BottomEdgeAlignedLeft;
         _menu.ShowAt(container, showAtPointer: isPointer);
     }
@@ -157,7 +185,9 @@ internal sealed partial class NotificationsView
         var at = await new SnoozeDialog(list.CustomSnooze(), list.Appearance).ShowDialog<DateTimeOffset?>(owner);
 
         // 小視窗開著時清單也可能變了，所以關掉之後再找一次
-        if (at is { } when && FindTarget() is { } target) Snooze(target, when);
+        if (FindTarget() is not { } target) return;
+        if (at is { } when) Snooze(target, when);
+        else if (ReferenceEquals(target.Back.DataContext, target.Item)) target.Back.Focus(target.Method);
     }
 
     private async void DeleteForever(MenuTarget target)

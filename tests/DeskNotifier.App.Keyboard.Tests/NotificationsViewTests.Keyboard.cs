@@ -25,13 +25,8 @@ public sealed partial class NotificationsViewTests
         Press(window, PhysicalKey.Enter);
         await HeadlessApp.Until(() => Focused(window) == Item(window, "同事 A"), "焦點沒有移到補上來的那一則");
 
-        // 訊息列在清單下面，從清單往下按 Tab 就到：整則、勾選框、打開網頁、加星號、標成已讀、刪除，下一個是「復原」
-        Press(window, PhysicalKey.Tab);
-        Press(window, PhysicalKey.Tab);
-        Press(window, PhysicalKey.Tab);
-        Press(window, PhysicalKey.Tab);
-        Press(window, PhysicalKey.Tab);
-        Press(window, PhysicalKey.Tab);
+        // 訊息列在清單下面，從清單往下按 Tab 就到：整則、勾選框、打開網頁、加星號、標成已讀、稍後提醒、刪除，下一個是「復原」
+        for (var i = 0; i < 7; i++) Press(window, PhysicalKey.Tab);
         Assert.Same(ButtonWith(window, "復原"), Focused(window));
         Press(window, PhysicalKey.Enter);
 
@@ -210,7 +205,7 @@ public sealed partial class NotificationsViewTests
         Assert.Same(focused, Focused(window));
     });
 
-    // 每一則有整則、勾選框、打開網頁、加星號、標成已讀、刪除六個地方可以停。一路按 Tab 往下，不能跳回前面，也不能跑出清單
+    // 每一則有整則、勾選框、打開網頁、加星號、標成已讀、稍後提醒、刪除七個地方可以停。一路按 Tab 往下，不能跳回前面，也不能跑出清單
     [Fact]
     public Task Keyboard_ReachesTheLastOfManyItems() => HeadlessApp.RunAsync(async () =>
     {
@@ -223,7 +218,7 @@ public sealed partial class NotificationsViewTests
         var reached = 1;
         for (var presses = 0; reached < 300; presses++)
         {
-            Assert.True(presses < 6 * 300, $"按了 {presses} 次 Tab，停在第 {reached} 則");
+            Assert.True(presses < 7 * 300, $"按了 {presses} 次 Tab，停在第 {reached} 則");
             Press(window, PhysicalKey.Tab);
             var at = Focused(window) is Control { DataContext: NotificationItemViewModel item } ? int.Parse(item.ItemId[1..]) : 0;
             Assert.True(at == reached || at == reached + 1, $"焦點從第 {reached} 則跳到{(at == 0 ? "清單外面" : $"第 {at} 則")}");
@@ -248,7 +243,7 @@ public sealed partial class NotificationsViewTests
         var reached = 300;
         for (var presses = 0; reached > 1 || !IsItem(Focused(window), "i1"); presses++)
         {
-            Assert.True(presses < 6 * 300, $"按了 {presses} 次 Shift+Tab，停在第 {reached} 則");
+            Assert.True(presses < 7 * 300, $"按了 {presses} 次 Shift+Tab，停在第 {reached} 則");
             Press(window, PhysicalKey.Tab, RawInputModifiers.Shift);
             var at = Focused(window) is Control { DataContext: NotificationItemViewModel item } ? int.Parse(item.ItemId[1..]) : 0;
             Assert.True(at == reached || at == reached - 1, $"焦點從第 {reached} 則跳到{(at == 0 ? "清單外面" : $"第 {at} 則")}");

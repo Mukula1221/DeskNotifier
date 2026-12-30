@@ -80,7 +80,7 @@ public sealed partial class NotificationsViewTests
         await using var desk = await OpenWithThreeAsync();
         var window = desk.Window;
 
-        Assert.Equal(["打開網頁", "加星號", "標成已讀", "刪除"], RowButtons(window, "同事 A"));
+        Assert.Equal(["打開網頁", "加星號", "標成已讀", "稍後提醒", "刪除"], RowButtons(window, "同事 A"));
         Assert.Equal("加星號", ToolTip.GetTip(ActionButton(window, "同事 A", "加星號")));
         Click(window, ActionButton(window, "同事 A", "加星號"));
 

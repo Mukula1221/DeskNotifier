@@ -44,16 +44,11 @@
         <views:StarButton />
         <views:ReadToggleButton />
         <!-- 選項的時間跟著現在的時間變，所以選單每次打開時才建 -->
-        <Button x:Name="SnoozeButton" Classes="flat icon" IsVisible="{Binding ShowsSnooze}" ToolTip.Tip="稍後提醒" AutomationProperties.Name="稍後提醒">
+        <views:SnoozeButton x:Name="SnoozeButton" IsVisible="{Binding ShowsSnooze}">
           <Button.Flyout>
             <MenuFlyout Placement="BottomEdgeAlignedRight" />
           </Button.Flyout>
-          <Viewbox>
-            <Canvas Width="24" Height="24">
-              <Path Data="{StaticResource ClockIcon}" />
-            </Canvas>
-          </Viewbox>
-        </Button>
+        </views:SnoozeButton>
         <views:DeleteButton />
         <views:RestoreButton />
         <views:DeleteForeverButton Click="OnDeleteForeverClick" />
