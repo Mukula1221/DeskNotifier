@@ -504,7 +504,7 @@ public sealed partial class NotificationsViewTests
             Assert.True(Left(source) < Left(time) && Left(time) < Left(ago), $"{look}：來源、時間、多久之前沒有由左到右排");
 
             // 圖示和清單上的同一個顏色
-            var icon = reading.GetVisualDescendants().OfType<LineIcon>().Single(i => i.IsEffectivelyVisible);
+            var icon = reading.GetVisualDescendants().OfType<LineIcon>().Single(i => i.IsEffectivelyVisible && i.FindAncestorOfType<Button>() is null);
             Assert.Equal(Palette.WithAccent(Palette.Get(look.Mode == ColorMode.Dark, look.Accent), Avalonia.Media.Color.Parse(Demo.AccentColor)).Accent, ((Avalonia.Media.ISolidColorBrush)icon.Foreground!).Color);
 
             var open = ButtonWith(reading, "打開網頁");

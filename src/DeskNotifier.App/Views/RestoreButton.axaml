@@ -1,15 +1,12 @@
 <Button xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:DeskNotifier.App.ViewModels"
+        xmlns:views="using:DeskNotifier.App.Views"
         x:Class="DeskNotifier.App.Views.RestoreButton"
         x:ClassModifier="internal"
         x:DataType="vm:NotificationStateViewModel"
         Classes="flat icon"
         Command="{Binding RestoreCommand}" IsVisible="{Binding IsInTrash}"
         ToolTip.Tip="移回收件夾" AutomationProperties.Name="移回收件夾">
-  <Viewbox>
-    <Canvas Width="24" Height="24">
-      <Path Data="{StaticResource RestoreIcon}" />
-    </Canvas>
-  </Viewbox>
+  <views:LineIcon Data="{StaticResource RestoreIcon}" />
 </Button>

@@ -400,7 +400,7 @@ public sealed partial class NotificationsViewTests
                 var button = find(name);
                 Assert.Equal(name, ToolTip.GetTip(button));
                 Assert.Empty(Texts(button));
-                Assert.Same(Application.Current!.FindResource(icon), Assert.Single(button.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>()).Data);
+                Assert.Same(Application.Current!.FindResource(icon), Assert.Single(button.GetVisualDescendants().OfType<LineIcon>()).Data);
             }
         }
     });
@@ -502,4 +502,88 @@ public sealed partial class NotificationsViewTests
         Avalonia.Threading.Dispatcher.UIThread.RunJobs();
         window.UpdateLayout();
     }
+
+    // 使用者 2026-12-30 回報：快速捲動時會卡。一列重建要 12 ms，所以捲出畫面的列要留給下一則用，換了 Avalonia 的版本也要是這樣
+    [Fact]
+    public Task Rows_AreReused_WhileScrolling() => HeadlessApp.RunAsync(async () =>
+    {
+        WriteInboxAndTrash(300, 0, body: "測試環境好了，可以看了");
+        await using var desk = Open(seenWelcome: true);
+        var window = desk.Window;
+        await HeadlessApp.Until(() => Titles(window).Count > 5, "清單沒有準備好");
+        var viewer = ListViewer(window);
+        var seen = new HashSet<Button>(Items(window));
+        var shown = seen.Count;
+
+        for (var i = 0; i < 40; i++)
+        {
+            viewer.Offset += new Vector(0, i < 25 ? 370 : -370);
+            window.UpdateLayout();
+            seen.UnionWith(Items(window));
+        }
+
+        Assert.True(seen.Count <= shown + 4, $"畫面上看得到 {shown} 列，捲動時建了 {seen.Count} 列");
+    });
+
+    // 一列拿去給別則用之後，不能還留著上一則的樣子：勾選的底色、滑鼠移過去的按鈕、星號、已讀
+    [Theory]
+    [InlineData(LookStyle.Cards)]
+    [InlineData(LookStyle.Lines)]
+    [InlineData(LookStyle.Compact)]
+    public Task Rows_ShowOnlyTheirOwnState_AfterScrolling(LookStyle style) => HeadlessApp.RunAsync(async () =>
+    {
+        WriteInboxAndTrash(300, 0, body: "測試環境好了，可以看了");
+        await using var desk = Open(seenWelcome: true);
+        var window = desk.Window;
+        await ApplyLookAsync(desk, new Appearance(style, ColorMode.Light, AccentColor.Teal));
+        window.Classes.Add("motion");
+        await HeadlessApp.Until(() => Titles(window).Count > 5, "清單沒有準備好");
+        var center = desk.Services.Notifications;
+        center.MarkAllRead([.. center.Inbox.Where((_, i) => i % 3 == 0)]);
+        center.SetStarred([.. center.Inbox.Where((_, i) => i % 5 == 0)], true);
+        var items = ListOf(desk).Groups.SelectMany(g => g.Items).ToList();
+        for (var i = 0; i < items.Count; i += 4) ListOf(desk).Select(items[i], true, false);
+        RunJobs(window);
+        window.MouseMove(CenterOf(window, Items(window).ElementAt(3)));
+        var (selected, viewer) = (Resource(window, "DeskKitAccentBackgroundBrush"), ListViewer(window));
+
+        for (var step = 0; step < 30; step++)
+        {
+            viewer.Offset += new Vector(0, step < 20 ? 230 : -410);
+
+            // 排好就看，不等動畫跑完：捲動時每一格都會畫出來
+            window.UpdateLayout();
+            foreach (var row in Items(window))
+            {
+                var item = (NotificationItemViewModel)row.DataContext!;
+                var parts = row.GetVisualParent()!;
+                Assert.Equal(item.Title, TextsWithClass(row, "title").Single());
+                Assert.Equal(item.IsSelected, (row.Background as ISolidColorBrush)?.Color == selected);
+                Assert.Equal(item.IsSelected, SelectBox(window, item.Title).IsChecked);
+                Assert.Equal(item.IsRead ? 0 : 1, row.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Ellipse>().Single().Opacity);
+                Assert.Equal(item.IsStarred, IconOn(ActionButton(window, item.Title, item.StarText)).IsFilled);
+                Assert.True(((InputElement)parts).IsPointerOver || ActionButton(window, item.Title, "刪除").Opacity == 0, $"滑鼠不在「{item.Title}」上，按鈕卻看得到");
+            }
+        }
+    });
+
+    // 選單開著時那一則不見了，那一列給別則用，不能還是選單開著的樣子
+    [Fact]
+    public Task Rows_ForgetTheOpenMenu_WhenTheItemIsGone() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        var window = desk.Window;
+        var menu = OpenRowSnoozeMenu(window, "同事 A");
+
+        desk.Services.Notifications.MoveToTrash("demo", "1");
+        await HeadlessApp.Until(() => Titles(window).Count == 2, "那一則沒有離開清單");
+        menu.Hide();
+        Publish(desk, Demo, "4", "同事 D", "新的訊息", TimeSpan.Zero);
+        await HeadlessApp.Until(() => Titles(window).Count == 3, "清單沒有三則");
+
+        window.MouseMove(new Point(5, window.Bounds.Height - 5));
+        RunJobs(window);
+        Assert.All(Items(window), i => Assert.DoesNotContain("snoozing", ((Control)i.GetVisualParent()!).Classes));
+        Assert.All(Titles(window), title => Assert.Equal(0, ActionButton(window, title, "刪除").Opacity));
+    });
 }

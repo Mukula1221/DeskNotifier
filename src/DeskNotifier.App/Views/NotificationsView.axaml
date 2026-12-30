@@ -110,19 +110,19 @@
     <Style Selector="Button.icon">
       <Setter Property="Padding" Value="6" />
     </Style>
-    <Style Selector="Button.icon Viewbox">
+    <Style Selector="Button.icon views|LineIcon">
       <Setter Property="Width" Value="18" />
       <Setter Property="Height" Value="18" />
     </Style>
-    <Style Selector="Button.icon Path">
-      <Setter Property="Stroke" Value="{Binding $parent[Button].Foreground}" />
-      <Setter Property="StrokeThickness" Value="1.7" />
-      <Setter Property="StrokeLineCap" Value="Round" />
-      <Setter Property="StrokeJoin" Value="Round" />
+    <Style Selector="Button.icon views|LineIcon.envelope">
+      <Setter Property="Data" Value="{StaticResource MarkReadIcon}" />
+    </Style>
+    <Style Selector="Button.icon views|LineIcon.envelope.read">
+      <Setter Property="Data" Value="{StaticResource MarkUnreadIcon}" />
     </Style>
     <!-- 有星號時塗滿主題色。閱讀畫面在這個畫面裡面，一起用這個樣式 -->
-    <Style Selector="Button.icon Path.filled">
-      <Setter Property="Stroke" Value="{DynamicResource DeskKitAccentBrush}" />
+    <Style Selector="Button.icon views|LineIcon.filled">
+      <Setter Property="Foreground" Value="{DynamicResource DeskKitAccentBrush}" />
       <Setter Property="Fill" Value="{DynamicResource DeskKitAccentBrush}" />
     </Style>
     <!-- 按鈕疊在整則的右邊。按鈕的框線和內距也占 8，所以卡片離右邊 8 的話，最後一個圖示剛好和時間對齊 -->
@@ -139,7 +139,7 @@
     <Style Selector=":is(Window).compact Button.icon">
       <Setter Property="Padding" Value="4,0" />
     </Style>
-    <Style Selector=":is(Window).compact Button.icon Viewbox">
+    <Style Selector=":is(Window).compact Button.icon views|LineIcon">
       <Setter Property="Width" Value="14" />
       <Setter Property="Height" Value="14" />
     </Style>
@@ -415,15 +415,15 @@
       <!-- 往右伸到視窗邊，捲軸才不會貼著卡片，內容離右邊照舊 24 -->
       <ScrollViewer x:Name="ListScroll" Grid.Row="2" Margin="0,0,-24,0" BringIntoViewOnFocusChange="False">
         <!-- 下面多留訊息列和選取列的高度，最後一則才捲得到上面 -->
-        <ItemsControl x:Name="List" ItemsSource="{Binding Rows}" Margin="0,0,24,72" Classes.selecting="{Binding HasSelection}" KeyDown="OnListKeyDown">
+        <views:RowsControl x:Name="List" ItemsSource="{Binding Rows}" Margin="0,0,24,72" Classes.selecting="{Binding HasSelection}" KeyDown="OnListKeyDown">
           <!-- 只建看得到的列。收件夾平常就有上千則，全部建出來換一次地方要好幾秒 -->
-          <ItemsControl.ItemsPanel>
+          <views:RowsControl.ItemsPanel>
             <ItemsPanelTemplate>
               <!-- 畫面外先建好的列也要排版。上下多建半個畫面時，兩千則從回收桶切回所有通知要 300 ms 以上 -->
               <VirtualizingStackPanel CacheLength="0" />
             </ItemsPanelTemplate>
-          </ItemsControl.ItemsPanel>
-          <ItemsControl.DataTemplates>
+          </views:RowsControl.ItemsPanel>
+          <views:RowsControl.DataTemplates>
             <DataTemplate x:DataType="vm:NotificationGroup">
               <TextBlock Classes="caption group" Text="{Binding Title}" />
             </DataTemplate>
@@ -470,11 +470,7 @@
                   <Button Classes="flat hoverOnly" Content="取消提醒" Command="{Binding CancelSnoozeCommand}" Click="OnLeaveClick" IsVisible="{Binding IsSnoozed}" />
                   <Button Classes="flat icon" Command="{Binding OpenInBrowserCommand}" Click="OnOpenInBrowserClick" IsVisible="{Binding ShowsOpenInBrowser}"
                           ToolTip.Tip="打開網頁" AutomationProperties.Name="打開網頁">
-                    <Viewbox>
-                      <Canvas Width="24" Height="24">
-                        <Path Data="{StaticResource OpenIcon}" />
-                      </Canvas>
-                    </Viewbox>
+                    <views:LineIcon Data="{StaticResource OpenIcon}" />
                   </Button>
                   <views:StarButton />
                   <views:ReadToggleButton />
@@ -486,8 +482,8 @@
                 </StackPanel>
               </Grid>
             </DataTemplate>
-          </ItemsControl.DataTemplates>
-        </ItemsControl>
+          </views:RowsControl.DataTemplates>
+        </views:RowsControl>
       </ScrollViewer>
     </Grid>
 

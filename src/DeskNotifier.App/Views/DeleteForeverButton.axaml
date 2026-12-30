@@ -1,15 +1,12 @@
 <Button xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:DeskNotifier.App.ViewModels"
+        xmlns:views="using:DeskNotifier.App.Views"
         x:Class="DeskNotifier.App.Views.DeleteForeverButton"
         x:ClassModifier="internal"
         x:DataType="vm:NotificationStateViewModel"
         Classes="flat icon"
         IsVisible="{Binding IsInTrash}"
         ToolTip.Tip="永久刪除" AutomationProperties.Name="永久刪除">
-  <Viewbox>
-    <Canvas Width="24" Height="24">
-      <Path Data="{StaticResource TrashIcon}" />
-    </Canvas>
-  </Viewbox>
+  <views:LineIcon Data="{StaticResource TrashIcon}" />
 </Button>

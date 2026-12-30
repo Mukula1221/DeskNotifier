@@ -52,7 +52,7 @@ public sealed partial class NotificationsViewTests : IDisposable
     // 按鈕上看得到的是哪一個圖示，有沒有塗滿。名稱對了，圖示還是可能放反
     private static (string Icon, bool IsFilled) IconOn(Button button)
     {
-        var shown = button.GetVisualDescendants().OfType<IconPath>().Single(p => p.IsEffectivelyVisible);
+        var shown = button.GetVisualDescendants().OfType<LineIcon>().Single(p => p.IsEffectivelyVisible);
         var icon = new[] { "StarIcon", "MarkReadIcon", "MarkUnreadIcon", "TrashIcon" }.Single(key => ReferenceEquals(Application.Current!.FindResource(key), shown.Data));
         return (icon, shown.Fill is not null);
     }

@@ -1,15 +1,12 @@
 <Button xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:DeskNotifier.App.ViewModels"
+        xmlns:views="using:DeskNotifier.App.Views"
         x:Class="DeskNotifier.App.Views.StarButton"
         x:ClassModifier="internal"
         x:DataType="vm:NotificationStateViewModel"
         Classes="flat icon" Classes.starred="{Binding IsStarred}"
         Command="{Binding ToggleStarCommand}" IsVisible="{Binding ShowsStar}"
         ToolTip.Tip="{Binding StarText}" AutomationProperties.Name="{Binding StarText}">
-  <Viewbox>
-    <Canvas Width="24" Height="24">
-      <Path Data="{StaticResource StarIcon}" Classes.filled="{Binding IsStarred}" />
-    </Canvas>
-  </Viewbox>
+  <views:LineIcon Classes.filled="{Binding IsStarred}" Data="{StaticResource StarIcon}" />
 </Button>
