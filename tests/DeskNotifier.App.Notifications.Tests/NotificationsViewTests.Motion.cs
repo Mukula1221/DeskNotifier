@@ -56,6 +56,87 @@ public sealed partial class NotificationsViewTests
         }
     });
 
+    // 使用者 2026-12-30 回報：滑鼠在通知之間移動時，圖示和勾選框互換會閃。原本很快掃過去的那幾則，圖示會整個不見再回來
+    [Fact]
+    public Task SweepingOverRows_LeavesTheIconsAlone() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        var window = desk.Window;
+        window.Classes.Add("motion");
+        RunJobs(window);
+        var icons = Three.Select(title => Item(window, title).GetVisualDescendants().OfType<Panel>().Single(p => p.Classes.Contains("badge"))).ToList();
+        var checkboxes = Three.Select(title => SelectBox(window, title)).ToList();
+        var points = Three.Select(title => CenterOf(window, Item(window, title))).Append(new Point(1, 1)).ToList();
+
+        // 第一次滑過去要編譯程式，會慢很多，先走一趟
+        Sweep();
+        var (faintestIcon, strongestCheckbox) = (1.0, 0.0);
+        foreach (var icon in icons) icon.PropertyChanged += (_, e) => { if (e.Property == Visual.OpacityProperty) faintestIcon = Math.Min(faintestIcon, icon.Opacity); };
+        foreach (var checkbox in checkboxes) checkbox.PropertyChanged += (_, e) => { if (e.Property == Visual.OpacityProperty) strongestCheckbox = Math.Max(strongestCheckbox, checkbox.Opacity); };
+        Sweep();
+
+        // CI 很忙時，滑鼠還沒離開可能就等夠久而開始換了，所以不要求完全沒動
+        Assert.True(faintestIcon > 0.5, $"掃過去的時候，圖示淡到只剩 {faintestIcon:0.00}");
+        Assert.True(strongestCheckbox < 0.5, $"掃過去的時候，勾選框跳出來，濃度 {strongestCheckbox:0.00}");
+
+        // 掃完再等動畫跑完。原本是滑鼠離開之後才開始淡掉
+        void Sweep()
+        {
+            foreach (var point in points) window.MouseMove(point);
+            var frames = 0;
+            HeadlessApp.PlayAnimationsUntil(() => ++frames > 30);
+        }
+    });
+
+    // 停一下才換，慢慢換，兩個一起
+    [Fact]
+    public Task IconAndCheckbox_WaitBeforeSwapping_AndFadeTogether() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        var window = desk.Window;
+        window.Classes.Add("motion");
+        RunJobs(window);
+
+        var icon = Item(window, "同事 B").GetVisualDescendants().OfType<Panel>().Single(p => p.Classes.Contains("badge"));
+        var checkbox = SelectBox(window, "同事 B");
+        var (first, second) = (Fade(icon), Fade(checkbox));
+        Assert.Equal((first.Delay, first.Duration), (second.Delay, second.Duration));
+        Assert.True(first.Delay >= TimeSpan.FromMilliseconds(100), $"只等 {first.Delay.TotalMilliseconds} ms 就換");
+        Assert.True(first.Duration >= TimeSpan.FromMilliseconds(200), $"只花 {first.Duration.TotalMilliseconds} ms 換完");
+
+        // 停在上面照樣會換完，中間一直看得到其中一個
+        var faintest = 2.0;
+        foreach (var control in new Control[] { icon, checkbox })
+            control.PropertyChanged += (_, e) =>
+            {
+                if (e.Property == Visual.OpacityProperty) faintest = Math.Min(faintest, Math.Max(icon.Opacity, checkbox.Opacity));
+            };
+        Hover(window, Item(window, "同事 B"));
+        HeadlessApp.PlayAnimationsUntil(() => (icon.Opacity, checkbox.Opacity) == (0, 1));
+        Assert.True(faintest >= 0.4, $"換到一半兩個都快看不到，只剩 {faintest:0.00}");
+
+        window.MouseMove(new Point(1, 1));
+        HeadlessApp.PlayAnimationsUntil(() => (icon.Opacity, checkbox.Opacity) == (1, 0));
+
+        static FadeTransition Fade(Control control) =>
+            Assert.Single(control.Transitions!.OfType<FadeTransition>(), t => t.Property == Visual.OpacityProperty);
+    });
+
+    // 圖示還沒換成勾選框時，按那個位置就勾得起來，不用等動畫
+    [Fact]
+    public Task Checkbox_CanBeClicked_BeforeItShows() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        var window = desk.Window;
+        window.Classes.Add("motion");
+        RunJobs(window);
+
+        Click(window, SelectBox(window, "同事 B"));
+
+        Assert.Equal(["同事 B"], Selected(desk));
+        Assert.False(ListOf(desk).IsReading);
+    });
+
     // 從「設定」回來時整頁已經從下面移上來，清單再移一次的話會晃兩下
     [Fact]
     public Task ComingBackFromSettings_MovesOnlyOnce() => HeadlessApp.RunAsync(async () =>

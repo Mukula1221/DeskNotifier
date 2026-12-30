@@ -172,6 +172,10 @@
       <Setter Property="Opacity" Value="1" />
       <Setter Property="IsHitTestVisible" Value="True" />
     </Style>
+    <!-- 平常的 1 要寫出來。不寫的話，淡掉的動畫播到一半滑鼠離開，Avalonia 會先播完、圖示整個不見才回來 -->
+    <Style Selector="Panel.badge">
+      <Setter Property="Opacity" Value="1" />
+    </Style>
     <Style Selector="Grid.row:pointerover Panel.badge, ItemsControl.keyboard Grid.row:focus-within Panel.badge, ItemsControl.selecting Panel.badge">
       <Setter Property="Opacity" Value="0" />
     </Style>
@@ -278,19 +282,23 @@
       <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
 
-    <Style Selector=":is(Window).motion StackPanel.actions Button.icon, :is(Window).motion CheckBox.select">
+    <Style Selector=":is(Window).motion StackPanel.actions Button.icon">
       <Setter Property="Transitions">
         <Transitions>
-          <DoubleTransition Property="Opacity" Duration="0:0:0.083" />
+          <look:FadeTransition Property="Opacity" Duration="0:0:0.083" />
           <look:BackgroundTransition Property="Background" Duration="0:0:0.083" />
           <BrushTransition Property="Foreground" Duration="0:0:0.083" />
         </Transitions>
       </Setter>
     </Style>
-    <Style Selector=":is(Window).motion Panel.badge">
+    <!--
+      圖示和勾選框互換。滑鼠停一下才換，由上往下掃過去時彩色的圖示才不會一個接一個閃。勾選框看不到的時候照樣按得到，不用等。
+      兩個的時間要一樣，不然中間會有兩個都看不到的時候
+    -->
+    <Style Selector=":is(Window).motion Panel.badge, :is(Window).motion CheckBox.select">
       <Setter Property="Transitions">
         <Transitions>
-          <DoubleTransition Property="Opacity" Duration="0:0:0.083" />
+          <look:FadeTransition Property="Opacity" Delay="0:0:0.12" Duration="0:0:0.25" />
         </Transitions>
       </Setter>
     </Style>
