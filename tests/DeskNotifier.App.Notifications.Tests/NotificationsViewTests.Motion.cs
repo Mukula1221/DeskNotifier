@@ -104,15 +104,15 @@ public sealed partial class NotificationsViewTests
         Assert.True(first.Delay >= TimeSpan.FromMilliseconds(100), $"只等 {first.Delay.TotalMilliseconds} ms 就換");
         Assert.True(first.Duration >= TimeSpan.FromMilliseconds(200), $"只花 {first.Duration.TotalMilliseconds} ms 換完");
 
-        // 停在上面照樣會換完，中間一直看得到其中一個
+        // 停在上面照樣會換完，中間一直看得到其中一個。每一格兩個都更新完才量，那才是畫出來的樣子。
+        // 值一變就量的話，會量到一個更新了、另一個還沒，電腦慢、一格跳得多的時候會低很多
         var faintest = 2.0;
-        foreach (var control in new Control[] { icon, checkbox })
-            control.PropertyChanged += (_, e) =>
-            {
-                if (e.Property == Visual.OpacityProperty) faintest = Math.Min(faintest, Math.Max(icon.Opacity, checkbox.Opacity));
-            };
         Hover(window, Item(window, "同事 B"));
-        HeadlessApp.PlayAnimationsUntil(() => (icon.Opacity, checkbox.Opacity) == (0, 1));
+        HeadlessApp.PlayAnimationsUntil(() =>
+        {
+            faintest = Math.Min(faintest, Math.Max(icon.Opacity, checkbox.Opacity));
+            return (icon.Opacity, checkbox.Opacity) == (0, 1);
+        });
         Assert.True(faintest >= 0.4, $"換到一半兩個都快看不到，只剩 {faintest:0.00}");
 
         window.MouseMove(new Point(1, 1));
