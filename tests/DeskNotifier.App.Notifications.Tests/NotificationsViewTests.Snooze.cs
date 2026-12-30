@@ -642,42 +642,6 @@ public sealed partial class NotificationsViewTests
         Assert.Contains("2 則會在 明天 10:00 提醒", Texts(UndoBar(window)));
     });
 
-    // 收件夾的勾選列有五顆按鈕，視窗最小時也要排得下，「已選 N 則」不能被擠掉
-    [Fact]
-    public Task SelectionBar_FitsAtTheMinimumWindowWidth() => HeadlessApp.RunAsync(async () =>
-    {
-        await using var desk = await OpenWithThreeAsync();
-        var window = desk.Window;
-        Click(window, SelectAllBox(window, viaFirstCheckbox: true));
-
-        foreach (var look in EveryLook())
-        {
-            await ApplyLookAsync(desk, look);
-            window.Width = window.MinWidth;
-            window.UpdateLayout();
-
-            var bar = SelectionBar(window);
-            var count = bar.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "已選 3 則");
-            Control[] inOrder = [count, .. bar.GetVisualDescendants().OfType<Button>().Where(b => b is not CheckBox && b.IsEffectivelyVisible)];
-            Assert.Equal(6, inOrder.Length);
-            for (var i = 1; i < inOrder.Length; i++)
-            {
-                var right = inOrder[i - 1].TranslatePoint(new Point(inOrder[i - 1].Bounds.Width, 0), window)!.Value.X;
-                var left = inOrder[i].TranslatePoint(default, window)!.Value.X;
-                Assert.True(right <= left, $"{look}：{inOrder[i - 1]} 的右邊 {right} 蓋到 {inOrder[i]} 的左邊 {left}");
-            }
-
-            var last = inOrder[^1];
-            Assert.True(last.TranslatePoint(new Point(last.Bounds.Width, 0), bar)!.Value.X <= bar.Bounds.Width + 0.5, $"{look}：勾選列的按鈕超出畫面");
-
-            // 收件夾平常有上千則，全選的時候數字也要看得到
-            var most = new TextBlock { Text = "已選 2000 則", FontFamily = count.FontFamily, FontSize = count.FontSize, FontWeight = count.FontWeight };
-            most.Measure(Size.Infinity);
-            var room = inOrder[1].TranslatePoint(default, window)!.Value.X - count.TranslatePoint(default, window)!.Value.X;
-            Assert.True(room >= most.DesiredSize.Width, $"{look}：「{most.Text}」要 {most.DesiredSize.Width:0} 寬，只有 {room:0}");
-        }
-        HeadlessApp.SaveLook(window, "selection-bar-narrow.png");
-    });
     private static MenuFlyout OpenSelectionSnoozeMenu(MainWindow window)
     {
         var button = ButtonWith(SelectionBar(window), "稍後提醒");

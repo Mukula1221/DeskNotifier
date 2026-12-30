@@ -210,6 +210,19 @@
     <Style Selector="CheckBox.select /template/ Grid > Grid, CheckBox.all /template/ Grid > Grid">
       <Setter Property="Height" Value="20" />
     </Style>
+    <!-- 方框比旁邊的圖示小一點，圖示才是主角。控制項還是 20，按得到的範圍不變 -->
+    <Style Selector="CheckBox.select, CheckBox.all">
+      <Setter Property="CornerRadius" Value="3" />
+    </Style>
+    <Style Selector="CheckBox.select /template/ Border#NormalRectangle, CheckBox.all /template/ Border#NormalRectangle, CheckBox.select /template/ Viewbox, CheckBox.all /template/ Viewbox">
+      <Setter Property="Width" Value="16" />
+      <Setter Property="Height" Value="16" />
+    </Style>
+    <!-- 只勾了一部分時畫一條橫線。Fluent 畫的是一塊白色方塊，在小方框裡太重 -->
+    <Style Selector="CheckBox.all:indeterminate /template/ Path#CheckGlyph">
+      <Setter Property="Data" Value="M0 0h8v1.6h-8z" />
+      <Setter Property="Width" Value="8" />
+    </Style>
     <Style Selector=":is(Window).cards CheckBox.select">
       <Setter Property="Margin" Value="15,0,0,0" />
     </Style>
@@ -229,12 +242,6 @@
       <Setter Property="Background" Value="{DynamicResource DeskKitAccentBackgroundBrush}" />
     </Style>
 
-    <!-- 標題下面那一排。有勾選時選取列疊在同一個位置，清單才不會往下跳。原本那一排留著撐住高度，看不到也按不到 -->
-    <Style Selector="Border#Toolbar.away">
-      <Setter Property="Opacity" Value="0" />
-      <Setter Property="IsHitTestVisible" Value="False" />
-      <Setter Property="IsEnabled" Value="False" />
-    </Style>
     <Style Selector="Border.bar">
       <Setter Property="MinHeight" Value="36" />
       <Setter Property="CornerRadius" Value="{DynamicResource DeskKitCardCornerRadius}" />
@@ -251,15 +258,18 @@
     <Style Selector="CheckBox#ListSelectAll:disabled">
       <Setter Property="Opacity" Value="0" />
     </Style>
+    <!-- 選取列浮在清單下面，左右都留空，被蓋到的那一則還看得到勾選框和時間。清單最下面有留位置，最後一則捲得到選取列上面 -->
     <Style Selector="Border#SelectionBar">
-      <Setter Property="Background" Value="{DynamicResource DeskKitAccentBackgroundBrush}" />
+      <Setter Property="Padding" Value="14,4,6,4" />
+      <Setter Property="Margin" Value="0,0,0,16" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="VerticalAlignment" Value="Bottom" />
     </Style>
     <Style Selector="Border#SelectionBar Border.divider">
       <Setter Property="Width" Value="1" />
       <Setter Property="Height" Value="16" />
-      <Setter Property="Margin" Value="4,0" />
-      <Setter Property="Background" Value="{DynamicResource DeskKitAccentBrush}" />
-      <Setter Property="Opacity" Value="0.3" />
+      <Setter Property="Margin" Value="8,0" />
+      <Setter Property="Background" Value="{DynamicResource DeskKitLineBrush}" />
     </Style>
     <Style Selector="Button#MarkSelectedButton">
       <Setter Property="views:IconTextButton.Icon" Value="{StaticResource MarkReadIcon}" />
@@ -267,22 +277,28 @@
     <Style Selector="Button#MarkSelectedButton.unread">
       <Setter Property="views:IconTextButton.Icon" Value="{StaticResource MarkUnreadIcon}" />
     </Style>
-    <!-- 只剩圖示的按鈕，名稱放在提示文字 -->
-    <Style Selector="Border#SelectionBar Button.iconOnly">
+    <!-- 只留圖示，名稱放在提示文字，和每一則右邊的按鈕一樣 -->
+    <Style Selector="Border#SelectionBar Button">
       <Setter Property="ToolTip.Tip" Value="{Binding $self.Content}" />
     </Style>
-    <Style Selector="Border#SelectionBar Button.iconOnly TextBlock.label">
+    <Style Selector="Border#SelectionBar TextBlock.label">
       <Setter Property="IsVisible" Value="False" />
     </Style>
-    <!-- 視窗比預設的窄，圖示加文字排不下時只留圖示。寬度要放得下「移除星號」和「已選 2000 則」，看 SelectionBar_ 開頭的測試 -->
-    <ContainerQuery Name="toolbar" Query="max-width:560">
-      <Style Selector="Border#SelectionBar Button">
-        <Setter Property="ToolTip.Tip" Value="{Binding $self.Content}" />
-      </Style>
-      <Style Selector="Border#SelectionBar TextBlock.label">
-        <Setter Property="IsVisible" Value="False" />
-      </Style>
-    </ContainerQuery>
+    <!-- 訊息列和選取列在同一個位置。兩個都在的時候，訊息列排在選取列上面：16 + 選取列 44 + 間隔 8 -->
+    <Style Selector="ui|MessageBar#UndoBar">
+      <Setter Property="Margin" Value="0,0,0,16" />
+    </Style>
+    <Style Selector="ui|MessageBar#UndoBar.above">
+      <Setter Property="Margin" Value="0,0,0,68" />
+    </Style>
+    <!-- 看得到的時候才慢慢移。看不到時先換好位置，下次才不會從上面掉下來 -->
+    <Style Selector=":is(Window).motion ui|MessageBar#UndoBar[IsVisible=True]">
+      <Setter Property="Transitions">
+        <Transitions>
+          <ThicknessTransition Property="Margin" Duration="0:0:0.167" Easing="0,0,0,1" />
+        </Transitions>
+      </Setter>
+    </Style>
     <Style Selector="CheckBox.all">
       <Setter Property="MinWidth" Value="0" />
       <Setter Property="MinHeight" Value="0" />
@@ -322,7 +338,7 @@
   <!-- 由上到下照順序放，用 Tab 走的順序才會和看到的一樣。訊息列疊在清單上面，但宣告在清單後面，Tab 才會先走清單 -->
   <Grid>
     <!-- 閱讀畫面開著時清單只藏起來，不拿掉，捲動位置和每一列的畫面物件都留著 -->
-    <Grid x:Name="ListArea" RowDefinitions="Auto,Auto,Auto,*" IsVisible="{Binding !IsReading}">
+    <Grid x:Name="ListArea" RowDefinitions="Auto,Auto,*" IsVisible="{Binding !IsReading}">
       <!-- 有勾選時不能搜尋，不然清單換了，會刪到看不到的那幾則 -->
       <DockPanel x:Name="Header" Margin="0,0,0,8">
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
@@ -341,67 +357,58 @@
         </Border>
       </DockPanel>
 
-      <Panel Grid.Row="1" Margin="0,0,0,6" Container.Name="toolbar" Container.Sizing="Width" IsVisible="{Binding ShowsToolbar}">
-        <Border x:Name="Toolbar" Classes="bar" Classes.away="{Binding HasSelection}">
-          <!-- 照看到的順序寫，用 Tab 走的順序才會一樣 -->
-          <Grid ColumnDefinitions="*,Auto">
-            <StackPanel Orientation="Horizontal" Spacing="12">
-              <CheckBox x:Name="ListSelectAll" Classes="all" IsEnabled="{Binding HasItems}"
-                        IsChecked="{Binding AllSelected, Mode=OneWay}" Click="OnSelectAllClick"
-                        ToolTip.Tip="全選" AutomationProperties.Name="全選" />
-              <!-- 和「設定」的「通知的排列」一樣是幾個選一個的 chip -->
-              <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" IsVisible="{Binding ShowsFilters}">
-                <RadioButton x:Name="FilterAll" Classes="chip" Content="全部" IsChecked="{Binding ShowsAll}" />
-                <RadioButton x:Name="FilterUnread" Classes="chip" Content="{Binding UnreadText}" IsChecked="{Binding ShowsUnread}" />
-                <RadioButton x:Name="FilterRead" Classes="chip" Content="已讀" IsChecked="{Binding ShowsRead}" />
-              </StackPanel>
-            </StackPanel>
-            <views:IconTextButton Grid.Column="1" Classes="flat" Icon="{StaticResource MarkAllIcon}" Content="全部標成已讀" VerticalAlignment="Center"
-                                  Command="{Binding MarkAllReadCommand}" Click="OnMarkAllReadClick" IsVisible="{Binding CanMarkAllRead}" />
-          </Grid>
-        </Border>
-        <!-- 左邊的「全選」寫在前面，用 Tab 走的順序才會和看到的一樣 -->
-        <Border x:Name="SelectionBar" Classes="bar" IsVisible="{Binding HasSelection}" KeyDown="OnListKeyDown">
-          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
-            <CheckBox x:Name="SelectAll" Classes="all" IsChecked="{Binding AllSelected, Mode=OneWay}" Click="OnSelectAllClick"
+      <!-- 有勾選時只剩「全選」能按：篩選會換掉清單，「全部標成已讀」「清空回收桶」容易和選取列上的弄混 -->
+      <Border x:Name="Toolbar" Grid.Row="1" Classes="bar" Margin="0,0,0,6" IsVisible="{Binding ShowsToolbar}">
+        <!-- 照看到的順序寫，用 Tab 走的順序才會一樣 -->
+        <Grid ColumnDefinitions="*,Auto">
+          <StackPanel Orientation="Horizontal" Spacing="12">
+            <CheckBox x:Name="ListSelectAll" Classes="all" IsEnabled="{Binding HasItems}"
+                      IsChecked="{Binding AllSelected, Mode=OneWay}" Click="OnSelectAllClick" KeyDown="OnListKeyDown"
                       ToolTip.Tip="全選" AutomationProperties.Name="全選" />
-            <TextBlock Grid.Column="1" Text="{Binding SelectionText}" VerticalAlignment="Center" />
-            <!-- 內距小一點，左邊不用再空 12，視窗預設的寬度才排得下圖示加文字，「已選 2000 則」也看得到 -->
-            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="-8,0,0,0">
-              <!-- 順序和圖示都和每一則右邊的按鈕、右鍵選單一樣 -->
-              <views:IconTextButton Classes="flat accent" Padding="6,7" Icon="{StaticResource ClockIcon}" Content="取消提醒" Click="OnCancelSnoozeSelectedClick" IsVisible="{Binding IsSnoozed}" />
-              <views:IconTextButton Classes="flat accent" Padding="6,7" Icon="{StaticResource StarIcon}" Content="{Binding StarSelectedText}" Click="OnStarSelectedClick" IsVisible="{Binding !IsTrash}" />
-              <views:IconTextButton x:Name="MarkSelectedButton" Classes="flat accent" Classes.unread="{Binding MarksSelectedUnread}" Padding="6,7" Content="{Binding MarkSelectedText}" Click="OnMarkSelectedClick" IsVisible="{Binding IsInbox}" />
-              <views:IconTextButton x:Name="SnoozeSelectedButton" Classes="flat accent" Padding="6,7" Icon="{StaticResource ClockIcon}" Content="稍後提醒" IsVisible="{Binding IsInbox}">
-                <Button.Flyout>
-                  <MenuFlyout Placement="BottomEdgeAlignedRight" />
-                </Button.Flyout>
-              </views:IconTextButton>
-              <views:IconTextButton Classes="flat accent" Padding="6,7" Icon="{StaticResource TrashIcon}" Content="刪除" Click="OnDeleteSelectedClick" IsVisible="{Binding !IsTrash}" />
-              <views:IconTextButton Classes="flat accent" Padding="6,7" Icon="{StaticResource RestoreIcon}" Content="移回收件夾" Click="OnRestoreSelectedClick" IsVisible="{Binding IsTrash}" />
-              <views:IconTextButton Classes="flat accent" Padding="6,7" Icon="{StaticResource TrashIcon}" Content="永久刪除" Click="OnDeleteSelectedForeverClick" IsVisible="{Binding IsTrash}" />
-              <Border Classes="divider" />
-              <!-- 不是對通知做的事，用叉叉和前面的分開，省下的寬度讓前面的都放得下字 -->
-              <views:IconTextButton Classes="flat accent iconOnly" Padding="6,7" Icon="{StaticResource CloseIcon}" Content="取消選取" Click="OnClearSelectionClick" />
+            <!-- 和「設定」的「通知的排列」一樣是幾個選一個的 chip -->
+            <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" IsVisible="{Binding ShowsFilters}" IsEnabled="{Binding !HasSelection}">
+              <RadioButton x:Name="FilterAll" Classes="chip" Content="全部" IsChecked="{Binding ShowsAll}" />
+              <RadioButton x:Name="FilterUnread" Classes="chip" Content="{Binding UnreadText}" IsChecked="{Binding ShowsUnread}" />
+              <RadioButton x:Name="FilterRead" Classes="chip" Content="已讀" IsChecked="{Binding ShowsRead}" />
             </StackPanel>
-          </Grid>
-        </Border>
-      </Panel>
-
-      <Border Grid.Row="2" Classes="notice" IsVisible="{Binding ShowsTrashNotice}">
-        <DockPanel>
-          <views:IconTextButton DockPanel.Dock="Right" Classes="flat accent" Icon="{StaticResource EmptyTrashIcon}" Content="清空回收桶" Click="OnEmptyTrashClick" />
-          <TextBlock Text="{Binding TrashNotice}" />
-        </DockPanel>
+            <TextBlock Classes="caption" Text="{Binding TrashNotice}" VerticalAlignment="Center" IsVisible="{Binding ShowsTrashNotice}" />
+          </StackPanel>
+          <views:IconTextButton Grid.Column="1" Classes="flat" Icon="{StaticResource MarkAllIcon}" Content="全部標成已讀" VerticalAlignment="Center"
+                                Command="{Binding MarkAllReadCommand}" Click="OnMarkAllReadClick" IsVisible="{Binding CanMarkAllRead}" IsEnabled="{Binding !HasSelection}" />
+          <views:IconTextButton Grid.Column="1" Classes="flat accent" Icon="{StaticResource EmptyTrashIcon}" Content="清空回收桶" VerticalAlignment="Center"
+                                Click="OnEmptyTrashClick" IsVisible="{Binding ShowsTrashNotice}" IsEnabled="{Binding !HasSelection}" />
+        </Grid>
       </Border>
 
-      <TextBlock x:Name="Empty" Grid.Row="3" Text="{Binding EmptyText}"
+      <!-- 看起來在清單下面，但宣告在清單前面：清單可能有上千則，排在後面的話用 Tab 走不到。ZIndex 讓它疊在清單上面 -->
+      <Border x:Name="SelectionBar" Grid.Row="2" ZIndex="1" Classes="floating" IsVisible="False" look:Entrance.IsOpen="{Binding HasSelection}" KeyDown="OnListKeyDown">
+        <StackPanel Orientation="Horizontal">
+          <TextBlock Text="{Binding SelectionText}" VerticalAlignment="Center" />
+          <Border Classes="divider" />
+          <!-- 順序和圖示都和每一則右邊的按鈕、右鍵選單一樣 -->
+          <views:IconTextButton Classes="flat accent" Padding="6,7" Icon="{StaticResource ClockIcon}" Content="取消提醒" Click="OnCancelSnoozeSelectedClick" IsVisible="{Binding IsSnoozed}" />
+          <views:IconTextButton Classes="flat accent" Padding="6,7" Icon="{StaticResource StarIcon}" Content="{Binding StarSelectedText}" Click="OnStarSelectedClick" IsVisible="{Binding !IsTrash}" />
+          <views:IconTextButton x:Name="MarkSelectedButton" Classes="flat accent" Classes.unread="{Binding MarksSelectedUnread}" Padding="6,7" Content="{Binding MarkSelectedText}" Click="OnMarkSelectedClick" IsVisible="{Binding IsInbox}" />
+          <views:IconTextButton x:Name="SnoozeSelectedButton" Classes="flat accent" Padding="6,7" Icon="{StaticResource ClockIcon}" Content="稍後提醒" IsVisible="{Binding IsInbox}">
+            <Button.Flyout>
+              <MenuFlyout Placement="Top" />
+            </Button.Flyout>
+          </views:IconTextButton>
+          <views:IconTextButton Classes="flat accent" Padding="6,7" Icon="{StaticResource TrashIcon}" Content="刪除" Click="OnDeleteSelectedClick" IsVisible="{Binding !IsTrash}" />
+          <views:IconTextButton Classes="flat accent" Padding="6,7" Icon="{StaticResource RestoreIcon}" Content="移回收件夾" Click="OnRestoreSelectedClick" IsVisible="{Binding IsTrash}" />
+          <views:IconTextButton Classes="flat accent" Padding="6,7" Icon="{StaticResource TrashIcon}" Content="永久刪除" Click="OnDeleteSelectedForeverClick" IsVisible="{Binding IsTrash}" />
+          <Border Classes="divider" />
+          <views:IconTextButton Classes="flat accent" Padding="6,7" Icon="{StaticResource CloseIcon}" Content="取消選取" Click="OnClearSelectionClick" />
+        </StackPanel>
+      </Border>
+
+      <TextBlock x:Name="Empty" Grid.Row="2" Text="{Binding EmptyText}"
                  IsVisible="{Binding EmptyText, Converter={x:Static ObjectConverters.IsNotNull}}" />
 
       <!-- 焦點移動時預設會捲過去。用滑鼠按的時候清單不能自己捲，不然滑鼠底下會換成別的，所以關掉，用鍵盤移動時由程式捲 -->
       <!-- 往右伸到視窗邊，捲軸才不會貼著卡片，內容離右邊照舊 24 -->
-      <ScrollViewer x:Name="ListScroll" Grid.Row="3" Margin="0,0,-24,0" BringIntoViewOnFocusChange="False">
-        <!-- 下面多留訊息列的高度，最後一則才捲得到訊息列上面 -->
+      <ScrollViewer x:Name="ListScroll" Grid.Row="2" Margin="0,0,-24,0" BringIntoViewOnFocusChange="False">
+        <!-- 下面多留訊息列和選取列的高度，最後一則才捲得到上面 -->
         <ItemsControl x:Name="List" ItemsSource="{Binding Rows}" Margin="0,0,24,72" Classes.selecting="{Binding HasSelection}" KeyDown="OnListKeyDown">
           <!-- 只建看得到的列。收件夾平常就有上千則，全部建出來換一次地方要好幾秒 -->
           <ItemsControl.ItemsPanel>
@@ -480,7 +487,7 @@
       <views:ReadingView x:Name="Reading" DataContext="{Binding Reading}" />
     </Panel>
 
-    <ui:MessageBar x:Name="UndoBar" Margin="0,0,0,16" MaxWidth="480" MinWidth="280"
+    <ui:MessageBar x:Name="UndoBar" MaxWidth="480" MinWidth="280"
                    HorizontalAlignment="Center" VerticalAlignment="Bottom" />
   </Grid>
 </UserControl>

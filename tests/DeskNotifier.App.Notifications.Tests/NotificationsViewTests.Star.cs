@@ -264,7 +264,7 @@ public sealed partial class NotificationsViewTests
         Click(window, NavRow(window, "已加星號"));
         await HeadlessApp.Until(() => Titles(window).Count == 2, "已加星號沒有列出兩則");
 
-        Click(window, SelectAllBox(window, viaFirstCheckbox: true));
+        Click(window, ListSelectAll(window));
         Click(window, ButtonWith(SelectionBar(window), "移除星號"));
 
         await HeadlessApp.Until(() => !IsStarred(desk, "1") && !IsStarred(desk, "2"), "勾的那幾則沒有移除星號");

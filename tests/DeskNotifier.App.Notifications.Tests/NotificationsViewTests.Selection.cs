@@ -36,7 +36,7 @@ public sealed partial class NotificationsViewTests
         Assert.All(Three, title => Assert.Equal(1, SelectBox(window, title).Opacity));
         Assert.Equal(Resource(window, "DeskKitAccentBackgroundBrush"), Assert.IsAssignableFrom<ISolidColorBrush>(Item(window, "同事 B").Background).Color);
 
-        // 選取列換掉標題下面那一排，清單不會往下跳
+        // 選取列浮在清單下面，清單不會往下跳
         Assert.False(SearchBox(window).IsEffectivelyEnabled);
         Assert.Equal(topOfA, Item(window, "同事 A").TranslatePoint(default, window));
 
@@ -63,20 +63,20 @@ public sealed partial class NotificationsViewTests
         ListOf(desk).ClearSearch();
         await HeadlessApp.Until(() => Titles(window).Count == 3, "清掉搜尋之後沒有回到三則");
         Assert.Equal(["同事 B"], Selected(desk));
-        Assert.Null(SelectAllBox(window).IsChecked);
+        Assert.Null(ListSelectAll(window).IsChecked);
 
-        Click(window, SelectAllBox(window));
+        Click(window, ListSelectAll(window));
         Assert.Equal(Three, Selected(desk));
-        Assert.True(SelectAllBox(window).IsChecked);
+        Assert.True(ListSelectAll(window).IsChecked);
         Assert.Contains("已選 3 則", Texts(SelectionBar(window)));
 
         // 已經全選，再按一次是全部取消
-        Click(window, SelectAllBox(window));
+        Click(window, ListSelectAll(window));
         Assert.Empty(Selected(desk));
         Assert.False(SelectionBar(window).IsVisible);
     });
 
-    // 還沒勾任何一則，清單上方就有「全選」，位置和每一則的勾選框、選取列的「全選」一樣
+    // 還沒勾任何一則，清單上方就有「全選」，位置和每一則的勾選框一樣
     [Fact]
     public Task SelectAll_ShownBeforeAnythingIsSelected() => HeadlessApp.RunAsync(async () =>
     {
@@ -101,36 +101,65 @@ public sealed partial class NotificationsViewTests
 
         Assert.Equal(Three, Selected(desk));
         Assert.True(SelectionBar(window).IsEffectivelyVisible);
-        Assert.True(SelectAllBox(window).IsChecked);
+        Assert.True(ListSelectAll(window).IsChecked);
         Assert.Contains("已選 3 則", Texts(SelectionBar(window)));
-        window.UpdateLayout();
-        Assert.Equal(header.TranslatePoint(default, window)!.Value.X, SelectAllBox(window).TranslatePoint(default, window)!.Value.X, 0.5);
-        var count = SelectionBar(window).GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "已選 3 則");
-        Assert.Equal(FilterChip(window, ReadFilter.All).TranslatePoint(default, window)!.Value.X, count.TranslatePoint(default, window)!.Value.X, 0.5);
-
-        Click(window, SelectAllBox(window));
+        Click(window, ListSelectAll(window));
         Assert.Empty(Selected(desk));
         Assert.True(header.IsEffectivelyVisible);
         Assert.False(header.IsChecked);
     });
 
-    // 勾了之後「全選」那一排藏起來，用鍵盤的人焦點要接到選取列的「全選」
+    // 選取列在下面，「全選」還在原地，焦點不用移
     [Fact]
-    public Task SelectAll_FromTheKeyboard_MovesFocusToTheBar() => HeadlessApp.RunAsync(async () =>
+    public Task SelectAll_FromTheKeyboard_KeepsFocus() => HeadlessApp.RunAsync(async () =>
     {
         await using var desk = await OpenWithThreeAsync();
         var window = desk.Window;
 
         TabTo(window, ListSelectAll(window));
         Press(window, PhysicalKey.Space);
-
         Assert.Equal(Three, Selected(desk));
-        await HeadlessApp.Until(() => Focused(window) == SelectAllBox(window), "焦點沒有移到選取列的「全選」");
+        Assert.Same(ListSelectAll(window), Focused(window));
 
-        // 按 Esc 選取列就藏起來了，焦點要有地方去
+        // 下一個就是選取列。清單可能有上千則，排在清單後面的話用 Tab 走不到
+        Press(window, PhysicalKey.Tab);
+        Assert.Same(ButtonWith(SelectionBar(window), "加星號"), Focused(window));
+
+        ListSelectAll(window).Focus(NavigationMethod.Tab);
         Press(window, PhysicalKey.Escape);
         Assert.Empty(Selected(desk));
-        await HeadlessApp.Until(() => Focused(window) == Item(window, "同事 A"), "選取列藏起來之後，焦點沒有移到原本勾的第一則");
+        Assert.Same(ListSelectAll(window), Focused(window));
+
+        // 從選取列按 Esc，選取列收起來了，焦點要有地方去
+        Press(window, PhysicalKey.Space);
+        ButtonWith(SelectionBar(window), "刪除").Focus(NavigationMethod.Tab);
+        Press(window, PhysicalKey.Escape);
+        Assert.Empty(Selected(desk));
+        await HeadlessApp.Until(() => Focused(window) == Item(window, "同事 A"), "選取列收起來之後，焦點沒有移到原本勾的第一則");
+    });
+
+    // 篩選會換掉清單，「全部標成已讀」「清空回收桶」容易和選取列上的弄混，有勾選時都不能按
+    [Fact]
+    public Task Toolbar_OnlySelectAllWorks_WhileSelecting() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        var window = desk.Window;
+        Control[] others = [.. Enum.GetValues<ReadFilter>().Select(f => FilterChip(window, f)), ButtonWith(window, "全部標成已讀")];
+        Assert.All(others, o => Assert.True(o.IsEffectivelyEnabled));
+
+        Click(window, SelectBox(window, "同事 A"));
+        Assert.All(others, o => Assert.True(o.IsEffectivelyVisible && !o.IsEffectivelyEnabled));
+        Assert.True(ListSelectAll(window).IsEffectivelyEnabled);
+        ListOf(desk).ClearSelection();
+        Assert.All(others, o => Assert.True(o.IsEffectivelyEnabled));
+
+        desk.Services.Notifications.MoveToTrash("demo", "1");
+        Click(window, NavRow(window, "回收桶"));
+        await HeadlessApp.Until(() => ListOf(desk).IsTrash && Titles(window).Count == 1, "回收桶沒有那一則");
+        Assert.True(ButtonWith(window, "清空回收桶").IsEffectivelyEnabled);
+        Click(window, SelectBox(window, "同事 A"));
+        Assert.False(ButtonWith(window, "清空回收桶").IsEffectivelyEnabled);
+        Assert.Contains(TrashNotice, Texts(window));
     });
 
     // 「全選」看不到時位置還留著，「全部／未讀／已讀」才不會跟著有沒有通知左右移動
@@ -357,7 +386,7 @@ public sealed partial class NotificationsViewTests
     {
         await using var desk = await OpenWithThreeAsync();
         var window = desk.Window;
-        Click(window, SelectAllBox(window, viaFirstCheckbox: true));
+        Click(window, ListSelectAll(window));
         Assert.Equal(Three, Selected(desk));
 
         desk.Services.Notifications.Delete("demo", "1");
@@ -366,7 +395,7 @@ public sealed partial class NotificationsViewTests
 
         Assert.Equal(["同事 B", "同事 C"], Selected(desk));
         Assert.Contains("已選 2 則", Texts(SelectionBar(window)));
-        Assert.Null(SelectAllBox(window).IsChecked);
+        Assert.Null(ListSelectAll(window).IsChecked);
     });
 
     [Fact]
@@ -551,10 +580,10 @@ public sealed partial class NotificationsViewTests
         Assert.Equal("選取", ToolTip.GetTip(SelectBox(window, "同事 A")));
 
         Click(window, SelectBox(window, "同事 A"));
-        Assert.Equal("全選", AutomationProperties.GetName(SelectAllBox(window)));
+        Assert.Equal("全選", AutomationProperties.GetName(ListSelectAll(window)));
     });
 
-    // 勾選框和右邊的按鈕一樣疊在整則上面：不能把一列撐高，方框在整則的正中間，焦點的外框貼著方框。選取列也不能比標題那一行高
+    // 勾選框和右邊的按鈕一樣疊在整則上面：不能把一列撐高，方框在整則的正中間，焦點的外框貼著方框
     [Fact]
     public Task Checkbox_FitsEveryLook() => HeadlessApp.RunAsync(async () =>
     {
@@ -572,12 +601,16 @@ public sealed partial class NotificationsViewTests
             Assert.Equal(MiddleOf(item, window), MiddleOf(box, window), 1.0);
             Assert.Equal(box.Bounds.Width, box.Bounds.Height, 0.5);
 
+            // 使用者 2026-12-30 說勾選框太大。方框 16，按得到的範圍還是 20
+            Assert.Equal(20, box.Bounds.Width);
+            Assert.All(new[] { box, ListSelectAll(window) }, b => Assert.Equal(new Size(16, 16), b.GetVisualDescendants().OfType<Border>().Single(p => p.Name == "NormalRectangle").Bounds.Size));
+
             var top = item.TranslatePoint(default, window);
             Click(window, SelectBox(window, "同事 A"));
             Click(window, SelectBox(window, "同事 C"));
             window.UpdateLayout();
             Assert.Equal(top, item.TranslatePoint(default, window));
-            var selectAll = SelectAllBox(window);
+            var selectAll = ListSelectAll(window);
             Assert.Equal(box.TranslatePoint(default, window)!.Value.X, selectAll.TranslatePoint(default, window)!.Value.X, 0.5);
             Assert.Equal(selectAll.Bounds.Width, selectAll.Bounds.Height, 0.5);
             HeadlessApp.SaveLook(window, $"selection-{style}.png".ToLowerInvariant());
@@ -676,80 +709,214 @@ public sealed partial class NotificationsViewTests
     private static List<string> Selected(Desk desk) =>
         [.. ListOf(desk).Groups.SelectMany(g => g.Items).Where(i => i.IsSelected).Select(i => i.Title)];
 
-    // 使用者 2026-12-30 回報：選取列只有字，很難一眼認出是哪個按鈕。圖示和每一則右邊的按鈕、右鍵選單一樣
+    // 使用者 2026-12-30 決定：選取列只留圖示，名稱放在提示文字。圖示和每一則右邊的按鈕、右鍵選單一樣
     [Fact]
-    public Task SelectionBar_ButtonsHaveIcons_AndText() => HeadlessApp.RunAsync(async () =>
+    public Task SelectionBar_ButtonsAreIcons_WithTips() => HeadlessApp.RunAsync(async () =>
     {
         await using var desk = await OpenWithThreeAsync();
         var window = desk.Window;
-        Click(window, SelectAllBox(window, viaFirstCheckbox: true));
+        Click(window, ListSelectAll(window));
 
-        Assert.Equal(
-            [("加星號", "StarIcon", true), ("標成已讀", "MarkReadIcon", true), ("稍後提醒", "ClockIcon", true), ("刪除", "TrashIcon", true), ("取消選取", "CloseIcon", false)],
-            Shown(window));
+        Assert.Equal([("加星號", "StarIcon"), ("標成已讀", "MarkReadIcon"), ("稍後提醒", "ClockIcon"), ("刪除", "TrashIcon"), ("取消選取", "CloseIcon")], Shown(window));
 
         Click(window, ButtonWith(SelectionBar(window), "標成已讀"));
         await HeadlessApp.Until(() => HasButton(SelectionBar(window), "標成未讀"), "沒有換成標成未讀");
-        Assert.Contains(("標成未讀", "MarkUnreadIcon", true), Shown(window));
+        Assert.Contains(("標成未讀", "MarkUnreadIcon"), Shown(window));
 
         desk.Services.Notifications.Snooze([.. desk.Services.Notifications.Inbox.Where(i => i.Item.Id == "1")], _time.GetUtcNow() + Hour);
         desk.Services.Notifications.MoveToTrash(Demo.Id, "2");
         Click(window, NavRow(window, "稍後提醒"));
         await HeadlessApp.Until(() => Titles(window).Count == 1, "稍後提醒沒有那一則");
         Click(window, SelectBox(window, Titles(window)[0]));
-        Assert.Equal([("取消提醒", "ClockIcon", true), ("加星號", "StarIcon", true), ("刪除", "TrashIcon", true), ("取消選取", "CloseIcon", false)], Shown(window));
+        Assert.Equal([("取消提醒", "ClockIcon"), ("加星號", "StarIcon"), ("刪除", "TrashIcon"), ("取消選取", "CloseIcon")], Shown(window));
 
         Click(window, NavRow(window, "回收桶"));
         await HeadlessApp.Until(() => Titles(window).Count == 1 && ListOf(desk).IsTrash, "回收桶沒有那一則");
         Assert.Equal(("EmptyTrashIcon", true), LookOf(ButtonWith(window, "清空回收桶")));
         Click(window, SelectBox(window, Titles(window)[0]));
-        Assert.Equal([("移回收件夾", "RestoreIcon", true), ("永久刪除", "TrashIcon", true), ("取消選取", "CloseIcon", false)], Shown(window));
+        Assert.Equal([("移回收件夾", "RestoreIcon"), ("永久刪除", "TrashIcon"), ("取消選取", "CloseIcon")], Shown(window));
 
-        static List<(string, string, bool)> Shown(MainWindow window) =>
-            [.. SelectionBar(window).GetVisualDescendants().OfType<IconTextButton>().Where(b => b.IsEffectivelyVisible).Select(b => ((string)b.Content!, LookOf(b).Icon, LookOf(b).HasText))];
+        static List<(string, string)> Shown(MainWindow window)
+        {
+            var buttons = SelectionBar(window).GetVisualDescendants().OfType<IconTextButton>().Where(b => b.IsEffectivelyVisible).ToList();
+            Assert.All(buttons, b => Assert.False(LookOf(b).HasText));
+            Assert.All(buttons, b => Assert.Equal(b.Content, ToolTip.GetTip(b)));
+            return [.. buttons.Select(b => ((string)b.Content!, LookOf(b).Icon))];
+        }
     });
 
-    // 視窗預設的寬度放得下最長的字。再窄就只留圖示，名稱放在提示文字。不管多寬，按鈕都不能蓋到「已選 2000 則」或跑到外面
+    // 選取列蓋到的那一則，勾選框、時間和右邊的按鈕還要看得到。視窗最窄、「已選 2000 則」也是
     [Fact]
-    public Task SelectionBar_KeepsOnlyIcons_WhenTheTextDoesNotFit() => HeadlessApp.RunAsync(async () =>
+    public Task SelectionBar_LeavesBothSidesOfTheRowOpen() => HeadlessApp.RunAsync(async () =>
     {
         await using var desk = await OpenWithThreeAsync();
         var window = desk.Window;
-        var defaultWidth = window.Width;
-        desk.Services.Notifications.SetStarred([.. desk.Services.Notifications.Inbox], true);
-        desk.Services.Notifications.MarkAllRead([.. desk.Services.Notifications.Inbox]);
-        Click(window, SelectAllBox(window, viaFirstCheckbox: true));
-        await HeadlessApp.Until(() => HasButton(SelectionBar(window), "移除星號") && HasButton(SelectionBar(window), "標成未讀"), "選取列不是最長的字");
-
-        foreach (var look in EveryLook())
+        foreach (var isTrash in new[] { false, true })
         {
-            await ApplyLookAsync(desk, look);
-            var hasText = new HashSet<bool>();
-            for (var width = window.MinWidth; width <= defaultWidth + 60; width += 4)
+            if (isTrash)
             {
-                window.Width = width;
-                window.UpdateLayout();
-                Avalonia.Threading.Dispatcher.UIThread.RunJobs();
-                window.UpdateLayout();
-
-                var bar = SelectionBar(window);
-                var count = bar.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "已選 3 則");
-                var most = new TextBlock { Text = "已選 2000 則", FontFamily = count.FontFamily, FontSize = count.FontSize, FontWeight = count.FontWeight };
-                most.Measure(Size.Infinity);
-                var buttons = bar.GetVisualDescendants().OfType<IconTextButton>().Where(b => b.IsEffectivelyVisible).ToList();
-                var (left, right) = (buttons[0].TranslatePoint(default, bar)!.Value.X, buttons[^1].TranslatePoint(new Point(buttons[^1].Bounds.Width, 0), bar)!.Value.X);
-                Assert.True(count.TranslatePoint(default, bar)!.Value.X + most.DesiredSize.Width <= left, $"{look}，寬 {width}：按鈕蓋到「已選 2000 則」");
-                Assert.True(right <= bar.Bounds.Width + 0.5, $"{look}，寬 {width}：按鈕跑到選取列外面");
-
-                var withText = Assert.Single(buttons.SkipLast(1).Select(b => LookOf(b).HasText).Distinct());
-                Assert.All(buttons, b => Assert.Equal(LookOf(b).HasText ? null : b.Content, ToolTip.GetTip(b)));
-                if (width >= defaultWidth) Assert.True(withText, $"{look}，寬 {width}：放得下字卻沒有字");
-                hasText.Add(withText);
+                foreach (var id in new[] { "1", "2", "3" }) desk.Services.Notifications.MoveToTrash("demo", id);
+                ListOf(desk).Show(ListPlace.Trash);
+                await HeadlessApp.Until(() => ListOf(desk).IsTrash && Titles(window).Count == 3, "回收桶沒有三則");
             }
 
-            Assert.Equal(2, hasText.Count);
+            Click(window, ListSelectAll(window));
+            foreach (var look in EveryLook())
+            {
+                await ApplyLookAsync(desk, look);
+                window.Width = window.MinWidth;
+                var count = SelectionBar(window).GetVisualDescendants().OfType<TextBlock>().First();
+                count.SetCurrentValue(TextBlock.TextProperty, "已選 2000 則");
+                window.UpdateLayout();
+
+                var bar = AreaIn(window, SelectionBar(window));
+                var box = AreaIn(window, SelectBox(window, "同事 A"));
+                var right = isTrash
+                    ? AreaIn(window, TrashButton(window, "同事 A", "移回收件夾"))
+                    : AreaIn(window, Item(window, "同事 A").GetVisualDescendants().OfType<StackPanel>().Single(p => p.Classes.Contains("meta")));
+                Assert.True(box.Right < bar.Left, $"{look}：選取列 {bar} 蓋到勾選框 {box}");
+                Assert.True(bar.Right < right.Left, $"{look}：選取列 {bar} 蓋到右邊的 {right}");
+            }
+
+            if (!isTrash) HeadlessApp.SaveLook(window, "selection-bar-narrow.png");
+            ListOf(desk).ClearSelection();
         }
     });
+
+    // 使用者 2026-12-30 問：會不會蓋住最後一項。捲到底時，最後一則要整則在選取列上面
+    [Fact]
+    public Task SelectionBar_NeverHidesTheLastRow() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open(seenWelcome: true);
+        var window = desk.Window;
+        await HideHalfOfTheLastRowAsync(desk);
+        Click(window, SelectBox(window, "同事 1"));
+
+        foreach (var style in Enum.GetValues<LookStyle>())
+        {
+            await ApplyLookAsync(desk, new Appearance(style, ColorMode.Light, AccentColor.Teal));
+            var viewer = ListViewer(window);
+            viewer.ScrollToEnd();
+            await HeadlessApp.Until(() =>
+            {
+                window.UpdateLayout();
+                viewer.ScrollToEnd();
+                return Titles(window).Contains("同事 30");
+            }, $"{style}：捲不到最後一則");
+            window.UpdateLayout();
+
+            var (row, bar) = (AreaIn(window, Item(window, "同事 30")), AreaIn(window, SelectionBar(window)));
+            Assert.True(row.Bottom < bar.Top, $"{style}：最後一則 {row} 在選取列 {bar} 後面");
+        }
+    });
+
+    // 用鍵盤走到或勾起來的那一則，不能停在選取列後面。用滑鼠勾的清單不動，不然滑鼠底下會換成別則
+    [Fact]
+    public Task SelectionBar_NeverHidesTheFocusedRow() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open(seenWelcome: true);
+        var window = desk.Window;
+        var half = await HideHalfOfTheLastRowAsync(desk);
+        var viewer = ListViewer(window);
+
+        var before = viewer.Offset;
+        ClickAt(window, SelectBox(window, half).TranslatePoint(new Point(10, 4), window)!.Value);
+        Assert.Equal([half], Selected(desk));
+        window.UpdateLayout();
+        Assert.Equal(before, viewer.Offset);
+        ListOf(desk).ClearSelection();
+
+        SelectBox(window, half).Focus(NavigationMethod.Tab);
+        Press(window, PhysicalKey.Space);
+        Assert.Equal([half], Selected(desk));
+        ExpectAboveTheBar(half);
+        for (var i = 0; i < 12; i++)
+        {
+            Press(window, PhysicalKey.Tab);
+            window.UpdateLayout();
+            ExpectAboveTheBar(((NotificationItemViewModel)((Control)Focused(window)!).DataContext!).Title);
+        }
+
+        void ExpectAboveTheBar(string title)
+        {
+            window.UpdateLayout();
+            var (row, bar) = (AreaIn(window, Item(window, title)), AreaIn(window, SelectionBar(window)));
+            Assert.True(row.Bottom <= bar.Top, $"「{title}」{row} 在選取列 {bar} 後面");
+        }
+    });
+
+    // 刪除後 5 秒內又勾了別則：「復原」讓到選取列上面，兩個都按得到。取消勾選之後回到原本的位置
+    [Fact]
+    public Task UndoBar_MovesAboveTheSelectionBar() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        var window = desk.Window;
+        Click(window, ActionButton(window, "同事 A", "刪除"));
+        await HeadlessApp.Until(() => Titles(window).Count == 2, "沒有刪掉");
+        window.UpdateLayout();
+        var usual = AreaIn(window, UndoBar(window));
+
+        Click(window, SelectBox(window, "同事 B"));
+        window.UpdateLayout();
+        var (undo, bar) = (AreaIn(window, UndoBar(window)), AreaIn(window, SelectionBar(window)));
+        Assert.Equal(8, bar.Top - undo.Bottom, 1.0);
+        Assert.Equal(usual.Bottom, bar.Bottom, 0.5);
+
+        // 勾著的時候刪別則，訊息直接出現在上面
+        Click(window, ActionButton(window, "同事 C", "刪除"));
+        await HeadlessApp.Until(() => Titles(window).Count == 1, "沒有刪掉");
+        window.UpdateLayout();
+        Assert.True(AreaIn(window, UndoBar(window)).Bottom < AreaIn(window, SelectionBar(window)).Top);
+
+        Click(window, ButtonWith(SelectionBar(window), "取消選取"));
+        window.UpdateLayout();
+        Assert.Equal(usual.Bottom, AreaIn(window, UndoBar(window)).Bottom, 0.5);
+        Click(window, ButtonWith(UndoBar(window), "復原"));
+        await HeadlessApp.Until(() => Titles(window).Count == 2, "按了「復原」沒有回來");
+    });
+
+    // 使用者 2026-12-30 決定：選取列消失時和出現時一樣有動畫。收起來的途中字和圖示不變，連點兩下的第二下也不會按到後面的那一則
+    [Fact]
+    public Task SelectionBar_LeavesWithMotion_StillShowingWhatWasSelected() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenWithThreeAsync();
+        var window = desk.Window;
+        window.Classes.Add("motion");
+        desk.Services.Notifications.SetStarred([.. desk.Services.Notifications.Inbox], true);
+        desk.Services.Notifications.MarkAllRead([.. desk.Services.Notifications.Inbox]);
+        await HeadlessApp.Until(() => IsRead(window, "同事 A"), "沒有標成已讀");
+        var bar = SelectionBar(window);
+        Click(window, SelectBox(window, "同事 A"));
+        Click(window, SelectBox(window, "同事 B"));
+        HeadlessApp.PlayAnimationsUntil(() => bar.Opacity == 1);
+        string[] shown = [.. SelectionButtons(window)!];
+        Assert.Contains("標成未讀", shown);
+        Assert.Contains("移除星號", shown);
+
+        var delete = CenterOf(window, ButtonWith(bar, "刪除"));
+        ClickAt(window, delete);
+        Assert.Empty(Selected(desk));
+        Assert.True(bar.IsVisible);
+        Assert.Contains("已選 2 則", Texts(bar));
+        Assert.Equal(shown, SelectionButtons(window));
+
+        ClickAt(window, delete);
+        HeadlessApp.PlayAnimationsUntil(() => !bar.IsVisible);
+        Assert.False(ListOf(desk).IsReading);
+        Assert.Equal(["同事 C"], Titles(window));
+
+        // 換地方時選取列上的按鈕會換掉，直接藏起來
+        Click(window, SelectBox(window, "同事 C"));
+        HeadlessApp.PlayAnimationsUntil(() => bar.Opacity == 1);
+        Click(window, NavRow(window, "回收桶"));
+        Assert.False(bar.IsVisible);
+        await HeadlessApp.Until(() => Titles(window).Count == 2, "回收桶沒有兩則");
+        Click(window, SelectBox(window, "同事 A"));
+        HeadlessApp.PlayAnimationsUntil(() => bar.IsVisible && bar.Opacity == 1);
+        Assert.Equal(["移回收件夾", "永久刪除", "取消選取"], SelectionButtons(window));
+    });
+
+    private static Rect AreaIn(Window window, Visual visual) => new(visual.TranslatePoint(default, window)!.Value, visual.Bounds.Size);
 
     private static (string Icon, bool HasText) LookOf(Button button)
     {
@@ -763,13 +930,6 @@ public sealed partial class NotificationsViewTests
 
     private static CheckBox ListSelectAll(MainWindow window) =>
         window.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Name == "ListSelectAll");
-
-    // 選取列上的「全選」，有勾選才看得到。viaFirstCheckbox 先勾第一則把選取列叫出來
-    private static CheckBox SelectAllBox(MainWindow window, bool viaFirstCheckbox = false)
-    {
-        if (viaFirstCheckbox) Click(window, SelectBox(window, Titles(window)[0]));
-        return SelectionBar(window).GetVisualDescendants().OfType<CheckBox>().Single();
-    }
 
     private static void ShiftClick(Window window, Control control)
     {

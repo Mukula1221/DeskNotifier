@@ -146,6 +146,7 @@ internal sealed partial class NotificationsView : UserControl
             return;
         }
 
+        if (e.PropertyName is nameof(NotificationsViewModel.HasSelection) or nameof(NotificationsViewModel.Reading)) PlaceUndoBar();
         if (e.PropertyName != nameof(NotificationsViewModel.Reading) || _list is null) return;
 
         if (_list.Reading is { } reading)
@@ -215,6 +216,9 @@ internal sealed partial class NotificationsView : UserControl
     {
         var isMoving = place.Kind != _place?.Kind || place.ConnectionId != _place?.ConnectionId;
         _place = place;
+
+        // 換地方會清掉勾選，選取列上的按鈕也馬上換成新地方的，不能讓它慢慢收起來
+        if (isMoving) SelectionBar.IsVisible = false;
 
         // 從「插件」「設定」回來時這一頁還看不到，整頁會自己移上來
         if (isMoving && IsEffectivelyVisible) PlayAfterRefresh(() => Entrance.Play(ListArea, EntranceKind.Up));
@@ -372,6 +376,9 @@ internal sealed partial class NotificationsView : UserControl
 
         // 清單還沒跟上時，按到的那一則可能已經不在清單上，沒有勾起來。勾選框要和實際的一樣
         box.SetCurrentValue(ToggleButton.IsCheckedProperty, item.IsSelected);
+
+        // 用鍵盤勾最下面那一則，選取列會出現在上面
+        if (_usedKeyboard) ScrollIntoRow(item);
     }
 
     // 勾選框旁邊的空白，和點勾選框一樣
@@ -383,14 +390,11 @@ internal sealed partial class NotificationsView : UserControl
     // 已經全選時是全部取消，其他時候是全選
     private void OnSelectAllClick(object? sender, RoutedEventArgs e)
     {
-        if (sender is not CheckBox box || _list is not { } list) return;
+        if (_list is not { } list) return;
 
-        if (list.AllSelected == true) ClearSelectionFromBar(Focusing.MethodOf(box));
+        if (list.AllSelected == true) list.ClearSelection();
         else list.SelectAll();
-        box.SetCurrentValue(ToggleButton.IsCheckedProperty, list.AllSelected);
-
-        // 有勾選時這一排藏起來，焦點接到選取列同一個位置的「全選」
-        if (ReferenceEquals(box, ListSelectAll) && list.HasSelection) SelectAll.Focus(Focusing.MethodOf(box));
+        ListSelectAll.SetCurrentValue(ToggleButton.IsCheckedProperty, list.AllSelected);
     }
 
     private void OnStarSelectedClick(object? sender, RoutedEventArgs e) => _list?.StarSelected();
@@ -438,9 +442,12 @@ internal sealed partial class NotificationsView : UserControl
         if (sender is Button button) ClearSelectionFromBar(Focusing.MethodOf(button));
     }
 
-    // 勾選的一起離開清單，選取列跟著藏起來，焦點就不見了。移到補上來的那一則，用鍵盤的人才能接著按
+    // 勾選的一起離開清單，選取列跟著收起來，焦點就不見了。移到補上來的那一則，用鍵盤的人才能接著按
     private void LeaveSelected(Action leave, NavigationMethod method)
     {
+        // 選取列收起來的途中還按得到，連點兩下的第二下不算
+        if (_list is not { HasSelection: true }) return;
+
         var next = NextAfterSelected();
         leave();
 
@@ -451,7 +458,7 @@ internal sealed partial class NotificationsView : UserControl
     // back 是按「取消」之後焦點要回去的地方
     private async Task DeleteSelectedForeverAsync(Control back, NavigationMethod method)
     {
-        if (_list is not { } list || TopLevel.GetTopLevel(this) is not Window owner) return;
+        if (_list is not { HasSelection: true } list || TopLevel.GetTopLevel(this) is not Window owner) return;
 
         NotificationItemViewModel? next = null;
         var deleted = await list.DeleteSelectedForeverAsync(async question =>
@@ -467,17 +474,17 @@ internal sealed partial class NotificationsView : UserControl
         else if (back.IsEffectivelyVisible) back.Focus(method);
     }
 
-    // 選取列跟著勾選一起藏起來，焦點就不見了。移到原本勾的第一則
+    // 選取列跟著勾選一起收起來，焦點就不見了。移到原本勾的第一則
     private void ClearSelectionFromBar(NavigationMethod method)
     {
-        if (_list is not { } list) return;
+        if (_list is not { HasSelection: true } list) return;
 
         var first = list.Groups.SelectMany(g => g.Items).FirstOrDefault(i => i.IsSelected);
         list.ClearSelection();
         FocusOn(first, method);
     }
 
-    // 清單和選取列上的快速鍵：Ctrl+A 全選，Esc 取消勾選，Delete 處理勾選的，沒有勾選就處理焦點那一則
+    // 清單、「全選」和選取列上的快速鍵：Ctrl+A 全選，Esc 取消勾選，Delete 處理勾選的，沒有勾選就處理焦點那一則
     // 回收桶裡的 Delete 是永久刪除，和按鈕一樣要先問
     private async void OnListKeyDown(object? sender, KeyEventArgs e)
     {
@@ -488,6 +495,9 @@ internal sealed partial class NotificationsView : UserControl
         {
             e.Handled = true;
             list.SelectAll();
+
+            // 選取列出現時可能會蓋到焦點那一則
+            if (ItemOf(TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement()) is { } at) ScrollIntoRow(at);
         }
         else if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && list.HasSelection)
         {
@@ -583,7 +593,11 @@ internal sealed partial class NotificationsView : UserControl
     {
         _undoable = (undo, back);
         UndoBar.Show(text, "復原", () => Undo(undo, back, _usedKeyboard ? NavigationMethod.Tab : NavigationMethod.Pointer));
+        PlaceUndoBar();
     }
+
+    // 選取列也在下面的時候，訊息列讓到選取列上面。閱讀畫面沒有選取列
+    private void PlaceUndoBar() => UndoBar.Classes.Set("above", UndoBar.IsOpen && _list is { HasSelection: true, IsReading: false });
 
     private void Undo(Action undo, NotificationItemViewModel back, NavigationMethod method)
     {
@@ -715,7 +729,16 @@ internal sealed partial class NotificationsView : UserControl
     private Control? ScrollIntoRow(NotificationItemViewModel item)
     {
         List.ScrollIntoView(item);
-        return List.ContainerFromItem(item);
+        var row = List.ContainerFromItem(item);
+
+        // 只捲到剛好看得到的話，最下面那一則會在選取列後面。用滑鼠的不捲，不然滑鼠底下會換成別則
+        if (_usedKeyboard && _list is { HasSelection: true } && row?.TranslatePoint(new Point(0, row.Bounds.Height), ListScroll) is { } bottom)
+        {
+            var hidden = bottom.Y - (ListScroll.Viewport.Height - List.Margin.Bottom);
+            if (hidden > 0) ListScroll.Offset += new Vector(0, hidden);
+        }
+
+        return row;
     }
 
     private void OnSearchKeyDown(object? sender, KeyEventArgs e)

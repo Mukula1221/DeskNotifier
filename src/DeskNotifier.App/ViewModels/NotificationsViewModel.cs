@@ -159,8 +159,11 @@ public sealed partial class NotificationsViewModel : ObservableObject, IDisposab
     /// <summary>「未讀」選項上的字，後面接這個地方全部的未讀數，例如「未讀 3」，不管篩選和搜尋。沒有未讀是「未讀」。</summary>
     public string UnreadText => _unreadHere > 0 ? $"未讀 {_unreadHere}" : "未讀";
 
-    /// <summary>標題下面那一排：「全選」、「全部／未讀／已讀」、「全部標成已讀」。回收桶和稍後提醒沒有篩選，空的時候整排不顯示。</summary>
-    public bool ShowsToolbar => ShowsFilters || HasItems;
+    /// <summary>
+    /// 標題下面那一排：「全選」、「全部／未讀／已讀」、「全部標成已讀」，回收桶是「全選」、<see cref="TrashNotice"/> 和「清空回收桶」。
+    /// 回收桶和稍後提醒空的時候整排不顯示。
+    /// </summary>
+    public bool ShowsToolbar => ShowsFilters || HasItems || ShowsTrashNotice;
 
     /// <summary>有「全部／未讀／已讀」。只有收件夾有。</summary>
     public bool ShowsFilters => IsInbox;
@@ -186,7 +189,7 @@ public sealed partial class NotificationsViewModel : ObservableObject, IDisposab
     /// <summary>在「所有通知」、一個插件的收件夾或「已加星號」，列的都是收件夾裡的。</summary>
     public bool IsInbox => _place.Kind is ListKind.All or ListKind.Plugin or ListKind.Starred;
 
-    /// <summary>在回收桶，而且回收桶不是空的，搜尋找不到的時候也算。清單上方要顯示 <see cref="TrashNotice"/>，旁邊是「清空回收桶」。</summary>
+    /// <summary>在回收桶，而且回收桶不是空的，搜尋找不到的時候也算。「全選」旁邊要顯示 <see cref="TrashNotice"/>，右邊是「清空回收桶」。</summary>
     public bool ShowsTrashNotice => IsTrash && _countHere > 0;
 
     public string TrashNotice { get; } = $"超過 {NotificationStore.KeepFor.Days} 天的通知會自動刪除";
@@ -332,9 +335,6 @@ public sealed partial class NotificationsViewModel : ObservableObject, IDisposab
 
     /// <summary>有勾選。畫面要顯示選取列，每一則的勾選框都出現。</summary>
     public bool HasSelection => _selected.Count > 0;
-
-    /// <summary>選取列上的「已選 3 則」。</summary>
-    public string SelectionText => $"已選 {_selected.Count} 則";
 
     /// <summary>清掉搜尋，馬上顯示全部，不等 0.2 秒。</summary>
     public void ClearSearch()

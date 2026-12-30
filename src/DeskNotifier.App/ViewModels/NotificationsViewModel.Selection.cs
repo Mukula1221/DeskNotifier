@@ -6,14 +6,17 @@ namespace DeskNotifier.App.ViewModels;
 // 勾選列：勾選、全選，對勾的那幾則一起標已讀、加星號、稍後提醒、刪除、還原
 public sealed partial class NotificationsViewModel
 {
+    /// <summary>選取列上的「已選 3 則」。取消勾選之後照舊，選取列還在收起來，不能先變成「已選 0 則」。下面三個也是。</summary>
+    public string SelectionText { get; private set; } = "";
+
     /// <summary>收件夾選取列上的按鈕：勾的裡面有未讀的是「標成已讀」，全是已讀是「標成未讀」。</summary>
     public string MarkSelectedText => MarksSelectedUnread ? "標成未讀" : "標成已讀";
 
     /// <summary><see cref="MarkSelectedText"/> 是「標成未讀」。</summary>
-    public bool MarksSelectedUnread => SelectedStored().All(i => i.IsRead);
+    public bool MarksSelectedUnread { get; private set; }
 
     /// <summary>選取列的「加星號」或「移除星號」：勾的有一則沒有星號就是「加星號」。</summary>
-    public string StarSelectedText => SelectedStored().Any(i => !i.IsStarred) ? "加星號" : "移除星號";
+    public string StarSelectedText { get; private set; } = "加星號";
 
     /// <summary>「全選」勾選框：清單上看得到的全部勾了是 true，一則都沒勾是 false，勾了一部分是 null。</summary>
     public bool? AllSelected => _selected.Count == 0 ? false : _selected.Count == _shown.Count ? true : null;
@@ -167,6 +170,14 @@ public sealed partial class NotificationsViewModel
     private void ShowSelection()
     {
         foreach (var item in Groups.SelectMany(g => g.Items)) item.IsSelected = _selected.Contains(KeyOf(item));
+        if (HasSelection)
+        {
+            var stored = SelectedStored();
+            SelectionText = $"已選 {_selected.Count} 則";
+            MarksSelectedUnread = stored.All(i => i.IsRead);
+            StarSelectedText = stored.Any(i => !i.IsStarred) ? "加星號" : "移除星號";
+        }
+
         OnPropertyChanged(nameof(SelectedCount));
         OnPropertyChanged(nameof(HasSelection));
         OnPropertyChanged(nameof(SelectionText));
