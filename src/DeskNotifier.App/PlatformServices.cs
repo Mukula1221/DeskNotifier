@@ -7,6 +7,7 @@ using DeskKit.Core.Toasts;
 using DeskKit.Platform;
 using DeskKit.Updates;
 using DeskNotifier.App.Plugins;
+using DeskNotifier.App.Views;
 using DeskNotifier.Core.Plugins.Remote;
 
 namespace DeskNotifier.App;
@@ -30,6 +31,9 @@ public sealed record PlatformServices(
 
     /// <summary>下載插件更新送出請求的 handler，測試時換掉網路用。null 的話用系統的 proxy 設定連網路。交給 <see cref="AppServices"/> 後由它 Dispose。</summary>
     public HttpMessageHandler? Network { get; init; }
+
+    /// <summary>建立播影片的元件，參數是元件放自己檔案的資料夾。</summary>
+    internal Func<string, IVideoPlayer> CreateVideoPlayer { get; init; } = folder => new WebVideoPlayer(folder);
 
     /// <summary>準備主程式新版的元件。null 代表這一份不更新主程式，例如從 <c>bin</c> 執行的開發版或帶 <c>--data-folder</c> 的那一份。</summary>
     public IHostInstaller? HostInstaller { get; init; }

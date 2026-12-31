@@ -60,6 +60,17 @@ public sealed class MacPluginLauncherTests : IAsyncDisposable
         Assert.True(watch.Elapsed < TimeSpan.FromSeconds(10), $"花了 {watch.Elapsed}");
     }
 
+    // 圖檔要在沙箱裡解得開，主程式收到的只有像素
+    [Fact]
+    public async Task Sandbox_LoadsImagesAndFiles()
+    {
+        var loaded = await RemotePlugin.LoadAsync(NewLauncher(), Demo, TimeProvider.System, Ct).WaitAsync(Patience, Ct);
+        var plugin = Assert.IsType<RemotePlugin>(loaded.Plugin);
+        _opened.Add(plugin);
+
+        await SandboxedFiles.ExpectAsync(plugin, Ct);
+    }
+
     [Fact]
     public async Task Sandbox_BlocksNaughtyPlugin()
     {

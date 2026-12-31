@@ -13,7 +13,10 @@ namespace DeskNotifier.Release;
 internal sealed class PackageAdvisories(IReleaseShell shell, TextWriter output)
 {
     // nuspec 沒有寫 GitHub 網址的套件。名稱開頭一樣的都算，例如 SkiaSharp.NativeAssets.Win32
-    private static readonly (string Prefix, string Repo)[] KnownRepos = [("HarfBuzzSharp", "mono/SkiaSharp"), ("SkiaSharp", "mono/SkiaSharp")];
+    private static readonly (string Prefix, string Repo)[] KnownRepos =
+    [
+        ("Avalonia.Controls.WebView", "AvaloniaUI/Avalonia.Controls.WebView"), ("HarfBuzzSharp", "mono/SkiaSharp"), ("SkiaSharp", "mono/SkiaSharp"),
+    ];
 
     /// <summary>查 <paramref name="folder"/> 底下的專案用到的套件。</summary>
     /// <param name="folder">要查的資料夾，裡面的專案要先編譯過。</param>

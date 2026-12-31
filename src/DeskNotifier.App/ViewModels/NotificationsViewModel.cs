@@ -27,6 +27,7 @@ public sealed partial class NotificationsViewModel : ObservableObject, IDisposab
 
     private readonly NotificationCenter _center;
     private readonly PluginManager _plugins;
+    private readonly MediaLoader _images;
     private readonly JsonStore<AppSettings> _settings;
     private readonly TimeProvider _time;
     private readonly QueuedUpdate _refresh;
@@ -86,6 +87,7 @@ public sealed partial class NotificationsViewModel : ObservableObject, IDisposab
 
         _center = center;
         _plugins = plugins;
+        _images = NewImageLoader(plugins);
         _settings = settings;
         _time = time;
         _openLink = openLink ?? (_ => { });
@@ -203,7 +205,10 @@ public sealed partial class NotificationsViewModel : ObservableObject, IDisposab
         get => _reading;
         private set
         {
-            if (SetProperty(ref _reading, value)) OnPropertyChanged(nameof(IsReading));
+            var old = _reading;
+            if (!SetProperty(ref _reading, value)) return;
+            old?.Dispose();
+            OnPropertyChanged(nameof(IsReading));
         }
     }
 
@@ -458,6 +463,8 @@ public sealed partial class NotificationsViewModel : ObservableObject, IDisposab
         _ticker?.Dispose();
         _ticker = null;
         StopSearchTimer();
+        _reading?.Dispose();
+        CancelDownloads();
     }
 
     internal PluginTint TintOf(PluginLook look) => _tints.Of(look);

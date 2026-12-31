@@ -1,0 +1,46 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:DeskNotifier.App.ViewModels"
+             xmlns:views="using:DeskNotifier.App.Views"
+             x:Class="DeskNotifier.App.Views.ChecksumList"
+             x:ClassModifier="internal"
+             x:Name="Self">
+  <UserControl.Styles>
+    <Style Selector="Button.small">
+      <Setter Property="Width" Value="26" />
+      <Setter Property="Height" Value="26" />
+      <Setter Property="MinHeight" Value="26" />
+      <Setter Property="Padding" Value="4" />
+    </Style>
+    <Style Selector="Button.small views|LineIcon">
+      <Setter Property="Width" Value="18" />
+      <Setter Property="Height" Value="18" />
+    </Style>
+    <Style Selector="views|ChecksumList.centered StackPanel">
+      <Setter Property="HorizontalAlignment" Value="Center" />
+    </Style>
+    <!-- 複製好之後，圖示換成勾勾一下 -->
+    <Style Selector="views|LineIcon.done, Button.copied views|LineIcon.copy">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="Button.copied views|LineIcon.done">
+      <Setter Property="IsVisible" Value="True" />
+    </Style>
+  </UserControl.Styles>
+
+  <ItemsControl ItemsSource="{Binding #Self.Rows}">
+    <ItemsControl.ItemTemplate>
+      <DataTemplate x:DataType="vm:ChecksumRow">
+        <StackPanel Orientation="Horizontal" Spacing="4">
+          <TextBlock Classes="caption" Text="{Binding Short}" ToolTip.Tip="{Binding Full}" VerticalAlignment="Center" />
+          <Button Classes="flat icon small" Click="OnCopyClick" ToolTip.Tip="複製雜湊碼" AutomationProperties.Name="複製雜湊碼">
+            <Panel>
+              <views:LineIcon Classes="copy" Data="{StaticResource CopyIcon}" />
+              <views:LineIcon Classes="done" Data="{StaticResource DoneIcon}" />
+            </Panel>
+          </Button>
+        </StackPanel>
+      </DataTemplate>
+    </ItemsControl.ItemTemplate>
+  </ItemsControl>
+</UserControl>

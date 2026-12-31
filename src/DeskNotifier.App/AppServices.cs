@@ -7,6 +7,7 @@ using DeskKit.Core.Updates;
 using DeskKit.Platform;
 using DeskKit.Updates;
 using DeskNotifier.App.Updates;
+using DeskNotifier.App.Views;
 using DeskNotifier.Core;
 using DeskNotifier.Core.Notifications;
 using DeskNotifier.Core.Plugins;
@@ -172,6 +173,9 @@ public sealed class AppServices : IAsyncDisposable
 
     /// <summary>開機啟動。使用者可以在程式外面改，要顯示時每次重新讀。</summary>
     public IStartupRegistration Startup => _platform.Startup;
+
+    /// <summary>建立播一部影片的元件，用完要 Dispose。</summary>
+    internal IVideoPlayer CreateVideoPlayer() => _platform.CreateVideoPlayer(Path.Combine(_folders.Data, DataFiles.VideoPlayer));
 
     /// <summary>
     /// <see cref="Start"/> 打開或更新開機啟動時失敗了，原因記在 log。使用者之後在「設定」畫面自己設定成功，就變回 false。

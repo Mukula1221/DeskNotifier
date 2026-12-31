@@ -13,12 +13,12 @@ public class DependencyTests
         ["DeskNotifier.PluginSdk"] = new(["DeskKit.Forms"], []),
         ["DeskNotifier.PluginSdk.Testing"] = new(["DeskNotifier.PluginSdk"], []),
         ["DeskNotifier.PluginProtocol"] = new(["DeskNotifier.PluginSdk", "DeskKit.Forms"], []),
-        ["DeskNotifier.PluginHost"] = new(["DeskNotifier.PluginProtocol", "DeskNotifier.PluginSdk", "DeskKit.Core", "DeskKit.Forms"], []),
+        ["DeskNotifier.PluginHost"] = new(["DeskNotifier.PluginProtocol", "DeskNotifier.PluginSdk", "DeskKit.Core", "DeskKit.Forms"], ["SkiaSharp"]),
         ["DeskNotifier.Core"] = new(["DeskNotifier.PluginSdk", "DeskNotifier.PluginProtocol", "DeskKit.Core"], ["Markdig", "System.IO.Hashing"]),
         ["DeskNotifier.Release"] = new(["DeskNotifier.Core", "DeskNotifier.PluginSdk", "DeskKit.Core", "DeskKit.Forms", "DeskKit.Updates"], []),
         ["DeskNotifier.App"] = new(
             ["DeskNotifier.Core", "DeskNotifier.PluginHost", "DeskNotifier.PluginProtocol", "DeskNotifier.PluginSdk", "DeskKit.Core", "DeskKit.Forms", "DeskKit.Platform", "DeskKit.UI", "DeskKit.Updates"],
-            ["Avalonia.Desktop", "CommunityToolkit.Mvvm", "Velopack"]),
+            ["Avalonia.Controls.WebView", "Avalonia.Desktop", "CommunityToolkit.Mvvm", "Velopack"]),
     };
 
     private static readonly Regex FixedVersion = new(@"^\d+(\.\d+){1,3}$", RegexOptions.Compiled);

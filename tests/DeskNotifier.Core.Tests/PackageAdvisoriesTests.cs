@@ -63,15 +63,16 @@ public sealed class PackageAdvisoriesTests : IDisposable
 
     // 這幾個套件的 nuspec 沒有寫 GitHub 網址
     [Theory]
-    [InlineData("SkiaSharp.NativeAssets.Win32")]
-    [InlineData("HarfBuzzSharp")]
-    public void Check_PackageWithoutAnAddress_UsesTheKnownRepo(string id)
+    [InlineData("SkiaSharp.NativeAssets.Win32", "mono/SkiaSharp")]
+    [InlineData("HarfBuzzSharp", "mono/SkiaSharp")]
+    [InlineData("Avalonia.Controls.WebView", "AvaloniaUI/Avalonia.Controls.WebView")]
+    public void Check_PackageWithoutAnAddress_UsesTheKnownRepo(string id, string repo)
     {
         AddPackage(id, "3.119.4", "");
 
         Check();
 
-        Assert.Equal(["mono/SkiaSharp"], _asked);
+        Assert.Equal([repo], _asked);
     }
 
     // 不知道去哪裡查的不能當成沒事

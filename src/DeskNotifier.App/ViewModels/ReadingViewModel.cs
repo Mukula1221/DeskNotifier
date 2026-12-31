@@ -5,19 +5,17 @@ using CommunityToolkit.Mvvm.Input;
 using DeskKit.Core.Text;
 using DeskKit.UI;
 using DeskNotifier.Core.Notifications;
+using DeskNotifier.Core.Plugins;
+using DeskNotifier.PluginSdk;
 
 namespace DeskNotifier.App.ViewModels;
 
-/// <summary>閱讀畫面上的一個附件：檔名和大小。</summary>
-/// <param name="Name">檔名，整理過。</param>
-/// <param name="Size">大小的文字，例如「32 KB」。不知道是 null。</param>
-public sealed record AttachmentRow(string Name, string? Size);
-
 /// <summary>
 /// 閱讀畫面：一則通知的標題、完整內文和附件，上面一列是返回和這一則的按鈕。
-/// 用連線和 Id 認那一則，不抓住清單上的 <see cref="NotificationItemViewModel"/>，清單重排時那個物件可能被換掉。只能在畫面執行緒上使用。
+/// 用連線和 Id 認那一則，不抓住清單上的 <see cref="NotificationItemViewModel"/>，清單重排時那個物件可能被換掉。只能在畫面執行緒上使用，
+/// 關掉要 <see cref="Dispose"/>，還在下載的圖片才會停。
 /// </summary>
-public sealed class ReadingViewModel : NotificationStateViewModel
+public sealed class ReadingViewModel : NotificationStateViewModel, IDisposable
 {
     private readonly NotificationCenter _center;
     private readonly NotificationsViewModel _list;
@@ -25,9 +23,17 @@ public sealed class ReadingViewModel : NotificationStateViewModel
     private string _timeText = "";
     private string? _agoText;
     private IReadOnlyList<RichBlock>? _blocks;
-    private IReadOnlyList<AttachmentRow> _attachments = [];
+    private IReadOnlyList<AttachmentViewModel> _attachments = [];
     private bool _attachmentsTruncated;
     private bool _isTruncated;
+    private MediaViewerViewModel? _viewer;
+
+    // 放大時照這個順序左右切換。內文的和附件的分開，附件清單的第一個放大後才會是第一頁
+    private IReadOnlyList<MediaItem> _inText = [];
+    private IReadOnlyList<MediaItem> _attached = [];
+    private readonly CancellationTokenSource _closed = new();
+    private bool _isRendering;
+    private bool _needsRender;
 
     internal ReadingViewModel(StoredItem stored, NotificationItemViewModel? shown, PluginLook look, NotificationCenter center, NotificationsViewModel list)
     {
@@ -109,17 +115,23 @@ public sealed class ReadingViewModel : NotificationStateViewModel
     }
 
     /// <summary>附件，沒有是空的。</summary>
-    public IReadOnlyList<AttachmentRow> Attachments
+    public IReadOnlyList<AttachmentViewModel> Attachments
     {
         get => _attachments;
         private set
         {
-            if (SetProperty(ref _attachments, value)) OnPropertyChanged(nameof(HasAttachments));
+            foreach (var old in _attachments) old.Detach();
+            if (!SetProperty(ref _attachments, value)) return;
+            OnPropertyChanged(nameof(HasAttachments));
+            OnPropertyChanged(nameof(AttachmentsTitle));
         }
     }
 
     /// <summary>有附件，要顯示附件那一塊和上面的分隔線。</summary>
     public bool HasAttachments => _attachments.Count > 0;
+
+    /// <summary>「附件（3）」。</summary>
+    public string AttachmentsTitle => $"附件（{_attachments.Count}）";
 
     /// <summary>插件給的附件太多，最後一行要顯示 <see cref="AttachmentsTruncatedText"/>。</summary>
     public bool AttachmentsTruncated
@@ -135,6 +147,17 @@ public sealed class ReadingViewModel : NotificationStateViewModel
     {
         get => _isTruncated;
         private set => SetProperty(ref _isTruncated, value);
+    }
+
+    /// <summary>放大的圖片和影片，沒有放大是 null。</summary>
+    public MediaViewerViewModel? Viewer
+    {
+        get => _viewer;
+        private set
+        {
+            var old = _viewer;
+            if (SetProperty(ref _viewer, value)) old?.Dispose();
+        }
     }
 
     /// <summary>「← 返回」、Esc、Alt+←、滑鼠側鍵「上一頁」。</summary>
@@ -191,18 +214,49 @@ public sealed class ReadingViewModel : NotificationStateViewModel
     /// <returns>開了就是 true。</returns>
     public Task<bool> OpenLinkAsync(RichLink link, Func<ConfirmViewModel, Task<bool>> confirm) => _list.OpenLinkAsync(link, confirm);
 
-    // 背景讀檔、轉成段落，回到畫面執行緒才交給畫面。關掉了就不交
+    /// <summary>放大內文的圖片或影片，左右切換只在內文裡。</summary>
+    /// <param name="reference">按的那一個的代號。</param>
+    public void OpenMedia(string? reference)
+    {
+        for (var i = 0; i < _inText.Count; i++)
+        {
+            if (_inText[i].Reference == reference)
+            {
+                Open(_inText, i);
+                return;
+            }
+        }
+    }
+
+    private void Open(IReadOnlyList<MediaItem> items, int index) => Viewer = new MediaViewerViewModel(items, index, ConnectionId, _list, () => Viewer = null);
+
+    /// <summary>關掉這一則：還在下載的圖片停下來，放大的也關掉。正在存檔的附件會繼續。</summary>
+    public void Dispose()
+    {
+        _closed.Cancel();
+        Viewer = null;
+        foreach (var attachment in _attachments) attachment.Detach();
+    }
+
+    // 背景讀檔、轉成段落，回到畫面執行緒才交給畫面。關掉了就不交。圖片之後才下載，先顯示文字
     internal void Load(Func<bool> isStillShown)
     {
         var (connectionId, itemId, body) = (ConnectionId, ItemId, Body);
         _ = Task.Run(() =>
         {
             StoredContent? content;
+            Dictionary<string, ShownMedia> media = [];
             IReadOnlyList<RichBlock> blocks;
             try
             {
                 content = _center.LoadContent(connectionId, itemId);
-                blocks = content is null ? ContentBlocks.OfPreview(body) : ContentBlocks.Of(content);
+                foreach (var m in content?.Media ?? [])
+                {
+                    var known = m.Kind == ContentMediaKind.Image ? Source.Images.Find(connectionId, m.Reference)?.Pixels : null;
+                    media[m.Address] = new ShownMedia(m, known, IsLoading: m.Kind == ContentMediaKind.Image && known is null);
+                }
+
+                blocks = content is null ? ContentBlocks.OfPreview(body) : ContentBlocks.Of(content, media);
             }
             catch (Exception ex)
             {
@@ -215,12 +269,80 @@ public sealed class ReadingViewModel : NotificationStateViewModel
             Dispatcher.UIThread.Post(() =>
             {
                 if (!isStillShown()) return;
+                _inText = content is null ? [] : [.. content.Media.DistinctBy(m => m.Reference)
+                    .Select(m => new MediaItem(m.Reference, m.Name, m.Kind, content.Attachments.FirstOrDefault(a => a.Reference == m.Reference)?.Size))];
+                _attached = content is null ? [] : [.. content.Attachments.Select(a => new MediaItem(a.Reference, a.Name, a.Reference is null ? null : FileKinds.Of(a.Name), a.Size, a.Checksum))];
                 Blocks = blocks;
-                Attachments = content is null ? [] : [.. content.Attachments.Select(a => new AttachmentRow(a.Name, SizeText.Describe(a.Size)))];
+                Attachments = content is null ? [] : [.. content.Attachments.Select(ToAttachment)];
                 AttachmentsTruncated = content?.AttachmentsTruncated ?? false;
                 IsTruncated = content?.IsTruncated ?? false;
+                if (content is null) return;
+                foreach (var waiting in media.Values.Where(m => m.IsLoading).ToList()) LoadImage(content, media, waiting);
             });
         });
+    }
+
+    private IMediaSource Source => _list;
+
+    private AttachmentViewModel ToAttachment(ContentAttachment attachment, int index)
+    {
+        if (attachment.Reference is not { } reference) return new AttachmentViewModel(attachment, null, () => Task.CompletedTask, () => Open(_attached, index));
+
+        var download = Source.DownloadOf(ConnectionId, reference, attachment.Size, attachment.Checksum);
+        return new AttachmentViewModel(attachment, download, SaveAsync, () => Open(_attached, index));
+
+        async Task SaveAsync()
+        {
+            if (await Source.PickSavePathAsync(FileKinds.Suggest(attachment.Name, "附件")) is { } path) await download.SaveAsync(path);
+        }
+    }
+
+    private async void LoadImage(StoredContent content, Dictionary<string, ShownMedia> media, ShownMedia waiting)
+    {
+        LoadedImage? image = null;
+        try
+        {
+            image = await Source.Images.LoadAsync(ConnectionId, waiting.Media.Reference, _closed.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        catch (Exception ex)
+        {
+            // 少了一張圖片，文字還是看得懂
+            Trace.TraceError($"閱讀畫面下載不到圖片：{ex}");
+        }
+
+        media[waiting.Media.Address] = waiting with { Pixels = image?.Pixels, IsLoading = false };
+        await RenderAsync(content, media);
+    }
+
+    // 好幾張接連下載好時併成一次畫，畫面才不會一直重排
+    private async Task RenderAsync(StoredContent content, Dictionary<string, ShownMedia> media)
+    {
+        _needsRender = true;
+        if (_isRendering) return;
+        _isRendering = true;
+        try
+        {
+            while (_needsRender && !_closed.IsCancellationRequested)
+            {
+                _needsRender = false;
+                var now = new Dictionary<string, ShownMedia>(media);
+                var blocks = await Task.Run(() => ContentBlocks.Of(content, now));
+                if (!_closed.IsCancellationRequested) Blocks = blocks;
+            }
+        }
+        catch (Exception ex)
+        {
+            // 文字已經顯示了。這裡往外丟的話，沒有人接，程式會結束
+            Trace.TraceError($"閱讀畫面換不上圖片：{ex}");
+        }
+        finally
+        {
+            _isRendering = false;
+        }
     }
 
     internal void Update(StoredItem stored, string sourceName, DateTimeOffset now)

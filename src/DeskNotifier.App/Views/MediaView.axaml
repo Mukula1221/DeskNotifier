@@ -1,0 +1,77 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:DeskNotifier.App.ViewModels"
+             xmlns:views="using:DeskNotifier.App.Views"
+             x:Class="DeskNotifier.App.Views.MediaView"
+             x:ClassModifier="internal"
+             x:DataType="vm:MediaViewerViewModel"
+             Background="{DynamicResource DeskKitBackgroundBrush}"
+             KeyboardNavigation.TabNavigation="Cycle"
+             AutomationProperties.Name="放大">
+  <UserControl.Styles>
+    <Style Selector="Button.icon">
+      <Setter Property="Padding" Value="8" />
+    </Style>
+    <Style Selector="Button.icon views|LineIcon">
+      <Setter Property="Width" Value="20" />
+      <Setter Property="Height" Value="20" />
+    </Style>
+    <!-- 左右切換，大一點才好按 -->
+    <Style Selector="Button.turn">
+      <Setter Property="Width" Value="64" />
+      <Setter Property="Height" Value="128" />
+    </Style>
+    <Style Selector="Button.turn views|LineIcon">
+      <Setter Property="Width" Value="32" />
+      <Setter Property="Height" Value="32" />
+    </Style>
+    <!-- 打開和關閉：淡入淡出加縮放。系統關掉動畫的話視窗沒有 motion，馬上出現、馬上不見 -->
+    <Style Selector="Grid#Root">
+      <Setter Property="Opacity" Value="0" />
+      <Setter Property="RenderTransform" Value="scale(0.94)" />
+    </Style>
+    <Style Selector="Grid#Root.open">
+      <Setter Property="Opacity" Value="1" />
+      <Setter Property="RenderTransform" Value="scale(1)" />
+    </Style>
+    <Style Selector=":is(Window).motion Grid#Root">
+      <Setter Property="Transitions">
+        <Transitions>
+          <DoubleTransition Property="Opacity" Duration="0:0:0.18" />
+          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.18" Easing="CubicEaseOut" />
+        </Transitions>
+      </Setter>
+    </Style>
+  </UserControl.Styles>
+
+  <Grid x:Name="Root" RowDefinitions="Auto,*,Auto" ColumnDefinitions="72,*,72" Margin="8,16,8,12">
+    <Grid Grid.ColumnSpan="3" ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="4" Margin="12,0,8,8">
+      <TextBlock x:Name="FileName" Classes="content" Text="{Binding Current.Name}" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                 HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0,0,12,0" ToolTip.Tip="{Binding Current.Name}" />
+      <TextBlock Grid.Column="1" Classes="caption" Classes.problem="{Binding Current.DownloadIsProblem}" Text="{Binding Current.DownloadStatus}" VerticalAlignment="Center" Margin="0,0,8,0" />
+      <Button x:Name="DownloadButton" Grid.Column="2" Classes="flat icon" Command="{Binding DownloadCommand}" IsVisible="{Binding Current.CanDownload}" ToolTip.Tip="{Binding Current.DownloadTip}" AutomationProperties.Name="{Binding Current.DownloadTip}">
+        <Panel>
+          <views:LineIcon Data="{StaticResource DownloadIcon}" IsVisible="{Binding !Current.IsDownloading}" />
+          <views:LineIcon Data="{StaticResource StopIcon}" IsVisible="{Binding Current.IsDownloading}" />
+        </Panel>
+      </Button>
+      <Button x:Name="CloseButton" Grid.Column="3" Classes="flat icon" Command="{Binding CloseCommand}" ToolTip.Tip="關閉" AutomationProperties.Name="關閉">
+        <views:LineIcon Data="{StaticResource CloseIcon}" />
+      </Button>
+    </Grid>
+
+    <Button x:Name="PreviousButton" Grid.Row="1" Classes="flat icon turn" Command="{Binding PreviousCommand}" IsVisible="{Binding CanGoBack}"
+            HorizontalAlignment="Center" VerticalAlignment="Center" ToolTip.Tip="上一個" AutomationProperties.Name="上一個">
+      <views:LineIcon Data="{StaticResource PreviousIcon}" />
+    </Button>
+    <!-- 裡面是 MediaSlide，一頁一個 -->
+    <Panel x:Name="Stage" Grid.Row="1" Grid.Column="1" ClipToBounds="True" />
+    <Button x:Name="NextButton" Grid.Row="1" Grid.Column="2" Classes="flat icon turn" Command="{Binding NextCommand}" IsVisible="{Binding CanGoForward}"
+            HorizontalAlignment="Center" VerticalAlignment="Center" ToolTip.Tip="下一個" AutomationProperties.Name="下一個">
+      <views:LineIcon Data="{StaticResource NextIcon}" />
+    </Button>
+
+    <TextBlock Grid.Row="2" Grid.Column="1" Classes="caption" Text="{Binding Position}" HorizontalAlignment="Center" Margin="0,8,0,0"
+               AutomationProperties.LiveSetting="Polite" />
+  </Grid>
+</UserControl>

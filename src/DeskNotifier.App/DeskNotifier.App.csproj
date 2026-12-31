@@ -8,6 +8,8 @@
     <ApplicationIcon>Assets/DeskNotifier.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
+    <!-- 只用來播影片，信件和留言不用瀏覽器顯示 -->
+    <PackageReference Include="Avalonia.Controls.WebView" />
     <PackageReference Include="Avalonia.Desktop" />
     <PackageReference Include="CommunityToolkit.Mvvm" />
     <PackageReference Include="Velopack" />

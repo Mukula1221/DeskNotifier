@@ -33,6 +33,8 @@ internal sealed partial class MainWindow : Window
             files ?? new FilePicker(this, "設定檔", "json"),
             pluginFiles ?? new FilePicker(this, "插件檔", "dnplugin", PluginPackage.MaxFileBytes));
         DataContext = ViewModel;
+        ViewModel.Notifications.SavePicker = new SavePicker(this);
+        Media.CreatePlayer = services.CreateVideoPlayer;
         ViewModel.AllNotificationsNav.Icon = Geometry.Parse(Tray.Bell);
         ViewModel.SnoozedNav.Icon = NavIcon("ClockIcon");
         ViewModel.StarredNav.Icon = NavIcon("StarIcon");

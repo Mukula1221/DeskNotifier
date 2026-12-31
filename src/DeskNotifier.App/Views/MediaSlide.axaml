@@ -1,0 +1,35 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:DeskNotifier.App.ViewModels"
+             xmlns:views="using:DeskNotifier.App.Views"
+             x:Class="DeskNotifier.App.Views.MediaSlide"
+             x:ClassModifier="internal"
+             x:DataType="vm:MediaPageViewModel">
+  <Panel>
+    <Image x:Name="Shown" Classes="content" Stretch="Uniform" StretchDirection="DownOnly" RenderOptions.BitmapInterpolationMode="HighQuality"
+           HorizontalAlignment="Center" VerticalAlignment="Center" AutomationProperties.Name="{Binding Name}" />
+
+    <!-- 影片的第一格，和播放元件裡的影片一樣大。元件是系統的視窗，不能跟著滑，滑進來和滑出去時看到的是這一張 -->
+    <Image x:Name="FirstFrame" Stretch="Uniform" RenderOptions.BitmapInterpolationMode="HighQuality" />
+    <ContentControl x:Name="Player" />
+
+    <!-- 不能直接看的檔案。有底色，按到字和字中間的空隙才不會關掉 -->
+    <StackPanel x:Name="Card" Classes="content" Background="Transparent" IsVisible="{Binding IsFile}" Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="480">
+      <Panel Width="88" Height="118" HorizontalAlignment="Center" Margin="0,0,0,8">
+        <Path Data="{StaticResource FileIcon}" Stretch="Fill" Stroke="{DynamicResource DeskKitSubtleBrush}" StrokeThickness="2.5" StrokeLineCap="Round" StrokeJoin="Round" />
+        <TextBlock Text="{Binding FileType}" FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,34,0,0" />
+      </Panel>
+      <SelectableTextBlock Text="{Binding Name}" FontSize="17" TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center" />
+      <TextBlock Classes="caption" Text="{Binding Size}" HorizontalAlignment="Center" IsVisible="{Binding Size, Converter={x:Static ObjectConverters.IsNotNull}}" />
+      <views:ChecksumList Classes="centered" Rows="{Binding Checksums}" HorizontalAlignment="Center" />
+    </StackPanel>
+
+    <StackPanel x:Name="Loading" IsVisible="{Binding IsLoading}" Spacing="14" HorizontalAlignment="Center" VerticalAlignment="Center">
+      <views:Spinner Classes="spinning" Width="44" Height="44" HorizontalAlignment="Center" />
+      <TextBlock Classes="caption" Text="{Binding Progress}" HorizontalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+    </StackPanel>
+
+    <TextBlock x:Name="ProblemText" Classes="content" Text="{Binding Problem}" TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center"
+               IsVisible="{Binding Problem, Converter={x:Static ObjectConverters.IsNotNull}}" AutomationProperties.LiveSetting="Polite" />
+  </Panel>
+</UserControl>

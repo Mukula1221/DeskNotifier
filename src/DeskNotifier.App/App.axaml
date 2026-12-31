@@ -11,6 +11,15 @@
     <StreamGeometry x:Key="TrashIcon">M4.5 6.5h15 M9.5 6.5V4h5v2.5 M6.5 6.5l1 13.5h9l1-13.5 M10.25 10.5v6 M13.75 10.5v6</StreamGeometry>
     <!-- 蓋子打開的回收桶，和刪除一則的 TrashIcon 分得出來 -->
     <StreamGeometry x:Key="EmptyTrashIcon">M4.8 8.6L18.6 4.9 M9.4 7.4l-.6-2.2l4.4-1.2l.6 2.2 M6.7 10.5l.8 9.5h9l.8-9.5 M10.25 13v4 M13.75 13v4</StreamGeometry>
+    <StreamGeometry x:Key="DownloadIcon">M12 4v11 M7.5 10.5L12 15l4.5-4.5 M4.5 19.5h15</StreamGeometry>
+    <StreamGeometry x:Key="StopIcon">M7 7h10v10h-10z</StreamGeometry>
+    <StreamGeometry x:Key="PreviousIcon">M14.5 5.5L8 12l6.5 6.5</StreamGeometry>
+    <StreamGeometry x:Key="NextIcon">M9.5 5.5L16 12l-6.5 6.5</StreamGeometry>
+    <StreamGeometry x:Key="FileIcon">M6.5 3.5h7l4.5 4.5v12.5h-11.5z M13.5 3.5V8H18</StreamGeometry>
+    <StreamGeometry x:Key="ImageIcon">M4 5h16v14H4z M4 16l4.5-4.5l4 4l3-3L20 17 M14.5 9a1 1 0 1 0 2 0a1 1 0 1 0-2 0</StreamGeometry>
+    <StreamGeometry x:Key="VideoIcon">M4 5.5h16v13H4z M10 9l5 3l-5 3z</StreamGeometry>
+    <StreamGeometry x:Key="CopyIcon">M8.5 8.5h11v11h-11z M15.5 8.5v-4h-11v11h4</StreamGeometry>
+    <StreamGeometry x:Key="DoneIcon">M5 12.5l4.5 4.5L19 7.5</StreamGeometry>
     <StreamGeometry x:Key="CloseIcon">M6 6l12 12 M18 6L6 18</StreamGeometry>
     <StreamGeometry x:Key="RestoreIcon">M9 5L4.5 9.5L9 14 M4.5 9.5H14a5 5 0 0 1 0 10h-3</StreamGeometry>
     <StreamGeometry x:Key="OpenIcon">M13 4.5h6.5V11 M19.5 4.5L11 13 M10 5.5H5.5v13h13V14</StreamGeometry>
@@ -23,6 +32,23 @@
   <Application.Styles>
     <FluentTheme />
     <StyleInclude Source="avares://DeskKit.UI/Look/Styles.axaml" />
+    <!-- 讀取中的圖示。系統關掉動畫的話視窗沒有 motion，不會轉 -->
+    <Style Selector="views|Spinner">
+      <Setter Property="Track" Value="{DynamicResource DeskKitLineBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource DeskKitAccentBrush}" />
+    </Style>
+    <Style Selector=":is(Window).motion views|Spinner.spinning">
+      <Style.Animations>
+        <Animation Duration="0:0:0.9" IterationCount="INFINITE">
+          <KeyFrame Cue="0%">
+            <Setter Property="RotateTransform.Angle" Value="0" />
+          </KeyFrame>
+          <KeyFrame Cue="100%">
+            <Setter Property="RotateTransform.Angle" Value="360" />
+          </KeyFrame>
+        </Animation>
+      </Style.Animations>
+    </Style>
     <!-- 錯誤的原因，和要使用者注意的文字 -->
     <Style Selector="TextBlock.problem">
       <Setter Property="Foreground" Value="{DynamicResource DeskKitProblemBrush}" />

@@ -38,6 +38,7 @@
   </ItemGroup>
   <ItemGroup Condition="'$(MSBuildProjectName)' != 'DeskNotifier.App.Tests'">
     <Compile Include="$(AppTests)FakePlatform.cs" Link="Shared/FakePlatform.cs" />
+    <Compile Include="$(AppTests)FakeVideoPlayer.cs" Link="Shared/FakeVideoPlayer.cs" />
     <Compile Include="$(AppTests)HeadlessApp.cs" Link="Shared/HeadlessApp.cs" />
     <Compile Include="$(AppTests)ViewActions.cs" Link="Shared/ViewActions.cs" />
   </ItemGroup>

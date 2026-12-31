@@ -103,7 +103,7 @@
 
           <Border Classes="line" />
 
-          <ui:RichTextView x:Name="Body" Blocks="{Binding Blocks}" LinkInvoked="OnLinkInvoked" TextElement.FontSize="15" TextBlock.LineHeight="25" />
+          <ui:RichTextView x:Name="Body" Blocks="{Binding Blocks}" LinkInvoked="OnLinkInvoked" ImageInvoked="OnImageInvoked" VideoInvoked="OnVideoInvoked" TextElement.FontSize="15" TextBlock.LineHeight="25" />
 
           <WrapPanel IsVisible="{Binding IsTruncated}" Margin="0,12,0,0" ItemSpacing="8">
             <TextBlock Classes="caption" Text="內容太長，只顯示開頭" VerticalAlignment="Center" />
@@ -113,14 +113,34 @@
           <StackPanel IsVisible="{Binding HasAttachments}">
             <Border Classes="line" />
             <StackPanel x:Name="Attachments" Spacing="4" AutomationProperties.Name="附件">
+              <TextBlock Classes="caption" Text="{Binding AttachmentsTitle}" />
               <ItemsControl ItemsSource="{Binding Attachments}">
                 <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="vm:AttachmentRow">
-                    <StackPanel Orientation="Horizontal" Spacing="16">
-                      <SelectableTextBlock Text="{Binding Name}" TextWrapping="Wrap" />
-                      <TextBlock Classes="caption" Text="{Binding Size}" VerticalAlignment="Center"
-                                 IsVisible="{Binding Size, Converter={x:Static ObjectConverters.IsNotNull}}" />
-                    </StackPanel>
+                  <DataTemplate x:DataType="vm:AttachmentViewModel">
+                    <Grid ColumnDefinitions="Auto,*,Auto,Auto" RowDefinitions="Auto,Auto" MinHeight="36">
+                      <Panel Width="20" Height="20" Margin="0,0,12,0">
+                        <views:LineIcon Data="{StaticResource FileIcon}" IsVisible="{Binding IsOther}" />
+                        <views:LineIcon Data="{StaticResource ImageIcon}" IsVisible="{Binding IsImage}" />
+                        <views:LineIcon Data="{StaticResource VideoIcon}" IsVisible="{Binding IsVideo}" />
+                      </Panel>
+                      <Button Grid.Column="1" Classes="flat accent" Command="{Binding OpenCommand}" HorizontalAlignment="Left" Margin="-8,0,0,0" Padding="8,4"
+                              AutomationProperties.Name="{Binding Name}">
+                        <TextBlock Text="{Binding Name}" TextWrapping="Wrap" />
+                      </Button>
+                      <TextBlock Grid.Column="2" Classes="caption" Text="{Binding Size}" VerticalAlignment="Center" Margin="16,0,8,0" />
+                      <Button Grid.Column="3" Classes="flat icon download" Command="{Binding DownloadCommand}" IsVisible="{Binding CanDownload}"
+                              ToolTip.Tip="{Binding DownloadTip}" AutomationProperties.Name="{Binding DownloadTip}" AutomationProperties.HelpText="{Binding Name}">
+                        <Panel>
+                          <views:LineIcon Data="{StaticResource DownloadIcon}" IsVisible="{Binding !IsDownloading}" />
+                          <views:LineIcon Data="{StaticResource StopIcon}" IsVisible="{Binding IsDownloading}" />
+                        </Panel>
+                      </Button>
+                      <StackPanel Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="3">
+                        <TextBlock Classes="caption" Classes.problem="{Binding StatusIsProblem}" Text="{Binding Status}" TextWrapping="Wrap" IsVisible="{Binding Status, Converter={x:Static ObjectConverters.IsNotNull}}"
+                                   AutomationProperties.LiveSetting="Polite" />
+                        <views:ChecksumList Rows="{Binding Checksums}" />
+                      </StackPanel>
+                    </Grid>
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>

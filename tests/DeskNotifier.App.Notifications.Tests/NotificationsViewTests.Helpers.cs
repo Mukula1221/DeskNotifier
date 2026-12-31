@@ -45,6 +45,9 @@ public sealed partial class NotificationsViewTests : IDisposable
     private readonly MemorySecretStore _secrets = new();
     private readonly ConcurrentQueue<Uri> _opened = new();
 
+    // 播影片時用最後一個
+    private readonly List<FakeVideoPlayer> _players = [new()];
+
     private string Data => Path.Combine(_root.FullName, "data");
 
     public void Dispose() => FileRetry.WhenNobodyHoldsTheFile(() => _root.Delete(recursive: true));
@@ -324,7 +327,7 @@ public sealed partial class NotificationsViewTests : IDisposable
     /// <summary>啟動主程式的零件，打開主視窗。和重新啟動一樣，每次都從資料夾讀設定和通知清單。</summary>
     private Desk Open(PluginFolder? plugins = null, bool seenWelcome = false, FakeStartup? startup = null, bool effects = false)
     {
-        var platform = new PlatformServices(_secrets, _toasts, startup ?? new FakeStartup(), new FakeWakeMonitor(), new InProcessPluginLauncher()) { OpenBrowser = _opened.Enqueue, Network = new FakeReleases() };
+        var platform = new PlatformServices(_secrets, _toasts, startup ?? new FakeStartup(), new FakeWakeMonitor(), new InProcessPluginLauncher()) { OpenBrowser = _opened.Enqueue, Network = new FakeReleases(), CreateVideoPlayer = _ => _players[^1] };
         var services = new AppServices(new AppFolders(Data, plugins?.Path ?? PluginFolder.WithDemoPlugin), platform, _time);
         services.Start();
         if (seenWelcome) services.Settings.Update(s => s with { HasSeenWelcome = true });

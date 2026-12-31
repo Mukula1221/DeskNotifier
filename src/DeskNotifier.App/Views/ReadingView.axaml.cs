@@ -79,6 +79,16 @@ internal sealed partial class ReadingView : UserControl
         await reading.OpenLinkAsync(e.Link, question => new ConfirmDialog(question, reading.Appearance).ShowDialog<bool>(owner));
     }
 
+    private void OnImageInvoked(object? sender, RichImageEventArgs e)
+    {
+        if (DataContext is ReadingViewModel reading) reading.OpenMedia(e.Image.Key);
+    }
+
+    private void OnVideoInvoked(object? sender, RichVideoEventArgs e)
+    {
+        if (DataContext is ReadingViewModel reading) reading.OpenMedia(e.Video.Key);
+    }
+
     private async void OnDeleteForeverClick(object? sender, RoutedEventArgs e)
     {
         if (sender is not Button button || DataContext is not ReadingViewModel reading || TopLevel.GetTopLevel(this) is not Window owner) return;

@@ -30,7 +30,7 @@ public sealed class SandboxedPluginLauncherTests : IAsyncDisposable
     private static readonly string[] HostFiles =
     [
         "DeskNotifier.PluginHost.exe", "DeskNotifier.PluginHost.dll", "DeskNotifier.PluginHost.deps.json", "DeskNotifier.PluginHost.runtimeconfig.json",
-        "DeskNotifier.PluginProtocol.dll", "DeskNotifier.PluginSdk.dll", "DeskKit.Core.dll", "DeskKit.Forms.dll",
+        "DeskNotifier.PluginProtocol.dll", "DeskNotifier.PluginSdk.dll", "DeskKit.Core.dll", "DeskKit.Forms.dll", "SkiaSharp.dll",
     ];
 
     private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory("desk-notifier-sandbox-");
@@ -93,6 +93,18 @@ public sealed class SandboxedPluginLauncherTests : IAsyncDisposable
         await stop.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => running.WaitAsync(Patience, Ct));
         Assert.True(watch.Elapsed < TimeSpan.FromSeconds(10), $"花了 {watch.Elapsed}");
+    }
+
+    // 圖檔要在沙箱裡解得開，主程式收到的只有像素
+    [Fact]
+    public async Task Sandbox_LoadsImagesAndFiles()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "沙箱只有 Windows 版");
+        var loaded = await RemotePlugin.LoadAsync(NewLauncher(NewInstance()), new PluginHostRequest("demo", DemoFolder(), "DemoPlugin"), TimeProvider.System, Ct);
+        var plugin = Assert.IsType<RemotePlugin>(loaded.Plugin);
+        _opened.Add(plugin);
+
+        await SandboxedFiles.ExpectAsync(plugin, Ct);
     }
 
     [Fact]
@@ -240,6 +252,11 @@ public sealed class SandboxedPluginLauncherTests : IAsyncDisposable
             if (Directory.Exists(folder)) return folder;
             Directory.CreateDirectory(folder);
             foreach (var file in HostFiles) File.Copy(Path.Combine(AppContext.BaseDirectory, file), Path.Combine(folder, file));
+
+            // 測試的輸出資料夾照系統分開放，發布的主程式直接放在旁邊
+            var native = Path.Combine("runtimes", $"win-{RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant()}", "native");
+            Directory.CreateDirectory(Path.Combine(folder, native));
+            File.Copy(Path.Combine(AppContext.BaseDirectory, native, "libSkiaSharp.dll"), Path.Combine(folder, native, "libSkiaSharp.dll"));
             return folder;
         }
     }

@@ -46,55 +46,62 @@
       </StackPanel>
     </Border>
 
-    <!-- 插件那一列放得下圖示、「Mattermost」和兩位數未讀數的最小寬度（設計 §7）。改字型或樣式後要重量，看 Nav_IsJustWideEnoughForMattermostWithATwoDigitCount -->
-    <!-- 選單加寬時視窗的 MinWidth 要跟著加，右邊留 512，標題列和勾選列才排得下，看 Header_ 和 SelectionBar_FitsAtTheMinimumWindowWidth -->
-    <Border x:Name="NavPane" DockPanel.Dock="Left" Width="224" Padding="12,18">
-      <ui:SideNav Items="{Binding Nav}" SelectedItem="{Binding SelectedNav}" ItemInvoked="OnNavInvoked" />
-    </Border>
+    <Panel>
+      <DockPanel>
+        <!-- 插件那一列放得下圖示、「Mattermost」和兩位數未讀數的最小寬度（設計 §7）。改字型或樣式後要重量，看 Nav_IsJustWideEnoughForMattermostWithATwoDigitCount -->
+        <!-- 選單加寬時視窗的 MinWidth 要跟著加，右邊留 512，標題列和勾選列才排得下，看 Header_ 和 SelectionBar_FitsAtTheMinimumWindowWidth -->
+        <Border x:Name="NavPane" DockPanel.Dock="Left" Width="224" Padding="12,18">
+          <ui:SideNav Items="{Binding Nav}" SelectedItem="{Binding SelectedNav}" ItemInvoked="OnNavInvoked" />
+        </Border>
 
-    <Border x:Name="ContentArea">
-      <DockPanel Margin="24,16,24,0">
-        <StackPanel DockPanel.Dock="Top">
-          <TextBlock x:Name="ToastProblem" Classes="problem" Text="{Binding ToastProblem}" TextWrapping="Wrap" Margin="0,0,0,12"
-                     IsVisible="{Binding ToastProblem, Converter={x:Static ObjectConverters.IsNotNull}}" />
+        <Border x:Name="ContentArea">
+          <DockPanel Margin="24,16,24,0">
+            <StackPanel DockPanel.Dock="Top">
+              <TextBlock x:Name="ToastProblem" Classes="problem" Text="{Binding ToastProblem}" TextWrapping="Wrap" Margin="0,0,0,12"
+                         IsVisible="{Binding ToastProblem, Converter={x:Static ObjectConverters.IsNotNull}}" />
 
-          <Border x:Name="Welcome" Classes="notice" IsVisible="{Binding ShowsWelcome}">
-            <DockPanel>
-              <Button DockPanel.Dock="Right" Classes="flat accent" Content="知道了" Command="{Binding DismissWelcomeCommand}" />
-              <TextBlock Text="{Binding WelcomeText}" />
-            </DockPanel>
-          </Border>
+              <Border x:Name="Welcome" Classes="notice" IsVisible="{Binding ShowsWelcome}">
+                <DockPanel>
+                  <Button DockPanel.Dock="Right" Classes="flat accent" Content="知道了" Command="{Binding DismissWelcomeCommand}" />
+                  <TextBlock Text="{Binding WelcomeText}" />
+                </DockPanel>
+              </Border>
 
-          <Border x:Name="BrokenFiles" Classes="notice" IsVisible="{Binding BrokenFiles, Converter={x:Static ObjectConverters.IsNotNull}}">
-            <DockPanel>
-              <Button DockPanel.Dock="Right" Classes="flat accent" Content="知道了" Command="{Binding DismissBrokenFilesCommand}" />
-              <TextBlock Text="{Binding BrokenFiles}" />
-            </DockPanel>
-          </Border>
+              <Border x:Name="BrokenFiles" Classes="notice" IsVisible="{Binding BrokenFiles, Converter={x:Static ObjectConverters.IsNotNull}}">
+                <DockPanel>
+                  <Button DockPanel.Dock="Right" Classes="flat accent" Content="知道了" Command="{Binding DismissBrokenFilesCommand}" />
+                  <TextBlock Text="{Binding BrokenFiles}" />
+                </DockPanel>
+              </Border>
 
-          <!-- 主程式有新版：沒有「知道了」，重新啟動之前一直在 -->
-          <Border x:Name="HostUpdate" Classes="notice" DataContext="{Binding Settings.HostUpdate}" x:DataType="vm:HostUpdateViewModel"
-                  IsVisible="{Binding BannerText, Converter={x:Static ObjectConverters.IsNotNull}}">
-            <DockPanel>
-              <Button DockPanel.Dock="Right" Classes="flat accent" Content="{Binding BannerButtonText}" Command="{Binding PressBannerCommand}"
-                      IsVisible="{Binding BannerButtonText, Converter={x:Static ObjectConverters.IsNotNull}}" />
-              <TextBlock Text="{Binding BannerText}" />
-            </DockPanel>
-          </Border>
-        </StackPanel>
+              <!-- 主程式有新版：沒有「知道了」，重新啟動之前一直在 -->
+              <Border x:Name="HostUpdate" Classes="notice" DataContext="{Binding Settings.HostUpdate}" x:DataType="vm:HostUpdateViewModel"
+                      IsVisible="{Binding BannerText, Converter={x:Static ObjectConverters.IsNotNull}}">
+                <DockPanel>
+                  <Button DockPanel.Dock="Right" Classes="flat accent" Content="{Binding BannerButtonText}" Command="{Binding PressBannerCommand}"
+                          IsVisible="{Binding BannerButtonText, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                  <TextBlock Text="{Binding BannerText}" />
+                </DockPanel>
+              </Border>
+            </StackPanel>
 
-        <Panel>
-          <Panel IsVisible="{Binding ShowsNotifications}" look:Entrance.Kind="Up">
-            <views:NotificationsView DataContext="{Binding Notifications}" />
-          </Panel>
-          <Panel x:Name="Plugins" IsVisible="{Binding ShowsPlugins}" look:Entrance.Kind="Up">
-            <views:PluginsView DataContext="{Binding Plugins}" />
-          </Panel>
-          <Panel x:Name="Settings" IsVisible="{Binding ShowsSettings}" look:Entrance.Kind="Up">
-            <views:SettingsView DataContext="{Binding Settings}" />
-          </Panel>
-        </Panel>
+            <Panel>
+              <Panel IsVisible="{Binding ShowsNotifications}" look:Entrance.Kind="Up">
+                <views:NotificationsView DataContext="{Binding Notifications}" />
+              </Panel>
+              <Panel x:Name="Plugins" IsVisible="{Binding ShowsPlugins}" look:Entrance.Kind="Up">
+                <views:PluginsView DataContext="{Binding Plugins}" />
+              </Panel>
+              <Panel x:Name="Settings" IsVisible="{Binding ShowsSettings}" look:Entrance.Kind="Up">
+                <views:SettingsView DataContext="{Binding Settings}" />
+              </Panel>
+            </Panel>
+          </DockPanel>
+        </Border>
       </DockPanel>
-    </Border>
+
+      <!-- 內文的圖片和影片放大。放在標題列下面，不會和系統的關閉按鈕疊在一起 -->
+      <views:MediaView x:Name="Media" Viewer="{Binding Notifications.Reading.Viewer}" />
+    </Panel>
   </DockPanel>
 </Window>
