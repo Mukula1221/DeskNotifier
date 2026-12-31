@@ -405,6 +405,24 @@ public sealed class MailPlugin(Func<IMailbox> createMailbox, TimeProvider time) 
 
 `ReadChanges` 和 `SyncReadAsync` 從主程式 0.16.0 才有，用到的插件要把 `MinimumHostVersion` 設成 0.16.0。
 
+### 使用者在工具刪除的
+
+使用者把通知移到回收桶，或移回收件夾，插件可以在服務那邊跟著刪掉或移回來。這會動到使用者原本的資料，比改已讀危險，所以一定要加開關欄位，預設關閉。服務那邊要救得回來才做，例如 Mail2000 插件是把信移到資源回收筒，不是永久刪除。
+
+- **定時查詢**：覆寫 `SyncTrashAsync`，呼叫的時機和 `SyncReadAsync` 一樣。`changes` 的每一則是 `TrashChange(ItemId, IsTrashed)`，移到回收桶是 `true`，移回收件夾是 `false`。
+- **即時連線**：讀 `context.TrashChanges`。
+
+規則：
+
+- 只會收到使用者自己做的。永久刪除、清空回收桶、滿 30 天自動清理都不會送。
+- 同一則可能在同一批出現好幾次，以最後一次為準。
+- **先記下來再動手。** 用 `request.SaveCheckpoint` 存「要刪哪幾則」，每做完一步再存一次。之後丟例外或程式被關掉，下一輪的 `PollAsync` 從最後存的接著做。
+- 查詢失敗或要停止時，還沒處理的變動會用已經取消的 `ct` 再呼叫一次。所以順序一定是先 `SaveCheckpoint`，再看 `ct`。
+- 刪掉的那一則要從 checkpoint 的「送過、還沒讀」清單拿掉。不然下一輪在服務那邊找不到，會放進 `DeletedElsewhere`，把回收桶裡的通知也永久刪除。移回來再放回清單。
+- 要限制試幾次。某一則一直失敗的話，不能讓之後的新內容都收不到。
+
+`TrashChanges`、`SyncTrashAsync` 和 `PollRequest.SaveCheckpoint` 從主程式 1.8.0 才有，用到的插件要把 `MinimumHostVersion` 設成 1.8.0。
+
 ### 在來源刪掉的
 
 傳的人刪掉訊息、信被刪掉或搬走，這一則就不該留在 Desk Notifier。做法和上面一樣，只是換成：
@@ -664,7 +682,7 @@ dotnet run --project src/DeskNotifier.Release -- keygen --out D:\keys\desk-notif
 - `PluginInfo`、`NotificationItem`、`NotificationKind` 和 `PollResult` 只會加上有預設值的屬性。
 - `PollRequest` 只會加上成員。
 
-主程式 0.2.0 加了 `MarkDeleted` 和 `DeletedElsewhere`。0.3.0 加了 `NotificationItem.Content`。0.16.0 加了 `IPluginContext.ReadChanges` 和 `PollingNotifierPlugin.SyncReadAsync`。
+主程式 0.2.0 加了 `MarkDeleted` 和 `DeletedElsewhere`。0.3.0 加了 `NotificationItem.Content`。0.16.0 加了 `IPluginContext.ReadChanges` 和 `PollingNotifierPlugin.SyncReadAsync`。1.8.0 加了 `IPluginContext.TrashChanges`、`PollingNotifierPlugin.SyncTrashAsync` 和 `PollRequest.SaveCheckpoint`。
 
 用到新版才有的功能，就調高 `MinimumHostVersion`。使用者的主程式太舊時：
 
