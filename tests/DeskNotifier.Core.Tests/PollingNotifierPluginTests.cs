@@ -185,6 +185,171 @@ public sealed class PollingNotifierPluginTests : IDisposable
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(Patience, TestContext.Current.CancellationToken));
     }
 
+    private static string TextOf(IReadOnlyList<TrashChange> changes) => string.Join(",", changes.Select(c => $"{c.ItemId}:{c.IsTrashed}"));
+
+    [Fact]
+    public async Task TrashChanges_BetweenPolls_ComeAfterReadChanges_AndKeepTheSchedule()
+    {
+        var order = new List<string>();
+        var plugin = new FakePolling(_time, new PollResult("11", []), new PollResult("12", []), new PollResult("11", []))
+        {
+            Sync = (request, changes) =>
+            {
+                order.Add($"讀 {request.Checkpoint}");
+                return Task.FromResult("11r");
+            },
+            SyncTrash = (request, changes, _) =>
+            {
+                order.Add($"丟 {request.Checkpoint} {TextOf(changes)}");
+                return Task.FromResult("11t");
+            },
+        };
+        var context = new RecordingContext(Values, checkpoint: "10");
+        using var stop = new CancellationTokenSource();
+        var run = plugin.RunAsync(context, stop.Token);
+
+        await _time.WhenWaitingAsync();
+        _time.Advance(TimeSpan.FromSeconds(20));
+        context.AddTrashChange(new TrashChange("a", true));
+        await _time.WhenWaitingAsync();
+        Assert.Equal(["丟 11 a:True"], order);
+        Assert.Equal(TimeSpan.FromSeconds(40), _time.Waits[^1]);
+
+        _time.Advance(TimeSpan.FromSeconds(40));
+        await _time.WhenWaitingAsync();
+        Assert.Equal(["10", "11t"], plugin.Checkpoints);
+        await stop.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(Patience, TestContext.Current.CancellationToken));
+
+        // 查詢的時候兩種都來了：先處理已讀
+        order.Clear();
+        var second = new RecordingContext(Values, checkpoint: "10");
+        second.AddTrashChange(new TrashChange("a", true));
+        second.AddTrashChange(new TrashChange("b", false));
+        second.AddReadChange(new ReadChange("a", true));
+        await RunUntilWaitingAsync(plugin, second, rounds: 1);
+        Assert.Equal(["讀 11", "丟 11r a:True,b:False"], order);
+    }
+
+    // 搬到一半先存的，之後丟例外也要從那裡接著做，不能退回查詢完的那一份
+    [Fact]
+    public async Task SyncTrashFails_ContinuesFromWhatItSaved()
+    {
+        var plugin = new FakePolling(_time, new PollResult("11", []), new PollResult("12", []))
+        {
+            SyncTrash = (request, _, _) =>
+            {
+                request.SaveCheckpoint("11 搬到一半");
+                throw new IOException("斷線");
+            },
+        };
+        var context = new RecordingContext(Values, checkpoint: "10");
+        using var stop = new CancellationTokenSource();
+        var run = plugin.RunAsync(context, stop.Token);
+
+        await _time.WhenWaitingAsync();
+        context.AddTrashChange(new TrashChange("a", true));
+        await _time.WhenWaitingAsync();
+        _time.Advance(plugin.Interval);
+        await _time.WhenWaitingAsync();
+
+        Assert.Equal(["10", "11 搬到一半"], plugin.Checkpoints);
+        Assert.Contains("SaveCheckpoint 11 搬到一半", context.Calls);
+        Assert.Contains(context.Calls, c => c.StartsWith("Log 刪除或復原沒有同步到來源", StringComparison.Ordinal));
+        await stop.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(Patience, TestContext.Current.CancellationToken));
+    }
+
+    // 主機沒有回應時，那一輪要等一陣子才失敗。這段時間刪的不能不見，要讓插件記下來，下次連上再做
+    [Fact]
+    public async Task PollFails_TrashChangesInTheMeantime_AreHandedOverToBeSaved()
+    {
+        RecordingContext context = null!;
+        CancellationToken given = default;
+        var plugin = new FakePolling(_time, new PollResult("11", []))
+        {
+            Poll = (_, _) =>
+            {
+                context.AddTrashChange(new TrashChange("a", true));
+                throw new PluginUnreachableException("連不到主機");
+            },
+            SyncTrash = (request, changes, ct) =>
+            {
+                given = ct;
+                request.SaveCheckpoint($"{request.Checkpoint} 要搬 {TextOf(changes)}");
+                ct.ThrowIfCancellationRequested();
+                throw new InvalidOperationException("不能再連線，會讓「連不上」晚很久才出現");
+            },
+        };
+        context = new RecordingContext(Values, checkpoint: "10");
+
+        await Assert.ThrowsAsync<PluginUnreachableException>(() => plugin.RunAsync(context, CancellationToken.None).WaitAsync(Patience, TestContext.Current.CancellationToken));
+
+        Assert.True(given.IsCancellationRequested);
+        Assert.Equal("SaveCheckpoint 10 要搬 a:True", Assert.Single(context.Calls, c => c.StartsWith("SaveCheckpoint", StringComparison.Ordinal)));
+        Assert.DoesNotContain(context.Calls, c => c.StartsWith("Log", StringComparison.Ordinal));
+    }
+
+    // 第一輪還沒查過的話沒有位置可以記，也不會有使用者看過的通知
+    [Fact]
+    public async Task FirstPollFails_WithoutACheckpoint_DoesNotHandOver()
+    {
+        RecordingContext context = null!;
+        var plugin = new FakePolling(_time, new PollResult("11", []))
+        {
+            Poll = (_, _) =>
+            {
+                context.AddTrashChange(new TrashChange("a", true));
+                throw new PluginUnreachableException("連不到主機");
+            },
+            SyncTrash = (_, _, _) => throw new InvalidOperationException("不該呼叫"),
+        };
+        context = new RecordingContext(Values, checkpoint: null);
+
+        await Assert.ThrowsAsync<PluginUnreachableException>(() => plugin.RunAsync(context, CancellationToken.None).WaitAsync(Patience, TestContext.Current.CancellationToken));
+
+        Assert.DoesNotContain(context.Calls, c => c.StartsWith("Log", StringComparison.Ordinal));
+    }
+
+    // 只和查詢前的比，會以為沒有變，存檔就停在中間那一份
+    [Fact]
+    public async Task SaveCheckpoint_DuringAPoll_ThenReturningTheOldOne_SavesTheOldOne()
+    {
+        var plugin = new FakePolling(_time, new PollResult("10", []))
+        {
+            Poll = (_, request) =>
+            {
+                request.SaveCheckpoint("中間");
+                return Task.FromResult(new PollResult("10", []));
+            },
+        };
+        var context = new RecordingContext(Values, checkpoint: "10");
+
+        await RunUntilWaitingAsync(plugin, context, rounds: 1);
+
+        Assert.Equal("10", context.Checkpoint);
+    }
+
+    [Fact]
+    public async Task SaveCheckpoint_DuringAPoll_IsSaved_ButNotWhenTesting()
+    {
+        var plugin = new FakePolling(_time, new PollResult("11", []))
+        {
+            Poll = (_, request) =>
+            {
+                request.SaveCheckpoint("中間");
+                Assert.Throws<ArgumentNullException>(() => request.SaveCheckpoint(null!));
+                return Task.FromResult(new PollResult("11", []));
+            },
+        };
+        await plugin.TestConnectionAsync(Values, TestContext.Current.CancellationToken);
+
+        var context = new RecordingContext(Values, checkpoint: "10");
+        await RunUntilWaitingAsync(plugin, context, rounds: 1);
+
+        Assert.Equal(["SaveCheckpoint 中間", "SaveCheckpoint 11"], context.Calls.Where(c => c.StartsWith("SaveCheckpoint", StringComparison.Ordinal)));
+    }
+
     [Fact]
     public async Task Polling_PassesOnWhatWasReadElsewhere()
     {
@@ -607,6 +772,11 @@ public sealed class PollingNotifierPluginTests : IDisposable
 
         protected override Task<string> SyncReadAsync(PollRequest request, IReadOnlyList<ReadChange> changes, CancellationToken ct) =>
             Sync is null ? base.SyncReadAsync(request, changes, ct) : Sync(request, changes);
+
+        public Func<PollRequest, IReadOnlyList<TrashChange>, CancellationToken, Task<string>>? SyncTrash { get; init; }
+
+        protected override Task<string> SyncTrashAsync(PollRequest request, IReadOnlyList<TrashChange> changes, CancellationToken ct) =>
+            SyncTrash is null ? base.SyncTrashAsync(request, changes, ct) : SyncTrash(request, changes, ct);
 
         public override IReadOnlyList<SettingField> Fields => [];
 

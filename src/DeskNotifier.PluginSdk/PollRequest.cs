@@ -8,13 +8,15 @@ public sealed class PollRequest
 {
     private readonly PollSession _session;
     private readonly Action<string> _log;
+    private readonly Action<string> _save;
 
-    internal PollRequest(FieldValues values, string? checkpoint, PollSession session, Action<string> log)
+    internal PollRequest(FieldValues values, string? checkpoint, PollSession session, Action<string> log, Action<string> save)
     {
         Values = values;
         Checkpoint = checkpoint;
         _session = session;
         _log = log;
+        _save = save;
     }
 
     /// <summary>使用者的設定。測試連線時是畫面上還沒存的內容。</summary>
@@ -44,6 +46,22 @@ public sealed class PollRequest
     {
         get => _session.Current;
         set => _session.Current = value;
+    }
+
+    /// <summary>
+    /// 事情做到一半，先記住做到哪裡，不用等這次呼叫回傳。之後丟例外或程式被關掉，下一次的 <see cref="Checkpoint"/> 就是這一份。
+    /// 例如把信從一個資料夾搬到另一個，每做完一步就存一次。測試連線時沒有作用。
+    /// </summary>
+    /// <remarks>
+    /// 主程式 1.8.0 才有。在 <see cref="PollingNotifierPlugin.PollAsync"/> 裡，存的位置不能超過還沒回傳的新內容，
+    /// 不然程式剛好在這時候關掉，那幾則就永遠不會通知。
+    /// </remarks>
+    /// <param name="checkpoint">規則和 <see cref="PollResult.Checkpoint"/> 一樣，不能有密碼或 token。</param>
+    /// <exception cref="ArgumentNullException"><paramref name="checkpoint"/> 是 null。</exception>
+    public void SaveCheckpoint(string checkpoint)
+    {
+        ArgumentNullException.ThrowIfNull(checkpoint);
+        _save(checkpoint);
     }
 
     /// <summary>寫一行到主程式的 log，規則和 <see cref="IPluginContext.Log"/> 一樣，不能有密碼、token、信件主旨或訊息內容。</summary>

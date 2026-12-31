@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Threading.Channels;
 using DeskKit.Forms;
 
 namespace DeskNotifier.PluginSdk;
@@ -81,7 +82,7 @@ public abstract class PollingNotifierPlugin : INotifierPlugin
         var session = new PollSession(TraceLog);
         try
         {
-            ThrowIfIncomplete(await PollAsync(new PollRequest(values, null, session, TraceLog), ct).ConfigureAwait(false));
+            ThrowIfIncomplete(await PollAsync(new PollRequest(values, null, session, TraceLog, _ => { }), ct).ConfigureAwait(false));
         }
         finally
         {
@@ -126,13 +127,19 @@ public abstract class PollingNotifierPlugin : INotifierPlugin
         {
             for (var isCatchUp = true; ; isCatchUp = false)
             {
-                var result = await PollAsync(new PollRequest(context.Values, checkpoint, session, context.Log), ct).ConfigureAwait(false);
+                var saved = checkpoint;
+                var request = new PollRequest(context.Values, checkpoint, session, context.Log, value =>
+                {
+                    saved = value;
+                    context.SaveCheckpoint(value);
+                });
+                var result = await PollAsync(request, ct).ConfigureAwait(false);
                 ct.ThrowIfCancellationRequested();
                 ThrowIfIncomplete(result);
 
                 if (isCatchUp) context.ReportConnected();
                 if (checkpoint is not null) Send(context, result, isCatchUp);
-                if (result.Checkpoint != checkpoint) context.SaveCheckpoint(result.Checkpoint);
+                if (result.Checkpoint != saved) context.SaveCheckpoint(result.Checkpoint);
                 if (isCatchUp) context.CatchUpFinished();
 
                 checkpoint = await WaitForNextPollAsync(context, session, result.Checkpoint, interval, ct).ConfigureAwait(false);
@@ -140,6 +147,7 @@ public abstract class PollingNotifierPlugin : INotifierPlugin
         }
         finally
         {
+            await HandOverTrashAsync(context, session).ConfigureAwait(false);
             session.End();
         }
     }
@@ -179,59 +187,124 @@ public abstract class PollingNotifierPlugin : INotifierPlugin
     protected virtual Task<string> SyncReadAsync(PollRequest request, IReadOnlyList<ReadChange> changes, CancellationToken ct) =>
         Task.FromResult(request.Checkpoint!);
 
-    // 等到下一輪的時間。中間有已讀變動就同步，下一輪的時間不變
+    /// <summary>
+    /// 使用者在主程式把通知移到回收桶或移回收件夾了，讓來源跟著刪掉或移回來。時機和 <see cref="SyncReadAsync"/> 一樣，兩種都有的時候先處理已讀。
+    /// 預設什麼都不做。
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// 這會動到使用者原本的資料，所以要加一個開關欄位，預設關閉。先用 <see cref="PollRequest.SaveCheckpoint"/> 記下要做什麼再動手，
+    /// 做到一半斷線或程式被關掉，下次才接得下去。
+    /// </para>
+    /// <para>
+    /// 這一次執行要結束了，例如查詢失敗，還有沒處理的話，會用已經取消的 <paramref name="ct"/> 呼叫，這時候只來得及記下來。
+    /// </para>
+    /// <para>其他規則和 <see cref="SyncReadAsync"/> 一樣。用到的插件 <see cref="PluginInfo.MinimumHostVersion"/> 要 1.8.0 以上。</para>
+    /// </remarks>
+    /// <param name="request">設定、最後存的 checkpoint，以及查詢時放進 <see cref="PollRequest.Session"/> 的連線，可以沿用。</param>
+    /// <param name="changes">這段時間的變動，照發生的順序。同一則可能出現兩次，以後面的為準。</param>
+    /// <param name="ct">要停止時取消。</param>
+    /// <returns>新的 checkpoint，沒有要改就回傳 <see cref="PollRequest.Checkpoint"/>。不能是 null。</returns>
+    protected virtual Task<string> SyncTrashAsync(PollRequest request, IReadOnlyList<TrashChange> changes, CancellationToken ct) =>
+        Task.FromResult(request.Checkpoint!);
+
+    // 等到下一輪的時間。中間有變動就同步，下一輪的時間不變
     private async Task<string> WaitForNextPollAsync(IPluginContext context, PollSession session, string checkpoint, TimeSpan interval, CancellationToken ct)
     {
-        var reader = context.ReadChanges;
+        var (reads, trash) = (context.ReadChanges, context.TrashChanges);
         var due = _time.GetUtcNow() + interval;
         while (true)
         {
             var left = due - _time.GetUtcNow();
             if (left <= TimeSpan.Zero) return checkpoint;
-            if (reader.Completion.IsCompleted)
+            if (reads.Completion.IsCompleted && trash.Completion.IsCompleted)
             {
                 await Task.Delay(left, _time, ct).ConfigureAwait(false);
                 return checkpoint;
             }
 
-            using (var timeUp = new CancellationTokenSource(left, _time))
-            using (var either = CancellationTokenSource.CreateLinkedTokenSource(ct, timeUp.Token))
-            {
-                try
-                {
-                    // 回傳 false 是通道結束了，下一圈改成單純等
-                    if (!await reader.WaitToReadAsync(either.Token).ConfigureAwait(false)) continue;
-                }
-                catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-                {
-                    return checkpoint;
-                }
-            }
+            if (!await WaitForChangesAsync(reads, trash, left, ct).ConfigureAwait(false)) return checkpoint;
 
-            var changes = new List<ReadChange>();
-            while (reader.TryRead(out var change)) changes.Add(change);
-            if (changes.Count > 0) checkpoint = await SyncAsync(context, session, checkpoint, changes, ct).ConfigureAwait(false);
+            if (TakeAll(reads) is { Count: > 0 } readChanges)
+                checkpoint = await SyncAsync(context, session, checkpoint, nameof(SyncReadAsync), "已讀狀態", r => SyncReadAsync(r, readChanges, ct), ct).ConfigureAwait(false);
+            if (TakeAll(trash) is { Count: > 0 } trashChanges)
+                checkpoint = await SyncAsync(context, session, checkpoint, nameof(SyncTrashAsync), "刪除或復原", r => SyncTrashAsync(r, trashChanges, ct), ct).ConfigureAwait(false);
         }
     }
 
-    private async Task<string> SyncAsync(IPluginContext context, PollSession session, string checkpoint, List<ReadChange> changes, CancellationToken ct)
+    /// <returns>時間到了是 false。有變動，或其中一個通道結束了是 true。</returns>
+    private async Task<bool> WaitForChangesAsync(ChannelReader<ReadChange> reads, ChannelReader<TrashChange> trash, TimeSpan left, CancellationToken ct)
     {
+        using var timeUp = new CancellationTokenSource(left, _time);
+        using var either = CancellationTokenSource.CreateLinkedTokenSource(ct, timeUp.Token);
+
+        // 已經結束的通道會馬上回傳，等的話會一直空轉
+        List<Task> waits = [];
+        if (!reads.Completion.IsCompleted) waits.Add(reads.WaitToReadAsync(either.Token).AsTask());
+        if (!trash.Completion.IsCompleted) waits.Add(trash.WaitToReadAsync(either.Token).AsTask());
+        await Task.WhenAny(waits).ConfigureAwait(false);
+
+        // 時間剛好到、又剛好有變動的話，先處理變動
+        var hasChanges = waits.Any(w => w.IsCompletedSuccessfully);
+        await either.CancelAsync().ConfigureAwait(false);
+        await Task.WhenAll(waits).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        ct.ThrowIfCancellationRequested();
+        return hasChanges;
+    }
+
+    private static List<T> TakeAll<T>(ChannelReader<T> reader)
+    {
+        var changes = new List<T>();
+        while (reader.TryRead(out var change)) changes.Add(change);
+        return changes;
+    }
+
+    private async Task<string> SyncAsync(
+        IPluginContext context, PollSession session, string checkpoint, string method, string what, Func<PollRequest, Task<string>> sync, CancellationToken ct)
+    {
+        var saved = checkpoint;
+        var request = new PollRequest(context.Values, checkpoint, session, context.Log, value =>
+        {
+            saved = value;
+            context.SaveCheckpoint(value);
+        });
         string? synced;
         try
         {
-            synced = await SyncReadAsync(new PollRequest(context.Values, checkpoint, session, context.Log), changes, ct).ConfigureAwait(false);
+            synced = await sync(request).ConfigureAwait(false);
         }
         catch (Exception e) when (!ct.IsCancellationRequested)
         {
             // 同步失敗不能讓通知停掉，記下來就好（已讀同步的設計「流程」）
-            context.Log($"已讀狀態沒有同步到來源：{PollSession.Describe(e)}");
-            return checkpoint;
+            context.Log($"{what}沒有同步到來源：{PollSession.Describe(e)}");
+            return saved;
         }
 
         ct.ThrowIfCancellationRequested();
-        if (synced is null) throw new InvalidOperationException($"{GetType().Name} 的 SyncReadAsync 回傳的 checkpoint 不能是 null。");
-        if (synced != checkpoint) context.SaveCheckpoint(synced);
+        if (synced is null) throw new InvalidOperationException($"{GetType().Name} 的 {method} 回傳的 checkpoint 不能是 null。");
+        if (synced != saved) context.SaveCheckpoint(synced);
         return synced;
+    }
+
+    // 查詢失敗或要停止時，還沒處理的刪除和復原不能不見。已讀不用，漏掉的下次在網頁看過就好
+    private async Task HandOverTrashAsync(IPluginContext context, PollSession session)
+    {
+        if (TakeAll(context.TrashChanges) is not { Count: > 0 } changes || context.LoadCheckpoint() is not { } checkpoint) return;
+        try
+        {
+            var request = new PollRequest(context.Values, checkpoint, session, context.Log, context.SaveCheckpoint);
+            var synced = await SyncTrashAsync(request, changes, new CancellationToken(canceled: true)).ConfigureAwait(false);
+            if (synced is not null && synced != checkpoint) context.SaveCheckpoint(synced);
+        }
+        catch (OperationCanceledException)
+        {
+            // 本來就只來得及記下來
+        }
+        catch (Exception e)
+        {
+            // 這時候可能正在往外丟真正的原因，例如連不上，不能蓋掉
+            context.Log($"刪除或復原沒有記下來：{PollSession.Describe(e)}");
+        }
     }
 
     private static void Send(IPluginContext context, PollResult result, bool isCatchUp)
