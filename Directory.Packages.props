@@ -4,12 +4,15 @@
     <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
   </PropertyGroup>
   <ItemGroup>
+    <PackageVersion Include="Avalonia.Controls.WebView" Version="12.1.2" />
     <PackageVersion Include="Avalonia.Desktop" Version="12.2.2" />
     <PackageVersion Include="Avalonia.Headless" Version="12.2.2" />
     <PackageVersion Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <PackageVersion Include="Markdig" Version="1.6.0" />
     <PackageVersion Include="Microsoft.Extensions.TimeProvider.Testing" Version="11.0.1" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
+    <!-- 要和 Avalonia 用的同一版。Avalonia 要更新的版本時，這裡沒跟著改會編譯失敗 -->
+    <PackageVersion Include="SkiaSharp" Version="3.119.4" />
     <PackageVersion Include="System.IO.Hashing" Version="10.0.16" />
     <!-- 和 .config/dotnet-tools.json 的 vpk 要同一版，Velopack 打出來的套件和執行時的程式才對得上 -->
     <PackageVersion Include="Velopack" Version="1.2.161" />

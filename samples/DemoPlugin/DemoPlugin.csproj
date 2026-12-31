@@ -3,6 +3,9 @@
     <RootNamespace>DeskNotifier.Samples</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="chart.png" LogicalName="chart.png" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../../src/DeskNotifier.PluginSdk/DeskNotifier.PluginSdk.csproj" />
   </ItemGroup>
 </Project>

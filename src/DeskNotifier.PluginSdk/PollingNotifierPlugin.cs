@@ -101,6 +101,15 @@ public abstract class PollingNotifierPlugin : INotifierPlugin
         Task.FromException<IReadOnlyList<FieldChoice>>(
             new NotSupportedException($"欄位 {fieldKey} 要載入選項，但是 {GetType().Name} 沒有改寫 {nameof(LoadChoicesAsync)}。"));
 
+    /// <summary>下載通知裡的一個檔案。預設是沒有檔案可以下載。</summary>
+    /// <remarks>要怎麼寫，看 <see cref="INotifierPlugin.LoadFileAsync"/>。不會拿到 <see cref="PollRequest.Session"/>，可能和查詢同時執行，要另外連線。</remarks>
+    /// <param name="reference">插件自己的代號，原樣交回來。</param>
+    /// <param name="values">存好的設定。</param>
+    /// <param name="destination">檔案寫到這裡，邊下載邊寫。</param>
+    /// <param name="ct">使用者關掉那則通知、取消下載，或時間到時取消。</param>
+    /// <returns>寫完是 true。檔案不見了、沒有權限，或不認得代號是 false。</returns>
+    public virtual Task<bool> LoadFileAsync(string reference, FieldValues values, Stream destination, CancellationToken ct) => Task.FromResult(false);
+
     /// <summary>一直查詢到 <paramref name="ct"/> 取消。順序和規則寫在 <see cref="PollingNotifierPlugin"/> 的說明。</summary>
     /// <remarks>
     /// 等待下一次查詢時取消，會馬上結束。正在查詢時取消，要等 <see cref="PollAsync"/> 結束，所以那裡一定要理會它收到的 token。

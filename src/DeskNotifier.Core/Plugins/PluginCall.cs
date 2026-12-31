@@ -8,6 +8,8 @@ internal static class PluginCall
 {
     public const string Crashed = "插件發生錯誤，詳細內容在 log";
 
+    public const string TooSlow = "等太久沒有回應";
+
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
 
     /// <summary>成功時 Problem 是 null。使用者取消就丟 <see cref="OperationCanceledException"/>。</summary>
@@ -15,7 +17,14 @@ internal static class PluginCall
         Func<CancellationToken, Task<T>> call, TimeProvider time, FileLog log, string logSource, CancellationToken cancelled)
     {
         using var timeout = new CancellationTokenSource(Timeout, time);
-        using var both = CancellationTokenSource.CreateLinkedTokenSource(cancelled, timeout.Token);
+        return await RunAsync(call, timeout.Token, log, logSource, cancelled).ConfigureAwait(false);
+    }
+
+    /// <summary>和上面一樣，什麼時候算等太久由 <paramref name="timeout"/> 決定。</summary>
+    public static async Task<(T? Result, string? Problem)> RunAsync<T>(
+        Func<CancellationToken, Task<T>> call, CancellationToken timeout, FileLog log, string logSource, CancellationToken cancelled)
+    {
+        using var both = CancellationTokenSource.CreateLinkedTokenSource(cancelled, timeout);
         try
         {
             // 插件在第一個 await 之前就同步卡住的話，直接呼叫會連 WaitAsync 都走不到，呼叫的畫面執行緒也跟著卡住
@@ -31,7 +40,7 @@ internal static class PluginCall
         }
         catch (OperationCanceledException) when (timeout.IsCancellationRequested)
         {
-            return (default, "等太久沒有回應");
+            return (default, TooSlow);
         }
         catch (PluginUnreachableException ex)
         {

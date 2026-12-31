@@ -141,6 +141,9 @@ public abstract class ForwardingPlugin : INotifierPlugin
     public Task<IReadOnlyList<FieldChoice>> LoadChoicesAsync(string fieldKey, FieldValues values, CancellationToken ct) =>
         _target.LoadChoicesAsync(fieldKey, values, ct);
 
+    public Task<bool> LoadFileAsync(string reference, FieldValues values, Stream destination, CancellationToken ct) =>
+        _target.LoadFileAsync(reference, values, destination, ct);
+
     public Task RunAsync(IPluginContext context, CancellationToken ct) => _target.RunAsync(context, ct);
 
     internal static string Register(Func<INotifierPlugin> create)

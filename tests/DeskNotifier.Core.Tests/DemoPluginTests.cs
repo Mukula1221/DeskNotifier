@@ -19,24 +19,40 @@ public class DemoPluginTests
         var info = new DemoPlugin().Info;
 
         Assert.Equal(("demo", "示範插件"), (info.Id, info.Name));
-        Assert.Equal(new Version(0, 3, 0), info.MinimumHostVersion);
+        Assert.Equal(new Version(1, 9, 0), info.MinimumHostVersion);
     }
 
-    // 送內文要主程式 0.3.0 以上
+    // 送圖片要主程式 1.9.0 以上
     [Fact]
-    public async Task Items_HaveTheWholeContent_AndSomeAttachments()
+    public async Task Items_HaveTheWholeContent_AndSomeAttachmentsAndImages()
     {
         var context = await RunAsync("burst");
 
         Assert.All(context.Items, item =>
         {
             var content = Assert.IsType<MessageContent>(item.Content);
-            Assert.Equal(ContentFormat.PlainText, content.Format);
+            Assert.Equal(ContentFormat.Markdown, content.Format);
             Assert.StartsWith(item.Body, content.Text);
             Assert.Contains("https://demo.example.com/help", content.Text);
         });
         Assert.Contains(context.Items, item => item.Content!.Attachments.Count == 2);
         Assert.Contains(context.Items, item => item.Content!.Attachments.Count == 0);
+
+        var withImage = context.Items.First(item => item.Content!.Media.Count > 0).Content!;
+        var image = Assert.Single(withImage.Media);
+        Assert.Contains($"]({image.Address})", withImage.Text, StringComparison.Ordinal);
+
+        // 送出去的每一個檔案都下載得到
+        var plugin = new DemoPlugin();
+        foreach (var reference in withImage.Attachments.Select(a => a.Reference).Append(image.Reference))
+        {
+            using var file = new MemoryStream();
+            Assert.True(await plugin.LoadFileAsync(reference!, context.Values, file, TestContext.Current.CancellationToken));
+            Assert.True(file.Length > 0);
+            if (reference == image.Reference) Assert.NotNull(DeskNotifier.PluginHost.ImageDecoder.Decode(file.ToArray()));
+        }
+
+        Assert.False(await plugin.LoadFileAsync("沒有這個", context.Values, Stream.Null, TestContext.Current.CancellationToken));
     }
 
     [Fact]

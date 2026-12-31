@@ -27,6 +27,8 @@ public sealed class ContentStore
     private const string LogSource = "內文";
     private const string PlainName = "plain";
     private const string MarkdownName = "markdown";
+    private const string ImageName = "image";
+    private const string VideoName = "video";
 
     private static readonly JsonSerializerOptions Options = new()
     {
@@ -309,7 +311,10 @@ public sealed class ContentStore
             content.Text,
             content.IsTruncated,
             content.AttachmentsTruncated,
-            [.. content.Attachments.Select(a => new AttachmentFile(a.Name, a.Size))]),
+            [.. content.Attachments.Select(a => new AttachmentFile(a.Name, a.Size) { Reference = a.Reference, Checksum = a.Checksum is { } c ? new ChecksumFile(c.Algorithm, c.Value) : null })])
+        {
+            Media = content.Media.Count == 0 ? null : [.. content.Media.Select(m => new MediaFile(m.Address, m.Reference, m.Name, m.Kind == ContentMediaKind.Video ? VideoName : ImageName))],
+        },
         Options);
 
     private static StoredContent? Parse(byte[] bytes)
@@ -324,7 +329,7 @@ public sealed class ContentStore
             return null;
         }
 
-        if (file is not { Version: FormatVersion } || file.Attachments.Contains(null!)) return null;
+        if (file is not { Version: FormatVersion } || file.Attachments.Contains(null!) || file.Media?.Contains(null!) == true) return null;
 
         ContentFormat? format = file.Format switch
         {
@@ -333,20 +338,49 @@ public sealed class ContentStore
             _ => null,
         };
         return format is { } known
-            ? new StoredContent(file.Text, known, [.. file.Attachments.Select(a => new ContentAttachment(a.Name, a.Size))], file.Truncated, file.AttachmentsTruncated)
+            ? new StoredContent(file.Text, known, [.. file.Attachments.Select(ToAttachment)], file.Truncated, file.AttachmentsTruncated)
+            {
+                // 以後的版本可能有別的種類，這一版不認得的維持連結
+                Media = file.Media is null ? [] : [.. file.Media.Where(m => m.Kind is ImageName or VideoName)
+                    .Select(m => new ContentMedia(m.Address, m.Reference, m.Name, m.Kind == VideoName ? ContentMediaKind.Video : ContentMediaKind.Image))],
+            }
             : null;
     }
 
-    // 內文檔解密後的 JSON。v 比 FormatVersion 大的當成沒有內文
+    private static ContentAttachment ToAttachment(AttachmentFile file) => new(file.Name, file.Size)
+    {
+        Reference = file.Reference, Checksum = file.Checksum is { } c ? new ContentChecksum(c.Algorithm, c.Value) : null,
+    };
+
+    // 內文檔解密後的 JSON。1.9.0 以前寫的沒有 media、ref 和 checksum。v 比 FormatVersion 大的當成沒有內文
     private sealed record ContentFile(
         [property: JsonPropertyName("v")] int Version,
         [property: JsonPropertyName("format")] string Format,
         [property: JsonPropertyName("text")] string Text,
         [property: JsonPropertyName("truncated")] bool Truncated,
         [property: JsonPropertyName("attachmentsTruncated")] bool AttachmentsTruncated,
-        [property: JsonPropertyName("attachments")] List<AttachmentFile> Attachments);
+        [property: JsonPropertyName("attachments")] List<AttachmentFile> Attachments)
+    {
+        [JsonPropertyName("media"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<MediaFile>? Media { get; init; }
+    }
 
     private sealed record AttachmentFile(
         [property: JsonPropertyName("name")] string Name,
-        [property: JsonPropertyName("size")] long? Size);
+        [property: JsonPropertyName("size")] long? Size)
+    {
+        [JsonPropertyName("ref"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? Reference { get; init; }
+
+        [JsonPropertyName("checksum"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public ChecksumFile? Checksum { get; init; }
+    }
+
+    private sealed record ChecksumFile([property: JsonPropertyName("algorithm")] string Algorithm, [property: JsonPropertyName("value")] string Value);
+
+    private sealed record MediaFile(
+        [property: JsonPropertyName("address")] string Address,
+        [property: JsonPropertyName("ref")] string Reference,
+        [property: JsonPropertyName("name")] string Name,
+        [property: JsonPropertyName("kind")] string Kind);
 }

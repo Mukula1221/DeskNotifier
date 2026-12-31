@@ -1015,6 +1015,70 @@ public sealed class PluginManagerTests : IAsyncDisposable
         Assert.Equal([new FieldChoice("r1", "大廳")], _settings.Current.Connections.Single().KnownChoices["room"]);
     }
 
+    [Fact]
+    public async Task LoadFile_UsesTheSavedSettings_AndReportsProblems()
+    {
+        var plugin = new FakePlugin
+        {
+            Info = Info("files"), Fields = NoteWithPasswordFields,
+            File = async (reference, values, to, ct) =>
+            {
+                if (reference == "gone") return false;
+                if (reference == "offline") throw new PluginUnreachableException("連不到");
+                if (reference == "broken") throw new InvalidOperationException("壞了");
+                await to.WriteAsync(System.Text.Encoding.UTF8.GetBytes($"{reference} {values.Text("note")} {values.Secret("password")}"), ct);
+                return true;
+            },
+        };
+        var manager = LoadOne("Files", plugin);
+        await manager.SaveAsync("files", new Dictionary<string, string> { ["note"] = "備註" }, Password("pw"));
+        using var file = new MemoryStream();
+
+        // 停用的也可以下載以前的通知裡的檔案
+        Assert.Null(await manager.LoadFileAsync("files", "a", file, TestToken));
+        Assert.Equal("a 備註 pw", System.Text.Encoding.UTF8.GetString(file.ToArray()));
+        Assert.Equal("檔案不見了，或沒有權限下載", await manager.LoadFileAsync("files", "gone", Stream.Null, TestToken));
+        Assert.Equal("連不到", await manager.LoadFileAsync("files", "offline", Stream.Null, TestToken));
+        Assert.Equal("插件發生錯誤，詳細內容在 log", await manager.LoadFileAsync("files", "broken", Stream.Null, TestToken));
+        Assert.Equal("這個插件已經移除", await manager.LoadFileAsync("other", "a", Stream.Null, TestToken));
+        Assert.Equal((null, "檔案不見了，或不能顯示"), await manager.LoadImageAsync("files", "a", TestToken));
+        Assert.DoesNotContain("備註", LogText);
+    }
+
+    [Fact]
+    public async Task LoadFile_GivesUp_WhenNothingComesFor30Seconds()
+    {
+        var more = new SemaphoreSlim(0);
+        var plugin = new FakePlugin
+        {
+            Info = Info("files"),
+            File = async (_, _, to, ct) =>
+            {
+                while (true)
+                {
+                    await to.WriteAsync(new byte[MediaLimits.ChunkBytes], ct);
+                    await more.WaitAsync(ct);
+                }
+            },
+        };
+        var manager = LoadOne("Files", plugin);
+        using var file = new MemoryStream();
+        var loading = manager.LoadFileAsync("files", "a", file, TestToken);
+
+        // 慢，但是一直有新的資料
+        for (var i = 1; i <= 3; i++)
+        {
+            await Eventually.Until(() => file.Length == i * (long)MediaLimits.ChunkBytes);
+            _time.Advance(TimeSpan.FromSeconds(29));
+            more.Release();
+        }
+
+        await Eventually.Until(() => file.Length == 4L * MediaLimits.ChunkBytes);
+        Assert.False(loading.IsCompleted);
+        _time.Advance(TimeSpan.FromSeconds(30));
+        Assert.Equal("等太久沒有回應", await loading.WaitAsync(Patience, TestToken));
+    }
+
     private static FakePlugin FoldersPlugin(params FieldChoice[] choices) => new()
     {
         Info = Info("tree"),

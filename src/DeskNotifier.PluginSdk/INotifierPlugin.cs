@@ -85,6 +85,30 @@ public interface INotifierPlugin
     /// <exception cref="Exception">其他例外都算插件壞了。使用者只看到「插件發生錯誤」，內容寫進 log。</exception>
     Task<IReadOnlyList<FieldChoice>> LoadChoicesAsync(string fieldKey, FieldValues values, CancellationToken ct);
 
+    /// <summary>
+    /// 下載通知裡的一個檔案。使用者打開有圖片的通知、播影片，或按了下載時呼叫。
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// 可能和 <see cref="RunAsync"/> 同時執行，也可能同時有好幾個，不要共用不能同時使用的連線。程式重開之後也會用以前的代號呼叫，
+    /// 所以只能靠 <paramref name="reference"/> 和 <paramref name="values"/> 找到檔案。
+    /// </para>
+    /// <para>
+    /// 圖片要在 30 秒內下載完。其他檔案沒有時間限制，但是 30 秒沒有寫出新的資料就會取消。
+    /// 邊下載邊寫，不要整個放在記憶體。主程式來不及收的時候，寫入會等。
+    /// </para>
+    /// <para>主程式 1.9.0 才會呼叫。沒有實作的話，圖片和附件都不能看。</para>
+    /// </remarks>
+    /// <param name="reference"><see cref="ContentMedia.Reference"/> 或 <see cref="ContentAttachment.Reference"/>，原樣交回來。</param>
+    /// <param name="values">存好的設定。</param>
+    /// <param name="destination">檔案寫到這裡。只能寫，不能移動位置，不要關掉。</param>
+    /// <param name="ct">使用者關掉那則通知、取消下載，或時間到時取消。</param>
+    /// <returns>寫完是 true。檔案不見了、沒有權限，或不認得代號是 false。</returns>
+    /// <exception cref="PluginUnreachableException">連不到。主程式把原因顯示給使用者。</exception>
+    /// <exception cref="PluginSignInException">登入失敗。主程式把原因顯示給使用者。</exception>
+    /// <exception cref="Exception">其他例外都算插件壞了，內容寫進 log。</exception>
+    Task<bool> LoadFileAsync(string reference, FieldValues values, Stream destination, CancellationToken ct) => Task.FromResult(false);
+
     /// <summary>連到服務，把新內容送給 <paramref name="context"/>，一直執行到 <paramref name="ct"/> 取消。</summary>
     /// <remarks>
     /// <para>每次執行要做的事，依照順序：</para>

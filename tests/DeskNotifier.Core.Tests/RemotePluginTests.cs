@@ -358,6 +358,52 @@ public sealed class RemotePluginTests : IAsyncDisposable
         Assert.Equal(1, second.Kills);
     }
 
+    [Fact]
+    public async Task LoadFile_WritesTheFile_AndSaysWhenItIsGone()
+    {
+        var plugin = await LoadFakeAsync(new FakePlugin
+        {
+            Info = Info,
+            File = async (reference, _, to, ct) =>
+            {
+                if (reference == "gone") return false;
+                await to.WriteAsync(new byte[MediaLimits.ChunkBytes + 5], ct);
+                return true;
+            },
+        });
+        using var file = new MemoryStream();
+
+        Assert.True(await plugin.LoadFileAsync("a", Values(), file, Ct));
+        Assert.Equal(MediaLimits.ChunkBytes + 5, file.Length);
+        Assert.False(await plugin.LoadFileAsync("gone", Values(), file, Ct));
+        Assert.Null(await ((IImageLoader)plugin).LoadImageAsync("gone", Values(), Ct));
+    }
+
+    // 磁碟滿了是這邊的問題，同一支插件還在收通知，不能跟著斷線
+    [Fact]
+    public async Task LoadFile_WhenTheDiskIsFull_StopsOnlyThatFile()
+    {
+        var plugin = await LoadFakeAsync(new FakePlugin
+        {
+            Info = Info,
+            File = async (_, _, to, ct) =>
+            {
+                while (true) await to.WriteAsync(new byte[MediaLimits.ChunkBytes], ct);
+            },
+        });
+
+        var error = await Assert.ThrowsAsync<IOException>(() => plugin.LoadFileAsync("a", Values(), new FullDisk(), Ct).WaitAsync(Patience, Ct));
+
+        Assert.Equal("磁碟滿了", error.Message);
+        await plugin.TestConnectionAsync(Values(), Ct);
+        Assert.Equal(1, _inProcess.Started);
+    }
+
+    private sealed class FullDisk : MemoryStream
+    {
+        public override void Write(ReadOnlySpan<byte> buffer) => throw new IOException("磁碟滿了");
+    }
+
     private static FieldValues Values() => new(new Dictionary<string, string>(), _ => null);
 
     private static PluginHostRequest Request(string folder, string mainName) => new("fake", folder, mainName);

@@ -40,6 +40,40 @@ public class ContentCleanerTests
         Assert.True(ContentCleaner.Clean(new MessageContent("開頭", ContentFormat.PlainText) { IsTruncated = true })!.IsTruncated);
 
     [Fact]
+    public void Media_AreCheckedAndLimited()
+    {
+        ContentMedia Good(int i) => new($"/{i}.png", $"ref-{i}", $"{i}\u202E.png", ContentMediaKind.Image);
+        var given = new List<ContentMedia>
+        {
+            null!, new("", "ref", "", ContentMediaKind.Image), new("/x.png", "", "", ContentMediaKind.Image), new("/x.png", new string('a', 5000), "", ContentMediaKind.Image),
+            new("/x.png", "ref", "", (ContentMediaKind)9), new(null!, null!, null!, ContentMediaKind.Video),
+        };
+        given.AddRange(Enumerable.Range(0, 12).Select(Good));
+        given.Insert(7, Good(0));
+
+        var cleaned = ContentCleaner.Clean(new MessageContent("內文", ContentFormat.Markdown) { Media = given })!;
+
+        Assert.Equal(Enumerable.Range(0, 10).Select(i => $"/{i}.png"), cleaned.Media.Select(m => m.Address));
+        Assert.Equal("0.png", cleaned.Media[0].Name);
+        Assert.Empty(ContentCleaner.Clean(new MessageContent("內文", ContentFormat.PlainText) { Media = given })!.Media);
+        Assert.Empty(ContentCleaner.Clean(new MessageContent("內文", ContentFormat.Markdown) { Media = null! })!.Media);
+    }
+
+    [Theory]
+    [InlineData("MD5", "9E107D9D372BB6826BD81D3542A419D6", "9e107d9d372bb6826bd81d3542a419d6")]
+    [InlineData("MD5", "不是雜湊碼不是雜湊碼", null)]
+    [InlineData("<b>MD5</b>", "9e107d9d372bb6826bd81d3542a419d6", null)]
+    [InlineData("", "9e107d9d372bb6826bd81d3542a419d6", null)]
+    public void Checksums_AreOnlyShown_WhenTheyLookLikeOne(string algorithm, string value, string? expected)
+    {
+        var attachment = new ContentAttachment("a.pdf", 1) { Reference = "ref", Checksum = new ContentChecksum(algorithm, value) };
+
+        var cleaned = ContentCleaner.Clean(new MessageContent("", ContentFormat.PlainText) { Attachments = [attachment] })!.Attachments[0];
+
+        Assert.Equal(("ref", expected), (cleaned.Reference, cleaned.Checksum?.Value));
+    }
+
+    [Fact]
     public void Attachments_AreCleaned_AndLimitedTo50()
     {
         List<ContentAttachment> given = [new("報價\u202Egpj.exe", 32_768), null!, new("\u200B", -5), new(null!, null), .. Enumerable.Range(1, 60).Select(i => new ContentAttachment($"{i}.txt", i))];

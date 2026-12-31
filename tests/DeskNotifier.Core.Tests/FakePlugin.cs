@@ -26,6 +26,9 @@ internal sealed class FakePlugin : INotifierPlugin
     public Func<string, FieldValues, CancellationToken, Task<IReadOnlyList<FieldChoice>>> Choices { get; set; } =
         (_, _, _) => Task.FromResult<IReadOnlyList<FieldChoice>>([]);
 
+    /// <summary>下載檔案時做的事：代號、設定、寫到哪裡。</summary>
+    public Func<string, FieldValues, Stream, CancellationToken, Task<bool>> File { get; set; } = (_, _, _, _) => Task.FromResult(false);
+
     /// <summary>true 的話，之後的執行都不理會取消，要等到被放棄。</summary>
     public bool IgnoresCancellation { get; set; }
 
@@ -42,6 +45,8 @@ internal sealed class FakePlugin : INotifierPlugin
 
     public Task<IReadOnlyList<FieldChoice>> LoadChoicesAsync(string fieldKey, FieldValues values, CancellationToken ct) =>
         Choices(fieldKey, values, ct);
+
+    public Task<bool> LoadFileAsync(string reference, FieldValues values, Stream destination, CancellationToken ct) => File(reference, values, destination, ct);
 
     public async Task RunAsync(IPluginContext context, CancellationToken ct)
     {

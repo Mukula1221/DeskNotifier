@@ -16,6 +16,9 @@ public static class DataFiles
     /// <summary>通知的內文，加密過。</summary>
     public const string Contents = "contents";
 
+    /// <summary>播影片的瀏覽器元件放自己檔案的地方，沒有影片。不備份，刪掉會自己再建。</summary>
+    public const string VideoPlayer = "video-player";
+
     /// <summary>每組連線「上次看到哪裡」。</summary>
     public const string Checkpoints = "checkpoints";
 

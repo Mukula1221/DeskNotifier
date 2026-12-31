@@ -9,6 +9,8 @@ namespace DeskNotifier.PluginProtocol;
 [JsonDerivedType(typeof(TestRequest), "test")]
 [JsonDerivedType(typeof(ChoicesRequest), "choices")]
 [JsonDerivedType(typeof(RunRequest), "run")]
+[JsonDerivedType(typeof(ImageRequest), "load-image")]
+[JsonDerivedType(typeof(FileRequest), "load-file")]
 [JsonDerivedType(typeof(CancelRequest), "cancel")]
 [JsonDerivedType(typeof(ReadChangesRequest), "read-changes")]
 [JsonDerivedType(typeof(TrashChangesRequest), "trash-changes")]
@@ -27,6 +29,16 @@ public sealed record ChoicesRequest(
 /// </summary>
 public sealed record RunRequest(
     long Id, IReadOnlyDictionary<string, string> Values, IReadOnlyDictionary<string, string> Secrets, string? Checkpoint) : MainMessage;
+
+/// <summary>
+/// 呼叫 <see cref="INotifierPlugin.LoadFileAsync"/>，在插件執行程式裡解開圖檔，用 <see cref="ImageLoaded"/> 送回來，再送 <see cref="Done"/>。
+/// </summary>
+public sealed record ImageRequest(
+    long Id, string Reference, IReadOnlyDictionary<string, string> Values, IReadOnlyDictionary<string, string> Secrets) : MainMessage;
+
+/// <summary>呼叫 <see cref="INotifierPlugin.LoadFileAsync"/>，用好幾個 <see cref="FileChunk"/> 送回來，再送 <see cref="Done"/>。</summary>
+public sealed record FileRequest(
+    long Id, string Reference, IReadOnlyDictionary<string, string> Values, IReadOnlyDictionary<string, string> Secrets) : MainMessage;
 
 /// <summary>取消編號 <paramref name="Id"/> 的要求。要求已經結束的話什麼都不做。</summary>
 public sealed record CancelRequest(long Id) : MainMessage;
@@ -50,6 +62,8 @@ public sealed record TrashChangesRequest(long RunId, IReadOnlyList<TrashChange> 
 [JsonDerivedType(typeof(CheckpointSaved), "checkpoint")]
 [JsonDerivedType(typeof(Connected), "connected")]
 [JsonDerivedType(typeof(Published), "published")]
+[JsonDerivedType(typeof(ImageLoaded), "image")]
+[JsonDerivedType(typeof(FileChunk), "chunk")]
 [JsonDerivedType(typeof(MarkedRead), "read")]
 [JsonDerivedType(typeof(MarkedDeleted), "deleted")]
 [JsonDerivedType(typeof(CaughtUp), "caught-up")]
@@ -69,7 +83,18 @@ public sealed record InfoFailed(RemoteError Error) : HostMessage;
 /// 編號 <paramref name="RequestId"/> 的要求結束了。<paramref name="Error"/> 是 null 代表成功，
 /// <paramref name="Choices"/> 只有 <see cref="ChoicesRequest"/> 成功時有值。
 /// </summary>
-public sealed record Done(long RequestId, IReadOnlyList<FieldChoice>? Choices, RemoteError? Error) : HostMessage;
+public sealed record Done(long RequestId, IReadOnlyList<FieldChoice>? Choices, RemoteError? Error) : HostMessage
+{
+    /// <summary><see cref="ImageRequest"/> 或 <see cref="FileRequest"/> 要的檔案不見了，或不能顯示。</summary>
+    public bool IsMissing { get; init; }
+}
+
+/// <summary>編號 <paramref name="RequestId"/> 的圖片，已經解開。</summary>
+/// <param name="Extension">圖檔真正的格式，不含點，例如 <c>png</c>。</param>
+public sealed record ImageLoaded(long RequestId, ImagePixels Image, string Extension) : HostMessage;
+
+/// <summary>編號 <paramref name="RequestId"/> 的檔案，照順序的下一段。</summary>
+public sealed record FileChunk(long RequestId, byte[] Bytes) : HostMessage;
 
 /// <summary>插件在執行 <paramref name="RunId"/> 時呼叫了 <see cref="IPluginContext.SaveCheckpoint"/>。</summary>
 public sealed record CheckpointSaved(long RunId, string? Value) : HostMessage;

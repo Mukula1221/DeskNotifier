@@ -10,7 +10,7 @@ using DeskNotifier.Samples;
 namespace DeskNotifier.Core.Tests;
 
 // 測試扮演主程式：用 named pipe 接插件執行程式的邏輯，在同一個程式裡跑
-public sealed class HostSessionTests : IAsyncDisposable
+public sealed partial class HostSessionTests : IAsyncDisposable
 {
     private static int _count;
 
@@ -422,11 +422,13 @@ public sealed class HostSessionTests : IAsyncDisposable
 
         public Task SendRawAsync(byte[] bytes) => _main.SendAsync(bytes, Ct);
 
-        public async Task<T> NextAsync<T>() where T : HostMessage
+        public async Task<T> NextAsync<T>() where T : HostMessage => Assert.IsType<T>(await NextAsync());
+
+        public async Task<HostMessage> NextAsync()
         {
             var bytes = await _main.ReceiveAsync(Ct).WaitAsync(Patience, Ct);
             Assert.NotNull(bytes);
-            return Assert.IsType<T>(Protocol.ReadHost(bytes));
+            return Protocol.ReadHost(bytes);
         }
 
         public Task<int> EndedAsync() => _ended.WaitAsync(Patience, Ct);

@@ -18,6 +18,8 @@ public class ProtocolTests
         new ChoicesRequest(2, "team", Values, Secrets),
         new RunRequest(3, Values, Secrets, "position-42"),
         new RunRequest(4, Values, Secrets, null),
+        new ImageRequest(5, "upload|11|a.png", Values, Secrets),
+        new FileRequest(6, "attachment|77", Values, Secrets),
         new CancelRequest(3),
     ];
 
@@ -36,6 +38,9 @@ public class ProtocolTests
             new CheckpointSaved(3, "position-43"),
             new Connected(3),
             new Published(3, FullItem()),
+            new ImageLoaded(5, new ImagePixels(1, 1, [1, 2, 3]), "png"),
+            new FileChunk(6, [1, 2, 3]),
+            new Done(6, null, null) { IsMissing = true },
             new MarkedRead(3, "mail-1"),
             new MarkedDeleted(3, "mail-2"),
             new CaughtUp(3),

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using DeskKit.Core.Text;
+using DeskNotifier.PluginSdk;
 using Markdig;
 using Markdig.Extensions.AutoLinks;
 using Markdig.Extensions.EmphasisExtras;
@@ -17,6 +18,7 @@ namespace DeskNotifier.Core.Notifications;
 /// <list type="bullet">
 /// <item>段落、標題、清單、引言、程式碼、表格、分隔線轉成對應的區塊。粗體、斜體、刪除線、行內程式碼轉成文字的樣式。</item>
 /// <item>連結和裸網址照 <see cref="RichLinks.TryCreate"/> 的規則變成連結，不合規則的只留文字。圖片變成「圖片：替代文字」的連結，不載入。</item>
+/// <item>下載好的圖片和影片自己一塊，把前後的文字分成兩段，還在下載的寫「圖片載入中…」。標題和表格裡的維持連結。</item>
 /// <item>HTML 標籤原樣當文字。單一換行當成換行，和 Mattermost 網頁版一樣。</item>
 /// <item>最多 <see cref="MaxBlocks"/> 個區塊，剩下的原文併成最後一段。超過 <see cref="MaxTableColumns"/> 欄或 <see cref="MaxTableRows"/> 列的表格用程式碼區塊顯示原文。</item>
 /// </list>
@@ -33,18 +35,21 @@ public static class MarkdownBlocks
     public const int MaxTableRows = 200;
 
     private const string ImagePrefix = "圖片：";
+    private const string VideoPrefix = "影片：";
+    private const string Loading = "圖片載入中…";
 
     private static readonly MarkdownPipeline Pipeline = BuildPipeline();
 
     /// <summary>Markdown 轉成區塊。</summary>
     /// <param name="markdown">Markdown 原文，應該先用 <see cref="MultilineText.Clean"/> 整理過。</param>
+    /// <param name="media">可以直接顯示的圖片和影片，key 是 Markdown 裡寫的網址。沒有的變成連結。</param>
     /// <returns>區塊。空的原文回傳空的清單。</returns>
     /// <exception cref="ArgumentNullException"><paramref name="markdown"/> 是 null。</exception>
-    public static IReadOnlyList<RichBlock> Parse(string markdown)
+    public static IReadOnlyList<RichBlock> Parse(string markdown, IReadOnlyDictionary<string, ShownMedia>? media = null)
     {
         ArgumentNullException.ThrowIfNull(markdown);
 
-        var converter = new Converter(markdown);
+        var converter = new Converter(markdown, media ?? new Dictionary<string, ShownMedia>());
         var blocks = converter.Blocks(Markdown.Parse(markdown, Pipeline));
         if (converter.RestFrom is { } rest && markdown[rest..].Trim() is { Length: > 0 } leftover)
             blocks.Add(new RichParagraph(Lines(leftover)));
@@ -91,8 +96,13 @@ public static class MarkdownBlocks
         }
     }
 
-    private sealed class Converter(string markdown)
+    // 段落裡要換成圖片或影片的位置，分段之後就不見了
+    private sealed record MediaSpan(RichBlock Block) : RichSpan;
+
+    private sealed class Converter(string markdown, IReadOnlyDictionary<string, ShownMedia> media)
     {
+        // 同一張圖可以出現好幾次，只解開一次。解不開的是 null
+        private readonly Dictionary<string, byte[]?> _pixels = [];
         private int _blocks;
         private int _links;
 
@@ -111,21 +121,21 @@ public static class MarkdownBlocks
                     break;
                 }
 
-                if (Convert(block) is { } converted) result.Add(converted);
+                result.AddRange(Convert(block));
             }
 
             return result;
         }
 
-        private RichBlock? Convert(Block block)
+        private IReadOnlyList<RichBlock> Convert(Block block)
         {
             switch (block)
             {
                 // 連結的定義只是給別的地方參照，本身不顯示
                 case LinkReferenceDefinitionGroup or LinkReferenceDefinition or BlankLineBlock:
-                    return null;
+                    return [];
                 case Table table:
-                    return Count(TableOf(table));
+                    return [Count(TableOf(table))];
                 case ListBlock list:
                     _blocks++;
                     var items = new List<IReadOnlyList<RichBlock>>();
@@ -142,33 +152,76 @@ public static class MarkdownBlocks
                         items.Add(item is ContainerBlock inner ? Blocks(inner) : []);
                     }
 
-                    return new RichList(list.IsOrdered, StartOf(list), items);
+                    return [new RichList(list.IsOrdered, StartOf(list), items)];
                 case QuoteBlock quote:
                     _blocks++;
-                    return new RichQuote(Blocks(quote));
+                    return [new RichQuote(Blocks(quote))];
                 case HeadingBlock heading:
-                    return Count(new RichHeading(Spans(heading.Inline)));
+                    return [Count(new RichHeading(Spans(heading.Inline)))];
                 case CodeBlock code:
-                    return Count(new RichCode(code.Lines.ToString()));
+                    return [Count(new RichCode(code.Lines.ToString()))];
                 case ThematicBreakBlock:
-                    return Count(new RichRule());
+                    return [Count(new RichRule())];
                 case ParagraphBlock paragraph:
-                    return Count(new RichParagraph(Spans(paragraph.Inline)));
+                    return Paragraphs(Spans(paragraph.Inline, showsMedia: true));
                 case ContainerBlock other:
                     // 白名單外的容器，把裡面的區塊攤平成一段一段
                     var inside = Blocks(other);
-                    return inside.Count switch
-                    {
-                        0 => null,
-                        1 => inside[0],
-                        _ => new RichParagraph(Flatten(inside)),
-                    };
+                    return inside.Count <= 1 || inside.Any(b => b is RichImage or RichVideo) ? inside : [new RichParagraph(Flatten(inside))];
                 case LeafBlock leaf:
-                    return Count(new RichParagraph(leaf.Inline is { } inline ? Spans(inline) : Lines(leaf.Lines.ToString())));
+                    return [Count(new RichParagraph(leaf.Inline is { } inline ? Spans(inline) : Lines(leaf.Lines.ToString())))];
                 default:
-                    return null;
+                    return [];
             }
         }
+
+        // 圖片和影片自己一塊，前後的文字各自一段
+        private List<RichBlock> Paragraphs(List<RichSpan> spans)
+        {
+            if (!spans.OfType<MediaSpan>().Any()) return [Count(new RichParagraph(spans))];
+
+            var blocks = new List<RichBlock>();
+            var text = new List<RichSpan>();
+            foreach (var span in spans)
+            {
+                if (span is not MediaSpan shown)
+                {
+                    text.Add(span);
+                    continue;
+                }
+
+                EndText();
+                blocks.Add(Count(shown.Block));
+            }
+
+            EndText();
+            return blocks;
+
+            void EndText()
+            {
+                // 圖片前後的換行已經是分段了
+                while (text is [RichLineBreak, ..]) text.RemoveAt(0);
+                while (text is [.., RichLineBreak]) text.RemoveAt(text.Count - 1);
+                if (text.Any(s => s is not RichTextSpan t || !string.IsNullOrWhiteSpace(t.Text))) blocks.Add(Count(new RichParagraph([.. text])));
+                text.Clear();
+            }
+        }
+
+        // 不能直接顯示的是 null，維持連結
+        private MediaSpan? Shown(LinkInline image)
+        {
+            if (image.Url is not { } address || !media.TryGetValue(address, out var found)) return null;
+
+            var text = DisplayText.CleanFragment(TextOf(image));
+            if (found.Media.Kind == ContentMediaKind.Video) return new MediaSpan(new RichVideo(found.Media.Name.Length > 0 ? found.Media.Name : text) { Key = found.Media.Reference });
+            if (found.IsLoading) return new MediaSpan(new RichParagraph([new RichTextSpan(Loading)]));
+            if (found.Pixels is not { } ready) return null;
+            if (!_pixels.TryGetValue(address, out var pixels)) _pixels[address] = pixels = ready.Unpack();
+            return pixels is null ? null : new MediaSpan(new RichImage(text, ready.Width, ready.Height, pixels) { Key = found.Media.Reference });
+        }
+
+        private string PrefixOf(LinkInline image) =>
+            image.Url is { } address && media.TryGetValue(address, out var found) && found.Media.Kind == ContentMediaKind.Video ? VideoPrefix : ImagePrefix;
 
         private RichBlock Count(RichBlock block)
         {
@@ -219,10 +272,10 @@ public static class MarkdownBlocks
             return spans;
         }
 
-        private List<RichSpan> Spans(ContainerInline? container)
+        private List<RichSpan> Spans(ContainerInline? container, bool showsMedia = false)
         {
             var spans = new List<RichSpan>();
-            if (container is not null) Add(spans, container);
+            if (container is not null) Add(spans, container, showsMedia);
             return [.. spans.Select(Cleaned).Where(span => span is not RichTextSpan { Text.Length: 0 })];
         }
 
@@ -231,7 +284,7 @@ public static class MarkdownBlocks
         private static RichSpan Cleaned(RichSpan span) => span is RichTextSpan text ? text with { Text = DisplayText.CleanFragment(text.Text) } : span;
 
         // 不用遞迴：沒有關起來的 [ 會一層包一層，有人故意送幾千個時會把堆疊用完，整個程式跟著結束
-        private void Add(List<RichSpan> spans, ContainerInline container)
+        private void Add(List<RichSpan> spans, ContainerInline container, bool showsMedia)
         {
             var (next, style) = (container.FirstChild, RichStyle.None);
 
@@ -266,8 +319,15 @@ public static class MarkdownBlocks
                     case AutolinkInline auto:
                         AddLink(spans, auto.Url, auto.IsEmail ? null : auto.Url, style);
                         break;
+                    case LinkInline { IsImage: true } image when showsMedia && Shown(image) is { } shown:
+                        spans.Add(shown);
+                        break;
+                    // 縮圖外面包著連到原圖的連結，按了放大就好
+                    case LinkInline { FirstChild: LinkInline { IsImage: true, NextSibling: null } thumbnail } when showsMedia && Shown(thumbnail) is { } shown:
+                        spans.Add(shown);
+                        break;
                     case LinkInline { IsImage: true } image:
-                        AddLink(spans, ImagePrefix + TextOf(image), image.Url, style);
+                        AddLink(spans, PrefixOf(image) + TextOf(image), image.Url, style);
                         break;
                     case LinkInline link:
                         AddLink(spans, TextOf(link), link.Url, style);

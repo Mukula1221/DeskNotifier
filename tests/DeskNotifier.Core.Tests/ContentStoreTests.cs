@@ -96,6 +96,19 @@ public sealed class ContentStoreTests : IDisposable
     }
 
     [Fact]
+    public void References_AreKept_AfterARestart()
+    {
+        ContentMedia[] media = [new("/a.png", "ref-a", "a.png", ContentMediaKind.Image), new("/v.mp4", "ref-v", "", ContentMediaKind.Video)];
+        ContentAttachment[] attachments = [new("週報.xlsx", 32_768) { Reference = "ref-x", Checksum = new ContentChecksum("MD5", "9e107d9d372bb6826bd81d3542a419d6") }, new("舊的.txt", null)];
+        _center.Publish("mail", "信箱", Mail(1, new MessageContent("![a](/a.png)", ContentFormat.Markdown) { Media = media, Attachments = attachments }));
+        Restart();
+
+        var content = _center.LoadContent("mail", "1")!;
+        Assert.Equal(media, content.Media);
+        Assert.Equal(attachments, content.Attachments);
+    }
+
+    [Fact]
     public void NotificationList_DoesNotKeepTheContent()
     {
         _center.Publish("mail", "信箱", Mail(1, Body("秘密的內文")));

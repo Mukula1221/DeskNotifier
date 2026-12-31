@@ -5,6 +5,11 @@
     <Description>插件執行程式：一支只載入一個插件，照主程式從 named pipe 送來的要求呼叫它。在 Windows 上由主程式關進沙箱。</Description>
   </PropertyGroup>
   <ItemGroup>
+    <!-- 在沙箱裡解開內文的圖片。Avalonia 畫畫面也用它，安裝檔不會變大 -->
+    <PackageReference Include="SkiaSharp" />
+    <InternalsVisibleTo Include="DeskNotifier.Core.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../../../deskkit/src/DeskKit.Core/DeskKit.Core.csproj" />
     <ProjectReference Include="../DeskNotifier.PluginProtocol/DeskNotifier.PluginProtocol.csproj" />
   </ItemGroup>

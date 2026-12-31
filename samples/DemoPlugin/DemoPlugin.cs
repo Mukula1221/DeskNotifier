@@ -16,6 +16,8 @@ public sealed class DemoPlugin(TimeProvider time) : INotifierPlugin
     private static readonly NotificationKind Mail = new("封", "新信");
     private static readonly NotificationKind Chat = new("則", "私訊");
 
+    private static readonly byte[] Notes = [.. "示範插件送的假會議紀錄。"u8];
+
     private static readonly (string Title, string Body)[] Mails =
     [
         ("小明", "明天的會議改到下午三點"),
@@ -39,7 +41,7 @@ public sealed class DemoPlugin(TimeProvider time) : INotifierPlugin
     /// <inheritdoc />
     public PluginInfo Info { get; } = new(
         "demo", "示範插件", "送假的通知，用來試用 Desk Notifier。不會連到任何主機。",
-        new Version(0, 1, 0), new Version(0, 3, 0), "M4 4h16v12H7l-3 4z", "#7E57C2");
+        new Version(0, 1, 0), new Version(1, 9, 0), "M4 4h16v12H7l-3 4z", "#7E57C2");
 
     /// <inheritdoc />
     public IReadOnlyList<SettingField> Fields { get; } =
@@ -81,6 +83,25 @@ public sealed class DemoPlugin(TimeProvider time) : INotifierPlugin
         return FindFailure(values) is { } failure
             ? Task.FromException<IReadOnlyList<FieldChoice>>(failure)
             : Task.FromResult<IReadOnlyList<FieldChoice>>([new("c1", "公告"), new("c2", "閒聊"), new("c3", "問題回報")]);
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> LoadFileAsync(string reference, FieldValues values, Stream destination, CancellationToken ct)
+    {
+        if (FindFailure(values) is { } failure) throw failure;
+
+        // 真的插件在這裡用使用者的登入去下載
+        switch (reference)
+        {
+            case "chart":
+                await using (var chart = typeof(DemoPlugin).Assembly.GetManifestResourceStream("chart.png")!) await chart.CopyToAsync(destination, ct);
+                return true;
+            case "notes":
+                await destination.WriteAsync(Notes, ct);
+                return true;
+            default:
+                return false;
+        }
     }
 
     /// <inheritdoc />
@@ -138,11 +159,19 @@ public sealed class DemoPlugin(TimeProvider time) : INotifierPlugin
         void SavePosition() => context.SaveCheckpoint(sent.ToString(CultureInfo.InvariantCulture));
 
         // 連結也用使用者填的 Server 組出來，和真的插件一樣不放陌生的網址
-        MessageContent ContentOf(string body, bool withAttachments) =>
-            new($"{body}\n\n這是示範插件送的假內容。\n說明在 {new Uri(server, "/help")}", ContentFormat.PlainText)
-            {
-                Attachments = withAttachments ? [new ContentAttachment("報表.xlsx", 24_576), new ContentAttachment("會議紀錄.pdf", 1_258_291)] : [],
-            };
+        MessageContent ContentOf(string body, bool withAttachments)
+        {
+            var chart = new Uri(server, "/images/chart.png").AbsoluteUri;
+            var text = $"{body}\n\n這是示範插件送的假內容。\n說明在 {new Uri(server, "/help")}";
+            return withAttachments
+                ? new MessageContent($"{text}\n\n上個月的數字：\n\n![長條圖]({chart})", ContentFormat.Markdown)
+                {
+                    // 代號是插件自己認檔案用的，使用者要看的時候原樣交給 LoadFileAsync
+                    Attachments = [new ContentAttachment("會議紀錄.txt", Notes.Length) { Reference = "notes" }, new ContentAttachment("長條圖.png", null) { Reference = "chart" }],
+                    Media = [new ContentMedia(chart, "chart", "長條圖.png", ContentMediaKind.Image)],
+                }
+                : new MessageContent(text, ContentFormat.Markdown);
+        }
     }
 
     private static Exception? FindFailure(FieldValues values) => values.Text("scenario") switch

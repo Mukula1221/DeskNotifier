@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using DeskKit.Core.Plugins;
 using DeskKit.Forms;
 using DeskNotifier.PluginProtocol;
@@ -9,7 +10,7 @@ namespace DeskNotifier.Core.Plugins.Remote;
 /// 主程式這邊的插件：每個呼叫都轉給插件執行程式，再把結果還原成插件原本會丟的例外。
 /// 沒有開著的插件執行程式就重開一支，沒有進行中的呼叫超過 30 秒就關掉。
 /// </summary>
-internal sealed partial class RemotePlugin : INotifierPlugin, IAsyncDisposable
+internal sealed partial class RemotePlugin : INotifierPlugin, IImageLoader, IAsyncDisposable
 {
     private static readonly TimeSpan IntroPatience = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan CancelPatience = TimeSpan.FromSeconds(10);
@@ -97,6 +98,54 @@ internal sealed partial class RemotePlugin : INotifierPlugin, IAsyncDisposable
         return done.Choices!;
     }
 
+    public async Task<LoadedImage?> LoadImageAsync(string reference, FieldValues values, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(reference);
+        var (texts, secrets) = Split(values);
+        ImageLoaded? image = null;
+        var done = await CallAsync(id => new ImageRequest(id, reference, texts, secrets), null, ct, part => image = part as ImageLoaded).ConfigureAwait(false);
+        ThrowIfFailed(done, ct);
+        return done.IsMissing || image is null ? null : new LoadedImage(image.Image, image.Extension is "png" or "jpg" or "gif" or "webp" ? image.Extension : "");
+    }
+
+    public async Task<bool> LoadFileAsync(string reference, FieldValues values, Stream destination, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(reference);
+        ArgumentNullException.ThrowIfNull(destination);
+        var (texts, secrets) = Split(values);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        ExceptionDispatchInfo? problem = null;
+        Done done;
+        try
+        {
+            done = await CallAsync(id => new FileRequest(id, reference, texts, secrets), null, stop.Token, Write).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (problem is not null)
+        {
+            problem.Throw();
+            throw;
+        }
+
+        problem?.Throw();
+        ThrowIfFailed(done, ct);
+        return !done.IsMissing;
+
+        // 寫不進去（例如磁碟滿了）是這邊的問題，不能讓整條連線停掉。請插件停下來，再告訴呼叫的人
+        void Write(HostMessage part)
+        {
+            if (problem is not null || part is not FileChunk chunk) return;
+            try
+            {
+                destination.Write(chunk.Bytes);
+            }
+            catch (Exception ex)
+            {
+                problem = ExceptionDispatchInfo.Capture(ex);
+                stop.Cancel();
+            }
+        }
+    }
+
     public async Task RunAsync(IPluginContext context, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -162,7 +211,7 @@ internal sealed partial class RemotePlugin : INotifierPlugin, IAsyncDisposable
         return (texts, secrets);
     }
 
-    private async Task<Done> CallAsync(Func<long, MainMessage> create, IPluginContext? context, CancellationToken ct)
+    private async Task<Done> CallAsync(Func<long, MainMessage> create, IPluginContext? context, CancellationToken ct, Action<HostMessage>? receive = null)
     {
         Task<Connection> connecting;
         lock (_gate)
@@ -179,7 +228,7 @@ internal sealed partial class RemotePlugin : INotifierPlugin, IAsyncDisposable
         try
         {
             var connection = await connecting.WaitAsync(ct).ConfigureAwait(false);
-            return await connection.CallAsync(create, context, ct).ConfigureAwait(false);
+            return await connection.CallAsync(create, context, receive, ct).ConfigureAwait(false);
         }
         finally
         {

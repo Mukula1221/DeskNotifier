@@ -62,11 +62,12 @@ internal sealed partial class RemotePlugin
             return (connection, intro);
         }
 
-        public async Task<Done> CallAsync(Func<long, MainMessage> create, IPluginContext? context, CancellationToken ct)
+        /// <param name="receive">「完成」之前送來的圖片或檔案的一段，照順序交給它。</param>
+        public async Task<Done> CallAsync(Func<long, MainMessage> create, IPluginContext? context, Action<HostMessage>? receive, CancellationToken ct)
         {
             var id = Interlocked.Increment(ref _nextId);
             var bytes = Protocol.Write(create(id));
-            var pending = new Pending(context);
+            var pending = new Pending(context, receive);
             lock (_gate)
             {
                 if (_ended is { } ended) throw ended;
@@ -255,6 +256,12 @@ internal sealed partial class RemotePlugin
                         throw new InvalidDataException($"插件執行程式回答了不認得的要求 {done.RequestId}。");
                     asked.Answer.TrySetResult(done);
                     break;
+                case ImageLoaded m:
+                    Receive(m.RequestId, m);
+                    break;
+                case FileChunk m:
+                    Receive(m.RequestId, m);
+                    break;
                 case Loaded or LoadFailed or InfoFailed:
                     throw new InvalidDataException("插件執行程式又送了一次介紹。");
                 default:
@@ -262,6 +269,12 @@ internal sealed partial class RemotePlugin
                     if (_pending.TryGetValue(RunIdOf(message), out var run) && run.Context is { } context) Forward(context, message);
                     break;
             }
+        }
+
+        // 已經放棄的要求，後來才到的不理
+        private void Receive(long requestId, HostMessage part)
+        {
+            if (_pending.TryGetValue(requestId, out var pending)) pending.Receive?.Invoke(part);
         }
 
         private static long RunIdOf(HostMessage report) => report switch
@@ -325,9 +338,11 @@ internal sealed partial class RemotePlugin
         }
     }
 
-    private sealed class Pending(IPluginContext? context)
+    private sealed class Pending(IPluginContext? context, Action<HostMessage>? receive)
     {
         public IPluginContext? Context { get; } = context;
+
+        public Action<HostMessage>? Receive { get; } = receive;
 
         // 收訊息的迴圈不能跑到等回答的人的程式裡
         public TaskCompletionSource<Done> Answer { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);

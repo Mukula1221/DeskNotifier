@@ -12,7 +12,7 @@ public enum ContentFormat
 
     /// <summary>
     /// Markdown，例如 Mattermost 的訊息。主程式只顯示一部分語法：段落、標題、粗體、斜體、刪除線、清單、引言、程式碼、連結、表格。
-    /// 圖片不載入，改成一個連結。HTML 標籤原樣當文字顯示。
+    /// 圖片改成一個連結，在 <see cref="MessageContent.Media"/> 裡的才會顯示。HTML 標籤原樣當文字顯示。
     /// </summary>
     Markdown = 1,
 }
@@ -34,7 +34,7 @@ public enum ContentFormat
 /// <param name="Format">內文的格式。</param>
 public sealed record MessageContent(string Text, ContentFormat Format)
 {
-    /// <summary>附件的名稱和大小，只顯示，不下載。預設是空的。</summary>
+    /// <summary>附件。預設是空的。</summary>
     public IReadOnlyList<ContentAttachment> Attachments { get; init; } = [];
 
     /// <summary>
@@ -42,6 +42,13 @@ public sealed record MessageContent(string Text, ContentFormat Format)
     /// 是 true 時，閱讀畫面在內文最後寫「內容太長，只顯示開頭」，旁邊放「打開網頁」。
     /// </summary>
     public bool IsTruncated { get; init; }
+
+    /// <summary>
+    /// 內文裡可以直接顯示的圖片和影片，只有 <see cref="ContentFormat.Markdown"/> 有用。預設是空的，圖片和影片顯示成連結。
+    /// 一則最多 10 個，後面的維持連結。
+    /// </summary>
+    /// <remarks>主程式 1.9.0 才有。使用者打開這則通知時，主程式才呼叫 <see cref="INotifierPlugin.LoadFileAsync"/> 去抓。</remarks>
+    public IReadOnlyList<ContentMedia> Media { get; init; } = [];
 
     /// <summary>只有格式、字數和附件數。刻意不列出內文和檔名，不小心寫進 log 才不會洩漏。</summary>
     public override string ToString() => $"MessageContent（{Format}，{Text?.Length ?? 0} 字，{Attachments?.Count ?? 0} 個附件）";
@@ -52,6 +59,17 @@ public sealed record MessageContent(string Text, ContentFormat Format)
 /// <param name="Size">大小，單位是 byte。不知道就填 null。</param>
 public sealed record ContentAttachment(string Name, long? Size)
 {
+    /// <summary>
+    /// 插件自己認這個檔案的代號，規則和 <see cref="ContentMedia.Reference"/> 一樣。給了的話使用者可以下載，
+    /// 檔名是圖片或影片的還可以直接看。預設是 null，只列出名稱和大小。
+    /// </summary>
+    /// <remarks>主程式 1.9.0 才有。</remarks>
+    public string? Reference { get; init; }
+
+    /// <summary>服務提供的雜湊碼。沒有提供就是 null，不要自己下載檔案來算。</summary>
+    /// <remarks>主程式 1.9.0 才有。</remarks>
+    public ContentChecksum? Checksum { get; init; }
+
     /// <summary>只有大小。刻意不列出檔名，檔名也是信件的內容。</summary>
     public override string ToString() =>
         Size is { } size ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"ContentAttachment（{size} bytes）") : "ContentAttachment（大小不明）";

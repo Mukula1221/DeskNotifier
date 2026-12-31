@@ -46,7 +46,8 @@ public static class HostSession
 
         await using var channel = new MessageChannel(stream, Protocol.MaxMessageBytes);
         var outbox = Channel.CreateUnbounded<HostMessage>(new UnboundedChannelOptions { SingleReader = true });
-        var sender = SendAllAsync(channel, outbox.Reader);
+        using var files = new FileSending(outbox.Writer);
+        var sender = SendAllAsync(channel, outbox.Reader, files);
 
         var (plugin, intro) = Load(pluginFolder, mainName);
         outbox.Writer.TryWrite(intro);
@@ -60,7 +61,7 @@ public static class HostSession
         var requests = new ConcurrentDictionary<long, CancellationTokenSource>();
         var runs = new ConcurrentDictionary<long, HostContext>();
         var calls = new ConcurrentBag<Task>();
-        var result = await ReceiveAllAsync(channel, plugin, outbox.Writer, requests, runs, calls, ct).ConfigureAwait(false);
+        var result = await ReceiveAllAsync(channel, plugin, outbox.Writer, files, requests, runs, calls, ct).ConfigureAwait(false);
 
         foreach (var request in requests.Values) request.Cancel();
         try
@@ -77,7 +78,7 @@ public static class HostSession
     }
 
     private static async Task<int> ReceiveAllAsync(
-        MessageChannel channel, INotifierPlugin plugin, ChannelWriter<HostMessage> outbox,
+        MessageChannel channel, INotifierPlugin plugin, ChannelWriter<HostMessage> outbox, FileSending files,
         ConcurrentDictionary<long, CancellationTokenSource> requests, ConcurrentDictionary<long, HostContext> runs, ConcurrentBag<Task> calls,
         CancellationToken ct)
     {
@@ -117,7 +118,7 @@ public static class HostSession
                 continue;
             }
 
-            var (id, call) = Describe(message, plugin, outbox, runs);
+            var (id, call) = Describe(message, plugin, outbox, files, runs);
             var source = new CancellationTokenSource();
             if (!requests.TryAdd(id, source))
             {
@@ -129,17 +130,25 @@ public static class HostSession
         }
     }
 
-    // 回傳要求的編號，和真正呼叫插件的動作。動作回傳選項清單，只有取得選項時有值
-    private static (long Id, Func<CancellationToken, Task<IReadOnlyList<FieldChoice>?>> Call) Describe(
-        MainMessage message, INotifierPlugin plugin, ChannelWriter<HostMessage> outbox, ConcurrentDictionary<long, HostContext> runs) => message switch
+    // 回傳要求的編號，和真正呼叫插件的動作。動作結束時的「完成」也由它決定，丟例外的除外
+    private static (long Id, Func<CancellationToken, Task<Done>> Call) Describe(
+        MainMessage message, INotifierPlugin plugin, ChannelWriter<HostMessage> outbox, FileSending files, ConcurrentDictionary<long, HostContext> runs) => message switch
     {
         TestRequest test => (test.Id, async token =>
         {
             await plugin.TestConnectionAsync(Values(test.Values, test.Secrets), token).ConfigureAwait(false);
-            return null;
+            return new Done(test.Id, null, null);
         }),
-        ChoicesRequest choices => (choices.Id, async token =>
-            await plugin.LoadChoicesAsync(choices.FieldKey, Values(choices.Values, choices.Secrets), token).ConfigureAwait(false)),
+        ChoicesRequest choices => (choices.Id, async token => new Done(
+            choices.Id, await plugin.LoadChoicesAsync(choices.FieldKey, Values(choices.Values, choices.Secrets), token).ConfigureAwait(false), null)),
+        ImageRequest image => (image.Id, async token => new Done(image.Id, null, null)
+        {
+            IsMissing = !await files.SendImageAsync(image.Id, to => plugin.LoadFileAsync(image.Reference, Values(image.Values, image.Secrets), to, token), token).ConfigureAwait(false),
+        }),
+        FileRequest file => (file.Id, async token => new Done(file.Id, null, null)
+        {
+            IsMissing = !await files.SendFileAsync(file.Id, to => plugin.LoadFileAsync(file.Reference, Values(file.Values, file.Secrets), to, token), token).ConfigureAwait(false),
+        }),
         RunRequest run => (run.Id, async token =>
         {
             var context = new HostContext(run.Id, Values(run.Values, run.Secrets), run.Checkpoint, outbox);
@@ -153,19 +162,20 @@ public static class HostSession
                 runs.TryRemove(run.Id, out _);
                 context.Close();
             }
-            return null;
+
+            return new Done(run.Id, null, null);
         }),
         _ => throw new JsonException($"不認得的要求：{message.GetType().Name}"),
     };
 
     private static async Task AnswerAsync(
-        long id, Func<CancellationToken, Task<IReadOnlyList<FieldChoice>?>> call, CancellationTokenSource source,
+        long id, Func<CancellationToken, Task<Done>> call, CancellationTokenSource source,
         ConcurrentDictionary<long, CancellationTokenSource> requests, ChannelWriter<HostMessage> outbox)
     {
         HostMessage done;
         try
         {
-            done = new Done(id, await call(source.Token).ConfigureAwait(false), null);
+            done = await call(source.Token).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -228,12 +238,16 @@ public static class HostSession
     }
 
     // 回傳 false 代表有訊息送不出去，又不是因為主程式關掉了連線
-    private static async Task<bool> SendAllAsync(MessageChannel channel, ChannelReader<HostMessage> outbox)
+    private static async Task<bool> SendAllAsync(MessageChannel channel, ChannelReader<HostMessage> outbox, FileSending files)
     {
         try
         {
             await foreach (var message in outbox.ReadAllAsync().ConfigureAwait(false))
+            {
                 await channel.SendAsync(SerializeOrReplace(message), CancellationToken.None).ConfigureAwait(false);
+                if (message is FileChunk) files.ChunkSent();
+            }
+
             return true;
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException)
