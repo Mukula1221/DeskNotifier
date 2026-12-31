@@ -171,11 +171,14 @@
     <Style Selector="ItemsControl#List:not(.selecting) Grid.row:pointerover StackPanel.meta, Grid.row.snoozing StackPanel.meta, ItemsControl.keyboard Grid.row:focus-within StackPanel.meta">
       <Setter Property="IsVisible" Value="False" />
     </Style>
-    <!-- 回收桶只有「移回收件夾」「永久刪除」兩顆，放得下，所以按鈕和時間都一直看得到 -->
+    <!--
+      回收桶只有「移回收件夾」「永久刪除」兩顆，放得下，所以按鈕和時間都一直看得到。有勾選時按鈕藏起來，要做的事選取列上都有。
+      按鈕的位置留著，勾第一則的時候時間才不會往右跳
+    -->
     <Style Selector="Grid.row.trash Panel.space, Grid.row.trash StackPanel.meta">
       <Setter Property="IsVisible" Value="True" />
     </Style>
-    <Style Selector="Grid.row.trash StackPanel.actions Button.icon">
+    <Style Selector="ItemsControl#List:not(.selecting) Grid.row.trash StackPanel.actions Button.icon">
       <Setter Property="Opacity" Value="1" />
       <Setter Property="IsHitTestVisible" Value="True" />
     </Style>

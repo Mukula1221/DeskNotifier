@@ -811,6 +811,37 @@ public sealed partial class NotificationsViewTests
             (ActionButton(window, title, "刪除").Opacity, Item(window, title).GetVisualDescendants().OfType<StackPanel>().Single(p => p.Classes.Contains("meta")).IsVisible);
     });
 
+    // 使用者 2026-12-31 決定：回收桶平常一直看得到的按鈕，有勾選時也要藏起來，和通知一樣。時間留在原本的位置
+    [Fact]
+    public Task RowButtonsInTheTrash_AreHidden_WhileSelecting() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenTrashWithThreeAsync();
+        var window = desk.Window;
+        window.UpdateLayout();
+        var time = TimeOf("同事 B");
+        Assert.All(new[] { "移回收件夾", "永久刪除" }, name => Assert.Equal((1, true), Shown("同事 B", name)));
+
+        Click(window, SelectBox(window, "同事 A"));
+        window.MouseMove(CenterOf(window, Item(window, "同事 B")));
+        RunJobs(window);
+        foreach (var title in new[] { "同事 A", "同事 B", "同事 C" })
+            Assert.All(new[] { "移回收件夾", "永久刪除" }, name => Assert.Equal((0, false), Shown(title, name)));
+        Assert.Equal(time, TimeOf("同事 B"));
+
+        // 用鍵盤走到的那一則照樣出現
+        Item(window, "同事 C").Focus(NavigationMethod.Tab);
+        RunJobs(window);
+        Assert.Equal((1, true), Shown("同事 C", "永久刪除"));
+
+        ListOf(desk).ClearSelection();
+        RunJobs(window);
+        Assert.Equal((1, true), Shown("同事 B", "永久刪除"));
+
+        (double Opacity, bool CanPress) Shown(string title, string name) => (ActionButton(window, title, name).Opacity, ActionButton(window, title, name).IsHitTestVisible);
+
+        Point TimeOf(string title) => Item(window, title).GetVisualDescendants().OfType<StackPanel>().Single(p => p.Classes.Contains("meta")).TranslatePoint(default, window)!.Value;
+    });
+
     // 使用者 2026-12-30 問：會不會蓋住最後一項。捲到底時，最後一則要整則在選取列上面
     [Fact]
     public Task SelectionBar_NeverHidesTheLastRow() => HeadlessApp.RunAsync(async () =>
