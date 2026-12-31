@@ -151,7 +151,7 @@ desk-notifier-plugins 的每個插件資料夾加一個 `preview.json`，和 `CH
 | 插件 | 通知的樣子 | 要準備 |
 |---|---|---|
 | GitHub | 「alice 請你 review web#128」登入逾時後回到原本的頁面<br>「bob 在 web#131 提到你」匯出報表 @carol 檔名加上日期可以嗎？<br>「web 的 Actions 失敗」CI（分支 main） | classic token，權限勾 notifications<br>要看私人 repo 的內容，再勾 repo<br>在 GitHub 的 Settings → Notifications 選「On GitHub」 |
-| GitLab | 「王小明 請你 review 官網!42」登入逾時後回到原本的頁面<br>「陳小華 在 官網#17 留言」手機版選單 我這邊也重現了<br>「官網 的 pipeline 失敗」分支 main | GitLab 的網址<br>Personal access token，權限勾 read_api |
+| GitLab | 「王小明 請你 review web!42」登入逾時後回到原本的頁面<br>「陳小華 在 web#17 留言」手機版選單 我這邊也重現了<br>「web 的 pipeline 失敗」分支 main | GitLab 的網址<br>Personal access token，權限勾 read_api |
 | Jira | 「王小明 把 WEB-12 指派給你」登入頁在手機上按不到按鈕<br>「陳小華 在 WEB-12 留言」登入頁在手機上按不到按鈕 我的手機也會 | Jira 的網址<br>帳號密碼，或 token |
 | Mail2000 | 「王小明 &lt;wang@example.com&gt;」週五會議改到下午三點 會議室也換到五樓<br>「陳小華 &lt;chen@example.com&gt;」報價單 報價單.pdf +2 | 平常打開 Mail2000 網頁的網址<br>帳號和密碼 |
 | Mattermost | 「王小明 私訊你」測試環境好了，可以看了<br>「陳小華 在 產品討論 提到你」@carol 下午三點開會<br>「李大同 在 產品討論 回覆討論串」改好了 | Mattermost 的網址<br>帳號和密碼 |
