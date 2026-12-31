@@ -590,10 +590,34 @@ dotnet run --project src/DeskNotifier.Release -- samples/DemoPlugin/DemoPlugin.c
 - 讀版本的小函式 `OwnVersion` 放在 desk-notifier-plugins 的 `src/Shared`，不放進 `PluginSdk`。插件跑起來用的是主程式那一份 `PluginSdk`，舊版主程式沒有新加的方法，插件就載入不了。
 - 忘了寫 `<Version>` 的話，.NET 給 `1.0.0`。desk-notifier-plugins 的每個插件都有一個測試擋這件事。
 - 每個插件資料夾放一個 `CHANGELOG.md`，每一版一個 `## 0.3.0` 標題，下一行寫這一版改了什麼。發布指令把這一行放進插件索引，使用者在「插件」畫面看到的就是這一行。
+- 每個插件資料夾放一個 `preview.json`，寫「查看可安裝插件」的小視窗要顯示的介紹，看下一節。
+
+## 安裝之前的介紹
+
+使用者安裝之前，在「查看可安裝插件」的小視窗看得到通知的樣子和要準備的東西。內容寫在插件資料夾的 `preview.json`，和 `.csproj` 放在一起：
+
+```json
+{
+  "samples": [
+    { "title": "王小明 私訊你", "body": "測試環境好了，可以看了" }
+  ],
+  "setup": [
+    "Mattermost 的網址",
+    "帳號和密碼"
+  ]
+}
+```
+
+- `samples` 是通知的範例，1 到 3 則。`title` 最長 100 字。`body` 最長 200 字，是一行，沒有內文就寫空字串。
+- `setup` 是要準備的東西，最多 4 項，每項最長 100 字。不用準備就寫 `[]`。
+- 只當純文字顯示，網址不會變成連結。不能有換行。
+- 人名、專案和 email 用假的，email 用 `example.com`。
+- 範例要和真的通知一樣。desk-notifier-plugins 的每個插件都有一個測試 `PreviewSamples_LookLikeRealNotifications`，用真正產生通知的程式比對。
+- 不會放進插件檔。發布指令每次都讀插件 repo 現在的 `preview.json`，所以只改介紹時，不用改插件的版本，再發布一次就好。
 
 ## 發布到插件索引
 
-官方插件放在 desk-notifier-plugins 的 GitHub Releases。主程式定時抓插件索引 `plugin-index.json`，驗過維護者的簽章，才會在「插件」畫面顯示「更新」和「可以安裝」。
+官方插件放在 desk-notifier-plugins 的 GitHub Releases。主程式定時抓插件索引 `plugin-index.json`，驗過維護者的簽章，才會在「插件」畫面顯示「更新」，在「查看可安裝插件」的小視窗列出來。
 
 ### 金鑰
 
@@ -621,6 +645,7 @@ dotnet run --project src/DeskNotifier.Release -- keygen --out D:\keys\desk-notif
 - 第一次執行會問金鑰檔放在哪裡，之後記住不用再打。金鑰的密碼每次都要打。
 - 第一次發布、GitHub 上還沒有任何 Release 時，加 `--first`。
 - 版本沒變的插件，沿用目前已發布的插件檔。版本變大的插件，`CHANGELOG.md` 一定要有那一版的段落。版本變小會停下來。
+- 每個插件都要有 `preview.json`。沒有、寫錯或太長會停下來。
 - 簽章前會解開每個插件檔，找這台電腦的 Windows 帳號名稱、電腦名稱和家目錄路徑。找到就停下來，訊息會寫是哪個檔案。
 - 目前發布的插件這次沒打包到，會停下來。真的要拿掉的話加 `--drop <識別碼>`。
 - 改成正式之後，會用主程式抓的網址重新下載一次，確認插件索引和插件檔都對。
