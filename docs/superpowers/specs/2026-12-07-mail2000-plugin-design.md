@@ -258,9 +258,9 @@ checkpoint 裡沒有的資料夾（使用者新建的，或剛從「不用跳通
 | 狀況 | 插件的反應 |
 |---|---|
 | 帳號或密碼錯誤 | 丟 `PluginSignInException`，原因寫「帳號或密碼錯誤」。只送出一次登入 |
-| 連不到主機的 993 port | 丟 `PluginUnreachableException`，原因寫「連不到信箱主機，請確認網址，或有沒有連上公司網路」 |
+| 連不到主機的 993 port | 丟 `PluginUnreachableException`，原因寫「請確認網址是否正確、伺服器是否有啟動以及您的網路狀態。」〔使用者定 12/31：五個插件都一樣〕 |
 | 憑證有問題 | 丟 `PluginUnreachableException`，寫出原因。不提供忽略憑證錯誤的選項 |
-| 連上了但不是 IMAP 主機 | 丟 `PluginUnreachableException`，原因寫「這個網址的主機沒有提供收信服務」 |
+| 連上了但不是 IMAP 主機 | 丟 `PluginUnreachableException`，原因和上面一樣。沒連 VPN 時可能連到別的主機，看不出來是網址打錯還是網路的問題 |
 | 登入後收件夾打不開 | 丟 `PluginUnreachableException`，原因用中文寫，和登入失敗分開（第一階段 `MailKitMailbox` 已經這樣分） |
 | 某個自建資料夾打不開 | 跳過那個資料夾，寫一行 log，其他資料夾照常查 |
 

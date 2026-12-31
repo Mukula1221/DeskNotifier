@@ -232,7 +232,7 @@ checkpoint 的內容：最後處理到的訊息時間（毫秒），加上第 6 
 |---|---|
 | 帳號或密碼錯誤 | 丟 `PluginSignInException`，原因寫「帳號或密碼錯誤」。只送出一次登入 |
 | 執行中 token 過期（主機回 401） | 用存起來的密碼重新登入一次。成功就繼續，失敗就丟 `PluginSignInException` |
-| 網址不是 Mattermost | 「測試連線」顯示「這個網址不是 Mattermost」 |
+| 網址不是 Mattermost | 「測試連線」顯示「請確認網址是否正確、伺服器是否有啟動以及您的網路狀態。」〔使用者定 12/31：五個插件都一樣〕 |
 | 連不到、主機回 5xx、斷線 | 丟 `PluginUnreachableException`，原因用中文寫 |
 | 憑證有問題 | 丟 `PluginUnreachableException`，寫出原因。不提供忽略憑證錯誤的選項 |
 | 帳號被停用、被鎖住 | 丟 `PluginSignInException`，寫出 Mattermost 給的原因 |
