@@ -74,17 +74,6 @@ public sealed class PluginItemViewModel : PluginMenuViewModel
         RefreshActions();
     }
 
-    internal PluginItemViewModel(PluginsViewModel page, PluginOffer offer)
-    {
-        _page = page;
-        Offer = offer;
-        _name = offer.Latest.Name;
-        Look = PluginLook.Of(offer.Latest.Icon, offer.Latest.AccentColor);
-        _statusKind = StatusKind.NotLoaded;
-        _statusText = "";
-        RefreshActions();
-    }
-
     /// <summary>
     /// 插件的名稱，整理過。載入好的是顯示名稱。沒有載入的從插件檔裝的是說明檔的名稱，手動放的資料夾是資料夾名稱。
     /// </summary>
@@ -180,11 +169,11 @@ public sealed class PluginItemViewModel : PluginMenuViewModel
 
     internal PendingRemoval? Removal { get; }
 
-    /// <summary>「可以安裝」裡的那一列：插件索引裡有、這台電腦沒有的插件。其他的是 null。</summary>
-    internal PluginOffer? Offer { get; private set; }
+    /// <summary>已經排定移除，重新啟動後才會真的刪掉。</summary>
+    internal bool IsRemoving => Entry?.State.Condition == PluginCondition.Removing || _isRemoving;
 
     /// <summary>插件識別碼。手動放的資料夾沒載入過、上次啟動資料夾刪不掉的是 null。</summary>
-    internal string? PluginId => Entry?.Info.Id ?? Broken?.Id ?? Install?.Id ?? Offer?.Latest.Id;
+    internal string? PluginId => Entry?.Info.Id ?? Broken?.Id ?? Install?.Id;
 
     // 沒有載入的插件沒有連線，借用插件 Id：插件預設的那一組連線，Id 和插件 Id 一樣（看 ConnectionSettings.ConnectionId）
     /// <summary>這個插件的通知存在哪一組連線，左側選單用來算未讀和篩選清單。不知道的話是 null，例如手動放的資料夾沒載入過。</summary>
@@ -206,8 +195,7 @@ public sealed class PluginItemViewModel : PluginMenuViewModel
         && ((Entry is not null && Entry == other.Entry)
             || (Broken is not null && Broken == other.Broken)
             || (Install is not null && Install == other.Install)
-            || (Removal is not null && Removal == other.Removal)
-            || (Offer is not null && Offer.Latest.Id == other.Offer?.Latest.Id));
+            || (Removal is not null && Removal == other.Removal));
 
     /// <summary>已安裝的插件：插件索引有可以更新的版本是 <paramref name="update"/>，沒有是 null。</summary>
     internal void ShowUpdate(PluginOffer? update)
@@ -216,13 +204,6 @@ public sealed class PluginItemViewModel : PluginMenuViewModel
         HasUpdate = tip is not null;
         UpdateTip = tip;
         UpdateBar = UpdateBarViewModel.Show(UpdateBar, _page, update);
-    }
-
-    /// <summary>「可以安裝」的那一列：插件索引或下載的狀態變了。</summary>
-    internal void ShowOffer(PluginOffer offer)
-    {
-        Offer = offer;
-        Name = offer.Latest.Name;
     }
 
     internal void Refresh()
@@ -252,7 +233,7 @@ public sealed class PluginItemViewModel : PluginMenuViewModel
     {
         var condition = Entry?.State.Condition;
         var context = new PluginActionContext(
-            IsLoaded: Entry is not null, IsRemoving: condition == PluginCondition.Removing || _isRemoving, IsPendingInstall: Install is not null,
+            IsLoaded: Entry is not null, IsRemoving: IsRemoving, IsPendingInstall: Install is not null,
             IsPlugin: RemoveTarget is not null || Removal is not null, IsListReady: _page.IsListReady, IsBusy: false, condition);
         ShowActions(context);
     }

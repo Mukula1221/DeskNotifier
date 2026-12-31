@@ -2816,11 +2816,12 @@ public sealed partial class PluginsViewTests : IDisposable
     /// <summary>
     /// 示範插件的插件檔，和維護者打包出來的一樣，說明檔寫 <paramref name="version"/>。
     /// <paramref name="withBrokenEntry"/> 的話多一個壓縮資料壞掉的項目，目錄和標頭都正常，要解開時才會發現。
+    /// 換了 <paramref name="id"/> 的只能測到「重新啟動後才會裝好」，裡面的程式還是示範插件。
     /// </summary>
-    private static byte[] PluginFile(string version, bool withBrokenEntry = false)
+    private static byte[] PluginFile(string version, bool withBrokenEntry = false, string id = "demo", string name = "示範插件")
     {
         const string broken = "broken.txt";
-        var manifest = new PluginManifest("DemoPlugin", "demo", "示範插件", Version.Parse(version), new Version(0, 1, 0));
+        var manifest = new PluginManifest("DemoPlugin", id, name, Version.Parse(version), new Version(0, 1, 0));
         using var stream = new MemoryStream();
         using (var zip = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
         {
@@ -2838,11 +2839,11 @@ public sealed partial class PluginsViewTests : IDisposable
         if (!withBrokenEntry) return bytes;
 
         // 0xFF 是 deflate 不存在的區塊種類，解壓時丟 InvalidDataException。本機標頭 30 byte 之後接檔名和 extra 欄位，再來才是壓縮資料
-        var name = Encoding.UTF8.GetBytes(broken);
-        for (var at = 0; at + 30 + name.Length <= bytes.Length; at++)
+        var entryName = Encoding.UTF8.GetBytes(broken);
+        for (var at = 0; at + 30 + entryName.Length <= bytes.Length; at++)
         {
             if (bytes[at] != 0x50 || bytes[at + 1] != 0x4B || bytes[at + 2] != 3 || bytes[at + 3] != 4) continue;
-            if (!bytes.AsSpan(at + 30, name.Length).SequenceEqual(name)) continue;
+            if (!bytes.AsSpan(at + 30, entryName.Length).SequenceEqual(entryName)) continue;
             bytes[at + 30 + BitConverter.ToUInt16(bytes, at + 26) + BitConverter.ToUInt16(bytes, at + 28)] = 0xFF;
             return bytes;
         }

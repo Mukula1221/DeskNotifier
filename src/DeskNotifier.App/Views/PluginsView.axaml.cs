@@ -32,6 +32,17 @@ internal sealed partial class PluginsView : UserControl
         return Task.CompletedTask;
     });
 
+    private async void OnBrowseClick(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not PluginsViewModel page || TopLevel.GetTopLevel(this) is not Window owner) return;
+
+        var method = Focusing.MethodOf(sender);
+        await page.BrowseAsync(store => new PluginStoreDialog(store, page.Appearance, method).ShowDialog<bool>(owner));
+
+        // 裝了第一個插件之後，畫面換成兩欄，原本按的按鈕不見了
+        if (owner.FocusManager is { } focus && focus.GetFocusedElement() is null) FocusButton(method, "BrowseButton");
+    }
+
     private async void OnInstallClick(object? sender, RoutedEventArgs e)
     {
         if (DataContext is not PluginsViewModel page || TopLevel.GetTopLevel(this) is not Window owner) return;

@@ -9,6 +9,32 @@ namespace DeskNotifier.App.ViewModels;
 public sealed partial class PluginsViewModel
 {
     /// <summary>
+    /// 「查看可安裝插件」：用 <paramref name="show"/> 打開小視窗，關掉才回來。裝插件不會動到右欄正在改的設定。
+    /// </summary>
+    /// <param name="show">顯示小視窗，使用者按「重新啟動」時回傳 true。</param>
+    public async Task BrowseAsync(Func<PluginStoreViewModel, Task<bool>> show)
+    {
+        ArgumentNullException.ThrowIfNull(show);
+        if (_store is not null || _isBlocked) return;
+
+        _store = new PluginStoreViewModel(this, _updates);
+        bool restarts;
+        try
+        {
+            restarts = await show(_store);
+        }
+        finally
+        {
+            _store = null;
+        }
+
+        if (restarts) Restart();
+    }
+
+    /// <summary>關掉「可安裝插件」小視窗，沒有打開的話什麼都不做。正在下載的繼續做完。</summary>
+    internal void CloseStore() => _store?.RequestClose();
+
+    /// <summary>
     /// 「從檔案安裝…」：請使用者選插件檔，檢查過再用 <paramref name="confirm"/> 問，按了「安裝」才排進去，重新啟動後裝好。
     /// 不能裝的原因放在 <see cref="InstallProblem"/>。和匯入設定一樣，先等存檔做完，讀檔、檢查和排隊的時候再整頁擋住，
     /// 這段時間也算在 <see cref="IsBusy"/> 裡，匯入設定會等它裝好。
@@ -229,7 +255,9 @@ public sealed partial class PluginsViewModel
     /// <summary>觸發 <see cref="HostUpdateRequested"/>。這一頁還沒存的修改留著，換回來時還在。</summary>
     internal void ShowHostUpdate()
     {
-        if (!_isBlocked) HostUpdateRequested?.Invoke();
+        if (_isBlocked) return;
+        CloseStore();
+        HostUpdateRequested?.Invoke();
     }
 
     /// <summary>「檢查更新」：馬上抓一次插件索引，不管上次什麼時候抓過。</summary>

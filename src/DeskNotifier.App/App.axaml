@@ -1,5 +1,6 @@
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:views="using:DeskNotifier.App.Views"
              x:Class="DeskNotifier.App.App"
              x:ClassModifier="internal"
              Name="Desk Notifier">
@@ -25,6 +26,52 @@
     <!-- 錯誤的原因，和要使用者注意的文字 -->
     <Style Selector="TextBlock.problem">
       <Setter Property="Foreground" Value="{DynamicResource DeskKitProblemBrush}" />
+    </Style>
+    <!-- 淡底的橫條：一句話，右邊可以有扁平按鈕 -->
+    <Style Selector="Border.notice">
+      <Setter Property="Background" Value="{DynamicResource DeskKitAccentBackgroundBrush}" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Padding" Value="16,8,8,8" />
+      <Setter Property="Margin" Value="0,0,0,12" />
+    </Style>
+    <Style Selector="Border.notice TextBlock">
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Border.notice Button.flat">
+      <Setter Property="Margin" Value="12,0,0,0" />
+    </Style>
+    <!-- 「插件」畫面和「可安裝插件」小視窗左邊的一列。和左側的三頁一樣用 chip 的顏色，放大成一整列 -->
+    <Style Selector="RadioButton.plugin">
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Padding" Value="10,6" />
+      <Setter Property="FontSize" Value="14" />
+      <Setter Property="Margin" Value="0,0,0,4" />
+    </Style>
+    <!-- 圖示用插件自己的顏色，後面是同色的淡底 -->
+    <Style Selector="Border.icon">
+      <Setter Property="Width" Value="30" />
+      <Setter Property="Height" Value="30" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Border.icon views|LineIcon">
+      <Setter Property="Width" Value="17" />
+      <Setter Property="Height" Value="17" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <!-- 圖示是插件給的，超出 24x24 的部分不能畫到別的地方 -->
+      <Setter Property="ClipToBounds" Value="True" />
+    </Style>
+    <Style Selector="Border.icon.large">
+      <Setter Property="Width" Value="38" />
+      <Setter Property="Height" Value="38" />
+      <Setter Property="CornerRadius" Value="8" />
+    </Style>
+    <Style Selector="Border.icon.large views|LineIcon">
+      <Setter Property="Width" Value="20" />
+      <Setter Property="Height" Value="20" />
     </Style>
     <!--
       提示文字預設跟著滑鼠，靠近螢幕最下面時放不下，會往上推而蓋住滑鼠，點下去就點到提示文字，按鈕沒有作用。

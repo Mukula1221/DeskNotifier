@@ -93,12 +93,14 @@ type_keys a; osascript -e 'tell application "System Events" to key code 51'
 echo "== 安裝正式的插件 =="
 # 從 GitHub 下載發布的插件，重新啟動。沒有帳號可以用，所以只看載入得起來、看得到要填的欄位
 check "打得開「插件」" pressed press 插件
-ui dump > "$out/5-plugins.txt"
+check "按「查看可安裝插件」" within 30 pressed press 查看可安裝插件
 for plugin in Mail2000 Mattermost; do
   check "看得到可以安裝的「${plugin}」" within 90 pressed press "$plugin"
   check "安裝「${plugin}」" within 30 pressed press 安裝
   check "「${plugin}」裝好了，等重新啟動" within 120 has_text "重新啟動後才會裝好.*${plugin}"
 done
+shot 5-plugin-store; ui dump > "$out/5-plugins.txt"
+# 小視窗下方和「插件」畫面上方都有「重新啟動」，先找到的是最前面的小視窗
 check "按「重新啟動」" pressed press 重新啟動
 sleep 5
 check "重新啟動之後視窗回來" within 60 has_window

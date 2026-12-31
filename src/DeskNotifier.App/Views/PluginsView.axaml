@@ -11,38 +11,6 @@
 
   <!-- 「從檔案安裝…」和「測試連線」加了 flush，會往左伸出去。UserControl 和 ContentControl 預設會切掉伸出去的地方，所以這裡和兩個 ContentControl 都不切 -->
   <UserControl.Styles>
-    <!-- 和左側的三頁一樣用 chip 的顏色，放大成一整列 -->
-    <Style Selector="RadioButton.plugin">
-      <Setter Property="HorizontalAlignment" Value="Stretch" />
-      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-      <Setter Property="Padding" Value="10,6" />
-      <Setter Property="FontSize" Value="14" />
-      <Setter Property="Margin" Value="0,0,0,4" />
-    </Style>
-    <!-- 圖示用插件自己的顏色，後面是同色的淡底 -->
-    <Style Selector="Border.icon">
-      <Setter Property="Width" Value="30" />
-      <Setter Property="Height" Value="30" />
-      <Setter Property="CornerRadius" Value="6" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-    </Style>
-    <Style Selector="Border.icon views|LineIcon">
-      <Setter Property="Width" Value="17" />
-      <Setter Property="Height" Value="17" />
-      <Setter Property="HorizontalAlignment" Value="Center" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <!-- 圖示是插件給的，超出 24x24 的部分不能畫到別的地方 -->
-      <Setter Property="ClipToBounds" Value="True" />
-    </Style>
-    <Style Selector="Border.icon.large">
-      <Setter Property="Width" Value="38" />
-      <Setter Property="Height" Value="38" />
-      <Setter Property="CornerRadius" Value="8" />
-    </Style>
-    <Style Selector="Border.icon.large views|LineIcon">
-      <Setter Property="Width" Value="20" />
-      <Setter Property="Height" Value="20" />
-    </Style>
     <!-- 卡片風格每份表單是一張卡片，名稱和插件的設定分成兩張 -->
     <Style Selector=":is(Window).cards StackPanel.forms">
       <Setter Property="Spacing" Value="12" />
@@ -58,16 +26,22 @@
     <!-- 有沒有插件都要看得到，兩個地方用同一份 -->
     <DataTemplate x:Key="Install" x:DataType="vm:PluginsViewModel">
       <StackPanel Spacing="4">
+        <!-- 還沒有插件時，接下來要做的就是這件事，所以用主按鈕 -->
+        <Button x:Name="BrowseButton" Classes.primary="{Binding !HasPlugins}" Classes.flat="{Binding HasPlugins}" Classes.accent="{Binding HasPlugins}"
+                Content="查看可安裝插件" Click="OnBrowseClick" />
         <!-- 有插件時按鈕在清單下面，不移的話字剛好和清單的圖示對齊 -->
         <Button x:Name="InstallButton" Classes="flat accent" Classes.flush="{Binding !HasPlugins}" Content="從檔案安裝…" Click="OnInstallClick"
                 IsVisible="{Binding CanInstallFromFile}"
                 ToolTip.Tip="{Binding InstallTip}" ToolTip.ShowOnDisabled="True" />
         <TextBlock Classes="problem" Text="{Binding InstallProblem}" TextWrapping="Wrap"
                    IsVisible="{Binding InstallProblem, Converter={x:Static ObjectConverters.IsNotNull}}" />
-        <Button x:Name="CheckButton" Classes="flat accent" Classes.flush="{Binding !HasPlugins}" Content="檢查更新" Command="{Binding CheckCommand}"
-                IsEnabled="{Binding !IsChecking}" ToolTip.Tip="{Binding CheckTip}" ToolTip.ShowOnDisabled="True" />
-        <TextBlock Classes="caption" Text="{Binding CheckText}" TextWrapping="Wrap"
-                   IsVisible="{Binding CheckText, Converter={x:Static ObjectConverters.IsNotNull}}" />
+        <!-- 還沒有插件時沒有東西可以更新 -->
+        <StackPanel Spacing="4" IsVisible="{Binding HasPlugins}">
+          <Button x:Name="CheckButton" Classes="flat accent" Content="檢查更新" Command="{Binding CheckCommand}"
+                  IsEnabled="{Binding !IsChecking}" ToolTip.Tip="{Binding CheckTip}" ToolTip.ShowOnDisabled="True" />
+          <TextBlock Classes="caption" Text="{Binding CheckText}" TextWrapping="Wrap"
+                     IsVisible="{Binding CheckText, Converter={x:Static ObjectConverters.IsNotNull}}" />
+        </StackPanel>
       </StackPanel>
     </DataTemplate>
 
@@ -150,7 +124,7 @@
 
       <Grid ColumnDefinitions="180,*" ColumnSpacing="20" IsVisible="{Binding HasPlugins}" IsEnabled="{Binding !IsBlocked}">
         <DockPanel>
-          <TextBlock DockPanel.Dock="Top" Classes="caption" Text="已安裝" Margin="10,4,0,8" IsVisible="{Binding HasInstalled}" />
+          <TextBlock DockPanel.Dock="Top" Classes="caption" Text="已安裝" Margin="10,4,0,8" />
           <!-- 往右伸到兩欄中間的空白，捲軸才不會蓋到狀態 -->
           <ScrollViewer Margin="0,0,-18,0">
             <StackPanel Margin="0,0,18,20">
@@ -186,21 +160,6 @@
                             </DockPanel>
                           </Border>
                         </StackPanel>
-                      </DockPanel>
-                    </RadioButton>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-              <TextBlock Classes="caption" Text="可以安裝" Margin="10,8,0,8" IsVisible="{Binding HasAvailable}" />
-              <ItemsControl ItemsSource="{Binding Available}" ToggleButton.IsCheckedChanged="OnPluginCheckedChanged">
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="vm:PluginItemViewModel">
-                    <RadioButton Classes="chip nav plugin" GroupName="plugin" IsChecked="{Binding IsSelected}" AutomationProperties.Name="{Binding Name}">
-                      <DockPanel>
-                        <Border Classes="icon" DockPanel.Dock="Left" Background="{Binding Tint.Tile}" Margin="0,0,10,0">
-                          <views:LineIcon Data="{Binding Icon}" Foreground="{Binding Tint.Icon}" />
-                        </Border>
-                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" VerticalAlignment="Center" />
                       </DockPanel>
                     </RadioButton>
                   </DataTemplate>
@@ -290,33 +249,6 @@
                   <TextBlock Text="{Binding Problem}" TextWrapping="Wrap" Margin="0,4,0,0" />
                   <ContentControl Content="{Binding UpdateBar}" ContentTemplate="{StaticResource UpdateBar}" Margin="0,8,0,0"
                                   IsVisible="{Binding UpdateBar, Converter={x:Static ObjectConverters.IsNotNull}}" />
-                </StackPanel>
-              </DataTemplate>
-
-              <!-- 「可以安裝」的插件：和載入好的插件一樣的標題列，沒有「…」選單 -->
-              <DataTemplate DataType="vm:AvailablePluginViewModel">
-                <StackPanel>
-                  <DockPanel Margin="0,0,0,8">
-                    <Border Classes="icon large" DockPanel.Dock="Left" Background="{Binding Tint.Tile}" Margin="0,0,13,0">
-                      <views:LineIcon Data="{Binding Icon}" Foreground="{Binding Tint.Icon}" />
-                    </Border>
-                    <StackPanel VerticalAlignment="Center">
-                      <ui:EvenTextBlock Classes="subheading" Text="{Binding Name}" ToolTip.Tip="{Binding Name}" />
-                      <TextBlock Classes="caption" Text="{Binding VersionText}" />
-                    </StackPanel>
-                  </DockPanel>
-                  <TextBlock Text="{Binding Description}" TextWrapping="Wrap" Margin="0,0,0,8"
-                             IsVisible="{Binding Description, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                  <StackPanel Spacing="6" Margin="0,10,0,20">
-                    <Button Classes="primary" HorizontalAlignment="Left" Content="{Binding ButtonText}" Command="{Binding InstallCommand}"
-                            IsEnabled="{Binding CanInstall}" IsVisible="{Binding ButtonText, Converter={x:Static ObjectConverters.IsNotNull}}"
-                            ToolTip.Tip="{Binding ButtonTip}" ToolTip.ShowOnDisabled="True" />
-                    <!-- 字太長時「更新主程式」換到下一行 -->
-                    <WrapPanel ItemSpacing="12" LineSpacing="6" IsVisible="{Binding StatusText, Converter={x:Static ObjectConverters.IsNotNull}}">
-                      <TextBlock Text="{Binding StatusText}" Classes.problem="{Binding StatusIsProblem}" TextWrapping="Wrap" VerticalAlignment="Center" />
-                      <Button Classes="flat accent" Content="更新主程式" Command="{Binding UpdateHostCommand}" IsVisible="{Binding ShowsHostUpdate}" />
-                    </WrapPanel>
-                  </StackPanel>
                 </StackPanel>
               </DataTemplate>
             </ContentControl.DataTemplates>

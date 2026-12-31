@@ -1,6 +1,6 @@
-// 用 macOS 的輔助使用功能操作 Desk Notifier 的主視窗，給 try.sh、try-update.sh 和 try-open.sh 用。選單列和通知中心在 ui.applescript。
+// 用 macOS 的輔助使用功能操作 Desk Notifier 的視窗，給 try.sh、try-update.sh 和 try-open.sh 用。選單列和通知中心在 ui.applescript。
 // 不用 AppleScript：它一個元件要分好幾次問，讀一次「插件」畫面要一分多鐘。這裡一個元件只問一次。
-// windows：主視窗的標題。close：按視窗左上角的關閉。dump：列出視窗裡的東西。press <名稱>：按下那個名稱的按鈕或選項。
+// windows：主視窗的標題。close：按視窗左上角的關閉。dump：列出每個視窗裡的東西。press <名稱>：按下那個名稱的按鈕或選項，小視窗開著時先找最前面的視窗。
 // press-last <名稱>：左側選單也有同樣名稱時，按頁面上的那一個。
 import AppKit
 import ApplicationServices
@@ -108,16 +108,17 @@ if mode == "windows" {
     exit(0)
 }
 
-guard let window = windows.first else { stop("沒有打開的視窗") }
+guard let front = windows.first else { stop("沒有打開的視窗") }
 switch (mode, arguments.count) {
 case ("close", 1):
     var button: CFTypeRef?
-    guard AXUIElementCopyAttributeValue(window, kAXCloseButtonAttribute as CFString, &button) == .success else { stop("視窗沒有關閉的按鈕") }
+    guard AXUIElementCopyAttributeValue(front, kAXCloseButtonAttribute as CFString, &button) == .success else { stop("視窗沒有關閉的按鈕") }
     print(press(button as! AXUIElement, "關閉"))
 case ("dump", 1):
-    list(window, "")
+    for window in windows { list(window, "") }
 case ("press", 2), ("press-last", 2):
-    guard let button = buttons(window, called: arguments[1], firstOnly: mode == "press").last else { stop("畫面上沒有「\(arguments[1])」") }
+    let found = windows.lazy.map { buttons($0, called: arguments[1], firstOnly: mode == "press") }.first { !$0.isEmpty }
+    guard let button = found?.last else { stop("畫面上沒有「\(arguments[1])」") }
     print(press(button, arguments[1]))
 default:
     stop("看不懂：\(arguments.joined(separator: " "))")

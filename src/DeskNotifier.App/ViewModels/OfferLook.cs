@@ -4,7 +4,7 @@ using DeskNotifier.Core.Updates;
 namespace DeskNotifier.App.ViewModels;
 
 /// <summary>
-/// 「插件」畫面右欄怎麼顯示一個可以更新或安裝的插件：已安裝的是說明下面的橫條，可以安裝的是「安裝」按鈕和下面那行字。
+/// 怎麼顯示一個可以更新或安裝的插件：已安裝的是「插件」畫面說明下面的橫條，還沒裝的是「可安裝插件」小視窗的「安裝」按鈕和說明下面那行字。
 /// </summary>
 /// <param name="Text">橫條的第一行，或「安裝」下面的字。沒有的話是 null。</param>
 /// <param name="Notes">橫條的第二行，這一版改了什麼。只有可以按「更新」時才有。</param>

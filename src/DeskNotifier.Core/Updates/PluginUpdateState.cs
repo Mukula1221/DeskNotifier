@@ -6,7 +6,7 @@ public enum JobKind
     /// <summary>更新已安裝的插件。</summary>
     Update,
 
-    /// <summary>從「可以安裝」新裝。</summary>
+    /// <summary>從「可安裝插件」小視窗新裝。</summary>
     Install,
 }
 

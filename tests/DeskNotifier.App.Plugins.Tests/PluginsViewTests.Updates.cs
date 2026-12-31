@@ -89,24 +89,6 @@ public sealed partial class PluginsViewTests
     });
 
     [Fact]
-    public Task Available_NeedingNewerHost_OnInstalledCopy_HasHostButton() => HeadlessApp.RunAsync(async () =>
-    {
-        _host = new FakeHostInstaller();
-        await using var desk = await OpenAsync();
-        var alpha = Named("alpha", "Alpha");
-        alpha["minimumHostVersion"] = "9.0.0";
-        _releases.Publish(6, alpha);
-        var page = ShowPage(desk.Window);
-        await CheckedAsync(desk);
-
-        Click(desk.Window, PluginButton(page, "Alpha"));
-
-        Assert.Contains(PluginPackage.NeedsNewerHost, DetailTexts(page));
-        Assert.True(ButtonWith(page, "更新主程式").IsEffectivelyEnabled);
-        Assert.False(HasButton(page, "安裝"));
-    });
-
-    [Fact]
     public Task Update_WhileDownloading_IsGreyedOut_ThenRetryWorks() => HeadlessApp.RunAsync(async () =>
     {
         await using var desk = await OpenWithInstalledDemoAsync();
@@ -167,77 +149,6 @@ public sealed partial class PluginsViewTests
         Assert.DoesNotContain(DemoOf(desk).InstallProblem!, Texts(page));
     });
 
-    [Fact]
-    public Task Available_AreListedByName_UnderTheirOwnCaption() => HeadlessApp.RunAsync(async () =>
-    {
-        await using var desk = await OpenAsync();
-        var page = ShowPage(desk.Window);
-        await CheckedAsync(desk);
-        Assert.DoesNotContain("可以安裝", Texts(page));
-
-        // 示範插件已經裝了（手動放的資料夾也算），不再列
-        _releases.Publish(6, Named("zeta", "Zeta"), Named("demo", "示範插件"), Named("alpha", "Alpha"));
-        await desk.Services.Updates.CheckAsync(byUser: true);
-        Dispatcher.UIThread.RunJobs();
-        page.UpdateLayout();
-
-        Assert.Contains("已安裝", Texts(page));
-        Assert.Contains("可以安裝", Texts(page));
-        Assert.Equal(["示範插件", "Alpha", "Zeta"], PluginNames(page));
-
-        // 報讀軟體念的是這個名稱
-        Assert.Equal(["示範插件", "Alpha", "Zeta"], PluginButtons(page).Select(AutomationProperties.GetName));
-        var caption = Assert.Single(page.GetVisualDescendants().OfType<TextBlock>(), t => t.IsEffectivelyVisible && t.Text == "可以安裝");
-        Assert.True(Area(caption, page).Top >= Area(PluginButton(page, "示範插件"), page).Bottom, "「可以安裝」不在已安裝的插件下面");
-        Assert.True(Area(caption, page).Bottom <= Area(PluginButton(page, "Alpha"), page).Top, "「可以安裝」不在 Alpha 上面");
-        Assert.DoesNotContain(PluginButton(page, "Alpha").GetVisualDescendants().OfType<Control>(), c => c.Name is "StatusIcon" or "UpdateIcon");
-
-        // 選到「可以安裝」的插件：版本、說明和「安裝」
-        Click(desk.Window, PluginButton(page, "Alpha"));
-        Assert.Contains("Alpha", Headings(page));
-        Assert.Contains("版本 0.2.0", DetailTexts(page));
-        Assert.Contains("alpha 的說明", DetailTexts(page));
-        Assert.True(ButtonWith(page, "安裝").IsEffectivelyEnabled);
-        Assert.False(HasButton(page, "測試連線"));
-        Assert.False(HasMoreButton(page));
-    });
-
-    [Fact]
-    public Task NothingInstalled_ButAvailable_ShowsTwoColumns_AndInstallMovesItUp() => HeadlessApp.RunAsync(async () =>
-    {
-        await using var desk = await OpenAsync(new PluginFolder());
-        var window = desk.Window;
-        _releases.Publish(5, Demo(5, "0.2.0", PluginFile("0.2.0")), Named("alpha", "Alpha"));
-        var page = ShowPage(window);
-        await CheckedAsync(desk);
-
-        Assert.DoesNotContain("還沒有插件", Texts(page));
-        Assert.DoesNotContain("已安裝", Texts(page));
-        Assert.Contains("可以安裝", Texts(page));
-        // 英文和中文哪一個排前面看語系，只看預設選了第一個
-        var first = PluginNames(page)[0];
-        Assert.Equal(["Alpha", "示範插件"], PluginNames(page).Order(StringComparer.Ordinal));
-        Assert.True(PluginButton(page, first).IsChecked);
-        Assert.Contains(first, Headings(page));
-
-        // 只用鍵盤選到示範插件，按「安裝」
-        foreach (var name in new[] { "Alpha", "示範插件" })
-        {
-            TabTo(window, PluginButton(page, name));
-            Press(window, PhysicalKey.Space);
-            await HeadlessApp.Until(() => Headings(page).Contains(name), $"用鍵盤選不到{name}");
-        }
-
-        TabTo(window, ButtonWith(page, "安裝"));
-        Press(window, PhysicalKey.Enter);
-
-        await HeadlessApp.Until(() => PendingBar(page).IsEffectivelyVisible && PluginNames(page).SequenceEqual(["示範插件", "Alpha"]), "按了安裝沒有排進去");
-        Assert.Contains("已安裝", Texts(page));
-        Assert.Equal("重新啟動後才會裝好", StatusOf(page, "示範插件"));
-        Assert.True(PluginButton(page, "示範插件").IsChecked);
-        Assert.Contains("重新啟動後才會裝好：示範插件 0.2.0", Texts(PendingBar(page)));
-    });
-
     // 不用自己按「檢查更新」
     [Fact]
     public Task OpeningThePage_LooksForUpdates() => HeadlessApp.RunAsync(async () =>
@@ -245,79 +156,9 @@ public sealed partial class PluginsViewTests
         await using var desk = await OpenAsync();
         _releases.Publish(6, Named("alpha", "Alpha"));
 
-        var page = ShowPage(desk.Window);
+        ShowPage(desk.Window);
 
-        await HeadlessApp.Until(() => PluginNames(page).Contains("Alpha"), "打開「插件」畫面沒有檢查更新");
-    });
-
-    // 程式開著的時候又發布了新版，左欄和右欄都要換成新的內容
-    [Fact]
-    public Task Available_ShowsTheNewDetails_WhenANewerOneIsPublished() => HeadlessApp.RunAsync(async () =>
-    {
-        _host = new FakeHostInstaller();
-        await using var desk = await OpenAsync();
-        _releases.Publish(6, Named("alpha", "Alpha"));
-        var page = ShowPage(desk.Window);
-        await CheckedAsync(desk);
-        Click(desk.Window, PluginButton(page, "Alpha"));
-        Assert.True(HasButton(page, "安裝"));
-        Assert.False(HasButton(page, "更新主程式"));
-
-        var newer = Named("alpha", "Alpha Pro");
-        newer["version"] = "0.3.0";
-        newer["file"] = "alpha-0.3.0.dnplugin";
-        newer["minimumHostVersion"] = "9.0.0";
-        _releases.Publish(7, newer);
-        await desk.Services.Updates.CheckAsync(byUser: true);
-        Dispatcher.UIThread.RunJobs();
-        desk.Window.UpdateLayout();
-
-        Assert.Equal(["示範插件", "Alpha Pro"], PluginNames(page));
-        Assert.Contains("Alpha Pro", Headings(page));
-        Assert.Contains("版本 0.3.0", DetailTexts(page));
-        Assert.Contains(PluginPackage.NeedsNewerHost, DetailTexts(page));
-        Assert.True(HasButton(page, "更新主程式"));
-        Assert.False(HasButton(page, "安裝"));
-    });
-
-    [Fact]
-    public Task Available_DownloadThatFails_SaysWhy_ThenRetryWorks() => HeadlessApp.RunAsync(async () =>
-    {
-        await using var desk = await OpenAsync(new PluginFolder());
-        var window = desk.Window;
-        var file = PluginFile("0.2.0");
-        _releases.Publish(5, Demo(5, "0.2.0", file));
-        var address = PluginReleases.FileAddress(FakeReleases.Source, FakeReleases.TagOf(5), "demo-0.2.0.dnplugin");
-        _releases.Serve(address, [.. file.Take(file.Length - 1), (byte)(file[^1] ^ 1)]);
-        var page = ShowPage(window);
-        await CheckedAsync(desk);
-
-        Click(window, ButtonWith(page, "安裝"));
-        await HeadlessApp.Until(() => ProblemTexts(page).Any(t => t.Contains(Tampered, StringComparison.Ordinal)), "下載失敗沒有說原因");
-
-        _releases.Serve(address, file);
-        Click(window, ButtonWith(page, "再試一次"));
-        await HeadlessApp.Until(() => PendingBar(page).IsEffectivelyVisible, "再試一次沒有排進去");
-        Assert.Empty(ProblemTexts(page));
-    });
-
-    [Fact]
-    public Task SwitchingToAvailable_WithUnsavedChanges_AsksFirst() => HeadlessApp.RunAsync(async () =>
-    {
-        await using var desk = await OpenAsync();
-        var window = desk.Window;
-        _releases.Publish(6, Named("alpha", "Alpha"));
-        var page = ShowPage(window);
-        await CheckedAsync(desk);
-        Type(window, Input<TextBox>(page, "帳號（必填）"), "tester");
-
-        Click(window, PluginButton(page, "Alpha"));
-
-        Assert.True(Prompt(page).IsEffectivelyVisible);
-        Assert.Contains("示範插件", Headings(page));
-        Assert.True(PluginButton(page, "示範插件").IsChecked);
-        Click(window, ButtonWith(Prompt(page), "放棄修改"));
-        Assert.Contains("Alpha", Headings(page));
+        await HeadlessApp.Until(() => desk.Services.Updates.Index?.Plugins.Any(p => p.Id == "alpha") == true, "打開「插件」畫面沒有檢查更新");
     });
 
     [Fact]
@@ -354,17 +195,30 @@ public sealed partial class PluginsViewTests
         await HeadlessApp.Until(() => Texts(page).Contains("檢查更新失敗：GitHub 回應錯誤（503）"), "沒有顯示檢查失敗的原因");
     });
 
-    // 沒有插件時「檢查更新」也看得到，和「從檔案安裝…」對齊
+    // 還沒有插件，沒有東西可以更新。「可安裝插件」小視窗會自己抓清單
     [Fact]
-    public Task CheckButton_IsShown_EvenWithoutPlugins() => HeadlessApp.RunAsync(async () =>
+    public Task CheckButton_IsHidden_UntilThereIsAPlugin() => HeadlessApp.RunAsync(async () =>
     {
         await using var desk = await OpenAsync(new PluginFolder());
+        PublishDemo(5, "0.2.0");
         var page = ShowPage(desk.Window);
         await CheckedAsync(desk);
-
         Assert.Contains("還沒有插件", Texts(page));
-        Assert.True(ButtonWith(page, "檢查更新").IsEffectivelyEnabled);
-        Assert.Equal("", Misaligned(Appearance.Default, page, "還沒有插件", "檢查更新"));
+        Assert.False(HasButton(page, "檢查更新"));
+
+        // 檢查的結果也不顯示，成功和失敗都一樣
+        await desk.Services.Updates.CheckAsync(byUser: true);
+        await CheckedAsync(desk);
+        Assert.DoesNotContain("都是最新版", Texts(page));
+        _releases.Fail(PluginReleases.IndexAddress(FakeReleases.Source), HttpStatusCode.ServiceUnavailable);
+        await CheckedAsync(desk);
+        Assert.DoesNotContain(Texts(page), t => t.Contains("檢查", StringComparison.Ordinal));
+
+        // 裝了第一個就有
+        desk.Services.Updates.Download("demo");
+        await HeadlessApp.Until(() => PluginNames(page).Contains("示範插件"), "沒有裝好");
+        page.UpdateLayout();
+        Assert.True(HasButton(page, "檢查更新"));
     });
 
     [Fact]
@@ -372,7 +226,7 @@ public sealed partial class PluginsViewTests
     {
         await using var desk = await OpenWithInstalledDemoAsync();
         var window = desk.Window;
-        _releases.Publish(5, Demo(5, "0.2.0", PluginFile("0.2.0"), Notes), Named("alpha", "Alpha"));
+        PublishDemo(5, "0.2.0", Notes);
         var page = ShowPage(window);
         await CheckedAsync(desk);
 
@@ -386,19 +240,13 @@ public sealed partial class PluginsViewTests
                     && window.FindResource("DeskKitAccentBrush") is ISolidColorBrush brush && brush.Color == accent,
                 $"{look} 沒有套用");
 
-            foreach (var (selected, name) in new[] { ("示範插件", "installed"), ("Alpha", "available") })
-            {
-                Click(window, PluginButton(page, selected));
-                window.UpdateLayout();
-                HeadlessApp.SaveLook(window, $"plugins-update-{name}-{look.Style}-{look.Mode}.png".ToLowerInvariant());
-                ExpectTextIsWhole(window, look);
-
-                // 從別的插件換過來，也要看得到「更新」
-                Assert.Equal(name == "installed", ShowsUpdateBar(page));
-                Assert.Equal(12, UpdateIcon(page, "示範插件").Bounds.Height, 0.5);
-                var arrow = Assert.Single(UpdateIcon(page, "示範插件").GetVisualDescendants().OfType<PathShape>());
-                Assert.Equal(accent, ((ISolidColorBrush)arrow.Stroke!).Color);
-            }
+            window.UpdateLayout();
+            HeadlessApp.SaveLook(window, $"plugins-update-{look.Style}-{look.Mode}.png".ToLowerInvariant());
+            ExpectTextIsWhole(window, look);
+            Assert.True(ShowsUpdateBar(page));
+            Assert.Equal(12, UpdateIcon(page, "示範插件").Bounds.Height, 0.5);
+            var arrow = Assert.Single(UpdateIcon(page, "示範插件").GetVisualDescendants().OfType<PathShape>());
+            Assert.Equal(accent, ((ISolidColorBrush)arrow.Stroke!).Color);
         }
     });
 
@@ -426,10 +274,16 @@ public sealed partial class PluginsViewTests
     // 插件檔放上 serial 那一個 Release，插件索引寫的大小和雜湊照這個檔案
     private JsonObject Demo(long serial, string version, byte[] file, string? notes = null, string minimumHostVersion = "0.1.0")
     {
-        var plugin = FakeReleases.Plugin("demo", version, minimumHostVersion, Convert.ToHexStringLower(SHA256.HashData(file)), file.Length);
-        plugin["name"] = "示範插件";
+        var plugin = Packaged(serial, "demo", "示範插件", version, file, minimumHostVersion);
         if (notes is not null) plugin["notes"] = notes;
-        _releases.Serve(PluginReleases.FileAddress(FakeReleases.Source, FakeReleases.TagOf(serial), $"demo-{version}.dnplugin"), file);
+        return plugin;
+    }
+
+    private JsonObject Packaged(long serial, string id, string name, string version, byte[] file, string minimumHostVersion = "0.1.0")
+    {
+        var plugin = FakeReleases.Plugin(id, version, minimumHostVersion, Convert.ToHexStringLower(SHA256.HashData(file)), file.Length);
+        plugin["name"] = name;
+        _releases.Serve(PluginReleases.FileAddress(FakeReleases.Source, FakeReleases.TagOf(serial), $"{id}-{version}.dnplugin"), file);
         return plugin;
     }
 
@@ -457,9 +311,6 @@ public sealed partial class PluginsViewTests
     // 橫條上的字，不含按鈕
     private static List<string> BarTexts(PluginsView page) =>
         [.. Texts(UpdateBar(page)).Where(t => t is not ("更新" or "再試一次"))];
-
-    private static bool HasMoreButton(PluginsView page) =>
-        page.GetVisualDescendants().OfType<Button>().Any(b => b.IsEffectivelyVisible && AutomationProperties.GetName(b) == "更多操作");
 
     private static Control UpdateIcon(PluginsView page, string name) =>
         Assert.Single(PluginButton(page, name).GetVisualDescendants().OfType<Control>(), c => c.Name == "UpdateIcon");
