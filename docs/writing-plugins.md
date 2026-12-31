@@ -465,15 +465,61 @@ public static class PostItems
 }
 ```
 
-- **格式只有純文字和 Markdown。** 純文字裡 `https://` 和 `http://` 開頭的網址會變成連結。Markdown 畫得出標題、粗體斜體、清單、引言、程式碼、表格、分隔線和連結。圖片變成一個連結，不會載入。HTML 標籤原樣當文字。
+- **格式只有純文字和 Markdown。** 純文字裡 `https://` 和 `http://` 開頭的網址會變成連結。Markdown 畫得出標題、粗體斜體、清單、引言、程式碼、表格、分隔線和連結。圖片變成一個連結，放進 `Media` 的才會顯示，看[圖片、影片和附件](#圖片影片和附件)。HTML 標籤原樣當文字。
 - **HTML 要自己先轉成文字。** 例如信件只有 HTML 的話，插件先拿掉標籤再放進 `Content`。主程式不會畫 HTML。
-- **附件只放名稱和大小。** 主程式只列出來，不會下載。大小不知道就給 `null`。
+- **附件放名稱和大小。** 大小不知道就給 `null`。要能下載的話再給代號，看[圖片、影片和附件](#圖片影片和附件)。
 - **主程式會整理內文。** 內文超過 20000 字只留前面，附件只留前 50 個，檔名最長 200 字。超過的部分閱讀畫面會說只顯示開頭，使用者可以按「打開網頁」看全部。
-- **內文只在收到的時候存一次。** 原本的訊息之後被編輯，閱讀畫面還是收到時的版本。打開閱讀畫面不會再呼叫插件，也不會連網。
+- **內文只在收到的時候存一次。** 原本的訊息之後被編輯，閱讀畫面還是收到時的版本。打開閱讀畫面時，只有圖片會再呼叫插件去下載。
 - **內文和附件檔名不要寫進 log。** 和主旨一樣，`PluginContractChecks` 會檢查。
 - **沒有 `Content` 也可以。** 閱讀畫面會顯示 `Body` 和「打開網頁」。
 
 `Content` 從主程式 0.3.0 才有，用到的插件要把 `MinimumHostVersion` 設成 0.3.0。只在 `RunAsync`、`PollAsync` 這類方法裡設 `Content`，不要在建構式、`Info` 或 `Fields` 裡用到 `MessageContent`，原因在[約定以後怎麼變](#約定以後怎麼變)。
+
+### 圖片、影片和附件
+
+使用者上傳到服務的截圖和影片，可以直接顯示在閱讀畫面，附件可以下載。送通知時只給一個代號，使用者打開那一則時，主程式才拿代號呼叫 `LoadFileAsync` 下載：
+
+```csharp
+using DeskKit.Forms;
+using DeskNotifier.PluginSdk;
+
+namespace Chat;
+
+public abstract class ChatWithFiles : PollingNotifierPlugin
+{
+    // address 要和 Markdown 裡寫的一模一樣，圖片沒有顯示時，使用者可以點它
+    public static MessageContent ToContent(string message, string address, string fileId, string fileName) =>
+        new($"{message}\n\n![截圖]({address})", ContentFormat.Markdown)
+        {
+            Media = [new ContentMedia(address, fileId, fileName, ContentMediaKind.Image)],
+        };
+
+    public override async Task<bool> LoadFileAsync(string reference, FieldValues values, Stream destination, CancellationToken ct)
+    {
+        using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
+        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(values.Url("server"), $"/files/{Uri.EscapeDataString(reference)}"));
+        request.Headers.Authorization = new("Bearer", values.Secret("token"));
+        using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+        if (!response.IsSuccessStatusCode) return false;
+
+        await response.Content.CopyToAsync(destination, ct);
+        return true;
+    }
+}
+```
+
+- **代號是插件自己定的文字。** 例如檔案的編號。主程式加密存著，原樣交回來，程式重開之後也會用以前的代號呼叫。不要放密碼和 token，也不要相信它沒有被改過。
+- **內文裡的放 `Media`。** 內文照樣寫 `![替代文字](網址)`，影片也這樣寫，`Kind` 填 `ContentMediaKind.Video`。支援 PNG、JPEG、GIF、WebP，會動的只顯示第一格。影片能不能播看使用者的系統。
+- **附件給 `Reference` 就可以下載。** 檔名是圖片或影片的，還可以直接看。服務有提供雜湊碼的話放 `Checksum`，沒有就不要放，也不要自己下載檔案來算。要是整個檔案的雜湊碼：主程式認得 MD5、SHA-1、SHA-256、SHA-384、SHA-512，下載完會比對，不一樣就提醒使用者。
+- **`LoadFileAsync` 邊下載邊寫。** 不要整個放在記憶體，附件可能有好幾 GB。主程式來不及收的時候，寫入會等。檔案不見了或沒有權限回傳 `false`，連不到就丟 `PluginUnreachableException`。
+- **可能同時呼叫好幾次。** 也可能和 `RunAsync` 同時執行，不要共用不能同時使用的連線。
+- **沒有顯示的圖片，和沒放進 `Media` 的一樣是連結。**
+- **只給上傳到那個服務的檔案。** 別的網站的圖片不要抓：去抓的話，對方會知道使用者的 IP 和時間。留言是別人寫的，不能裡面寫什麼網址就連過去。
+- **登入資料只送給使用者填的伺服器。** 服務把檔案放在另外的主機時，不能帶登入資料，主機的名稱要寫死在程式裡。服務自己轉址過去的可以跟一次，只接受 `https`，也不帶登入資料，所以 `HttpClientHandler` 要設 `UseCookies = false`。服務給的路徑不要用 `new Uri(主機, 路徑)` 組：兩條斜線開頭的路徑會連到別的主機。
+- **不用自己縮小或解開圖檔。** 插件執行程式在沙箱裡做，主程式只收到像素。
+- 內文最多顯示 10 個，一張圖檔最大 20 MB，要在 30 秒內下載完。要播放的影片最大 200 MB。其他檔案沒有大小限制，30 秒沒有新的資料會取消。
+
+這些從主程式 1.9.0 才有，用到的插件要把 `MinimumHostVersion` 設成 1.9.0。
 
 ## 欄位怎麼定義
 
@@ -532,12 +578,12 @@ public static class PostItems
 - **兩個帳號之間不能共用任何狀態，包含 `HttpClient` 裡的。** 同一個插件物件可能同時連兩個帳號，`HttpClient` 預設會記住 cookie，第二個帳號就會用到第一個帳號的登入狀態。設 `UseCookies = false`，也不要把 token 放進 `DefaultRequestHeaders`，每個要求自己帶。
 - **信件主旨和訊息內容不要寫進 log。** 使用者可能會把 log 傳給別人。
 - **只用加密的連線，不要關掉憑證檢查。** 沒有「忽略憑證錯誤」的選項，也不要自己做一個。
-- **不要跟著轉址。** 轉到別的伺服器的話，密碼可能會一起送過去。`HttpClientHandler` 要設 `AllowAutoRedirect = false`。
+- **不要跟著轉址。** 轉到別的伺服器的話，密碼可能會一起送過去。`HttpClientHandler` 要設 `AllowAutoRedirect = false`。只有下載[圖片、影片和附件](#圖片影片和附件)可以自己跟一次。
 - **每個要求都要有時間和大小的上限。** 例子裡的 `Timeout` 和 `MaxResponseContentBufferSize` 就是。
 - **一則內容處理失敗，不能讓 `RunAsync` 跟著失敗。** 內容長什麼樣子由寫的人決定。丟例外的話，重新連線又會碰到同一則，試幾次後插件就停止，使用者從此收不到通知。轉換內文的那一段自己接住例外，那一則不帶內文照樣送出，log 只寫例外的型別。
 - **太長的內容先截短再轉換。** 有些 regex 遇到特別設計的長文字會跑好幾分鐘，這段時間收不到別的通知。
 - **`Uri.TryCreate` 也會丟例外。** `//` 後面接改變文字方向的字元時丟 `IndexOutOfRangeException`，讀 `IdnHost` 可能丟 `UriFormatException`。內容裡的網址要接住這兩種。
-- **只連到使用者填的伺服器。** 不要照著信件或訊息裡的網址去抓東西，例如預覽圖。
+- **只連到使用者填的伺服器。** 不要照著信件或訊息裡的網址去抓東西，例如預覽圖。服務自己放圖片的主機例外，規則在[圖片、影片和附件](#圖片影片和附件)。
 - **`OpenUri` 用使用者填的伺服器和編號組出來。** 不要直接用訊息裡的網址。主程式只打開 `https`，而且不能有帳號密碼。
 - **只要讀，不要改。** 例如收信不能把信標成已讀。
 - **套件越少越好。** 每個套件都能做插件能做的事，也就是讀得到使用者的密碼。
@@ -682,7 +728,7 @@ dotnet run --project src/DeskNotifier.Release -- keygen --out D:\keys\desk-notif
 - `PluginInfo`、`NotificationItem`、`NotificationKind` 和 `PollResult` 只會加上有預設值的屬性。
 - `PollRequest` 只會加上成員。
 
-主程式 0.2.0 加了 `MarkDeleted` 和 `DeletedElsewhere`。0.3.0 加了 `NotificationItem.Content`。0.16.0 加了 `IPluginContext.ReadChanges` 和 `PollingNotifierPlugin.SyncReadAsync`。1.8.0 加了 `IPluginContext.TrashChanges`、`PollingNotifierPlugin.SyncTrashAsync` 和 `PollRequest.SaveCheckpoint`。
+主程式 0.2.0 加了 `MarkDeleted` 和 `DeletedElsewhere`。0.3.0 加了 `NotificationItem.Content`。0.16.0 加了 `IPluginContext.ReadChanges` 和 `PollingNotifierPlugin.SyncReadAsync`。1.8.0 加了 `IPluginContext.TrashChanges`、`PollingNotifierPlugin.SyncTrashAsync` 和 `PollRequest.SaveCheckpoint`。1.9.0 加了 `MessageContent.Media`、`ContentAttachment.Reference`、`ContentAttachment.Checksum` 和 `LoadFileAsync`。
 
 用到新版才有的功能，就調高 `MinimumHostVersion`。使用者的主程式太舊時：
 
