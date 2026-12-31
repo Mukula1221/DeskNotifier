@@ -22,6 +22,8 @@ public sealed class ReleaseCommandsTests : IDisposable
     // 維護者電腦上的今天，_time 的當地日期
     private const string Today = "2026.12.11";
 
+    private const string GoodPreview = """{ "samples": [ { "title": "王小明 私訊你", "body": "測試環境好了" } ], "setup": [ "帳號和密碼" ] }""";
+
     private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory("desk-notifier-release-");
     private readonly FakeReleases _releases = new();
     private readonly StringWriter _output = new();
@@ -337,6 +339,86 @@ public sealed class ReleaseCommandsTests : IDisposable
     }
 
     [Fact]
+    public async Task Release_PutsThePreviewIntoTheIndex()
+    {
+        var publicKey = Commands().Keygen(KeyPath, Password);
+        AddPlugin("Mattermost", "mattermost", "0.1.0", "## 0.1.0\n第一版\n", """
+            {
+              "samples": [ { "title": "王小明 私訊你", "body": "測試環境好了" }, { "title": "官網 的 pipeline 失敗", "body": "" } ],
+              "setup": [ "Mattermost 的網址", "帳號和密碼" ]
+            }
+            """);
+        AddPlugin("Mail2000", "mail2000", "0.1.0", "## 0.1.0\n第一版\n", """{ "samples": [ { "title": "王小明", "body": "週五會議" } ], "setup": [] }""");
+
+        await Commands(trusted: [publicKey]).ReleaseAsync(Options(first: true), _maintainer);
+
+        var index = ReadIndex(Path.Combine(Output, Today), publicKey);
+        var mattermost = Assert.Single(index.Plugins, p => p.Id == "mattermost").Preview;
+        Assert.Equal([new PluginSample("王小明 私訊你", "測試環境好了"), new PluginSample("官網 的 pipeline 失敗", "")], mattermost.Samples);
+        Assert.Equal(["Mattermost 的網址", "帳號和密碼"], mattermost.Setup);
+        var mail = Assert.Single(index.Plugins, p => p.Id == "mail2000").Preview;
+        Assert.Equal([new PluginSample("王小明", "週五會議")], mail.Samples);
+        Assert.Empty(mail.Setup);
+    }
+
+    // 不然改一句介紹也要讓使用者更新插件
+    [Fact]
+    public async Task SameVersion_TakesTheNewPreview_ButKeepsThePublishedFile()
+    {
+        var publicKey = Commands().Keygen(KeyPath, Password);
+        AddPlugin("Mattermost", "mattermost", "0.1.0", "## 0.1.0\n第一版\n", """{ "samples": [ { "title": "新的範例", "body": "" } ], "setup": [ "新的準備" ] }""");
+        var published = Publish(4, ("Mattermost", "mattermost", "0.1.0", "上次發布時寫的"));
+
+        await Commands(trusted: [publicKey]).ReleaseAsync(Options(), _maintainer);
+
+        var folder = Path.Combine(Output, Today);
+        var plugin = Assert.Single(ReadIndex(folder, publicKey).Plugins);
+        Assert.Equal([new PluginSample("新的範例", "")], plugin.Preview.Samples);
+        Assert.Equal(["新的準備"], plugin.Preview.Setup);
+        Assert.Equal(("上次發布時寫的", Convert.ToHexStringLower(SHA256.HashData(published))), (plugin.Notes, plugin.Sha256));
+        Assert.Equal(published, File.ReadAllBytes(Path.Combine(folder, plugin.File)));
+    }
+
+    public static TheoryData<string, string?> BadPreviews()
+    {
+        static string Preview(string samples, string setup = "\"帳號和密碼\"") => $$"""{ "samples": [{{samples}}], "setup": [{{setup}}] }""";
+        const string sample = """{ "title": "王小明 私訊你", "body": "好了" }""";
+        return new()
+        {
+            { "沒有檔案", null },
+            { "不是 JSON", "通知的樣子" },
+            { "是 null", "null" },
+            { "不認得的欄位", $$"""{ "samples": [{{sample}}], "setup": [], "prepare": [] }""" },
+            { "沒有 setup", $$"""{ "samples": [{{sample}}] }""" },
+            { "沒有 body", Preview("""{ "title": "王小明 私訊你" }""") },
+            { "範例是 null", Preview("null") },
+            { "0 則範例", Preview("") },
+            { "4 則範例", Preview(string.Join(',', Enumerable.Repeat(sample, 4))) },
+            { "5 項要準備的", Preview(sample, string.Join(',', Enumerable.Repeat("\"帳號\"", 5))) },
+            { "標題空白", Preview("""{ "title": " ", "body": "好了" }""") },
+            { "標題太長", Preview($$"""{ "title": "{{new string('長', 101)}}", "body": "" }""") },
+            { "內文太長", Preview($$"""{ "title": "王小明", "body": "{{new string('長', 201)}}" }""") },
+            { "要準備的太長", Preview(sample, $"\"{new string('長', 101)}\"") },
+            { "要準備的空白", Preview(sample, "\"\"") },
+            { "看不見的字", Preview("""{ "title": "王小明\u202E", "body": "" }""") },
+        };
+    }
+
+    [Theory]
+    [MemberData(nameof(BadPreviews))]
+    public async Task PreviewThatIsNotRight_StopsTheRelease(string name, string? preview)
+    {
+        var publicKey = Commands().Keygen(KeyPath, Password);
+        AddPlugin("Mattermost", "mattermost", "0.1.0", "## 0.1.0\n第一版\n", preview);
+        Publish(4, ("Mattermost", "mattermost", "0.1.0", "第一版"));
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Commands(trusted: [publicKey]).ReleaseAsync(Options(), _maintainer));
+
+        Assert.True(error.Message.Contains(Path.Combine(Repo, "src", "Mattermost", "preview.json"), StringComparison.Ordinal), $"{name}：{error.Message}");
+        Assert.False(Directory.Exists(Output));
+    }
+
+    [Fact]
     public async Task NewerVersion_WithoutChangelog_StopsTheRelease()
     {
         var publicKey = Commands().Keygen(KeyPath, Password);
@@ -423,13 +505,14 @@ public sealed class ReleaseCommandsTests : IDisposable
     private ReleaseOptions Options(bool first = false, IReadOnlyList<string>? drop = null, bool publish = false) =>
         new(Repo, KeyPath, Output, FakeReleases.Source, first, drop ?? [], publish);
 
-    // 插件 repo 裡的一個插件：src/{folder}/{folder}.csproj 和 CHANGELOG.md
-    private void AddPlugin(string folder, string id, string version, string? changelog = null)
+    // 插件 repo 裡的一個插件：src/{folder}/{folder}.csproj、CHANGELOG.md 和 preview.json
+    private void AddPlugin(string folder, string id, string version, string? changelog = null, string? preview = GoodPreview)
     {
         var source = Directory.CreateDirectory(Path.Combine(Repo, "src", folder)).FullName;
         var project = Path.Combine(source, $"{folder}.csproj");
         File.WriteAllText(project, "<Project />");
         if (changelog is not null) File.WriteAllText(Path.Combine(source, "CHANGELOG.md"), $"# {folder}\n\n{changelog}");
+        if (preview is not null) File.WriteAllText(Path.Combine(source, "preview.json"), preview);
         _sources[Path.GetFullPath(project)] = (id, version);
     }
 

@@ -178,6 +178,9 @@ internal sealed class ReleaseCommands(
         var projects = Directory.GetDirectories(src).SelectMany(folder => Directory.GetFiles(folder, "*.csproj")).Order(StringComparer.Ordinal).ToList();
         if (projects.Count == 0) throw new InvalidOperationException($"{Path.GetFullPath(src)} 底下沒有插件的 .csproj。");
 
+        // 打包要幾分鐘，介紹寫錯了先說
+        var previews = projects.ToDictionary(project => project, project => PreviewFile.Read(Path.GetDirectoryName(project)!));
+
         var released = new List<Released>();
         foreach (var project in projects)
         {
@@ -191,18 +194,19 @@ internal sealed class ReleaseCommands(
             if (previous is not null && version < previous.Version)
                 throw new InvalidOperationException($"{manifest.Name} 的版本 {version} 比目前發布的 {previous.Version} 舊，沒有發布。");
 
-            // zip 裡的檔案時間每次打包都不一樣。同一版重新打包的 SHA-256 會變，沿用原本發布的檔案，同一版才不會有兩種內容
+            // zip 裡的檔案時間每次打包都不一樣。同一版重新打包的 SHA-256 會變，沿用原本發布的檔案，同一版才不會有兩種內容。
+            // 介紹不在插件檔裡，用插件 repo 現在的，改介紹才不用升插件的版本
             if (previous is not null && version == previous.Version)
             {
                 var published = await DownloadAsync(options.Source, current!.Tag, previous, work);
-                released.Add(new Released(previous, published, Changed: false));
+                released.Add(new Released(previous with { Preview = previews[project] }, published, Changed: false));
                 continue;
             }
 
             var entry = new IndexedPlugin(
                 manifest.Id, manifest.Name, DisplayText.Clean(packed.Description, PluginInspection.MaxDescriptionLength), packed.Icon, packed.AccentColor,
                 version, ThreeParts(manifest.MinimumHostVersion, manifest.Name), Notes(Path.GetDirectoryName(project)!, version),
-                Path.GetFileName(packed.Path), bytes.LongLength, Convert.ToHexStringLower(SHA256.HashData(bytes)));
+                Path.GetFileName(packed.Path), bytes.LongLength, Convert.ToHexStringLower(SHA256.HashData(bytes))) { Preview = previews[project] };
             released.Add(new Released(entry, bytes, Changed: true));
         }
 
@@ -309,6 +313,8 @@ internal sealed class ReleaseCommands(
         entry["file"] = plugin.File;
         entry["size"] = plugin.Size;
         entry["sha256"] = plugin.Sha256;
+        if (plugin.Preview.Samples.Count > 0) entry["samples"] = new JsonArray([.. plugin.Preview.Samples.Select(s => new JsonObject { ["title"] = s.Title, ["body"] = s.Body })]);
+        if (plugin.Preview.Setup.Count > 0) entry["setup"] = new JsonArray([.. plugin.Preview.Setup.Select(s => JsonValue.Create(s))]);
         return entry;
     }
 
@@ -330,6 +336,8 @@ internal sealed class ReleaseCommands(
             var listed = index.Plugins.Single(p => p.Id == entry.Id);
             if (listed.Size != bytes.LongLength || listed.Sha256 != Convert.ToHexStringLower(SHA256.HashData(bytes)))
                 throw new InvalidOperationException($"{entry.File} 和插件索引寫的大小或 SHA-256 對不上。");
+            if (!listed.Preview.Samples.SequenceEqual(entry.Preview.Samples) || !listed.Preview.Setup.SequenceEqual(entry.Preview.Setup))
+                throw new InvalidOperationException($"主程式從插件索引讀到的 {entry.Name} 介紹，和 {PreviewFile.FileName} 不一樣。");
             ReadPackage(bytes, entry.File);
         }
     }
