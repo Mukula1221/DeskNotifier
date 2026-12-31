@@ -28,6 +28,10 @@ public sealed class ReadingViewModel : NotificationStateViewModel, IDisposable
     private bool _isTruncated;
     private MediaViewerViewModel? _viewer;
 
+    // 清單上緊鄰的那兩則，沒有是 null。清單重排時重新找
+    private NotificationItemViewModel? _previous;
+    private NotificationItemViewModel? _next;
+
     // 放大時照這個順序左右切換。內文的和附件的分開，附件清單的第一個放大後才會是第一頁
     private IReadOnlyList<MediaItem> _inText = [];
     private IReadOnlyList<MediaItem> _attached = [];
@@ -35,7 +39,8 @@ public sealed class ReadingViewModel : NotificationStateViewModel, IDisposable
     private bool _isRendering;
     private bool _needsRender;
 
-    internal ReadingViewModel(StoredItem stored, NotificationItemViewModel? shown, PluginLook look, NotificationCenter center, NotificationsViewModel list)
+    /// <param name="step">從上一則往下換過來的是 1，往上的是 -1，從清單或系統通知打開的是 0。</param>
+    internal ReadingViewModel(StoredItem stored, NotificationItemViewModel? shown, PluginLook look, NotificationCenter center, NotificationsViewModel list, int step = 0)
     {
         _center = center;
         _list = list;
@@ -45,9 +50,12 @@ public sealed class ReadingViewModel : NotificationStateViewModel, IDisposable
         Body = stored.Item.Body;
         Look = look;
         OpenedFrom = shown;
+        Step = step;
         CanOpenInBrowser = NotificationCenter.SafeAddress(stored.Item.OpenUri) is not null;
 
         BackCommand = new RelayCommand(list.CloseReading);
+        PreviousCommand = new RelayCommand(() => list.OpenNeighbor(this, -1), () => _previous is not null);
+        NextCommand = new RelayCommand(() => list.OpenNeighbor(this, +1), () => _next is not null);
         OpenInBrowserCommand = new RelayCommand(() => center.Open(ConnectionId, ItemId));
         ToggleReadCommand = new RelayCommand(ToggleRead);
         ToggleStarCommand = new RelayCommand(() => _list.SetStarred(ConnectionId, ItemId, !IsStarred));
@@ -163,6 +171,24 @@ public sealed class ReadingViewModel : NotificationStateViewModel, IDisposable
     /// <summary>「← 返回」、Esc、Alt+←、滑鼠側鍵「上一頁」。</summary>
     public IRelayCommand BackCommand { get; }
 
+    /// <summary>「上一則」、Alt+↑：打開清單上在上面的那一則。沒有的話不能按。</summary>
+    public IRelayCommand PreviousCommand { get; }
+
+    /// <summary>「下一則」、Alt+↓：打開清單上在下面的那一則。沒有的話不能按。</summary>
+    public IRelayCommand NextCommand { get; }
+
+    /// <summary>上一則還沒看過，箭頭上要有圓點。</summary>
+    public bool PreviousIsUnread => _previous is { IsRead: false };
+
+    /// <summary>下一則還沒看過，箭頭上要有圓點。</summary>
+    public bool NextIsUnread => _next is { IsRead: false };
+
+    /// <summary>報讀程式念的名稱，看不到圓點的人也要知道是未讀的。</summary>
+    public string PreviousName => PreviousIsUnread ? "上一則，未讀" : "上一則";
+
+    /// <summary>報讀程式念的名稱，看不到圓點的人也要知道是未讀的。</summary>
+    public string NextName => NextIsUnread ? "下一則，未讀" : "下一則";
+
     /// <summary>「打開網頁」。</summary>
     public IRelayCommand OpenInBrowserCommand { get; }
 
@@ -179,6 +205,9 @@ public sealed class ReadingViewModel : NotificationStateViewModel, IDisposable
 
     /// <summary>從清單點開的那一列，回到清單時焦點放回去。從系統通知打開的是 null。</summary>
     internal NotificationItemViewModel? OpenedFrom { get; }
+
+    /// <summary>從上一則按「下一則」過來的是 1，按「上一則」過來的是 -1，從清單或系統通知打開的是 0。</summary>
+    internal int Step { get; }
 
     internal PluginLook Look { get; }
 
@@ -358,6 +387,15 @@ public sealed class ReadingViewModel : NotificationStateViewModel, IDisposable
         // 昨天的會寫成「昨天 17:20」，和日期時間一樣，不用再寫一次
         var ago = RelativeTime.Describe(time, now);
         AgoText = now - time < TimeSpan.FromDays(1) && ago != TimeText ? ago : null;
+        ShowNeighbors();
+    }
+
+    private void ShowNeighbors()
+    {
+        (_previous, _next) = (_list.NeighborOf(this, -1), _list.NeighborOf(this, +1));
+        foreach (var name in (string[])[nameof(PreviousIsUnread), nameof(NextIsUnread), nameof(PreviousName), nameof(NextName)]) OnPropertyChanged(name);
+        PreviousCommand.NotifyCanExecuteChanged();
+        NextCommand.NotifyCanExecuteChanged();
     }
 
     /// <summary>換了外觀，圖示的顏色跟著換。</summary>

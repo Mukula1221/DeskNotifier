@@ -10,6 +10,8 @@
 
   <UserControl.Resources>
     <StreamGeometry x:Key="BackIcon">M19 12H5 M11 6l-6 6l6 6</StreamGeometry>
+    <StreamGeometry x:Key="UpIcon">M5.5 14.5L12 8l6.5 6.5</StreamGeometry>
+    <StreamGeometry x:Key="DownIcon">M5.5 9.5L12 16l6.5-6.5</StreamGeometry>
   </UserControl.Resources>
 
   <UserControl.Styles>
@@ -28,6 +30,15 @@
     </Style>
     <Style Selector="Border.readingHeader:focus-visible">
       <Setter Property="BorderBrush" Value="{DynamicResource DeskKitAccentBrush}" />
+    </Style>
+    <!-- 顏色和清單上未讀的圓點一樣。箭頭的線很細，用小一點的，不用留一圈底色 -->
+    <Style Selector="Ellipse.unread">
+      <Setter Property="Width" Value="8" />
+      <Setter Property="Height" Value="8" />
+      <Setter Property="Margin" Value="0,-2,-3,0" />
+      <Setter Property="HorizontalAlignment" Value="Right" />
+      <Setter Property="VerticalAlignment" Value="Top" />
+      <Setter Property="Fill" Value="{DynamicResource DeskKitAccentBrush}" />
     </Style>
     <Style Selector="Button#Back Path">
       <Setter Property="Stroke" Value="{Binding $parent[Button].Foreground}" />
@@ -55,16 +66,31 @@
         <!-- 看完最常做的事，所以是實心的 -->
         <Button Classes="primary" Content="打開網頁" Margin="8,0,0,0" Command="{Binding OpenInBrowserCommand}" IsVisible="{Binding CanOpenInBrowser}" />
       </StackPanel>
-      <Button x:Name="Back" Classes="flat flush" HorizontalAlignment="Left" Command="{Binding BackCommand}" AutomationProperties.Name="返回">
-        <StackPanel Orientation="Horizontal" Spacing="6">
-          <Viewbox Width="16" Height="16">
-            <Canvas Width="24" Height="24">
-              <Path Data="{StaticResource BackIcon}" />
-            </Canvas>
-          </Viewbox>
-          <TextBlock Text="返回" />
-        </StackPanel>
-      </Button>
+      <StackPanel Orientation="Horizontal" Spacing="4" HorizontalAlignment="Left">
+        <Button x:Name="Back" Classes="flat flush" Command="{Binding BackCommand}" AutomationProperties.Name="返回">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <Viewbox Width="16" Height="16">
+              <Canvas Width="24" Height="24">
+                <Path Data="{StaticResource BackIcon}" />
+              </Canvas>
+            </Viewbox>
+            <TextBlock Text="返回" />
+          </StackPanel>
+        </Button>
+        <!-- 放在左邊：右邊那一排會因為有沒有「打開網頁」變長變短，箭頭跟著跑的話沒辦法一直按 -->
+        <Button x:Name="Previous" Classes="flat icon" Command="{Binding PreviousCommand}" ToolTip.Tip="上一則" AutomationProperties.Name="{Binding PreviousName}">
+          <Panel>
+            <views:LineIcon Data="{StaticResource UpIcon}" />
+            <Ellipse Classes="unread" IsVisible="{Binding PreviousIsUnread}" />
+          </Panel>
+        </Button>
+        <Button x:Name="Next" Classes="flat icon" Command="{Binding NextCommand}" ToolTip.Tip="下一則" AutomationProperties.Name="{Binding NextName}">
+          <Panel>
+            <views:LineIcon Data="{StaticResource DownIcon}" />
+            <Ellipse Classes="unread" IsVisible="{Binding NextIsUnread}" />
+          </Panel>
+        </Button>
+      </StackPanel>
     </DockPanel>
 
     <!-- 往右伸到視窗邊，和清單一樣 -->

@@ -30,6 +30,13 @@ internal sealed partial class ReadingView : UserControl
     /// <summary>焦點放在標頭，螢幕報讀程式念標題。用滑鼠打開的不顯示外框。</summary>
     public void FocusHeader(NavigationMethod method) => Header.Focus(method);
 
+    /// <summary>換到上一則或下一則之後：焦點在箭頭上的留著，可以一直按。箭頭不能按了，或焦點在別的地方，就放在標頭。</summary>
+    public void KeepFocus(NavigationMethod method)
+    {
+        if (TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is Button { IsEffectivelyEnabled: true } focused && (focused == Previous || focused == Next)) return;
+        FocusHeader(method);
+    }
+
     protected override void OnDataContextChanged(EventArgs e)
     {
         // 換一則從最上面開始看
@@ -39,10 +46,16 @@ internal sealed partial class ReadingView : UserControl
 
     protected override void OnKeyDown(KeyEventArgs e)
     {
-        if (DataContext is ReadingViewModel reading
-            && ((e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None) || (e.Key == Key.Left && e.KeyModifiers == KeyModifiers.Alt)))
+        var command = DataContext is not ReadingViewModel reading ? null : (e.Key, e.KeyModifiers) switch
         {
-            reading.BackCommand.Execute(null);
+            (Key.Escape, KeyModifiers.None) or (Key.Left, KeyModifiers.Alt) => reading.BackCommand,
+            (Key.Up, KeyModifiers.Alt) => reading.PreviousCommand,
+            (Key.Down, KeyModifiers.Alt) => reading.NextCommand,
+            _ => null,
+        };
+        if (command is not null)
+        {
+            if (command.CanExecute(null)) command.Execute(null);
             e.Handled = true;
             return;
         }

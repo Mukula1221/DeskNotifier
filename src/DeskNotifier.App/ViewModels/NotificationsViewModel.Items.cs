@@ -9,11 +9,29 @@ public sealed partial class NotificationsViewModel
 {
     // 清單點一則：標成已讀，打開閱讀畫面。「打開網頁」在閱讀畫面上
     // 等稍後提醒的不標，標了就等於取消提醒
-    internal void Open(NotificationItemViewModel item)
+    internal void Open(NotificationItemViewModel item) => Open(item, step: 0);
+
+    /// <summary>清單上緊鄰的那一則，照畫面上由上到下的順序。沒有，或正在看的那一則已經不在清單上的話是 null。</summary>
+    /// <param name="reading">正在看的那一則。</param>
+    /// <param name="step">1 是下面那一則，-1 是上面那一則。</param>
+    internal NotificationItemViewModel? NeighborOf(ReadingViewModel reading, int step)
+    {
+        var shown = ShownItems();
+        var at = shown.FindIndex(i => i.ConnectionId == reading.ConnectionId && i.ItemId == reading.ItemId);
+        return at < 0 ? null : shown.ElementAtOrDefault(at + step);
+    }
+
+    /// <summary>「上一則」「下一則」：換成緊鄰的那一則，和從清單點開一樣標成已讀。</summary>
+    internal void OpenNeighbor(ReadingViewModel reading, int step)
+    {
+        if (NeighborOf(reading, step) is { } item) Open(item, step);
+    }
+
+    private void Open(NotificationItemViewModel item, int step)
     {
         Keep(item.ConnectionId, item.ItemId);
         if (!item.IsSnoozed) _center.MarkRead(item.ConnectionId, item.ItemId);
-        OpenReading(item.ConnectionId, item.ItemId, item);
+        OpenReading(item.ConnectionId, item.ItemId, item, step);
     }
 
     // 「打開網頁」就算處理過了：標成已讀，等稍後提醒的一起取消提醒
@@ -115,13 +133,13 @@ public sealed partial class NotificationsViewModel
         return true;
     }
 
-    private void OpenReading(string connectionId, string itemId, NotificationItemViewModel? shown)
+    private void OpenReading(string connectionId, string itemId, NotificationItemViewModel? shown, int step = 0)
     {
         if (FindStored(connectionId, itemId) is not { } stored) return;
 
         var plugin = _plugins.Plugins.FirstOrDefault(p => p.ConnectionId == connectionId);
         var look = shown?.Look ?? LookOf(plugin);
-        var reading = new ReadingViewModel(stored, shown, look, _center, this);
+        var reading = new ReadingViewModel(stored, shown, look, _center, this, step);
         reading.Update(stored, plugin?.DisplayName ?? connectionId, _time.GetLocalNow());
         Reading = reading;
         reading.Load(() => ReferenceEquals(Reading, reading));

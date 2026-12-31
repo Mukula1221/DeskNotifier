@@ -288,7 +288,7 @@ public sealed partial class NotificationsViewTests
         Click(window, ReadingButton(window, "加星號"));
         Click(window, ReadingButton(window, "標成未讀"));
 
-        await HeadlessApp.Until(() => ReadingButtonNames(window).SequenceEqual(["移除星號", "標成已讀", "稍後提醒", "刪除", "打開網頁", "返回"]), "加了星號、標成未讀，按鈕沒有跟著變");
+        await HeadlessApp.Until(() => ReadingButtonNames(window).SequenceEqual(["移除星號", "標成已讀", "稍後提醒", "刪除", "打開網頁", "返回", "上一則", "下一則，未讀"]), "加了星號、標成未讀，按鈕沒有跟著變");
         Assert.Equal(("StarIcon", true), IconOn(ReadingButton(window, "移除星號")));
         Assert.Equal(("MarkReadIcon", false), IconOn(ReadingButton(window, "標成已讀")));
     });

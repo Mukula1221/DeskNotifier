@@ -166,9 +166,19 @@ internal sealed partial class NotificationsView : UserControl
 
         if (_list.Reading is { } reading)
         {
-            // 換一則時還是第一次打開時的那一則，回去時回到清單上原本的位置
             var method = _usedKeyboard ? NavigationMethod.Tab : NavigationMethod.Pointer;
-            _readingFrom ??= (reading.OpenedFrom, reading.OpenedFrom is { } from ? _list.Rows.IndexOf(from) : -1, method, ListScroll.Offset);
+            var from = (reading.OpenedFrom, reading.OpenedFrom is { } item ? _list.Rows.IndexOf(item) : -1, method, _readingFrom?.Offset ?? ListScroll.Offset);
+            if (reading.Step != 0)
+            {
+                // 按了「上一則」「下一則」：回去時停在最後看的那一則。上面那一排按鈕不動，才能一直按
+                _readingFrom = from;
+                Dispatcher.UIThread.Post(() => Reading.KeepFocus(method), DispatcherPriority.Loaded);
+                SlideIn(Reading.Scroll, EntranceKind.Up);
+                return;
+            }
+
+            // 看的時候點了系統通知換一則，還是第一次打開時的那一則，回去時回到清單上原本的位置
+            _readingFrom ??= from;
             Dispatcher.UIThread.Post(() => Reading.FocusHeader(method), DispatcherPriority.Loaded);
 
             // 點一則是進到下一層。從別頁打開的（例如點系統通知）整頁已經在動，不用再動一次
