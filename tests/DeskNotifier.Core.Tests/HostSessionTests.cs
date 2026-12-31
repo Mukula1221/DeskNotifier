@@ -283,7 +283,7 @@ public sealed class HostSessionTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task Run_ReadChanges_ReachThePlugin_UntilTheRunEnds()
+    public async Task Run_ReadAndTrashChanges_ReachThePlugin_UntilTheRunEnds()
     {
         var fake = new FakePlugin();
         var session = await StartLoadedAsync(fake);
@@ -298,9 +298,16 @@ public sealed class HostSessionTests : IAsyncDisposable
         Assert.Equal(new ReadChange("a", true), await run.Context.ReadChanges.ReadAsync(ct));
         Assert.Equal(new ReadChange("b", false), await run.Context.ReadChanges.ReadAsync(ct));
 
+        await session.SendAsync(new TrashChangesRequest(7, [new TrashChange("x", true)]));
+        await session.SendAsync(new TrashChangesRequest(1, [new TrashChange("a", true), new TrashChange("a", false)]));
+
+        Assert.Equal(new TrashChange("a", true), await run.Context.TrashChanges.ReadAsync(ct));
+        Assert.Equal(new TrashChange("a", false), await run.Context.TrashChanges.ReadAsync(ct));
+
         await session.SendAsync(new CancelRequest(1));
         await session.NextAsync<Done>();
         await run.Context.ReadChanges.Completion.WaitAsync(TimeSpan.FromSeconds(10), ct);
+        await run.Context.TrashChanges.Completion.WaitAsync(TimeSpan.FromSeconds(10), ct);
     }
 
     [Fact]

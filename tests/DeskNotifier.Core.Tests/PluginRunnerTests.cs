@@ -581,8 +581,9 @@ public sealed class PluginRunnerTests : IAsyncDisposable
     [Fact]
     public void Context_GivesReadChanges_OnlyAfterConnected_AndEndsWhenClosed()
     {
-        var queue = new ReadSyncQueue();
-        var context = new PluginContext("fake", () => "假插件", Values, _folder.FullName, _center, _log, new NoSignal(), queue);
+        var sync = new SyncQueues();
+        var queue = sync.Read;
+        var context = new PluginContext("fake", () => "假插件", Values, _folder.FullName, _center, _log, new NoSignal(), sync);
         queue.Add([new ReadChange("a", true)]);
 
         Assert.False(context.ReadChanges.TryRead(out _));
@@ -598,11 +599,31 @@ public sealed class PluginRunnerTests : IAsyncDisposable
     }
 
     [Fact]
+    public void Context_GivesTrashChanges_OnlyAfterConnected_AndEndsWhenClosed()
+    {
+        var sync = new SyncQueues();
+        var context = new PluginContext("fake", () => "假插件", Values, _folder.FullName, _center, _log, new NoSignal(), sync);
+        sync.Trash.Add([new TrashChange("a", true)]);
+
+        Assert.False(context.TrashChanges.TryRead(out _));
+
+        context.ReportConnected();
+        Assert.True(context.TrashChanges.TryRead(out var change));
+        Assert.Equal(new TrashChange("a", true), change);
+
+        context.Close();
+        sync.Trash.Add([new TrashChange("b", true)]);
+        Assert.True(context.TrashChanges.Completion.IsCompleted);
+        Assert.Equal([new TrashChange("b", true)], sync.Trash.Pending);
+    }
+
+    [Fact]
     public void Context_WithoutQueue_ReadChangesIsEnded()
     {
         var context = new PluginContext("fake", () => "假插件", Values, _folder.FullName, _center, _log, new NoSignal());
 
         Assert.True(context.ReadChanges.Completion.IsCompleted);
+        Assert.True(context.TrashChanges.Completion.IsCompleted);
     }
 
     // 插件說在別的地方讀過的，不能當成使用者在這裡標的

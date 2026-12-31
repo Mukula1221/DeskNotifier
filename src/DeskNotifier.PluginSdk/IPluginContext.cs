@@ -88,11 +88,24 @@ public interface IPluginContext
     /// </remarks>
     ChannelReader<ReadChange> ReadChanges => NoReadChanges;
 
-    private static readonly ChannelReader<ReadChange> NoReadChanges = EndedChannel();
+    /// <summary>
+    /// 使用者在主程式把這組連線的通知移到回收桶，或從回收桶移回收件夾。插件要讓來源跟著刪掉或移回來的話，從這裡讀出來。
+    /// 只有使用者按了「刪除」「復原」「移回收件夾」才會送來。滿 30 天自動移過去的、永久刪除的、插件自己 <see cref="MarkDeleted"/> 的都不會。
+    /// </summary>
+    /// <remarks>
+    /// 主程式 1.8.0 才有，用到的插件 <see cref="PluginInfo.MinimumHostVersion"/> 要 1.8.0 以上。其他規則和 <see cref="ReadChanges"/> 一樣。
+    /// 定時查詢的插件改寫 <see cref="PollingNotifierPlugin"/> 的 <c>SyncTrashAsync</c> 就好，不用自己讀。
+    /// 這會動到使用者原本的資料，所以要加一個開關欄位，預設關閉。
+    /// </remarks>
+    ChannelReader<TrashChange> TrashChanges => NoTrashChanges;
 
-    private static ChannelReader<ReadChange> EndedChannel()
+    private static readonly ChannelReader<ReadChange> NoReadChanges = EndedChannel<ReadChange>();
+
+    private static readonly ChannelReader<TrashChange> NoTrashChanges = EndedChannel<TrashChange>();
+
+    private static ChannelReader<T> EndedChannel<T>()
     {
-        var channel = Channel.CreateUnbounded<ReadChange>();
+        var channel = Channel.CreateUnbounded<T>();
         channel.Writer.Complete();
         return channel.Reader;
     }

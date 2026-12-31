@@ -46,26 +46,37 @@ public sealed partial class NotificationCenter
 
     private static List<(string ConnectionId, string ItemId)> KeysOf(IReadOnlyCollection<StoredItem> items) => [.. items.Select(i => i.Key)];
 
+    private void ChangeRead(IReadOnlyCollection<(string ConnectionId, string ItemId)> keys, bool isRead, Action change, Action? decide = null) =>
+        ChangeAndTell(keys, i => i.IsRead == isRead, change, (connection, ids) =>
+        {
+            IReadOnlyList<ReadChange> changes = [.. ids.Select(id => new ReadChange(id, isRead))];
+            Raise(ReadChangedHere, handler => handler(connection, changes));
+        }, decide);
+
+    private void ChangeTrash(IReadOnlyCollection<(string ConnectionId, string ItemId)> keys, bool isTrashed, Action change) =>
+        ChangeAndTell(keys, i => i.TrashedAt is not null == isTrashed, change, (connection, ids) =>
+        {
+            IReadOnlyList<TrashChange> changes = [.. ids.Select(id => new TrashChange(id, isTrashed))];
+            Raise(TrashChangedHere, handler => handler(connection, changes));
+        });
+
     // 改之前記下狀態不一樣的，改完在鎖裡比對，現在真的是新狀態的才算。比「store 說有沒有變」準：一次改好幾則時只知道有沒有任何一則變了
-    private void ChangeRead(IReadOnlyCollection<(string ConnectionId, string ItemId)> keys, bool isRead, Action change, Action? decide = null)
+    private void ChangeAndTell(
+        IReadOnlyCollection<(string ConnectionId, string ItemId)> keys, Func<StoredItem, bool> isDone, Action change, Action<string, IEnumerable<string>> tell, Action? decide = null)
     {
         var wanted = keys.ToHashSet();
-        var before = _store.Items.Where(i => i.IsRead != isRead && wanted.Contains(i.Key)).Select(i => i.Key).ToList();
+        var before = _store.Items.Where(i => wanted.Contains(i.Key) && !isDone(i)).Select(i => i.Key).ToList();
         ChangeList(change, () =>
         {
             decide?.Invoke();
             if (before.Count == 0) return;
 
-            var now = _store.Items.Where(i => i.IsRead == isRead).Select(i => i.Key).ToHashSet();
-            foreach (var connection in before.Where(now.Contains).GroupBy(k => k.ConnectionId))
-            {
-                IReadOnlyList<ReadChange> changes = [.. connection.Select(k => new ReadChange(k.ItemId, isRead))];
-                Raise(ReadChangedHere, handler => handler(connection.Key, changes));
-            }
+            var now = _store.Items.Where(isDone).Select(i => i.Key).ToHashSet();
+            foreach (var connection in before.Where(now.Contains).GroupBy(k => k.ConnectionId)) tell(connection.Key, connection.Select(k => k.ItemId));
         });
     }
 
-    /// <summary>從收件夾移進回收桶，跳過的系統通知收回。沒有這一則就不做任何事。</summary>
+    /// <summary>從收件夾移進回收桶，跳過的系統通知收回。真的移了的話觸發 <see cref="TrashChangedHere"/>。沒有這一則就不做任何事。</summary>
     /// <param name="connectionId">哪一組連線的。</param>
     /// <param name="itemId"><see cref="NotificationItem.Id"/>。</param>
     /// <returns>真的移進回收桶就是 true。找不到，或已經在回收桶，就是 false。</returns>
@@ -73,15 +84,15 @@ public sealed partial class NotificationCenter
     public bool MoveToTrash(string connectionId, string itemId)
     {
         var moved = false;
-        ChangeList(() => moved = _store.MoveToTrash(connectionId, itemId));
+        ChangeTrash([(connectionId, itemId)], true, () => moved = _store.MoveToTrash(connectionId, itemId));
         return moved;
     }
 
-    /// <summary>從回收桶移回收件夾，不會再跳系統通知。沒有這一則就不做任何事。</summary>
+    /// <summary>從回收桶移回收件夾，不會再跳系統通知。真的移了的話觸發 <see cref="TrashChangedHere"/>。沒有這一則就不做任何事。</summary>
     /// <param name="connectionId">哪一組連線的。</param>
     /// <param name="itemId"><see cref="NotificationItem.Id"/>。</param>
     /// <exception cref="ArgumentNullException">任何參數是 null。</exception>
-    public void Restore(string connectionId, string itemId) => ChangeList(() => _store.Restore(connectionId, itemId));
+    public void Restore(string connectionId, string itemId) => ChangeTrash([(connectionId, itemId)], false, () => _store.Restore(connectionId, itemId));
 
     /// <summary>
     /// 一次從收件夾移進回收桶，跳過的系統通知收回。已經在回收桶、或已經不在清單裡的略過。只寫一次檔案，<see cref="Changed"/> 只觸發一次。
@@ -95,7 +106,7 @@ public sealed partial class NotificationCenter
         ArgumentNullException.ThrowIfNull(items);
 
         IReadOnlyList<StoredItem> moved = [];
-        ChangeList(() => moved = _store.MoveToTrash(items));
+        ChangeTrash(KeysOf(items), true, () => moved = _store.MoveToTrash(items));
         return moved;
     }
 
@@ -110,7 +121,7 @@ public sealed partial class NotificationCenter
         ArgumentNullException.ThrowIfNull(items);
 
         var count = 0;
-        ChangeList(() => count = _store.Restore(items));
+        ChangeTrash(KeysOf(items), false, () => count = _store.Restore(items));
         return count;
     }
 

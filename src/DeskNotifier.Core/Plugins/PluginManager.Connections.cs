@@ -31,7 +31,7 @@ public sealed partial class PluginManager
             if (!isEnabled)
             {
                 await StopAsync(entry).ConfigureAwait(false);
-                entry.ReadSync.Clear();
+                entry.Sync.Clear();
             }
             else if (entry.State.Condition is PluginCondition.Disabled or PluginCondition.SignInNeeded or PluginCondition.Stopped)
             {

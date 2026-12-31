@@ -170,6 +170,12 @@ public sealed partial class NotificationCenter : IDisposable
     /// </summary>
     public event Action<string, IReadOnlyList<ReadChange>>? ReadChangedHere;
 
+    /// <summary>
+    /// 使用者在這裡把通知移到回收桶，或移回收件夾。參數是連線，和那一組這次真的有移的那幾則。
+    /// 滿 30 天或超過上限自動移過去的、永久刪除的不算。改完、出了鎖才觸發，和 <see cref="Changed"/> 在同一個執行緒。
+    /// </summary>
+    public event Action<string, IReadOnlyList<TrashChange>>? TrashChangedHere;
+
     /// <summary>使用者要看通知清單，例如點了合併的通知，或要打開的那一則網址不能用。</summary>
     public event Action? ListRequested;
 

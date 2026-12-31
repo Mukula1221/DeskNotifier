@@ -89,7 +89,11 @@ internal sealed partial class RemotePlugin
             }
 
             using var stopForwarding = new CancellationTokenSource();
-            var forwarding = context is null ? Task.CompletedTask : ForwardReadChangesAsync(id, context.ReadChanges, stopForwarding.Token);
+            var forwarding = context is null
+                ? Task.CompletedTask
+                : Task.WhenAll(
+                    ForwardAsync(context.ReadChanges, changes => new ReadChangesRequest(id, changes), stopForwarding.Token),
+                    ForwardAsync(context.TrashChanges, changes => new TrashChangesRequest(id, changes), stopForwarding.Token));
             try
             {
                 return await pending.Answer.Task.WaitAsync(ct).ConfigureAwait(false);
@@ -105,16 +109,16 @@ internal sealed partial class RemotePlugin
             }
         }
 
-        // 執行期間把使用者標的已讀、未讀轉給插件執行程式，一次送通道裡現有的全部
-        private async Task ForwardReadChangesAsync(long runId, ChannelReader<ReadChange> reader, CancellationToken ct)
+        // 執行期間把使用者標的已讀、移到回收桶的轉給插件執行程式，一次送通道裡現有的全部
+        private async Task ForwardAsync<T>(ChannelReader<T> reader, Func<IReadOnlyList<T>, MainMessage> toMessage, CancellationToken ct)
         {
             try
             {
                 while (await reader.WaitToReadAsync(ct).ConfigureAwait(false))
                 {
-                    var changes = new List<ReadChange>();
+                    var changes = new List<T>();
                     while (reader.TryRead(out var change)) changes.Add(change);
-                    await _channel.SendAsync(Protocol.Write(new ReadChangesRequest(runId, changes)), CancellationToken.None).ConfigureAwait(false);
+                    await _channel.SendAsync(Protocol.Write(toMessage(changes)), CancellationToken.None).ConfigureAwait(false);
                 }
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)

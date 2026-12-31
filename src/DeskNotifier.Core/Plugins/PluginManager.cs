@@ -95,6 +95,7 @@ public sealed partial class PluginManager : IAsyncDisposable
         _connectionSecrets = new ConnectionSecrets(secrets, log);
         _center = center;
         _center.ReadChangedHere += OnReadChangedHere;
+        _center.TrashChangedHere += OnTrashChangedHere;
         _log = log;
         _folder = dataFolder;
         _time = time;
@@ -340,6 +341,7 @@ public sealed partial class PluginManager : IAsyncDisposable
             if (_isDisposed) return;
             _isDisposed = true;
             _center.ReadChangedHere -= OnReadChangedHere;
+            _center.TrashChangedHere -= OnTrashChangedHere;
 
             // 先關掉提醒，關程式時停下來的插件不用跳通知
             _alerts.Dispose();
@@ -593,17 +595,18 @@ public sealed partial class PluginManager : IAsyncDisposable
 
         return new PluginContext(
             entry.ConnectionId, () => entry.DisplayName, new FieldValues(values, key => secrets.GetValueOrDefault(key)), _folder, _center, _log, signal,
-            entry.ReadSync);
+            entry.Sync);
     }
 
     // 使用者在通知清單標的已讀、未讀，交給那一組連線，插件自己看設定決定要不要同步回來源
     // 停用中的不留：很久之後再啟用時，同步當時標的未讀會讓來源之後的訊息全部變回未讀
-    private void OnReadChangedHere(string connectionId, IReadOnlyList<ReadChange> changes)
-    {
-        var entry = _plugins.FirstOrDefault(e => e.ConnectionId == connectionId);
-        if (entry?.Connection is { IsEnabled: false }) return;
-        entry?.ReadSync.Add(changes);
-    }
+    private void OnReadChangedHere(string connectionId, IReadOnlyList<ReadChange> changes) => QueuesOf(connectionId)?.Read.Add(changes);
+
+    // 停用中的也不留：之後再啟用時，不能突然開始搬當時刪的
+    private void OnTrashChangedHere(string connectionId, IReadOnlyList<TrashChange> changes) => QueuesOf(connectionId)?.Trash.Add(changes);
+
+    private SyncQueues? QueuesOf(string connectionId) =>
+        _plugins.FirstOrDefault(e => e.ConnectionId == connectionId) is { } entry && entry.Connection is not { IsEnabled: false } ? entry.Sync : null;
 
     // 停掉之後才送來的舊狀態不算，不然會蓋掉新的
     private void OnStateChanged(PluginEntry entry, PluginRunner runner)

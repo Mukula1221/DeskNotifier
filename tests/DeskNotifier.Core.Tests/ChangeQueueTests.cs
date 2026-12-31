@@ -4,12 +4,12 @@ using DeskNotifier.PluginSdk;
 
 namespace DeskNotifier.Core.Tests;
 
-public sealed class ReadSyncQueueTests
+public sealed class ChangeQueueTests
 {
     [Fact]
     public void BeforeAttach_KeepsThem_ThenGivesThemAll()
     {
-        var queue = new ReadSyncQueue();
+        var queue = new ChangeQueue<ReadChange>(c => c.ItemId);
         queue.Add([new("a", true), new("b", true)]);
         queue.Add([new("a", false)]);
         var target = Channel.CreateUnbounded<ReadChange>();
@@ -24,7 +24,7 @@ public sealed class ReadSyncQueueTests
     [Fact]
     public void AfterDetach_KeepsThemAgain()
     {
-        var queue = new ReadSyncQueue();
+        var queue = new ChangeQueue<ReadChange>(c => c.ItemId);
         var first = Channel.CreateUnbounded<ReadChange>();
         var second = Channel.CreateUnbounded<ReadChange>();
         queue.Attach(first.Writer);
@@ -43,7 +43,7 @@ public sealed class ReadSyncQueueTests
     [Fact]
     public void KeepsAtMost1000_DropsTheOldest()
     {
-        var queue = new ReadSyncQueue();
+        var queue = new ChangeQueue<ReadChange>(c => c.ItemId);
 
         queue.Add([.. Enumerable.Range(1, 1001).Select(n => new ReadChange($"{n}", true))]);
 

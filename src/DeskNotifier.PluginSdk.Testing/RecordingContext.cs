@@ -32,6 +32,9 @@ public sealed class RecordingContext(FieldValues values, string? checkpoint = nu
     // 和主程式一樣最多放 1000 則
     private readonly Channel<ReadChange> _readChanges =
         Channel.CreateBounded<ReadChange>(new BoundedChannelOptions(1000) { FullMode = BoundedChannelFullMode.DropOldest });
+    private readonly Channel<TrashChange> _trashChanges =
+        Channel.CreateBounded<TrashChange>(new BoundedChannelOptions(1000) { FullMode = BoundedChannelFullMode.DropOldest });
+
     private TaskCompletionSource _nextCall = NewSignal();
     private string? _checkpoint = checkpoint;
     private bool _isClosed;
@@ -179,6 +182,18 @@ public sealed class RecordingContext(FieldValues values, string? checkpoint = nu
     {
         ArgumentNullException.ThrowIfNull(change);
         _readChanges.Writer.TryWrite(change);
+    }
+
+    /// <inheritdoc />
+    public ChannelReader<TrashChange> TrashChanges => _trashChanges.Reader;
+
+    /// <summary>假裝使用者在主程式把一則通知移到回收桶或移回收件夾，插件會從 <see cref="TrashChanges"/> 讀到。</summary>
+    /// <param name="change">變動。</param>
+    /// <exception cref="ArgumentNullException"><paramref name="change"/> 是 null。</exception>
+    public void AddTrashChange(TrashChange change)
+    {
+        ArgumentNullException.ThrowIfNull(change);
+        _trashChanges.Writer.TryWrite(change);
     }
 
     /// <inheritdoc />

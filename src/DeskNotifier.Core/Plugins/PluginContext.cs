@@ -32,8 +32,9 @@ public sealed class PluginContext : IPluginContext
     private readonly NotificationCenter _center;
     private readonly FileLog _log;
     private readonly IWorkSignal _signal;
-    private readonly ReadSyncQueue? _readSync;
-    private readonly Channel<ReadChange> _readChanges = ReadChangeChannel.Create();
+    private readonly SyncQueues? _sync;
+    private readonly Channel<ReadChange> _readChanges = ChangeChannel.Create<ReadChange>();
+    private readonly Channel<TrashChange> _trashChanges = ChangeChannel.Create<TrashChange>();
 
     // 每個呼叫都在鎖裡面做完，Close 才能等到正在處理的呼叫
     private readonly object _gate = new();
@@ -54,7 +55,7 @@ public sealed class PluginContext : IPluginContext
     /// <exception cref="ArgumentException"><paramref name="connectionId"/> 的格式不對，或 <paramref name="folder"/> 是空字串。</exception>
     public PluginContext(
         string connectionId, Func<string> name, FieldValues values, string folder, NotificationCenter center, FileLog log, IWorkSignal signal,
-        ReadSyncQueue? readSync = null)
+        SyncQueues? sync = null)
     {
         ArgumentNullException.ThrowIfNull(name);
         ArgumentNullException.ThrowIfNull(values);
@@ -69,8 +70,10 @@ public sealed class PluginContext : IPluginContext
         _center = center;
         _log = log;
         _signal = signal;
-        _readSync = readSync;
-        if (readSync is null) _readChanges.Writer.Complete();
+        _sync = sync;
+        if (sync is not null) return;
+        _readChanges.Writer.Complete();
+        _trashChanges.Writer.Complete();
     }
 
     /// <inheritdoc />
@@ -112,8 +115,10 @@ public sealed class PluginContext : IPluginContext
     public void Close()
     {
         lock (_gate) _isClosed = true;
-        _readSync?.Detach(_readChanges.Writer);
+        _sync?.Read.Detach(_readChanges.Writer);
+        _sync?.Trash.Detach(_trashChanges.Writer);
         _readChanges.Writer.TryComplete();
+        _trashChanges.Writer.TryComplete();
     }
 
     /// <inheritdoc />
@@ -161,11 +166,15 @@ public sealed class PluginContext : IPluginContext
         _signal.ReportRunning();
 
         // 連上了才交出去。還連不上時一直重試，每一次都交出去的話，會被失敗的那幾次吃掉
-        _readSync?.Attach(_readChanges.Writer);
+        _sync?.Read.Attach(_readChanges.Writer);
+        _sync?.Trash.Attach(_trashChanges.Writer);
     });
 
     /// <inheritdoc />
     public ChannelReader<ReadChange> ReadChanges => _readChanges.Reader;
+
+    /// <inheritdoc />
+    public ChannelReader<TrashChange> TrashChanges => _trashChanges.Reader;
 
     /// <inheritdoc />
     public void Publish(NotificationItem item) => IfOpen(() =>

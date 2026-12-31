@@ -111,6 +111,12 @@ public static class HostSession
                 continue;
             }
 
+            if (message is TrashChangesRequest trash)
+            {
+                if (runs.TryGetValue(trash.RunId, out var run)) run.Deliver(trash.Changes);
+                continue;
+            }
+
             var (id, call) = Describe(message, plugin, outbox, runs);
             var source = new CancellationTokenSource();
             if (!requests.TryAdd(id, source))

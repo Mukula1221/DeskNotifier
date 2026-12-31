@@ -652,7 +652,7 @@ public sealed class PluginManagerTests : IAsyncDisposable
 
         _center.MarkAllRead(_center.Inbox);
 
-        Assert.Equal([new ReadChange("demo-1", true)], Demo(manager).ReadSync.Pending);
+        Assert.Equal([new ReadChange("demo-1", true)], Demo(manager).Sync.Read.Pending);
     }
 
     // 停用很久之後再啟用，不能把當時標的已讀、未讀同步出去，Mattermost 標成未讀會讓之後的訊息全部變回未讀
@@ -665,7 +665,7 @@ public sealed class PluginManagerTests : IAsyncDisposable
 
         _center.MarkAllRead(_center.Inbox);
 
-        Assert.Empty(Demo(manager).ReadSync.Pending);
+        Assert.Empty(Demo(manager).Sync.Read.Pending);
     }
 
     [Fact]
@@ -674,11 +674,31 @@ public sealed class PluginManagerTests : IAsyncDisposable
         var manager = LoadDemo();
         _center.Publish("demo", "示範插件", new NotificationItem("demo-1", "標題", "內文", DateTimeOffset.UtcNow, new Uri("https://example.com/1"), new NotificationKind("demo", "示範"), false));
         _center.MarkAllRead(_center.Inbox);
-        Assert.Single(Demo(manager).ReadSync.Pending);
+        Assert.Single(Demo(manager).Sync.Read.Pending);
 
         await manager.SetEnabledAsync("demo", false);
 
-        Assert.Empty(Demo(manager).ReadSync.Pending);
+        Assert.Empty(Demo(manager).Sync.Read.Pending);
+    }
+
+    [Fact]
+    public async Task TrashChangedHere_GoesToThatConnection_AndIsDroppedWhenDisabled()
+    {
+        var manager = LoadDemo();
+        void PublishDemo(string id) => _center.Publish("demo", "示範插件", new NotificationItem(id, "標題", "內文", DateTimeOffset.UtcNow, new Uri("https://example.com/1"), new NotificationKind("demo", "示範"), false));
+        PublishDemo("demo-1");
+        _center.Publish("other", "別的", new NotificationItem("x-1", "標題", "內文", DateTimeOffset.UtcNow, new Uri("https://example.com/1"), new NotificationKind("demo", "示範"), false));
+
+        _center.MoveToTrash(_center.Inbox);
+        Assert.Equal([new TrashChange("demo-1", true)], Demo(manager).Sync.Trash.Pending);
+
+        await manager.SetEnabledAsync("demo", false);
+        Assert.Empty(Demo(manager).Sync.Trash.Pending);
+
+        // 停用中刪的不留，之後再啟用時不能突然開始搬
+        PublishDemo("demo-2");
+        _center.MoveToTrash("demo", "demo-2");
+        Assert.Empty(Demo(manager).Sync.Trash.Pending);
     }
 
     [Fact]

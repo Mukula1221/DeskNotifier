@@ -187,7 +187,7 @@ public sealed class RemotePluginTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task Run_ReadChanges_ReachThePlugin()
+    public async Task Run_ReadAndTrashChanges_ReachThePlugin()
     {
         var fake = new FakePlugin();
         var plugin = await LoadFakeAsync(fake);
@@ -198,9 +198,11 @@ public sealed class RemotePluginTests : IAsyncDisposable
 
         context.AddReadChange(new ReadChange("mail-1", true));
         context.AddReadChange(new ReadChange("mail-2", false));
+        context.AddTrashChange(new TrashChange("mail-1", true));
 
         Assert.Equal(new ReadChange("mail-1", true), await run.Context.ReadChanges.ReadAsync(Ct).AsTask().WaitAsync(Patience, Ct));
         Assert.Equal(new ReadChange("mail-2", false), await run.Context.ReadChanges.ReadAsync(Ct).AsTask().WaitAsync(Patience, Ct));
+        Assert.Equal(new TrashChange("mail-1", true), await run.Context.TrashChanges.ReadAsync(Ct).AsTask().WaitAsync(Patience, Ct));
         await stop.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => running.WaitAsync(Patience, Ct));
     }
