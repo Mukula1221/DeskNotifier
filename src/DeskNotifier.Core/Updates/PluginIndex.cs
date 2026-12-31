@@ -38,7 +38,11 @@ public sealed record IndexedPlugin(
     string? Notes,
     string File,
     long Size,
-    string Sha256);
+    string Sha256)
+{
+    /// <summary>給「可安裝插件」小視窗看的介紹。沒有寫或讀不懂的話是 <see cref="PluginPreview.Empty"/>。</summary>
+    public PluginPreview Preview { get; init; } = PluginPreview.Empty;
+}
 
 /// <summary>維護者發布、簽過章的插件索引，寫著每個插件最新的版本和插件檔。</summary>
 /// <param name="Format">格式版本，現在是 1。</param>
@@ -134,7 +138,7 @@ public sealed record PluginIndex(int Format, Uri Source, long Serial, string Tag
             notes is { Length: > 0 } ? notes : null,
             file,
             size,
-            sha256);
+            sha256) { Preview = PluginPreview.Read(item) };
     }
 
     private static long Number(JsonElement element, string name) => SignedIndex.Number(element, name, Error);

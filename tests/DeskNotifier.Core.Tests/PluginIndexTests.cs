@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using DeskKit.Core.Updates;
 using DeskNotifier.Core.Updates;
@@ -30,6 +31,8 @@ public sealed class PluginIndexTests : IDisposable
         ["size"] = 120863,
         ["sha256"] = new string('a', 64),
     };
+
+    private static JsonObject Sample(string title, string body) => new() { ["title"] = title, ["body"] = body };
 
     private static JsonObject Index(params JsonObject[] plugins) => new()
     {
@@ -179,6 +182,90 @@ public sealed class PluginIndexTests : IDisposable
         index["mirrors"] = new JsonObject { ["asia"] = "https://example.com" };
 
         Assert.Single(Read(index).Plugins);
+    }
+
+    [Fact]
+    public void Read_ReturnsTheSamplesAndSetup()
+    {
+        var plugin = Plugin();
+        plugin["samples"] = new JsonArray(Sample("王小明 私訊你", "測試環境好了，可以看了"), Sample("陳小華 在 產品討論 提到你", "@carol 下午三點開會"));
+        plugin["setup"] = new JsonArray("Mattermost 的網址", "帳號和密碼");
+
+        var preview = Assert.Single(Read(Index(plugin)).Plugins).Preview;
+
+        Assert.Equal([new PluginSample("王小明 私訊你", "測試環境好了，可以看了"), new PluginSample("陳小華 在 產品討論 提到你", "@carol 下午三點開會")], preview.Samples);
+        Assert.Equal(["Mattermost 的網址", "帳號和密碼"], preview.Setup);
+    }
+
+    [Fact]
+    public void Read_CleansAndLimitsThePreview()
+    {
+        var plugin = Plugin();
+        plugin["samples"] = new JsonArray(
+            Sample(new string('長', 101), new string('文', 201)), Sample("第二\n則\u202E", " 內文\u200B "), Sample("第三則", ""), Sample("第四則", ""));
+        plugin["setup"] = new JsonArray(new string('項', 101), "二", "三", "四", "五");
+
+        var preview = Assert.Single(Read(Index(plugin)).Plugins).Preview;
+
+        Assert.Equal(["第二 則", "第三則"], preview.Samples.Skip(1).Select(s => s.Title));
+        Assert.Equal("內文", preview.Samples[1].Body);
+        Assert.Equal((100, 200), (preview.Samples[0].Title.Length, preview.Samples[0].Body.Length));
+        Assert.Equal(100, preview.Setup[0].Length);
+        Assert.Equal(["二", "三", "四"], preview.Setup.Skip(1));
+    }
+
+    // 介紹只是給人看的，寫壞了也不能讓整份插件索引不能用
+    [Theory]
+    [InlineData("samples:文字", 0, 1)]
+    [InlineData("samples:有數字", 1, 1)]
+    [InlineData("title:數字", 0, 1)]
+    [InlineData("title:空白", 0, 1)]
+    [InlineData("body:沒有", 1, 1)]
+    [InlineData("body:數字", 1, 1)]
+    [InlineData("setup:物件", 1, 0)]
+    [InlineData("setup:有數字", 1, 1)]
+    [InlineData("都沒有", 0, 0)]
+    public void Read_KeepsThePlugin_WhenThePreviewIsNotRight(string field, int samples, int setup)
+    {
+        var sample = Sample("王小明 私訊你", "測試環境好了");
+        var plugin = Plugin();
+        plugin["samples"] = new JsonArray(sample);
+        plugin["setup"] = new JsonArray("帳號和密碼");
+        switch (field)
+        {
+            case "samples:文字": plugin["samples"] = "王小明 私訊你"; break;
+            case "samples:有數字": plugin["samples"]!.AsArray().Insert(0, 1); break;
+            case "title:數字": sample["title"] = 1; break;
+            case "title:空白": sample["title"] = " \u200B "; break;
+            case "body:沒有": sample.Remove("body"); break;
+            case "body:數字": sample["body"] = 1; break;
+            case "setup:物件": plugin["setup"] = new JsonObject(); break;
+            case "setup:有數字": plugin["setup"]!.AsArray().Insert(0, 1); break;
+            case "都沒有": plugin.Remove("samples"); plugin.Remove("setup"); break;
+            default: throw new ArgumentOutOfRangeException(nameof(field));
+        }
+
+        var read = Assert.Single(Read(Index(plugin)).Plugins);
+
+        Assert.Equal(("Mattermost", new Version(0, 2, 0)), (read.Name, read.Version));
+        Assert.Equal((samples, setup), (read.Preview.Samples.Count, read.Preview.Setup.Count));
+        Assert.All(read.Preview.Samples, s => Assert.Equal(("王小明 私訊你", field.StartsWith("body", StringComparison.Ordinal) ? "" : "測試環境好了"), (s.Title, s.Body)));
+        Assert.All(read.Preview.Setup, s => Assert.Equal("帳號和密碼", s));
+    }
+
+    // 只剩一半的 surrogate 變不成 string，GetString 會丟例外
+    [Fact]
+    public void Read_KeepsThePlugin_WhenThePreviewHasHalfACharacter()
+    {
+        var plugin = Plugin();
+        plugin["samples"] = new JsonArray(Sample("壞掉", "好了"), Sample("王小明 私訊你", "好了"));
+        plugin["setup"] = new JsonArray("壞掉", "帳號和密碼");
+        var json = Encoding.UTF8.GetBytes(Index(plugin).ToJsonString().Replace(JsonSerializer.Serialize("壞掉"), "\"\\ud800\""));
+
+        var preview = Assert.Single(PluginIndex.Read(json, Sign(json), Source, Trusted).Plugins).Preview;
+
+        Assert.Equal([new PluginSample("王小明 私訊你", "好了")], preview.Samples);
+        Assert.Equal(["帳號和密碼"], preview.Setup);
     }
 
     [Fact]
