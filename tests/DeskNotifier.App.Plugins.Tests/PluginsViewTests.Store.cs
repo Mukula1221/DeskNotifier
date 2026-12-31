@@ -374,6 +374,9 @@ public sealed partial class PluginsViewTests
         var page = ShowPage(desk.Window);
         var restarts = 0;
         desk.Services.RestartRequested += () => restarts++;
+
+        // 打開「插件」畫面時在背景抓了一次。不等它的話，後面的檢查會沿用這一次的結果，裡面還沒有新發布的
+        await Eventually.Done(desk.Services.Updates.LastCheck);
         await InstallAsync(desk, page, "0.2.0");
         if (hasChanges) Type(desk.Window, Input<TextBox>(page, "帳號（必填）"), "tester");
         _releases.Publish(5, Named("alpha", "Alpha"));
