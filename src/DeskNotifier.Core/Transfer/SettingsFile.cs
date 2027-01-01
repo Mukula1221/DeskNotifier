@@ -23,7 +23,8 @@ internal sealed record SettingsFileConnection(
 /// </summary>
 /// <param name="Options">現在的設定換上檔案裡有的選項。<see cref="AppSettings.Connections"/> 沒有換，由呼叫的人處理。</param>
 /// <param name="Connections">檔案裡的每一組連線，識別碼不重複。</param>
-internal sealed record SettingsFile(AppSettings Options, IReadOnlyList<SettingsFileConnection> Connections)
+/// <param name="Layout">左側選單的群組和順序，檔案裡沒有的話是 null。</param>
+internal sealed record SettingsFile(AppSettings Options, IReadOnlyList<SettingsFileConnection> Connections, NavLayout? Layout)
 {
     private const int Format = 1;
     private const int MaxFileBytes = 1024 * 1024;
@@ -32,6 +33,7 @@ internal sealed record SettingsFile(AppSettings Options, IReadOnlyList<SettingsF
     private const string NotOurFile = "這不是 Desk Notifier 的設定檔";
     private const string NewerFile = "這個檔案來自比較新的版本，請先更新程式";
     private const string TooLarge = "檔案超過 1 MB，這不是 Desk Notifier 的設定檔";
+    private const string BadGroup = "左側選單的群組格式不對，檔案可能被改過";
     private const string BadId = "連線或插件的識別碼格式不對，檔案可能被改過";
 
     /// <summary>寫成匯出檔。只寫有安裝的插件的連線，選項的名稱整理過，沒有密碼。</summary>
@@ -96,8 +98,24 @@ internal sealed record SettingsFile(AppSettings Options, IReadOnlyList<SettingsF
             ["toastRules"] = WriteToastRules(settings.ToastRules),
             ["connections"] = connections,
         };
+
+        // 沒有排過的話不寫，匯入時別台電腦排好的才不會亂掉
+        if (settings.NavGroups.Count > 0 || settings.NavOrder.Count > 0)
+            file["sidebar"] = WriteLayout(NavLayout.Of(settings, plugins.Where(p => p.Connection is not null).Select(p => p.ConnectionId)));
         return file.ToJsonString(OutsideJson.Readable);
     }
+
+    // 由上到下，一項是一組連線的識別碼，或一個群組
+    private static JsonArray WriteLayout(NavLayout layout) =>
+    [
+        .. layout.Entries.Select(entry => entry.Group is not { } group ? (JsonNode?)entry.Id : new JsonObject
+        {
+            ["id"] = group.Id,
+            ["name"] = group.Name,
+            ["isCollapsed"] = group.IsCollapsed,
+            ["connections"] = new JsonArray([.. group.Connections.Select(c => (JsonNode?)c)]),
+        }),
+    ];
 
     private static JsonObject WriteToastRules(ToastRules rules) => new()
     {
@@ -151,7 +169,32 @@ internal sealed record SettingsFile(AppSettings Options, IReadOnlyList<SettingsF
             }
         }
 
-        return new(options, connections);
+        return new(options, connections, root.TryGetProperty("sidebar", out var sidebar) ? ReadLayout(sidebar) : null);
+    }
+
+    private static NavLayout ReadLayout(JsonElement list)
+    {
+        if (list.ValueKind != JsonValueKind.Array) throw Damaged();
+        var (groups, order) = (new List<NavGroup>(), new List<string>());
+        foreach (var item in list.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Object)
+            {
+                order.Add(ConnectionId(item));
+                continue;
+            }
+
+            var id = item.TryGetProperty("id", out var idValue) ? Text(idValue) : "";
+            if (!NavLayout.IsGroupId(id) || !item.TryGetProperty("name", out var name) || !item.TryGetProperty("connections", out var connections) || connections.ValueKind != JsonValueKind.Array)
+                throw new ImportException(BadGroup);
+            groups.Add(new NavGroup(id, Text(name), [.. connections.EnumerateArray().Select(ConnectionId)]) { IsCollapsed = Flag(item, "isCollapsed", false) });
+            order.Add(id);
+        }
+
+        // 名稱、重複的連線和空的群組在這裡整理
+        return NavLayout.Of(AppSettings.Default with { NavGroups = groups, NavOrder = order }, [.. order.Where(id => !NavLayout.IsGroupId(id)), .. groups.SelectMany(g => g.Connections)]);
+
+        static string ConnectionId(JsonElement value) => Text(value) is var id && IdFormat.IsValid(id) ? id : throw new ImportException(BadId);
     }
 
     private static ImportException Damaged() => new(NotOurFile);

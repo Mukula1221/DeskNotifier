@@ -219,6 +219,57 @@ public sealed class SettingsTransferTests : IAsyncDisposable
     }
 
     // 別人給的設定檔不能替這台電腦打開開發者選項
+    // 左側選單的群組和順序。沒有排過就不寫，別台電腦排好的才不會亂掉
+    [Fact]
+    public async Task ExportThenImport_KeepsTheSidebar()
+    {
+        var pc = Open();
+        Assert.Empty(await pc.Manager.SaveAsync("demo", DemoValues(), Password("s3cret")));
+        Assert.DoesNotContain("sidebar", pc.Transfer.Export(includeIdentity: true));
+        pc.Settings.Update(s => s with
+        {
+            NavGroups = [new NavGroup("group:1", "工作", ["demo", "沒有裝"]) { IsCollapsed = true }], NavOrder = ["group:1"], SideNavWidth = 300, IsSideNavCollapsed = true, WindowWidth = 900,
+        });
+
+        var exported = pc.Transfer.Export(includeIdentity: false);
+        Assert.Equal("""[{"id":"group:1","name":"工作","isCollapsed":true,"connections":["demo"]}]""", JsonNode.Parse(exported)!["sidebar"]!.ToJsonString(new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
+        Assert.DoesNotContain("300", exported);
+        Assert.DoesNotContain("900", exported);
+
+        // 這台電腦有檔案裡沒有的插件，也有自己的群組
+        var other = Open(WithChatPlugin());
+        other.Settings.Update(s => s with { NavGroups = [new NavGroup("group:9", "私人", ["chat", "demo"])], NavOrder = ["group:9"] });
+        await other.Transfer.ApplyAsync(exported);
+
+        var layout = NavLayout.Of(other.Settings.Current, other.Manager.Plugins.Select(p => p.ConnectionId));
+        Assert.Equal([("工作", true, "demo"), ("私人", false, "chat")], layout.Entries.Select(e => (e.Group!.Name, e.Group.IsCollapsed, string.Join(',', e.Group.Connections))));
+        Assert.Equal((224, false, 1100), (other.Settings.Current.SideNavWidth, other.Settings.Current.IsSideNavCollapsed, other.Settings.Current.WindowWidth));
+
+        // 舊版匯出的檔案沒有這一段，留著現在的
+        var old = JsonNode.Parse(exported)!.AsObject();
+        old.Remove("sidebar");
+        var mine = other.Settings.Current.NavGroups;
+        await other.Transfer.ApplyAsync(old.ToJsonString());
+        Assert.Same(mine, other.Settings.Current.NavGroups);
+    }
+
+    [Theory]
+    [InlineData("7", "這不是 Desk Notifier 的設定檔")]
+    [InlineData("""[7]""", "這不是 Desk Notifier 的設定檔")]
+    [InlineData("""["../evil"]""", "連線或插件的識別碼格式不對，檔案可能被改過")]
+    [InlineData("""[{"id":"demo","name":"工作","connections":["demo"]}]""", "左側選單的群組格式不對，檔案可能被改過")]
+    [InlineData("""[{"id":"group:1","connections":["demo"]}]""", "左側選單的群組格式不對，檔案可能被改過")]
+    [InlineData("""[{"id":"group:1","name":"工作"}]""", "左側選單的群組格式不對，檔案可能被改過")]
+    [InlineData("""[{"id":"group:1","name":"工作","connections":["../evil"]}]""", "連線或插件的識別碼格式不對，檔案可能被改過")]
+    public async Task Import_BrokenSidebar_ChangesNothing(string sidebar, string message)
+    {
+        var pc = await OpenWithDemoAsync();
+        var file = JsonNode.Parse(pc.Transfer.Export(includeIdentity: true))!.AsObject();
+        file["sidebar"] = JsonNode.Parse(sidebar);
+
+        await AssertRejectedAsync(pc, file.ToJsonString(), message);
+    }
+
     [Fact]
     public async Task Import_KeepsAllowUnsignedPluginFiles()
     {

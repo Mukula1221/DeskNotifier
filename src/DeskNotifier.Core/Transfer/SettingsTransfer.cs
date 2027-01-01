@@ -18,6 +18,7 @@ namespace DeskNotifier.Core.Transfer;
 /// 檔案裡列到的連線，設定整組換成檔案的內容，只有檔案裡沒有的身分欄位（例如帳號）沿用現在的值，
 /// 所以別人匯出時沒有包含帳號的檔案，匯入之後還是自己的帳號和密碼。沒有列到的連線、這台電腦沒有安裝的插件都不動。
 /// 顯示名稱也一樣：檔案裡沒有 <c>displayName</c> 的話（例如舊版匯出的檔案），沿用現在的。
+/// 左側選單的群組和順序換成檔案的，檔案沒有列到的插件留在原本的群組。
 /// </para>
 /// <para>可以從多個執行緒呼叫，但是同一時間只能有一個 <see cref="ApplyAsync"/>，也不要和存連線設定同時進行。</para>
 /// </remarks>
@@ -85,7 +86,7 @@ public sealed class SettingsTransfer
         AppSettings? next = null;
         try
         {
-            _settings.Update(s => next = s with
+            _settings.Update(s => next = WithLayout(plan.Layout, s with
             {
                 Appearance = plan.Options.Appearance,
                 GroupBySource = plan.Options.GroupBySource,
@@ -94,7 +95,7 @@ public sealed class SettingsTransfer
                 HideToastContent = plan.Options.HideToastContent,
                 ToastRules = plan.Options.ToastRules,
                 Connections = Merge(s.Connections, plan.Connections),
-            });
+            }));
         }
         // Changed 的 handler 是在存好之後才丟例外。這時候不刪舊密碼、不重新啟動的話，執行中的插件和設定檔就對不上了
         catch (Exception ex) when (next is not null && ReferenceEquals(_settings.Current, next))
@@ -126,6 +127,10 @@ public sealed class SettingsTransfer
 
         if (errors.Count > 0) throw new AggregateException("匯入的設定已經存好，但是後面的步驟有錯誤。", errors);
     }
+
+    // 檔案裡沒有列到的插件留在原本的群組，排在後面
+    private AppSettings WithLayout(NavLayout? layout, AppSettings settings) =>
+        layout?.SaveTo(settings, _plugins.Plugins.Select(p => p.ConnectionId)) ?? settings;
 
     private static IReadOnlyList<ConnectionSettings> Merge(IReadOnlyList<ConnectionSettings> current, IReadOnlyList<ConnectionSettings> imported)
     {
@@ -275,9 +280,9 @@ public sealed class SettingsTransfer
                 && !current.Connections.Any(c => c.ConnectionId == e.ConnectionId) && !connections.Any(c => c.ConnectionId == e.ConnectionId))
             .Select(PluginManager.NewConnection));
 
-        return new(file.Options, connections, oldSecrets, plugins);
+        return new(file.Options, file.Layout, connections, oldSecrets, plugins);
     }
 
     private sealed record ImportPlan(
-        AppSettings Options, IReadOnlyList<ConnectionSettings> Connections, IReadOnlyList<string> OldSecrets, IReadOnlyList<ImportedPlugin> Plugins);
+        AppSettings Options, NavLayout? Layout, IReadOnlyList<ConnectionSettings> Connections, IReadOnlyList<string> OldSecrets, IReadOnlyList<ImportedPlugin> Plugins);
 }

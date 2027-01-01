@@ -185,7 +185,7 @@ public sealed partial class MainViewModel
     private void MoveTo(NavLayout layout)
     {
         if (ReferenceEquals(layout, _layout)) return;
-        _unsavedLayout = Save(layout.SaveTo) ? null : layout;
+        _unsavedLayout = Save(s => layout.SaveTo(s)) ? null : layout;
         ShowPluginRows();
     }
 

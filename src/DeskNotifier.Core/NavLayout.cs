@@ -86,13 +86,14 @@ public sealed class NavLayout
     /// 寫進設定。現在看不到的連線（例如插件這次沒有載入）留在原本的群組和順序裡，下次看得到時還在一樣的地方。
     /// </summary>
     /// <param name="settings">現在的設定。</param>
+    /// <param name="others">還有哪些連線要留著，例如裝了但是還沒填設定的插件。<see cref="AppSettings.Connections"/> 裡的本來就會留。</param>
     /// <exception cref="ArgumentNullException"><paramref name="settings"/> 是 null。</exception>
-    public AppSettings SaveTo(AppSettings settings)
+    public AppSettings SaveTo(AppSettings settings, IEnumerable<string>? others = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
 
         var shown = _entries.SelectMany(e => e.Group?.Connections ?? [e.ConnectionId!]).ToHashSet();
-        var known = settings.Connections.Select(c => c.ConnectionId).ToHashSet();
+        var known = settings.Connections.Select(c => c.ConnectionId).Concat(others ?? []).ToHashSet();
         var groups = new List<NavGroup>();
         foreach (var group in _entries.Select(e => e.Group).OfType<NavGroup>())
         {
