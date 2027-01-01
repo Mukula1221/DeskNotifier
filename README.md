@@ -1,6 +1,6 @@
 # Desk Notifier
 
-Desk Notifier 是常駐在桌面右下角（macOS 是畫面上方的選單列）的小程式，把 GitHub、GitLab、Jira、Mail2000 和 Mattermost 的新內容變成系統通知，並收在同一份清單。不用一直開著網頁，也不會漏掉。
+Desk Notifier 是常駐在桌面右下角（macOS 是畫面上方的選單列）的小程式，把 GitHub、GitLab、Jira、Mail2000、Mattermost 和電子郵件的新內容變成系統通知，並收在同一份清單。不用一直開著網頁，也不會漏掉。
 
 ![所有通知：五個服務的通知依時間排在一起，滑鼠停的那一則右邊有五顆按鈕](docs/images/notifications.png)
 
@@ -71,6 +71,7 @@ Windows 11 是正式版，從 [Releases](https://github.com/Mukula1221/DeskNotif
 | Jira | 有單指派給你、有人提到你，或你的單有新留言、改狀態 | 帳號密碼或 Token |
 | Mail2000 | 收件夾和你自己建的資料夾有新信 | 帳號密碼 |
 | Mattermost | 有人私訊你、提到你、回覆你追蹤的討論串，或在你的頻道發新訊息 | 帳號密碼 |
+| 電子郵件 | Gmail、iCloud、Yahoo 和其他支援 IMAP 的信箱有新信 | 應用程式密碼或帳號密碼 |
 
 插件的原始碼在 [DeskNotifierPlugins](https://github.com/Mukula1221/DeskNotifierPlugins)。想接別的服務，可以自己寫一個插件，看 [docs/writing-plugins.md](docs/writing-plugins.md)。
 
