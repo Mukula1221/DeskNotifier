@@ -369,7 +369,8 @@
           <TextBlock x:Name="RefreshText" Grid.Column="2" Classes="caption" Text="{Binding RefreshText}" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
         </Grid>
         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-          <Button x:Name="OpenWebsite" Classes="flat accent" Content="打開網頁" VerticalAlignment="Center"
+          <!-- 按鈕比搜尋框高一點。上下縮進去，有沒有這個按鈕標題才會在同一個高度 -->
+          <Button x:Name="OpenWebsite" Classes="flat accent" Content="打開網頁" VerticalAlignment="Center" Margin="0,-4"
                   Command="{Binding OpenWebsiteCommand}" IsVisible="{Binding HasWebsite}" />
           <TextBox x:Name="Search" Classes="clearButton" Width="200" VerticalAlignment="Center"
                    PlaceholderText="搜尋" AutomationProperties.Name="搜尋" IsEnabled="{Binding !HasSelection}"
@@ -381,7 +382,7 @@
         </StackPanel>
       </Grid>
 
-      <Button x:Name="RefreshProblem" Grid.Row="1" Classes="flat" Margin="0,0,0,6" HorizontalAlignment="Left" Command="{Binding ShowRefreshProblemCommand}"
+      <Button x:Name="RefreshProblem" Grid.Row="1" Classes="flat" Margin="-12,0,0,6" HorizontalAlignment="Left" Command="{Binding ShowRefreshProblemCommand}"
               IsVisible="{Binding RefreshProblem, Converter={x:Static ObjectConverters.IsNotNull}}" ToolTip.Tip="{Binding RefreshProblemTip}">
         <TextBlock Classes="problem" Text="{Binding RefreshProblem}" TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite" />
       </Button>
