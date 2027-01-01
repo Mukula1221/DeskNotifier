@@ -16,6 +16,7 @@ namespace DeskNotifier.Core.Plugins;
 internal sealed class SignIns(ConnectionSecrets secrets, FileLog log, TimeProvider time, Func<SignInService, BrowserSignIn> create)
 {
     private const string NeedsSignIn = "登入失效了";
+    private const string Renewing = "登入的通行碼過期了，正在換新的";
     private const string Unreachable = "連不到登入的網站，請確認網路";
     private const int MaxReason = 300;
 
@@ -24,6 +25,9 @@ internal sealed class SignIns(ConnectionSecrets secrets, FileLog log, TimeProvid
 
     private static readonly TimeSpan RenewAhead = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan RetryAfter = TimeSpan.FromSeconds(30);
+
+    // 拿到這麼久的通行碼被拒絕，先換一份再試，還是不行才請使用者重新登入
+    private static readonly TimeSpan FreshFor = TimeSpan.FromMinutes(1);
 
     private readonly ConcurrentDictionary<string, Session> _sessions = new(StringComparer.Ordinal);
 
@@ -51,7 +55,7 @@ internal sealed class SignIns(ConnectionSecrets secrets, FileLog log, TimeProvid
             var tokens = await signIn.SignInAsync(openBrowser, string.IsNullOrEmpty(account) ? null : account, ct).ConfigureAwait(false);
             if (tokens.RefreshToken is not { } login) throw new InvalidOperationException("登入的網站沒有給可以長期使用的登入資料");
 
-            _sessions[login] = new Session(login) { Tokens = tokens };
+            _sessions[login] = new Session(login) { Tokens = tokens, ObtainedAt = time.GetUtcNow() };
             return login;
         }
         catch (SignInException ex)
@@ -107,7 +111,15 @@ internal sealed class SignIns(ConnectionSecrets secrets, FileLog log, TimeProvid
         }
 
         await renewing.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-        await running.ConfigureAwait(false);
+        try
+        {
+            await running.ConfigureAwait(false);
+        }
+        catch (PluginSignInException ex) when (ForgetOldTokens(logins.Values))
+        {
+            // 電腦睡醒時，插件可能比換新的早一步，拿過期的去登入
+            throw new PluginUnreachableException(Renewing, ex);
+        }
 
         async Task KeepFreshAsync()
         {
@@ -128,6 +140,20 @@ internal sealed class SignIns(ConnectionSecrets secrets, FileLog log, TimeProvid
                 }
             }
         }
+    }
+
+    // 有丟掉的話是 true，下次執行會換新的
+    private bool ForgetOldTokens(IEnumerable<string> logins)
+    {
+        var hasForgotten = false;
+        foreach (var login in logins)
+        {
+            if (!_sessions.TryGetValue(login, out var session) || session.Tokens is null || time.GetUtcNow() - session.ObtainedAt < FreshFor) continue;
+            session.Tokens = null;
+            hasForgotten = true;
+        }
+
+        return hasForgotten;
     }
 
     private static List<SettingField> FieldsOf(PluginEntry entry, IReadOnlyDictionary<string, string> values) =>
@@ -169,6 +195,7 @@ internal sealed class SignIns(ConnectionSecrets secrets, FileLog log, TimeProvid
                 if (ServiceOf(field, values) is not { } service) throw new PluginSignInException(NeedsSignIn);
                 using var signIn = create(service);
                 tokens = session.Tokens = await signIn.RenewAsync(session.Login, ct).ConfigureAwait(false);
+                session.ObtainedAt = time.GetUtcNow();
                 session.IsExpired = false;
                 if (tokens.RefreshToken is { } renewed && renewed != session.Login) Remember(session, renewed);
             }
@@ -178,7 +205,7 @@ internal sealed class SignIns(ConnectionSecrets secrets, FileLog log, TimeProvid
         }
         catch (SignInException ex)
         {
-            if (ex.Failure == SignInFailure.Expired) session.IsExpired = true;
+            if (ex.Failure != SignInFailure.Network) session.IsExpired = true;
             throw ex.Failure == SignInFailure.Network ? new PluginUnreachableException(Unreachable, ex) : new PluginSignInException(NeedsSignIn, ex);
         }
         finally
@@ -221,6 +248,8 @@ internal sealed class SignIns(ConnectionSecrets secrets, FileLog log, TimeProvid
         public string Login { get; set; }
 
         public SignInTokens? Tokens { get; set; }
+
+        public DateTimeOffset ObtainedAt { get; set; }
 
         // 畫面執行緒會讀
         public volatile bool IsExpired;

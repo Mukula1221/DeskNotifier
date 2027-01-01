@@ -207,6 +207,40 @@ public sealed class SignInsTests : IAsyncDisposable
         Assert.True(_manager.HasSecret("fake", Key, Values));
     }
 
+    // 電腦睡醒時，插件可能比主程式早一步，拿過期的通行碼去登入
+    [Fact]
+    public async Task OldTokenRefused_GetsANewOne_BeforeAskingTheUser()
+    {
+        await SaveAndStartAsync("refresh-0");
+        var run = await _plugin.NextRunAsync();
+        run.Context.ReportConnected();
+        await AdvanceAsync(TimeSpan.FromMinutes(10));
+
+        run.Fail(new PluginSignInException("主機不收"));
+        await Eventually.Until(() => Entry.State.Condition == PluginCondition.Unreachable);
+        await AdvanceUntilAsync(() => _plugin.Runs == 2);
+
+        var second = await _plugin.NextRunAsync();
+        Assert.Equal("access-2", second.Context.Values.Secret(Key));
+
+        // 剛換的也不收，才是真的要使用者處理
+        second.Fail(new PluginSignInException("主機不收"));
+        await Eventually.Until(() => Entry.State.Condition == PluginCondition.SignInNeeded);
+        Assert.Equal("主機不收", Entry.State.Reason);
+    }
+
+    // 例如使用者在服務那邊刪掉了註冊的程式
+    [Fact]
+    public async Task RefusedRenewal_DoesNotCountAsSignedIn()
+    {
+        _site.Reply = () => FakeSite.Json(HttpStatusCode.BadRequest, """{"error":"unauthorized_client"}""");
+        await SaveAndStartAsync("refresh-0");
+
+        await Eventually.Until(() => Entry.State.Condition == PluginCondition.SignInNeeded);
+
+        Assert.False(_manager.HasSecret("fake", Key, Values));
+    }
+
     [Fact]
     public async Task ChoicesAndFiles_GetTheAccessTokenToo()
     {
