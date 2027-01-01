@@ -36,17 +36,19 @@ public sealed class SignInsTests : IAsyncDisposable
     private readonly TestSecretStore _secrets = new();
     private readonly FakePlugin _plugin = new() { Fields = Fields };
     private readonly FakeSite _site = new();
+    private readonly RequestTime _requests;
     private readonly NotificationCenter _center;
     private readonly PluginManager _manager;
 
     public SignInsTests()
     {
+        _requests = new RequestTime(_time);
         var store = new NotificationStore(Path.Combine(_data.FullName, "notifications.dat"), new MemorySecretStore(), _time, NotificationStoreTests.RunNow);
         _center = new NotificationCenter(store, new FakeToastService(), _time);
         var settings = new JsonStore<AppSettings>(Path.Combine(_data.FullName, "settings.json"), AppSettings.Default);
         _manager = new PluginManager(
             settings, _secrets, _center, new FileLog(Path.Combine(_data.FullName, "logs"), _time), _data.FullName, _time, new InProcessPluginLauncher(),
-            service => new BrowserSignIn(service, "Desk Notifier", _time, _site));
+            service => new BrowserSignIn(service, "Desk Notifier", _requests, _site));
         var folder = new PluginFolder();
         folder.Add("Fake", () => _plugin);
         _manager.LoadAll(PluginFolder.Candidates(folder.Path));
@@ -345,16 +347,58 @@ public sealed class SignInsTests : IAsyncDisposable
         }
     }
 
-    // 時間一小步一小步走，計時器在背景重新設定時才跟得上
-    private async Task AdvanceUntilAsync(Func<bool> condition, TimeSpan? step = null)
-    {
-        for (var i = 0; i < 500 && !condition(); i++)
+    // 時間一小步一小步走，計時器在背景重新設定時才跟得上。請求還沒回來就往前走的話，會先碰到 30 秒的逾時，看起來像沒有網路
+    private Task AdvanceUntilAsync(Func<bool> condition, TimeSpan? step = null) => Eventually.Until(
+        () =>
         {
-            _time.Advance(step ?? TimeSpan.FromMinutes(1));
-            await Task.Delay(2, Ct);
+            if (condition()) return true;
+            if (!_requests.IsWaiting) _time.Advance(step ?? TimeSpan.FromMinutes(1));
+            return false;
+        },
+        "時間過了很久還沒有發生");
+
+    /// <summary>登入的元件用的時間，和 <paramref name="time"/> 一樣，另外知道有沒有請求還沒回來。</summary>
+    private sealed class RequestTime(FakeTimeProvider time) : TimeProvider
+    {
+        private int _waiting;
+
+        public bool IsWaiting => Volatile.Read(ref _waiting) > 0;
+
+        public override DateTimeOffset GetUtcNow() => time.GetUtcNow();
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            var timer = time.CreateTimer(callback, state, dueTime, period);
+
+            // 等使用者在瀏覽器登入的是 5 分鐘，那個要讓它逾時
+            return dueTime < TimeSpan.FromMinutes(1) ? new Request(timer, this) : timer;
         }
 
-        Assert.True(condition(), "時間過了很久還沒有發生");
+        private sealed class Request : ITimer
+        {
+            private readonly ITimer _timer;
+            private RequestTime? _owner;
+
+            public Request(ITimer timer, RequestTime owner)
+            {
+                (_timer, _owner) = (timer, owner);
+                Interlocked.Increment(ref owner._waiting);
+            }
+
+            public bool Change(TimeSpan dueTime, TimeSpan period) => _timer.Change(dueTime, period);
+
+            public void Dispose()
+            {
+                if (Interlocked.Exchange(ref _owner, null) is { } owner) Interlocked.Decrement(ref owner._waiting);
+                _timer.Dispose();
+            }
+
+            public ValueTask DisposeAsync()
+            {
+                Dispose();
+                return ValueTask.CompletedTask;
+            }
+        }
     }
 
     /// <summary>假的登入網站。第 n 次給 access-n 和 refresh-n，通行碼一小時失效。</summary>
