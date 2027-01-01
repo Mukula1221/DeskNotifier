@@ -1,11 +1,9 @@
-using System.Collections.ObjectModel;
-using System.Collections.Specialized;
-using System.ComponentModel;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DeskKit.Core.Look;
 using DeskKit.UI;
+using DeskNotifier.Core;
 
 namespace DeskNotifier.App.ViewModels;
 
@@ -25,14 +23,11 @@ public enum Page
 /// <summary>
 /// 主視窗：左側選單、現在在哪一頁、外觀，以及第一次執行、檔案壞掉、系統通知跳不出來的說明。只能在畫面執行緒上使用。
 /// </summary>
-public sealed class MainViewModel : ObservableObject, IDisposable
+public sealed partial class MainViewModel : ObservableObject, IDisposable
 {
     private readonly AppServices _services;
     private readonly QueuedUpdate _pluginRowsUpdate;
     private readonly QueuedUpdate _countsUpdate;
-
-    // 插件那幾列各是「插件」畫面的哪一個，名稱和連線 Id 從那裡讀
-    private readonly Dictionary<SideNavItem, PluginItemViewModel> _pluginRows = [];
     private SideNavItem _selectedNav;
     private Page _currentPage;
     private Appearance _appearance;
@@ -57,14 +52,18 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         DismissWelcomeCommand = new RelayCommand(DismissWelcome);
         DismissBrokenFilesCommand = new RelayCommand(() => BrokenFiles = null);
 
-        AllNotificationsNav = new SideNavItem("all", "所有通知") { HighlightsCount = true, IsExpanded = !services.Settings.Current.IsAllNotificationsCollapsed };
-        SnoozedNav = new SideNavItem("snoozed", "稍後提醒");
-        StarredNav = new SideNavItem("starred", "已加星號");
-        TrashNav = new SideNavItem("trash", "回收桶");
-        PluginsNav = new SideNavItem("plugins", "插件") { StartsGroup = true, Count = services.Updates.UpdateCount };
-        SettingsNav = new SideNavItem("settings", "設定");
-        Nav = [AllNotificationsNav, SnoozedNav, StarredNav, TrashNav, PluginsNav, SettingsNav];
+        AllNotificationsNav = new SideNavItem("all", "所有通知") { Area = SideNavArea.Top, HighlightsCount = true };
+        SnoozedNav = new SideNavItem("snoozed", "稍後提醒") { Area = SideNavArea.Top };
+        StarredNav = new SideNavItem("starred", "已加星號") { Area = SideNavArea.Top };
+        TrashNav = new SideNavItem("trash", "回收桶") { Area = SideNavArea.Top };
+        PluginsNav = new SideNavItem("plugins", "插件") { Area = SideNavArea.Bottom, Count = services.Updates.UpdateCount };
+        SettingsNav = new SideNavItem("settings", "設定") { Area = SideNavArea.Bottom };
+        Nav = _nav = [AllNotificationsNav, SnoozedNav, StarredNav, TrashNav, PluginsNav, SettingsNav];
         _selectedNav = AllNotificationsNav;
+        _shownSettings = services.Settings.Current;
+        _sideNavWidth = _shownSettings.SideNavWidth;
+        _isSideNavCollapsed = _shownSettings.IsSideNavCollapsed;
+        _layout = NavLayout.Of(_shownSettings, []);
         ShowPluginRows();
 
         _appearance = services.Settings.Current.Appearance;
@@ -81,7 +80,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             if (!_isDisposed) ShowCounts();
         });
 
-        AllNotificationsNav.PropertyChanged += OnAllNotificationsChanged;
         Plugins.Items.CollectionChanged += OnPluginItemsChanged;
         services.Notifications.Changed += _countsUpdate.Request;
         services.Settings.Changed += OnSettingsChanged;
@@ -100,21 +98,21 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public SettingsViewModel Settings { get; }
 
     /// <summary>
-    /// 左側選單，由上到下是「所有通知」、「回收桶」、「插件」、「設定」，每個插件是「所有通知」底下的一列。
-    /// 插件那幾列跟著「插件」畫面左欄，只少了上次啟動資料夾刪不掉的，同一組連線只列一列。改了名稱只改那一列；換了一批插件時，還在的插件留著同一列。
+    /// 左側選單，由上到下是「所有通知」、「稍後提醒」、「已加星號」、「回收桶」，中間是插件和群組，最後是「插件」、「設定」。
+    /// 插件那幾列跟著「插件」畫面左欄，只少了上次啟動資料夾刪不掉的，同一組連線只列一列。順序和群組照使用者排的，看 <see cref="NavLayout"/>。
+    /// 改了名稱只改那一列；換了一批插件時，還在的插件留著同一列。
     /// </summary>
     public IReadOnlyList<SideNavItem> Nav { get; }
 
     /// <summary>
-    /// 左側選單選到的那一列，選了就換頁：「所有通知」、插件和「回收桶」是「通知」頁，清單換成那個地方。
-    /// 選到的插件從選單拿掉的話，改選「所有通知」。設成 null 不理會。
+    /// 左側選單選到的那一列，選了就換頁：「所有通知」、插件、群組和「回收桶」這幾列是「通知」頁，清單換成那個地方。
+    /// 選到的插件或群組從選單拿掉的話，改選「所有通知」。設成 null 不理會。
     /// </summary>
     public SideNavItem? SelectedNav
     {
         get => _selectedNav;
         set
         {
-            // SideNav 只在選到的最上層的列被拿掉時設成 null，這裡最上層的列不會拿掉
             if (value is null || !SetProperty(ref _selectedNav, value)) return;
             ShowSelected();
         }
@@ -242,7 +240,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
-    /// 使用者在左側選單點了一列，點已經選到的那一列也算。點的是通知的地方（所有通知、插件、回收桶）就關掉閱讀畫面，顯示那裡的清單。
+    /// 使用者在左側選單點了一列，點已經選到的那一列也算。點的是通知的地方（所有通知、插件、群組、回收桶）就關掉閱讀畫面，顯示那裡的清單。
     /// 「插件」和「設定」不關，換回來時閱讀畫面還在。
     /// </summary>
     /// <param name="item">點的那一列。</param>
@@ -270,7 +268,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         if (_isDisposed) return;
         _isDisposed = true;
 
-        AllNotificationsNav.PropertyChanged -= OnAllNotificationsChanged;
         Plugins.Items.CollectionChanged -= OnPluginItemsChanged;
         foreach (var plugin in _pluginRows.Values) plugin.PropertyChanged -= OnPluginChanged;
         _services.Notifications.Changed -= _countsUpdate.Request;
@@ -281,23 +278,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         Notifications.Dispose();
         Plugins.Dispose();
         Settings.Dispose();
-    }
-
-    // 用 Move 不用先拿掉再加回去：選到的那一列一離開 Children，SideNav 就會改選「所有通知」
-    private static void Sync(ObservableCollection<SideNavItem> rows, List<SideNavItem> wanted)
-    {
-        var keep = wanted.ToHashSet();
-        for (var i = rows.Count - 1; i >= 0; i--)
-        {
-            if (!keep.Contains(rows[i])) rows.RemoveAt(i);
-        }
-
-        for (var i = 0; i < wanted.Count; i++)
-        {
-            var at = rows.IndexOf(wanted[i]);
-            if (at < 0) rows.Insert(i, wanted[i]);
-            else if (at != i) rows.Move(at, i);
-        }
     }
 
     private void Choose(Page page, bool isChosen)
@@ -331,102 +311,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(ShowsSettings));
     }
 
-    private ListPlace PlaceOf(SideNavItem item) =>
-        item == TrashNav ? ListPlace.Trash
-        : item == SnoozedNav ? ListPlace.Snoozed
-        : item == StarredNav ? ListPlace.Starred
-        : _pluginRows.TryGetValue(item, out var plugin) ? ListPlace.Plugin(plugin.ConnectionId, plugin.Name)
-        : ListPlace.All;
-
-    /// <summary>照「插件」畫面左欄重排插件那幾列。同一個 Key 的留著原本那一列，選到的才不會跑掉。</summary>
-    private void ShowPluginRows()
-    {
-        var old = new Dictionary<string, SideNavItem>();
-        foreach (var row in AllNotificationsNav.Children) old.TryAdd(row.Key, row);
-        foreach (var plugin in _pluginRows.Values) plugin.PropertyChanged -= OnPluginChanged;
-        _pluginRows.Clear();
-
-        var rows = new List<SideNavItem>();
-        var connections = new HashSet<string>();
-        for (var i = 0; i < Plugins.Items.Count; i++)
-        {
-            var plugin = Plugins.Items[i];
-            if (plugin.IsLeftover) continue;
-
-            // 沒有載入的那一份可能和載入好的插件同一個識別碼，也就是同一組連線。一組連線只列一列，留排前面的載入好的那一份
-            if (plugin.ConnectionId is { } connection && !connections.Add(connection)) continue;
-
-            var key = plugin.ConnectionId is { } id ? $"plugin:{id}" : $"plugin#{i}";
-            if (old.Remove(key, out var row))
-            {
-                row.Text = plugin.Name;
-                row.Icon = plugin.Icon;
-            }
-            else
-            {
-                row = new SideNavItem(key, plugin.Name) { Icon = plugin.Icon };
-            }
-
-            _pluginRows[row] = plugin;
-            plugin.PropertyChanged += OnPluginChanged;
-            rows.Add(row);
-        }
-
-        Sync(AllNotificationsNav.Children, rows);
-        ShowCounts();
-
-        // 視窗在畫面上的話，SideNav 已經改選「所有通知」了。視窗還沒打開時 SideNav 不會管，要自己改
-        if (!Nav.Contains(_selectedNav) && !_pluginRows.ContainsKey(_selectedNav)) SelectedNav = AllNotificationsNav;
-        else if (_currentPage == Page.Notifications) Notifications.Show(PlaceOf(_selectedNav));
-    }
-
-    // 「插件」畫面換清單時先清空再一個一個加，等加完再重排。清空的時候就拿掉的話，選到的插件會被 SideNav 改選成「所有通知」
-    private void OnPluginItemsChanged(object? sender, NotifyCollectionChangedEventArgs e) => _pluginRowsUpdate.Request();
-
-    private void OnPluginChanged(object? sender, PropertyChangedEventArgs e)
-    {
-        if (e.PropertyName != nameof(PluginItemViewModel.Name) || sender is not PluginItemViewModel plugin) return;
-        foreach (var (row, rowPlugin) in _pluginRows)
-        {
-            if (rowPlugin != plugin) continue;
-            row.Text = plugin.Name;
-            if (row == _selectedNav) Notifications.Show(PlaceOf(row));
-        }
-    }
-
-    private void ShowCounts()
-    {
-        var unread = new Dictionary<string, int>();
-        var total = 0;
-        foreach (var item in _services.Notifications.Inbox)
-        {
-            if (item.IsRead) continue;
-            total++;
-            unread[item.ConnectionId] = unread.GetValueOrDefault(item.ConnectionId) + 1;
-        }
-
-        AllNotificationsNav.Count = total;
-        SnoozedNav.Count = _services.Notifications.Snoozed.Count;
-        foreach (var (row, plugin) in _pluginRows)
-            row.Count = plugin.ConnectionId is { } id ? unread.GetValueOrDefault(id) : 0;
-    }
-
-    private void OnAllNotificationsChanged(object? sender, PropertyChangedEventArgs e)
-    {
-        if (e.PropertyName != nameof(SideNavItem.IsExpanded)) return;
-        var isCollapsed = !AllNotificationsNav.IsExpanded;
-        if (_services.Settings.Current.IsAllNotificationsCollapsed == isCollapsed) return;
-        try
-        {
-            _services.Settings.Update(s => s with { IsAllNotificationsCollapsed = isCollapsed });
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // 這次已經收合或展開了。沒存到的話下次打開是上次存的樣子，不影響使用
-            _services.Log.Write("畫面", ex);
-        }
-    }
-
     private string? DescribeBrokenFiles()
     {
         var lines = new List<string>();
@@ -438,14 +322,21 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private void DismissWelcome()
     {
         ShowsWelcome = false;
+        Save(s => s with { HasSeenWelcome = true });
+    }
+
+    // 畫面已經照使用者按的變了。沒存到的話下次打開是上次存的樣子，不影響使用，所以只寫進記錄
+    private bool Save(Func<AppSettings, AppSettings> change)
+    {
         try
         {
-            _services.Settings.Update(s => s with { HasSeenWelcome = true });
+            _services.Settings.Update(change);
+            return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // 這次已經收起來了。沒存到的話下次啟動會再說明一次，不影響使用
             _services.Log.Write("畫面", ex);
+            return false;
         }
     }
 
@@ -454,6 +345,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     {
         if (_isDisposed) return;
         Appearance = _services.Settings.Current.Appearance;
+        ShowNavSettings();
     });
 
     private void OnToastProblemChanged() => Dispatcher.UIThread.Post(() =>

@@ -67,12 +67,12 @@ public sealed partial class NotificationsViewTests
     });
 
     [Fact]
-    public Task Window_Nav_HasAllNotificationsPluginsTrashPluginsAndSettings() => HeadlessApp.RunAsync(async () =>
+    public Task Window_Nav_HasPlacesThenPluginsThenPages() => HeadlessApp.RunAsync(async () =>
     {
         await using var desk = Open(TwoPlugins());
         var window = desk.Window;
 
-        Assert.Equal(["所有通知", "示範插件", "信箱", "稍後提醒", "已加星號", "回收桶", "插件", "設定"], NavTexts(window));
+        Assert.Equal(["所有通知", "稍後提醒", "已加星號", "回收桶", "示範插件", "信箱", "插件", "設定"], NavTexts(window));
         Assert.Equal("所有通知", window.ViewModel.SelectedNav?.Text);
         Assert.Equal(Page.Notifications, window.ViewModel.CurrentPage);
         Assert.Contains("未讀", Texts(window));
@@ -1746,7 +1746,7 @@ public sealed partial class NotificationsViewTests
         Assert.Empty(await desk.Services.Plugins.SaveAsync("demo", demo.Values, new Dictionary<string, string>(), "示範插件二"));
         Assert.Same(before, desk.Services.Plugins.Plugins);
 
-        await HeadlessApp.Until(() => NavTexts(window).SequenceEqual(["所有通知", "示範插件二", "信箱", "稍後提醒", "已加星號", "回收桶", "插件", "設定"]), "改了顯示名稱，選單沒有跟著變");
+        await HeadlessApp.Until(() => NavTexts(window).SequenceEqual(["所有通知", "稍後提醒", "已加星號", "回收桶", "示範插件二", "信箱", "插件", "設定"]), "改了顯示名稱，選單沒有跟著變");
         Assert.True(NavRow(window, "示範插件二").IsChecked);
         Assert.Equal(ListPlace.Plugin("demo", "示範插件二"), ListOf(desk).Place);
 
@@ -1754,7 +1754,7 @@ public sealed partial class NotificationsViewTests
         Assert.Empty(await desk.Services.Plugins.SaveAsync("demo", demo.Values, new Dictionary<string, string>(), "測試機"));
 
         await HeadlessApp.Until(() => NavTexts(window).Contains("測試機"), "改了顯示名稱，選單沒有跟著變");
-        Assert.Equal(["所有通知", .. window.ViewModel.Plugins.Items.Select(i => i.Name), "稍後提醒", "已加星號", "回收桶", "插件", "設定"], NavTexts(window));
+        Assert.Equal(["所有通知", "稍後提醒", "已加星號", "回收桶", .. window.ViewModel.Plugins.Items.Select(i => i.Name), "插件", "設定"], NavTexts(window));
         Assert.True(NavRow(window, "測試機").IsChecked);
         Assert.Equal("測試機", window.ViewModel.SelectedNav?.Text);
         Assert.Equal(ListPlace.Plugin("demo", "測試機"), ListOf(desk).Place);
@@ -1770,14 +1770,14 @@ public sealed partial class NotificationsViewTests
         Publish(desk, Demo, "2", "同事 B", "明天會議改到下午三點", TimeSpan.FromMinutes(1));
 
         // 螢幕報讀程式念的是文字加數字，數字是 0 的不念
-        await HeadlessApp.Until(() => NavNames(window).SequenceEqual(["所有通知 2", "示範插件 2", "信箱", "稍後提醒", "已加星號", "回收桶", "插件", "設定"]), "選單的數字不是 2");
+        await HeadlessApp.Until(() => NavNames(window).SequenceEqual(["所有通知 2", "稍後提醒", "已加星號", "回收桶", "示範插件 2", "信箱", "插件", "設定"]), "選單的數字不是 2");
         Assert.Equal(["2", "2"], NavCounts(window));
 
         desk.Services.Notifications.MarkRead("demo", "1");
-        await HeadlessApp.Until(() => NavNames(window).SequenceEqual(["所有通知 1", "示範插件 1", "信箱", "稍後提醒", "已加星號", "回收桶", "插件", "設定"]), "標成已讀之後數字沒有變成 1");
+        await HeadlessApp.Until(() => NavNames(window).SequenceEqual(["所有通知 1", "稍後提醒", "已加星號", "回收桶", "示範插件 1", "信箱", "插件", "設定"]), "標成已讀之後數字沒有變成 1");
 
         desk.Services.Notifications.MoveToTrash("demo", "2");
-        await HeadlessApp.Until(() => NavNames(window).SequenceEqual(["所有通知", "示範插件", "信箱", "稍後提醒", "已加星號", "回收桶", "插件", "設定"]), "移到回收桶的還算在數字裡");
+        await HeadlessApp.Until(() => NavNames(window).SequenceEqual(["所有通知", "稍後提醒", "已加星號", "回收桶", "示範插件", "信箱", "插件", "設定"]), "移到回收桶的還算在數字裡");
         Assert.Single(desk.Services.Notifications.Trash);
         Assert.Empty(NavCounts(window));
     });
@@ -1802,47 +1802,6 @@ public sealed partial class NotificationsViewTests
         await HeadlessApp.Until(() => Titles(window).Count == 2, "回到所有通知，清單沒有兩則");
     });
 
-    [Fact]
-    public Task Nav_CollapseIsRemembered() => HeadlessApp.RunAsync(async () =>
-    {
-        var plugins = TwoPlugins();
-        await using (var desk = Open(plugins, seenWelcome: true))
-        {
-            var window = desk.Window;
-            NavRow(window, "所有通知").Focus(NavigationMethod.Tab);
-            Press(window, PhysicalKey.ArrowLeft);
-
-            Assert.Equal(["所有通知", "稍後提醒", "已加星號", "回收桶", "插件", "設定"], NavTexts(window));
-            Assert.True(desk.Services.Settings.Current.IsAllNotificationsCollapsed);
-        }
-
-        await using (var restarted = Open(plugins, seenWelcome: true))
-        {
-            Assert.Equal(["所有通知", "稍後提醒", "已加星號", "回收桶", "插件", "設定"], NavTexts(restarted.Window));
-
-            NavRow(restarted.Window, "所有通知").Focus(NavigationMethod.Tab);
-            Press(restarted.Window, PhysicalKey.ArrowRight);
-
-            Assert.Equal(["所有通知", "示範插件", "信箱", "稍後提醒", "已加星號", "回收桶", "插件", "設定"], NavTexts(restarted.Window));
-            Assert.False(restarted.Services.Settings.Current.IsAllNotificationsCollapsed);
-        }
-    });
-
-    [Fact]
-    public Task Nav_CollapseThatCannotBeSaved_StillCollapses() => HeadlessApp.RunAsync(async () =>
-    {
-        Assert.SkipUnless(OperatingSystem.IsWindows(), "只有 Windows 會因為檔案開著而存不進去、刪不掉");
-        await using var desk = Open(TwoPlugins(), seenWelcome: true);
-        var window = desk.Window;
-        NavRow(window, "所有通知").Focus(NavigationMethod.Tab);
-
-        using (new FileStream(Path.Combine(Data, "settings.json"), FileMode.Open, FileAccess.Read, FileShare.None))
-            Press(window, PhysicalKey.ArrowLeft);
-
-        Assert.Equal(["所有通知", "稍後提醒", "已加星號", "回收桶", "插件", "設定"], NavTexts(window));
-        Assert.False(desk.Services.Settings.Current.IsAllNotificationsCollapsed);
-    });
-
     // 插件的顯示名稱最長 50 字，當成標題時不能蓋到右邊的搜尋框
     [Fact]
     public Task LongPluginName_IsTrimmedInTheHeading() => HeadlessApp.RunAsync(async () =>
@@ -1865,9 +1824,9 @@ public sealed partial class NotificationsViewTests
         Assert.True(headingRight <= searchLeft, $"標題的右邊 {headingRight} 蓋到搜尋框的左邊 {searchLeft}");
     });
 
-    // 設計 §7：選單的寬度是插件那一列放得下圖示、「Mattermost」和兩位數未讀數的最小寬度，取 4 的倍數。每一種外觀都要放得下
+    // 預設的寬度在每一種外觀都放得下「Mattermost」和兩位數的未讀數
     [Fact]
-    public Task Nav_IsJustWideEnoughForMattermostWithATwoDigitCount() => HeadlessApp.RunAsync(async () =>
+    public Task Nav_DefaultWidth_FitsMattermostWithATwoDigitCount() => HeadlessApp.RunAsync(async () =>
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "選單寬度照 Windows 的字型量");
         var plugins = new PluginFolder();
@@ -1876,40 +1835,12 @@ public sealed partial class NotificationsViewTests
         var window = desk.Window;
 
         // 只量排版，不用真的收 99 則
-        window.ViewModel.Nav[0].Children.Single().Count = 99;
-        var frame = Assert.IsType<Border>(window.GetVisualDescendants().OfType<SideNav>().Single().GetVisualParent());
-        var designed = frame.Width;
-        var needed = 0.0;
+        NavItem(window, "Mattermost").Count = 99;
         foreach (var look in EveryLook())
         {
             await ApplyLookAsync(desk, look);
-            for (var width = 120.0; ; width++)
-            {
-                Assert.True(width < 400, $"{look}：選單到 400 寬還放不下「Mattermost 99」");
-                frame.Width = width;
-                window.UpdateLayout();
-                if (IsWhole(NavRow(window, "Mattermost")))
-                {
-                    TestContext.Current.TestOutputHelper?.WriteLine($"{look}：{width}");
-                    needed = Math.Max(needed, width);
-                    break;
-                }
-            }
-        }
-
-        frame.Width = designed;
-        Assert.Equal(Math.Ceiling(needed / 4) * 4, designed);
-
-        // 擠到連一個字都放不下時，文字排成 0 寬，HasCollapsed 卻是 false。所以拿一樣字型、不限寬度量出來的寬度來比
-        static bool IsWhole(RadioButton row)
-        {
-            var texts = row.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible && t.Text is { Length: > 0 }).ToList();
-            return texts.Count == 2 && texts.All(t =>
-            {
-                var free = new TextBlock { Text = t.Text, FontFamily = t.FontFamily, FontSize = t.FontSize, FontWeight = t.FontWeight, FontStyle = t.FontStyle, FontStretch = t.FontStretch };
-                free.Measure(Size.Infinity);
-                return t.Bounds.Width + 0.5 >= free.DesiredSize.Width;
-            });
+            ExpectTextIsWhole(NavRow(window, "Mattermost"), look);
+            Assert.Contains("99", Texts(NavRow(window, "Mattermost")));
         }
     });
 

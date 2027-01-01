@@ -188,8 +188,8 @@ public sealed partial class NotificationsViewModel : ObservableObject, IDisposab
     /// <summary>在稍後提醒。稍後提醒沒有「全部／未讀／已讀」和「全部標成已讀」，打開一則不會標成已讀。</summary>
     public bool IsSnoozed => _place.Kind == ListKind.Snoozed;
 
-    /// <summary>在「所有通知」、一個插件的收件夾或「已加星號」，列的都是收件夾裡的。</summary>
-    public bool IsInbox => _place.Kind is ListKind.All or ListKind.Plugin or ListKind.Starred;
+    /// <summary>在「所有通知」、一個插件或群組的收件夾、「已加星號」，列的都是收件夾裡的。</summary>
+    public bool IsInbox => _place.Kind is ListKind.All or ListKind.Plugin or ListKind.Group or ListKind.Starred;
 
     /// <summary>在回收桶，而且回收桶不是空的，搜尋找不到的時候也算。「全選」旁邊要顯示 <see cref="TrashNotice"/>，右邊是「清空回收桶」。</summary>
     public bool ShowsTrashNotice => IsTrash && _countHere > 0;
@@ -312,14 +312,18 @@ public sealed partial class NotificationsViewModel : ObservableObject, IDisposab
         }
     }
 
-    /// <summary>換到另一個地方。<see cref="ListPlace.Kind"/> 或 <see cref="ListPlace.ConnectionId"/> 不同才算換地方，會清掉搜尋；只改了標題的話只換標題。</summary>
+    /// <summary>
+    /// 換到另一個地方。<see cref="ListPlace.Kind"/>、<see cref="ListPlace.ConnectionId"/> 或 <see cref="ListPlace.GroupId"/> 不同才算換地方，會清掉搜尋。
+    /// 同一個群組只換了裡面的插件，或只改了標題，搜尋和篩選都留著。
+    /// </summary>
     /// <param name="place">要看的地方。</param>
     /// <exception cref="ArgumentNullException"><paramref name="place"/> 是 null。</exception>
     public void Show(ListPlace place)
     {
         ArgumentNullException.ThrowIfNull(place);
 
-        var isMoving = place.Kind != _place.Kind || place.ConnectionId != _place.ConnectionId;
+        var isMoving = place.Kind != _place.Kind || place.ConnectionId != _place.ConnectionId || place.GroupId != _place.GroupId;
+        var hasOtherPlugins = !place.Connections.SequenceEqual(_place.Connections);
         if (!SetProperty(ref _place, place, nameof(Place))) return;
         OnPropertyChanged(nameof(Heading));
         OnPropertyChanged(nameof(IsTrash));
@@ -327,7 +331,11 @@ public sealed partial class NotificationsViewModel : ObservableObject, IDisposab
         OnPropertyChanged(nameof(IsInbox));
         OnPropertyChanged(nameof(ShowsFilters));
         Website = WebsiteOf(place);
-        if (!isMoving) return;
+        if (!isMoving)
+        {
+            if (hasOtherPlugins) Refresh();
+            return;
+        }
 
         _kept.Clear();
         _selected.Clear();
@@ -595,6 +603,7 @@ public sealed partial class NotificationsViewModel : ObservableObject, IDisposab
         { Kind: ListKind.Starred } => [.. _center.Inbox.Where(i => i.IsStarred || _kept.Contains(i.Key))],
         { Kind: ListKind.Plugin, ConnectionId: { } connectionId } => [.. _center.Inbox.Where(i => i.ConnectionId == connectionId)],
         { Kind: ListKind.Plugin } => [],
+        { Kind: ListKind.Group, Connections: var connections } => [.. _center.Inbox.Where(i => connections.Contains(i.ConnectionId))],
         _ => _center.Inbox,
     };
 

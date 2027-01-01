@@ -6,13 +6,17 @@ using DeskKit.Platform;
 using DeskKit.UI;
 using DeskKit.UI.Look;
 using DeskNotifier.App.ViewModels;
+using DeskNotifier.Core;
 using DeskNotifier.Core.Plugins.Packages;
 
 namespace DeskNotifier.App.Views;
 
-/// <summary>主視窗：左側選單是所有通知、每個插件、回收桶、插件和設定。關掉只是收起來，位置和大小留到程式結束。</summary>
+/// <summary>主視窗：左側選單是所有通知、回收桶這些地方、每個插件和使用者分的群組、插件和設定。關掉只是收起來，位置和大小留到程式結束。</summary>
 internal sealed partial class MainWindow : Window
 {
+    // 左側選單和右邊的內容各要這麼寬才排得下，視窗的 MinWidth 是兩個加起來
+    private const double ContentWidth = 512;
+
     private readonly LookManager _look;
     private readonly Bitmap _icon;
 
@@ -41,6 +45,7 @@ internal sealed partial class MainWindow : Window
         ViewModel.TrashNav.Icon = NavIcon("TrashIcon");
         ViewModel.PluginsNav.Icon = NavIcon("PlugIcon");
         ViewModel.SettingsNav.Icon = NavIcon("GearIcon");
+        ViewModel.GroupIcon = NavIcon("FolderIcon");
 
         // 和常駐圖示同一個圖案。執行檔的圖示是 Assets/DeskNotifier.ico，用同一個顏色畫的
         _icon = BadgeIcon.Draw(Tray.Normal, Tray.Bell, null);
@@ -75,6 +80,7 @@ internal sealed partial class MainWindow : Window
         ActualThemeVariantChanged += (_, _) => ShowPalette();
         PropertyChanged += (_, e) =>
         {
+            if (e.Property == ClientSizeProperty) Nav.WidthLimit = ClientSize.Width - ContentWidth;
             if (e.Property != IsVisibleProperty) return;
             ViewModel.Notifications.IsShown = IsVisible;
             ViewModel.Plugins.IsWindowShown = IsVisible;
@@ -107,6 +113,15 @@ internal sealed partial class MainWindow : Window
     }
 
     private void OnNavInvoked(object? sender, SideNavItem item) => ViewModel.OnNavInvoked(item);
+
+    private void OnNavDropped(object? sender, SideNavDrop drop) => NameNewGroup(ViewModel.Drop(drop));
+
+    private void OnNavRenamed(object? sender, SideNavRename rename) => ViewModel.Rename(rename);
+
+    private void NameNewGroup(SideNavItem? group)
+    {
+        if (group is not null) Nav.Rename(group, NavLayout.MaxNameLength);
+    }
 
     private Geometry NavIcon(string key) =>
         this.TryFindResource(key, out var icon) && icon is Geometry geometry ? geometry : throw new InvalidOperationException($"找不到圖示 {key}。");

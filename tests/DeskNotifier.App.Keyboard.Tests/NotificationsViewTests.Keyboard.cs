@@ -593,7 +593,7 @@ public sealed partial class NotificationsViewTests
         var window = desk.Window;
         NavRow(window, "所有通知").Focus(NavigationMethod.Tab);
 
-        Press(window, PhysicalKey.ArrowDown);
+        for (var i = 0; i < 4; i++) Press(window, PhysicalKey.ArrowDown);
 
         Assert.Same(NavRow(window, "示範插件"), Focused(window));
         Assert.Equal("示範插件", window.ViewModel.SelectedNav?.Text);
@@ -603,8 +603,8 @@ public sealed partial class NotificationsViewTests
         Press(window, PhysicalKey.End);
         Assert.Equal(Page.Settings, window.ViewModel.CurrentPage);
 
-        Press(window, PhysicalKey.ArrowUp);
-        Press(window, PhysicalKey.ArrowUp);
+        // 插件、信箱、示範插件、回收桶
+        for (var i = 0; i < 4; i++) Press(window, PhysicalKey.ArrowUp);
         Assert.Same(NavRow(window, "回收桶"), Focused(window));
         Assert.Equal(ListPlace.Trash, ListOf(desk).Place);
         Assert.True(window.ViewModel.ShowsNotifications);

@@ -22,7 +22,7 @@ public sealed partial class NotificationsViewTests
         await using var desk = await OpenWithThreeAsync();
         var window = desk.Window;
 
-        Assert.Equal(["所有通知", "示範插件", "稍後提醒", "已加星號", "回收桶", "插件", "設定"], NavTexts(window));
+        Assert.Equal(["所有通知", "稍後提醒", "已加星號", "回收桶", "示範插件", "插件", "設定"], NavTexts(window));
         Assert.NotNull(NavItem(window, "已加星號").Icon);
 
         Star(desk, "1");

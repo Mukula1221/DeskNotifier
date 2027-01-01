@@ -54,8 +54,17 @@ public sealed record AppSettings(
     // JsonStore 不檢查清單裡的 null。設定檔被改過而有 null 的話，用到連線的地方都會丟例外，程式打不開
     public IReadOnlyList<ConnectionSettings> Connections { get; init; } = [.. Connections.OfType<ConnectionSettings>()];
 
-    /// <summary>主視窗左側選單的「所有通知」收合起來了，預設是展開。只記在這台電腦，不在設定的匯出匯入裡。</summary>
-    public bool IsAllNotificationsCollapsed { get; init; }
+    /// <summary>左側欄的群組。舊的設定檔沒有，是空的。可能被改過，要用 <see cref="NavLayout.Of"/> 整理。跟著設定一起匯出匯入。</summary>
+    public IReadOnlyList<NavGroup> NavGroups { get; init; } = [];
+
+    /// <summary>左側欄的插件和群組由上到下的識別碼，沒有寫到的排在最後面。其他和 <see cref="NavGroups"/> 一樣。</summary>
+    public IReadOnlyList<string> NavOrder { get; init; } = [];
+
+    /// <summary>左側欄展開時的寬度。只記在這台電腦，不在設定的匯出匯入裡。</summary>
+    public double SideNavWidth { get; init; } = 224;
+
+    /// <summary>左側欄收成只剩圖示。只記在這台電腦，不在設定的匯出匯入裡。</summary>
+    public bool IsSideNavCollapsed { get; init; }
 
     /// <summary>「自動下載新版」：有主程式的新版就在背景下載，預設打開。只記在這台電腦，不在設定的匯出匯入裡。</summary>
     public bool AutoDownloadHostUpdates { get; init; } = true;

@@ -50,8 +50,9 @@
       <DockPanel>
         <!-- 插件那一列放得下圖示、「Mattermost」和兩位數未讀數的最小寬度（設計 §7）。改字型或樣式後要重量，看 Nav_IsJustWideEnoughForMattermostWithATwoDigitCount -->
         <!-- 選單加寬時視窗的 MinWidth 要跟著加，右邊留 512，標題列和勾選列才排得下，看 Header_ 和 SelectionBar_FitsAtTheMinimumWindowWidth -->
-        <Border x:Name="NavPane" DockPanel.Dock="Left" Width="224" Padding="12,18">
-          <ui:SideNav Items="{Binding Nav}" SelectedItem="{Binding SelectedNav}" ItemInvoked="OnNavInvoked" />
+        <Border x:Name="NavPane" DockPanel.Dock="Left" Padding="0,10,0,12">
+          <ui:SideNav x:Name="Nav" Items="{Binding Nav}" SelectedItem="{Binding SelectedNav}" CanCollapse="True" IsCollapsed="{Binding IsSideNavCollapsed}"
+                      PaneWidth="{Binding SideNavWidth}" ItemInvoked="OnNavInvoked" Dropped="OnNavDropped" Renamed="OnNavRenamed" />
         </Border>
 
         <Border x:Name="ContentArea">

@@ -2125,10 +2125,9 @@ public sealed partial class PluginsViewTests : IDisposable
 
         Assert.Equal(["聊天", "Broken", "示範插件", "信箱"], window.ViewModel.Plugins.Items.Select(i => i.Name));
         Assert.Equal("已停用", window.ViewModel.Plugins.Items[0].StatusText);
-        Assert.Equal(["所有通知", "聊天", "Broken", "示範插件", "稍後提醒", "已加星號", "回收桶", "插件", "設定"], NavTexts(window));
-        var rows = window.ViewModel.Nav[0].Children;
-        Assert.Equal("plugin:chat", rows[0].Key);
-        Assert.Equal("plugin:demo", rows[2].Key);
+        Assert.Equal(["所有通知", "稍後提醒", "已加星號", "回收桶", "聊天", "Broken", "示範插件", "插件", "設定"], NavTexts(window));
+        Assert.Equal("plugin:chat", ((SideNavItem)NavRow(window, "聊天").DataContext!).Key);
+        Assert.Equal("plugin:demo", ((SideNavItem)NavRow(window, "示範插件").DataContext!).Key);
 
         // 還沒有通知可以看，但點得進去
         Click(window, NavRow(window, "Broken"));
@@ -2160,8 +2159,8 @@ public sealed partial class PluginsViewTests : IDisposable
         Assert.Equal(["手動放的示範插件", "示範插件"], window.ViewModel.Plugins.Items.Select(i => i.Name));
         Assert.All(window.ViewModel.Plugins.Items, i => Assert.Equal("demo", i.ConnectionId));
 
-        Assert.Equal(["所有通知", "手動放的示範插件", "稍後提醒", "已加星號", "回收桶", "插件", "設定"], NavTexts(window));
-        Assert.Equal("plugin:demo", Assert.Single(window.ViewModel.Nav[0].Children).Key);
+        Assert.Equal(["所有通知", "稍後提醒", "已加星號", "回收桶", "手動放的示範插件", "插件", "設定"], NavTexts(window));
+        Assert.Equal("plugin:demo", ((SideNavItem)NavRow(window, "手動放的示範插件").DataContext!).Key);
     });
 
     [Fact]
