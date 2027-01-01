@@ -2,12 +2,13 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:DeskNotifier.App.ViewModels"
         xmlns:views="using:DeskNotifier.App.Views"
+        xmlns:core="using:DeskNotifier.Core"
         xmlns:ui="using:DeskKit.UI"
         xmlns:look="using:DeskKit.UI.Look"
         x:Class="DeskNotifier.App.Views.MainWindow"
         x:ClassModifier="internal"
         x:DataType="vm:MainViewModel"
-        Title="Desk Notifier" Width="1100" Height="720" MinWidth="736" MinHeight="420">
+        Title="Desk Notifier" Width="1100" Height="720" MinWidth="{x:Static core:WindowPlace.MinWidth}" MinHeight="{x:Static core:WindowPlace.MinHeight}">
 
   <!-- 左側選單的圖示。所有通知和常駐圖示用同一個鈴鐺。稍後提醒的 ClockIcon、已加星號的 StarIcon 和回收桶的 TrashIcon 和清單、閱讀畫面的按鈕共用，放在 App.axaml。右鍵選單的圖示也放在這裡 -->
   <Window.Resources>
@@ -52,8 +53,7 @@
 
     <Panel>
       <DockPanel>
-        <!-- 插件那一列放得下圖示、「Mattermost」和兩位數未讀數的最小寬度（設計 §7）。改字型或樣式後要重量，看 Nav_IsJustWideEnoughForMattermostWithATwoDigitCount -->
-        <!-- 選單加寬時視窗的 MinWidth 要跟著加，右邊留 512，標題列和勾選列才排得下，看 Header_ 和 SelectionBar_FitsAtTheMinimumWindowWidth -->
+        <!-- 預設的寬度要放得下圖示、「Mattermost」和兩位數未讀數，看 Nav_DefaultWidth_FitsMattermostWithATwoDigitCount。右邊至少多寬在 MainWindow.axaml.cs 的 ContentWidth -->
         <Border x:Name="NavPane" DockPanel.Dock="Left" Padding="0,10,0,12">
           <ui:SideNav x:Name="Nav" Items="{Binding Nav}" SelectedItem="{Binding SelectedNav}" CanCollapse="True" IsCollapsed="{Binding IsSideNavCollapsed}"
                       PaneWidth="{Binding SideNavWidth}" ItemInvoked="OnNavInvoked" Dropped="OnNavDropped" Renamed="OnNavRenamed" MenuRequested="OnNavMenuRequested" />

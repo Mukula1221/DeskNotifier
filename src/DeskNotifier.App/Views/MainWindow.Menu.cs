@@ -3,6 +3,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using DeskKit.UI;
 using DeskNotifier.App.ViewModels;
+using DeskNotifier.Core;
 
 namespace DeskNotifier.App.Views;
 
@@ -65,7 +66,7 @@ internal sealed partial class MainWindow
         menu.Items.Add(new Separator());
         if (!ViewModel.IsSideNavCollapsed)
             Add(menu.Items, group.IsExpanded ? "收合" : "展開", group.IsExpanded ? "UpIcon" : "DownIcon", () => group.IsExpanded = !group.IsExpanded);
-        Add(menu.Items, "改名", "RenameIcon", () => Nav.Rename(group, Core.NavLayout.MaxNameLength));
+        Add(menu.Items, "改名", "RenameIcon", () => Nav.Rename(group, NavLayout.MaxNameLength));
         AddShifts(menu, group);
         menu.Items.Add(new Separator());
         Add(menu.Items, "解散群組", "CloseIcon", () => ViewModel.Dissolve(group));
@@ -114,6 +115,6 @@ internal sealed partial class MainWindow
     {
         var group = ViewModel.NewGroup(items);
         Nav.ClearPicked();
-        if (group is not null) Nav.Rename(group, Core.NavLayout.MaxNameLength);
+        if (group is not null) Nav.Rename(group, NavLayout.MaxNameLength);
     }
 }

@@ -6,6 +6,7 @@ using DeskKit.Platform;
 using DeskKit.UI;
 using DeskKit.UI.Look;
 using DeskNotifier.App.ViewModels;
+using DeskNotifier.Core;
 using DeskNotifier.Core.Plugins.Packages;
 
 namespace DeskNotifier.App.Views;
@@ -13,8 +14,8 @@ namespace DeskNotifier.App.Views;
 /// <summary>主視窗：左側選單是所有通知、回收桶這些地方、每個插件和使用者分的群組、插件和設定。關掉只是收起來，下次打開的大小和位置都和關掉時一樣。</summary>
 internal sealed partial class MainWindow : Window
 {
-    // 左側選單和右邊的內容各要這麼寬才排得下，視窗的 MinWidth 是兩個加起來
-    private const double ContentWidth = 512;
+    // 右邊的內容至少要這麼寬才排得下，左側選單拉寬之後視窗又變窄時先讓出位置
+    private const double ContentWidth = WindowPlace.MinWidth - SideNav.DefaultPaneWidth;
 
     private readonly LookManager _look;
     private readonly Bitmap _icon;

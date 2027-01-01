@@ -37,7 +37,7 @@ public sealed partial class PluginManager
         Task<(string? Problem, DateTimeOffset At)> check;
         lock (_refreshes)
         {
-            var hasLast = _refreshes.TryGetValue(entry.ConnectionId, out var last) && (!last.IsCompleted || _time.GetUtcNow() - last.Result.At < RefreshGap);
+            var hasLast = _refreshes.TryGetValue(entry.ConnectionId, out var last) && (!last.IsCompleted || (last.IsCompletedSuccessfully && _time.GetUtcNow() - last.Result.At < RefreshGap));
             check = hasLast ? last! : _refreshes[entry.ConnectionId] = CheckNowAsync(runner);
         }
 
