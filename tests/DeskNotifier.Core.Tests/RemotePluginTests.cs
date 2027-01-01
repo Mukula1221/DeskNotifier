@@ -208,6 +208,27 @@ public sealed class RemotePluginTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Run_Refresh_ReachesThePlugin_AndItsAnswerComesBack()
+    {
+        var fake = new FakePlugin();
+        var plugin = await LoadFakeAsync(fake);
+        var context = new RecordingContext(Values());
+        using var stop = new CancellationTokenSource();
+        var running = plugin.RunAsync(context, stop.Token);
+        var run = await fake.NextRunAsync();
+        var refreshes = run.Context.RefreshRequests;
+
+        context.AddRefreshRequest();
+        await refreshes.ReadAsync(Ct).AsTask().WaitAsync(Patience, Ct);
+        Assert.DoesNotContain("RefreshFinished", context.Calls);
+        run.Context.RefreshFinished();
+
+        await context.WaitForAsync(calls => calls.Contains("RefreshFinished"));
+        await stop.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => running.WaitAsync(Patience, Ct));
+    }
+
+    [Fact]
     public async Task Run_Cancel_HostStops()
     {
         var fake = new FakePlugin();

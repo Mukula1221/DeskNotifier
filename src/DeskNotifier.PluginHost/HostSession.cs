@@ -124,6 +124,12 @@ public static class HostSession
                 continue;
             }
 
+            if (message is RefreshNowRequest refresh)
+            {
+                if (runs.TryGetValue(refresh.RunId, out var run)) run.Refresh();
+                continue;
+            }
+
             var (id, call) = Describe(message, plugin, outbox, files, runs);
             var source = new CancellationTokenSource();
             if (!requests.TryAdd(id, source))

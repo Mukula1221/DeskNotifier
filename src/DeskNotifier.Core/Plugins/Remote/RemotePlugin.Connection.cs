@@ -95,6 +95,7 @@ internal sealed partial class RemotePlugin
                 : Task.WhenAll(
                     ForwardAsync(context.ReadChanges, changes => new ReadChangesRequest(id, changes), stopForwarding.Token),
                     ForwardAsync(context.TrashChanges, changes => new TrashChangesRequest(id, changes), stopForwarding.Token),
+                    ForwardAsync(context.RefreshRequests, _ => new RefreshNowRequest(id), stopForwarding.Token),
                     context is PluginContext { Secrets: { } secrets }
                         ? ForwardAsync(secrets.Replaced, renewed => new SecretsRequest(id, renewed[^1]), stopForwarding.Token)
                         : Task.CompletedTask);
@@ -113,7 +114,7 @@ internal sealed partial class RemotePlugin
             }
         }
 
-        // 執行期間把使用者標的已讀、移到回收桶的，以及換新的密碼轉給插件執行程式，一次送通道裡現有的全部
+        // 執行期間把使用者標的已讀、移到回收桶的、「重新整理」，以及換新的密碼轉給插件執行程式，一次送通道裡現有的全部
         private async Task ForwardAsync<T>(ChannelReader<T> reader, Func<IReadOnlyList<T>, MainMessage> toMessage, CancellationToken ct)
         {
             try
@@ -288,6 +289,7 @@ internal sealed partial class RemotePlugin
             MarkedRead m => m.RunId,
             MarkedDeleted m => m.RunId,
             CaughtUp m => m.RunId,
+            Refreshed m => m.RunId,
             Logged m => m.RunId,
             _ => throw new InvalidDataException($"不認得的訊息：{report.GetType().Name}。"),
         };
@@ -314,6 +316,9 @@ internal sealed partial class RemotePlugin
                     break;
                 case CaughtUp:
                     context.CatchUpFinished();
+                    break;
+                case Refreshed:
+                    context.RefreshFinished();
                     break;
                 case Logged m:
                     context.Log(m.Message!);

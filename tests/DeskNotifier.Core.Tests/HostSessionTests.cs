@@ -311,6 +311,31 @@ public sealed partial class HostSessionTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Run_Refresh_ReachesThePlugin_OrIsAnsweredForIt()
+    {
+        var fake = new FakePlugin();
+        var session = await StartLoadedAsync(fake);
+        await session.SendAsync(new RunRequest(1, None, None, null));
+        var run = await fake.NextRunAsync();
+        var ct = TestContext.Current.CancellationToken;
+
+        // 插件沒有讀過通道，不會處理。馬上回答，主程式才不會白等
+        await session.SendAsync(new RefreshNowRequest(7));
+        await session.SendAsync(new RefreshNowRequest(1));
+        Assert.Equal(1, (await session.NextAsync<Refreshed>()).RunId);
+
+        var refreshes = run.Context.RefreshRequests;
+        await session.SendAsync(new RefreshNowRequest(1));
+        await refreshes.ReadAsync(ct).AsTask().WaitAsync(TimeSpan.FromSeconds(10), ct);
+        run.Context.RefreshFinished();
+        Assert.Equal(1, (await session.NextAsync<Refreshed>()).RunId);
+
+        await session.SendAsync(new CancelRequest(1));
+        await session.NextAsync<Done>();
+        await refreshes.Completion.WaitAsync(TimeSpan.FromSeconds(10), ct);
+    }
+
+    [Fact]
     public async Task Run_TestDuringRun_BothAnswer()
     {
         var fake = new FakePlugin();

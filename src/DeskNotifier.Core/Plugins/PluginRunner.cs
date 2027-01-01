@@ -33,6 +33,9 @@ public sealed class PluginRunner : IAsyncDisposable
     // 鎖裡面只呼叫 Supervisor 會馬上返回的方法，不執行插件和事件的 handler
     private readonly object _gate = new();
     private readonly List<Run> _runs = [];
+
+    // 按了「重新整理」，還在等檢查完。null 是檢查過了，不是 null 的是為什麼沒有檢查
+    private readonly List<TaskCompletionSource<PluginState?>> _refreshes = [];
     private PluginState _state = new(PluginCondition.Disabled);
     private PluginContext? _lastContext;
     private bool _isDisposed;
@@ -126,6 +129,27 @@ public sealed class PluginRunner : IAsyncDisposable
     }
 
     /// <summary>
+    /// 使用者按了「重新整理」，現在就檢查有沒有新的。正常的請插件馬上檢查，連線中的等連上，等重試的馬上重試。
+    /// </summary>
+    /// <returns>檢查完是 null，新的通知已經送出了。沒有檢查的話是那時候的狀態，例如連不上或需要重新登入。插件一直不回答的話不會完成。</returns>
+    public Task<PluginState?> RefreshAsync()
+    {
+        // 等的人在別的執行緒繼續，不會跑在鎖裡面
+        var refresh = new TaskCompletionSource<PluginState?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_gate)
+        {
+            var condition = _supervisor.State.Condition;
+            if (_isDisposed || condition is not (WorkCondition.Running or WorkCondition.Starting or WorkCondition.Waiting)) return Task.FromResult<PluginState?>(_state);
+
+            _refreshes.Add(refresh);
+            if (condition == WorkCondition.Running) _lastContext?.Refresh();
+            else if (condition == WorkCondition.Waiting) _supervisor.RetryNow();
+        }
+
+        return refresh.Task;
+    }
+
+    /// <summary>
     /// 停止執行，狀態變成已停用。完成的時候，插件已經結束，或等滿 10 秒被放棄，之後它送什麼都不理會。插件丟的例外不會從這裡丟出來。
     /// </summary>
     /// <returns>停止完成時完成的 task。</returns>
@@ -143,6 +167,7 @@ public sealed class PluginRunner : IAsyncDisposable
 
             _state = new PluginState(PluginCondition.Disabled);
             last = _lastContext;
+            EndRefreshes(_state);
         }
 
         // 停止的通知可能因為逾時沒送出來，所以這裡自己做一次
@@ -200,6 +225,7 @@ public sealed class PluginRunner : IAsyncDisposable
         try
         {
             context = _createContext(signal);
+            context.Checked = OnChecked;
         }
         catch (Exception ex)
         {
@@ -275,9 +301,22 @@ public sealed class PluginRunner : IAsyncDisposable
 
             // 已經要求停止的話，還沒送完的舊狀態不能蓋掉已停用
             _state = current == WorkCondition.Stopped ? new PluginState(PluginCondition.Disabled) : translated;
+            if (_state.Condition is not (PluginCondition.Connecting or PluginCondition.Ok)) EndRefreshes(_state);
         }
 
         RaiseStateChanged();
+    }
+
+    private void OnChecked()
+    {
+        lock (_gate) EndRefreshes(null);
+    }
+
+    // 只能在鎖裡面呼叫
+    private void EndRefreshes(PluginState? problem)
+    {
+        foreach (var refresh in _refreshes) refresh.TrySetResult(problem);
+        _refreshes.Clear();
     }
 
     private void RaiseStateChanged() => EventHandlers.RaiseEach(StateChanged, handler => handler(this), ex => _log.Write(Source, ex));

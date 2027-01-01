@@ -100,9 +100,30 @@ public interface IPluginContext
     /// </remarks>
     ChannelReader<TrashChange> TrashChanges => NoTrashChanges;
 
+    /// <summary>
+    /// 使用者按了「重新整理」。插件收到後馬上檢查有沒有新的，送完再呼叫 <see cref="RefreshFinished"/>，畫面才知道檢查完了。
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <see cref="INotifierPlugin.RunAsync"/> 一開始就要讀這個屬性，主程式才知道插件會處理。沒有讀過的，例如一直連著、有新的馬上送來的插件，當成已經檢查完了。
+    /// </para>
+    /// <para>
+    /// 主程式 1.12.0 才有，用到的插件 <see cref="PluginInfo.MinimumHostVersion"/> 要 1.12.0 以上。
+    /// 定時查詢的插件不用管，<see cref="PollingNotifierPlugin"/> 會處理。這一次執行結束時，通道跟著結束。
+    /// </para>
+    /// </remarks>
+    ChannelReader<RefreshRequest> RefreshRequests => NoRefreshRequests;
+
+    /// <summary>從 <see cref="RefreshRequests"/> 收到要求，而且檢查完、新的都送出去了。沒有收到要求時呼叫沒有作用。</summary>
+    void RefreshFinished()
+    {
+    }
+
     private static readonly ChannelReader<ReadChange> NoReadChanges = EndedChannel<ReadChange>();
 
     private static readonly ChannelReader<TrashChange> NoTrashChanges = EndedChannel<TrashChange>();
+
+    private static readonly ChannelReader<RefreshRequest> NoRefreshRequests = EndedChannel<RefreshRequest>();
 
     private static ChannelReader<T> EndedChannel<T>()
     {

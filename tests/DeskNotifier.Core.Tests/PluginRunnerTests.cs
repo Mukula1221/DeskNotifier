@@ -641,6 +641,76 @@ public sealed class PluginRunnerTests : IAsyncDisposable
         Assert.Equal(0, told);
     }
 
+    [Fact]
+    public async Task Refresh_WhenOk_AsksThePlugin_AndWaitsForItsAnswer()
+    {
+        var plugin = new FakePlugin();
+        var runner = Create(plugin);
+        runner.Start();
+        var run = await plugin.NextRunAsync();
+
+        // 連線中：等第一次檢查完
+        var first = runner.RefreshAsync();
+        run.Context.ReportConnected();
+        Assert.False(first.IsCompleted);
+        run.Context.CatchUpFinished();
+        Assert.Null(await first.WaitAsync(Patience, TestToken));
+        Assert.False(run.Context.RefreshRequests.TryRead(out _));
+
+        var second = runner.RefreshAsync();
+        Assert.True(run.Context.RefreshRequests.TryRead(out _));
+        Assert.False(second.IsCompleted);
+        run.Context.RefreshFinished();
+        Assert.Null(await second.WaitAsync(Patience, TestToken));
+        Assert.Equal(1, plugin.Runs);
+    }
+
+    [Fact]
+    public async Task Refresh_WhenWaitingToRetry_RetriesNow()
+    {
+        var plugin = new FakePlugin { FailsAtOnce = number => number <= 2 ? new PluginUnreachableException("連不到主機") : null };
+        var runner = Create(plugin);
+        var states = new StateLog(runner);
+        runner.Start();
+        await plugin.NextRunAsync();
+        await states.WaitForAsync(PluginCondition.Unreachable);
+
+        // 還是連不上
+        var failing = runner.RefreshAsync();
+        await plugin.NextRunAsync();
+        Assert.Equal(new PluginState(PluginCondition.Unreachable, "連不到主機"), await failing.WaitAsync(Patience, TestToken));
+        await states.WaitForAsync(PluginCondition.Unreachable);
+
+        var working = runner.RefreshAsync();
+        var run = await plugin.NextRunAsync();
+        run.Context.ReportConnected();
+        run.Context.CatchUpFinished();
+        Assert.Null(await working.WaitAsync(Patience, TestToken));
+    }
+
+    [Theory]
+    [InlineData(false, PluginCondition.SignInNeeded)]
+    [InlineData(true, PluginCondition.Disabled)]
+    public async Task Refresh_ThatCannotFinish_SaysWhy(bool isStopped, PluginCondition expected)
+    {
+        var plugin = new FakePlugin();
+        var runner = Create(plugin);
+        runner.Start();
+        var run = await plugin.NextRunAsync();
+        run.Context.ReportConnected();
+        run.Context.CatchUpFinished();
+
+        var refresh = runner.RefreshAsync();
+        if (isStopped) await runner.StopAsync().WaitAsync(Patience, TestToken);
+        else run.Fail(new PluginSignInException("密碼過期"));
+
+        Assert.Equal(expected, (await refresh.WaitAsync(Patience, TestToken))?.Condition);
+
+        // 之後再按不會重試，馬上回答
+        Assert.Equal(expected, (await runner.RefreshAsync().WaitAsync(Patience, TestToken))?.Condition);
+        Assert.Equal(1, plugin.Runs);
+    }
+
     private static NotificationItem Mail(int number) => new(
         $"{number}", $"寄件人 {number}", $"主旨 {number}", Start, new Uri($"https://mail.example.com/{number}"), new NotificationKind("封", "新信"), IsCatchUp: false);
 

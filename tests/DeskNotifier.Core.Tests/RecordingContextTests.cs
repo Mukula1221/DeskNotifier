@@ -46,6 +46,8 @@ public sealed class RecordingContextTests
         Assert.False(changes.TryRead(out _));
         Assert.True(changes.Completion.IsCompleted);
         Assert.True(((IPluginContext)new OldContext()).TrashChanges.Completion.IsCompleted);
+        Assert.True(((IPluginContext)new OldContext()).RefreshRequests.Completion.IsCompleted);
+        ((IPluginContext)new OldContext()).RefreshFinished();
     }
 
     [Fact]
@@ -66,6 +68,18 @@ public sealed class RecordingContextTests
         context.AddTrashChange(new TrashChange("a", true));
 
         Assert.Equal(new TrashChange("a", true), await context.TrashChanges.ReadAsync(TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task AddRefreshRequest_ShowsUpInRefreshRequests()
+    {
+        var context = new RecordingContext(Values);
+
+        context.AddRefreshRequest();
+        await context.RefreshRequests.ReadAsync(TestContext.Current.CancellationToken);
+        context.RefreshFinished();
+
+        Assert.Equal(["RefreshFinished"], context.Calls);
     }
 
     private sealed class OldContext : IPluginContext

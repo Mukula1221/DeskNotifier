@@ -35,6 +35,8 @@ public sealed class RecordingContext(FieldValues values, string? checkpoint = nu
     private readonly Channel<TrashChange> _trashChanges =
         Channel.CreateBounded<TrashChange>(new BoundedChannelOptions(1000) { FullMode = BoundedChannelFullMode.DropOldest });
 
+    private readonly Channel<RefreshRequest> _refreshRequests = Channel.CreateUnbounded<RefreshRequest>();
+
     private TaskCompletionSource _nextCall = NewSignal();
     private string? _checkpoint = checkpoint;
     private bool _isClosed;
@@ -61,7 +63,7 @@ public sealed class RecordingContext(FieldValues values, string? checkpoint = nu
     /// <summary>
     /// 到目前為止的呼叫，依照順序。寫法是方法名稱，有參數的話空一格再接參數，例如
     /// <c>LoadCheckpoint</c>、<c>ReportConnected</c>、<c>Publish mail-1</c>（通知的 Id）、<c>MarkRead mail-1</c>、<c>MarkDeleted mail-1</c>、
-    /// <c>SaveCheckpoint 42</c>、<c>CatchUpFinished</c>、<c>Log 斷線</c>。每次讀取都是新的一份。
+    /// <c>SaveCheckpoint 42</c>、<c>CatchUpFinished</c>、<c>RefreshFinished</c>、<c>Log 斷線</c>。每次讀取都是新的一份。
     /// </summary>
     public IReadOnlyList<string> Calls => [.. Recorded.Select(c => c.Text)];
 
@@ -195,6 +197,15 @@ public sealed class RecordingContext(FieldValues values, string? checkpoint = nu
         ArgumentNullException.ThrowIfNull(change);
         _trashChanges.Writer.TryWrite(change);
     }
+
+    /// <inheritdoc />
+    public ChannelReader<RefreshRequest> RefreshRequests => _refreshRequests.Reader;
+
+    /// <summary>假裝使用者按了「重新整理」，插件會從 <see cref="RefreshRequests"/> 讀到，檢查完會呼叫 <see cref="RefreshFinished"/>。</summary>
+    public void AddRefreshRequest() => _refreshRequests.Writer.TryWrite(new RefreshRequest());
+
+    /// <inheritdoc />
+    public void RefreshFinished() => Record(new Call(nameof(RefreshFinished)));
 
     /// <inheritdoc />
     public void Log(string message)

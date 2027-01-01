@@ -44,6 +44,9 @@ public sealed record PollResult(string Checkpoint, IReadOnlyList<NotificationIte
 /// 送出新內容、標記已讀、標記在來源刪掉的，checkpoint 有變才存。第一輪最後回報補漏完成，沒有漏掉的也會。
 /// </para>
 /// <para>
+/// 使用者按了「重新整理」就不等了，馬上查下一輪。正在查的話，查完再查一次。
+/// </para>
+/// <para>
 /// 沒有存過 checkpoint 的時候（使用者剛設定好，或換了帳號），第一輪只記住位置，
 /// 不會送出 <see cref="PollResult.Items"/>，免得以前沒讀的舊內容一次全部跳出來。
 /// </para>
@@ -130,11 +133,13 @@ public abstract class PollingNotifierPlugin : INotifierPlugin
         if (interval < ShortestInterval) interval = ShortestInterval;
         if (interval > LongestInterval) interval = LongestInterval;
 
+        // 一開始就讀，主程式才知道這個插件會處理「重新整理」
+        var refreshes = context.RefreshRequests;
         var checkpoint = context.LoadCheckpoint();
         var session = new PollSession(context.Log);
         try
         {
-            for (var isCatchUp = true; ; isCatchUp = false)
+            for (bool isCatchUp = true, isRefresh = false; ; isCatchUp = false)
             {
                 var saved = checkpoint;
                 var request = new PollRequest(context.Values, checkpoint, session, context.Log, value =>
@@ -150,8 +155,12 @@ public abstract class PollingNotifierPlugin : INotifierPlugin
                 if (checkpoint is not null) Send(context, result, isCatchUp);
                 if (result.Checkpoint != saved) context.SaveCheckpoint(result.Checkpoint);
                 if (isCatchUp) context.CatchUpFinished();
+                if (isRefresh) context.RefreshFinished();
 
-                checkpoint = await WaitForNextPollAsync(context, session, result.Checkpoint, interval, ct).ConfigureAwait(false);
+                checkpoint = await WaitForNextPollAsync(context, refreshes, session, result.Checkpoint, interval, ct).ConfigureAwait(false);
+
+                // 等的時候按了「重新整理」，接著這一輪就是。查詢途中才按的還在通道裡，查完會再查一次
+                isRefresh = TakeAll(refreshes).Count > 0;
             }
         }
         finally
@@ -217,8 +226,9 @@ public abstract class PollingNotifierPlugin : INotifierPlugin
     protected virtual Task<string> SyncTrashAsync(PollRequest request, IReadOnlyList<TrashChange> changes, CancellationToken ct) =>
         Task.FromResult(request.Checkpoint!);
 
-    // 等到下一輪的時間。中間有變動就同步，下一輪的時間不變
-    private async Task<string> WaitForNextPollAsync(IPluginContext context, PollSession session, string checkpoint, TimeSpan interval, CancellationToken ct)
+    // 等到下一輪的時間，或使用者按了「重新整理」。中間有變動就同步，下一輪的時間不變
+    private async Task<string> WaitForNextPollAsync(
+        IPluginContext context, ChannelReader<RefreshRequest> refreshes, PollSession session, string checkpoint, TimeSpan interval, CancellationToken ct)
     {
         var (reads, trash) = (context.ReadChanges, context.TrashChanges);
         var due = _time.GetUtcNow() + interval;
@@ -226,24 +236,29 @@ public abstract class PollingNotifierPlugin : INotifierPlugin
         {
             var left = due - _time.GetUtcNow();
             if (left <= TimeSpan.Zero) return checkpoint;
-            if (reads.Completion.IsCompleted && trash.Completion.IsCompleted)
+            if (reads.Completion.IsCompleted && trash.Completion.IsCompleted && refreshes.Completion.IsCompleted)
             {
                 await Task.Delay(left, _time, ct).ConfigureAwait(false);
                 return checkpoint;
             }
 
-            if (!await WaitForChangesAsync(reads, trash, left, ct).ConfigureAwait(false)) return checkpoint;
+            if (!await WaitForChangesAsync(reads, trash, refreshes, left, ct).ConfigureAwait(false)) return checkpoint;
 
             if (TakeAll(reads) is { Count: > 0 } readChanges)
                 checkpoint = await SyncAsync(context, session, checkpoint, nameof(SyncReadAsync), "已讀狀態", r => SyncReadAsync(r, readChanges, ct), ct).ConfigureAwait(false);
             if (TakeAll(trash) is { Count: > 0 } trashChanges)
                 checkpoint = await SyncAsync(context, session, checkpoint, nameof(SyncTrashAsync), "刪除或復原", r => SyncTrashAsync(r, trashChanges, ct), ct).ConfigureAwait(false);
+            if (refreshes.TryPeek(out _)) return checkpoint;
         }
     }
 
-    /// <returns>時間到了是 false。有變動，或其中一個通道結束了是 true。</returns>
-    private async Task<bool> WaitForChangesAsync(ChannelReader<ReadChange> reads, ChannelReader<TrashChange> trash, TimeSpan left, CancellationToken ct)
+    /// <returns>時間到了是 false。有變動、按了「重新整理」，或其中一個通道結束了是 true。</returns>
+    private async Task<bool> WaitForChangesAsync(
+        ChannelReader<ReadChange> reads, ChannelReader<TrashChange> trash, ChannelReader<RefreshRequest> refreshes, TimeSpan left, CancellationToken ct)
     {
+        // 查詢的時候就來了的，不用等
+        if (reads.TryPeek(out _) || trash.TryPeek(out _) || refreshes.TryPeek(out _)) return true;
+
         using var timeUp = new CancellationTokenSource(left, _time);
         using var either = CancellationTokenSource.CreateLinkedTokenSource(ct, timeUp.Token);
 
@@ -251,6 +266,7 @@ public abstract class PollingNotifierPlugin : INotifierPlugin
         List<Task> waits = [];
         if (!reads.Completion.IsCompleted) waits.Add(reads.WaitToReadAsync(either.Token).AsTask());
         if (!trash.Completion.IsCompleted) waits.Add(trash.WaitToReadAsync(either.Token).AsTask());
+        if (!refreshes.Completion.IsCompleted) waits.Add(refreshes.WaitToReadAsync(either.Token).AsTask());
         await Task.WhenAny(waits).ConfigureAwait(false);
 
         // 時間剛好到、又剛好有變動的話，先處理變動

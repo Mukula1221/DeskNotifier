@@ -821,6 +821,54 @@ public sealed class PluginManagerTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Refresh_AsksEveryConnection_AndSaysWhichWereNotChecked()
+    {
+        var (mail, chat, off) = (new FakePlugin { Info = Info("mail", "信箱") }, new FakePlugin { Info = Info("chat", "聊天") }, new FakePlugin { Info = Info("off", "停用的") });
+        var folder = new PluginFolder();
+        folder.Add("Mail", () => mail);
+        folder.Add("Chat", () => chat);
+        folder.Add("Off", () => off);
+        var noValues = new Dictionary<string, string>();
+        _settings.Update(s => s with { Connections = [new("mail", "mail", true, noValues), new("chat", "chat", true, noValues), new("off", "off", false, noValues)] });
+        var manager = Create();
+        manager.LoadAll(PluginFolder.Candidates(folder.Path));
+        manager.StartEnabled();
+        await CatchUpAsync(chat, "chat-1");
+        var run = await mail.NextRunAsync();
+        run.Context.ReportConnected();
+        run.Context.CatchUpFinished();
+        await Eventually.Until(() => manager.Plugins.Count(p => p.State.Condition == PluginCondition.Ok) == 2);
+        var refreshes = run.Context.RefreshRequests;
+
+        // 聊天沒有讀通道，不會處理，當成檢查過了
+        var refreshing = manager.RefreshAsync();
+        await refreshes.ReadAsync(TestToken).AsTask().WaitAsync(Patience, TestToken);
+        Assert.False(refreshing.IsCompleted);
+
+        // 還沒檢查完又按，不會再送一次
+        var again = manager.RefreshAsync(["mail"]);
+        run.Context.Publish(NewItem("mail-9"));
+        run.Context.RefreshFinished();
+        Assert.Equal(
+            [("聊天", null), ("信箱", null), ("停用的", "已停用")],
+            (await refreshing.WaitAsync(Patience, TestToken)).Select(r => (r.Plugin.DisplayName, r.Problem)).OrderBy(r => r.Problem).ThenByDescending(r => r.DisplayName == "聊天"));
+        Assert.Null(Assert.Single(await again.WaitAsync(Patience, TestToken)).Problem);
+        Assert.Contains(_center.Inbox, i => i.Item.Id == "mail-9");
+
+        // 剛檢查完也不再送，過 5 秒才會
+        Assert.Null(Assert.Single(await manager.RefreshAsync(["mail"]).WaitAsync(Patience, TestToken)).Problem);
+        Assert.False(refreshes.TryRead(out _));
+        _time.Advance(TimeSpan.FromSeconds(5));
+        var late = manager.RefreshAsync(["mail"]);
+        await refreshes.ReadAsync(TestToken).AsTask().WaitAsync(Patience, TestToken);
+
+        // 一直不回答，1 分鐘就不等了
+        _time.Advance(TimeSpan.FromMinutes(1));
+        Assert.Equal("還沒有回應", Assert.Single(await late.WaitAsync(Patience, TestToken)).Problem);
+        Assert.Empty(await manager.RefreshAsync(["沒有這一組"]));
+    }
+
+    [Fact]
     public async Task EnabledPluginWithoutItsPassword_AsksToSignIn_WithoutRunning()
     {
         _settings.Update(s => s with { Connections = [new("demo", "demo", true, DemoValues())] });

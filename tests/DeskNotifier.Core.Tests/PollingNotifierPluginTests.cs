@@ -121,6 +121,86 @@ public sealed class PollingNotifierPluginTests : IDisposable
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(Patience, TestContext.Current.CancellationToken));
     }
 
+    [Fact]
+    public async Task Refresh_PollsAtOnce_ThenWaitsTheWholeInterval()
+    {
+        var plugin = new FakePolling(_time, new PollResult("11", []), new PollResult("12", [Item("12")]), new PollResult("13", []));
+        var context = new RecordingContext(Values, checkpoint: "10");
+        using var stop = new CancellationTokenSource();
+        var run = plugin.RunAsync(context, stop.Token);
+
+        await _time.WhenWaitingAsync();
+        _time.Advance(TimeSpan.FromSeconds(20));
+        context.AddRefreshRequest();
+        await _time.WhenWaitingAsync();
+
+        Assert.Equal(["10", "11"], plugin.Checkpoints);
+        Assert.False(Assert.Single(context.Items).IsCatchUp);
+        Assert.Equal(["Publish 12", "SaveCheckpoint 12", "RefreshFinished"], context.Calls.TakeLast(3));
+        Assert.Equal(plugin.Interval, _time.Waits[^1]);
+
+        // 之後照平常的時間查，不會再說檢查完
+        _time.Advance(plugin.Interval);
+        await _time.WhenWaitingAsync();
+        Assert.Equal(["10", "11", "12"], plugin.Checkpoints);
+        Assert.Single(context.Calls, "RefreshFinished");
+
+        await stop.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(Patience, TestContext.Current.CancellationToken));
+    }
+
+    // 正在查的那一次可能已經看過收件夾了，要再查一次才看得到剛剛到的
+    [Fact]
+    public async Task Refresh_DuringAPoll_PollsOnceMore()
+    {
+        RecordingContext context = null!;
+        var plugin = new FakePolling(_time)
+        {
+            Poll = (round, _) =>
+            {
+                if (round == 1)
+                {
+                    context.AddRefreshRequest();
+                    context.AddRefreshRequest();
+                }
+
+                return Task.FromResult(new PollResult(round == 1 ? "11" : "12", []));
+            },
+        };
+        context = new RecordingContext(Values, checkpoint: "10");
+        using var stop = new CancellationTokenSource();
+        var run = plugin.RunAsync(context, stop.Token);
+
+        await _time.WhenWaitingAsync();
+
+        Assert.Equal(["10", "11"], plugin.Checkpoints);
+        Assert.Single(context.Calls, "RefreshFinished");
+        await stop.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(Patience, TestContext.Current.CancellationToken));
+    }
+
+    // 同步要先做完，不然查到的還是舊的已讀狀態
+    [Fact]
+    public async Task Refresh_WithReadChanges_SyncsFirst()
+    {
+        var plugin = new FakePolling(_time, new PollResult("11", []), new PollResult("12", []))
+        {
+            Sync = (_, _) => Task.FromResult("11 同步過"),
+        };
+        var context = new RecordingContext(Values, checkpoint: "10");
+        using var stop = new CancellationTokenSource();
+        var run = plugin.RunAsync(context, stop.Token);
+
+        await _time.WhenWaitingAsync();
+        context.AddReadChange(new ReadChange("a", true));
+        context.AddRefreshRequest();
+        await context.WaitForAsync(calls => calls.Contains("RefreshFinished"));
+
+        Assert.Equal(["10", "11 同步過"], plugin.Checkpoints);
+        await stop.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(Patience, TestContext.Current.CancellationToken));
+    }
+
     // 舊的主程式沒有已讀變動，給的是已經結束的通道。還是要等到時間才查下一次
     [Fact]
     public async Task HostWithoutReadChanges_IsStillPolledOnTime()

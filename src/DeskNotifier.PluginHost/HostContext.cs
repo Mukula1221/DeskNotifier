@@ -15,6 +15,8 @@ internal sealed class HostContext(
     private readonly object _gate = new();
     private readonly Channel<ReadChange> _readChanges = ChangeChannel.Create<ReadChange>();
     private readonly Channel<TrashChange> _trashChanges = ChangeChannel.Create<TrashChange>();
+    private readonly Channel<RefreshRequest> _refreshRequests = ChangeChannel.Create<RefreshRequest>();
+    private volatile bool _handlesRefresh;
     private string? _checkpoint = checkpoint;
     private bool _isClosed;
 
@@ -49,6 +51,24 @@ internal sealed class HostContext(
 
     public ChannelReader<TrashChange> TrashChanges => _trashChanges.Reader;
 
+    public ChannelReader<RefreshRequest> RefreshRequests
+    {
+        get
+        {
+            _handlesRefresh = true;
+            return _refreshRequests.Reader;
+        }
+    }
+
+    public void RefreshFinished() => Send(() => new Refreshed(runId));
+
+    /// <summary>使用者按了「重新整理」。插件沒有讀過 <see cref="RefreshRequests"/> 的話不會處理，馬上回答，主程式才不會白等。</summary>
+    public void Refresh()
+    {
+        if (_handlesRefresh) _refreshRequests.Writer.TryWrite(new RefreshRequest());
+        else RefreshFinished();
+    }
+
     /// <summary>主程式送來新的密碼，之後讀 <see cref="Values"/> 就是新的。</summary>
     public void Replace(IReadOnlyDictionary<string, string>? renewed)
     {
@@ -79,6 +99,7 @@ internal sealed class HostContext(
         lock (_gate) _isClosed = true;
         _readChanges.Writer.TryComplete();
         _trashChanges.Writer.TryComplete();
+        _refreshRequests.Writer.TryComplete();
     }
 
     // 在鎖裡排進佇列：Close 回傳之後才排的「完成」一定在所有回報後面

@@ -36,6 +36,8 @@ public sealed class PluginContext : IPluginContext
     private readonly Channel<ReadChange> _readChanges = ChangeChannel.Create<ReadChange>();
     private readonly Channel<TrashChange> _trashChanges = ChangeChannel.Create<TrashChange>();
 
+    private readonly Channel<RefreshRequest> _refreshRequests = ChangeChannel.Create<RefreshRequest>();
+
     // 每個呼叫都在鎖裡面做完，Close 才能等到正在處理的呼叫
     private readonly object _gate = new();
     private bool _isClosed;
@@ -82,6 +84,9 @@ public sealed class PluginContext : IPluginContext
     /// <summary><see cref="Values"/> 的密碼從這裡讀，執行中可以換新的。null 代表不會換。</summary>
     internal LatestSecrets? Secrets { get; init; }
 
+    /// <summary>檢查過一次有沒有新的了，新的都送來了：補漏完成，或「重新整理」檢查完。</summary>
+    internal Action? Checked { get; set; }
+
     internal string ConnectionId => _connectionId;
 
     internal bool IsClosed
@@ -122,7 +127,11 @@ public sealed class PluginContext : IPluginContext
         _sync?.Trash.Detach(_trashChanges.Writer);
         _readChanges.Writer.TryComplete();
         _trashChanges.Writer.TryComplete();
+        _refreshRequests.Writer.TryComplete();
     }
+
+    /// <summary>使用者按了「重新整理」，插件檢查完會呼叫 <see cref="RefreshFinished"/>。</summary>
+    internal void Refresh() => _refreshRequests.Writer.TryWrite(new RefreshRequest());
 
     /// <inheritdoc />
     public string? LoadCheckpoint() => IfOpen(() =>
@@ -243,7 +252,17 @@ public sealed class PluginContext : IPluginContext
     });
 
     /// <inheritdoc />
-    public void CatchUpFinished() => IfOpen(FinishCatchUp);
+    public void CatchUpFinished()
+    {
+        IfOpen(FinishCatchUp);
+        TellChecked();
+    }
+
+    /// <inheritdoc />
+    public ChannelReader<RefreshRequest> RefreshRequests => _refreshRequests.Reader;
+
+    /// <inheritdoc />
+    public void RefreshFinished() => TellChecked();
 
     /// <inheritdoc />
     public void Log(string message) => IfOpen(() =>
@@ -274,6 +293,12 @@ public sealed class PluginContext : IPluginContext
             throw new ArgumentException("連線的識別碼只能有小寫英文、數字和 -，開頭不能是 -，最長 64 個字。", nameof(connectionId));
 
         return Path.Combine(folder, DataFiles.Checkpoints, connectionId + ".txt");
+    }
+
+    // 在鎖外面呼叫：PluginRunner 會在自己的鎖裡面呼叫 Close，反過來會互相等
+    private void TellChecked()
+    {
+        if (!IsClosed) Checked?.Invoke();
     }
 
     private void Write(string message) => _log.Write(PluginEntry.LogSourceOf(_connectionId), message);

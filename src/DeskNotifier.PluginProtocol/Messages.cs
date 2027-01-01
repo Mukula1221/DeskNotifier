@@ -15,6 +15,7 @@ namespace DeskNotifier.PluginProtocol;
 [JsonDerivedType(typeof(ReadChangesRequest), "read-changes")]
 [JsonDerivedType(typeof(TrashChangesRequest), "trash-changes")]
 [JsonDerivedType(typeof(SecretsRequest), "secrets")]
+[JsonDerivedType(typeof(RefreshNowRequest), "refresh")]
 public abstract record MainMessage;
 
 /// <summary>呼叫 <see cref="INotifierPlugin.TestConnectionAsync"/>。<see cref="Done"/> 帶回結果。</summary>
@@ -53,6 +54,12 @@ public sealed record TrashChangesRequest(long RunId, IReadOnlyList<TrashChange> 
 /// <summary>編號 <paramref name="RunId"/> 的執行之後讀到的密碼換成這一份，用瀏覽器登入的通行碼快失效時會送。那一次已經結束的話什麼都不做。</summary>
 public sealed record SecretsRequest(long RunId, IReadOnlyDictionary<string, string> Secrets) : MainMessage;
 
+/// <summary>
+/// 使用者按了「重新整理」，編號 <paramref name="RunId"/> 的執行從 <see cref="IPluginContext.RefreshRequests"/> 讀到。檢查完用 <see cref="Refreshed"/> 回答。
+/// 那一次已經結束的話什麼都不做。
+/// </summary>
+public sealed record RefreshNowRequest(long RunId) : MainMessage;
+
 /// <summary>插件執行程式送給主程式的訊息。</summary>
 /// <remarks>
 /// 插件給的值可以是 null，原樣送到主程式，主程式原本的檢查才會給一樣的狀態文字和 log。
@@ -71,6 +78,7 @@ public sealed record SecretsRequest(long RunId, IReadOnlyDictionary<string, stri
 [JsonDerivedType(typeof(MarkedRead), "read")]
 [JsonDerivedType(typeof(MarkedDeleted), "deleted")]
 [JsonDerivedType(typeof(CaughtUp), "caught-up")]
+[JsonDerivedType(typeof(Refreshed), "refreshed")]
 [JsonDerivedType(typeof(Logged), "log")]
 public abstract record HostMessage;
 
@@ -117,6 +125,9 @@ public sealed record MarkedDeleted(long RunId, string? ItemId) : HostMessage;
 
 /// <summary>插件在執行 <paramref name="RunId"/> 時呼叫了 <see cref="IPluginContext.CatchUpFinished"/>。</summary>
 public sealed record CaughtUp(long RunId) : HostMessage;
+
+/// <summary>插件在執行 <paramref name="RunId"/> 時呼叫了 <see cref="IPluginContext.RefreshFinished"/>，或那個插件不處理「重新整理」。</summary>
+public sealed record Refreshed(long RunId) : HostMessage;
 
 /// <summary>插件在執行 <paramref name="RunId"/> 時呼叫了 <see cref="IPluginContext.Log"/>。</summary>
 public sealed record Logged(long RunId, string? Message) : HostMessage;

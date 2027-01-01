@@ -21,6 +21,7 @@ public class ProtocolTests
         new ImageRequest(5, "upload|11|a.png", Values, Secrets),
         new FileRequest(6, "attachment|77", Values, Secrets),
         new CancelRequest(3),
+        new RefreshNowRequest(3),
     ];
 
     public static TheoryData<HostMessage> HostMessages()
@@ -44,6 +45,7 @@ public class ProtocolTests
             new MarkedRead(3, "mail-1"),
             new MarkedDeleted(3, "mail-2"),
             new CaughtUp(3),
+            new Refreshed(3),
             new Logged(3, "連上了"),
         ];
     }
