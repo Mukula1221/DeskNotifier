@@ -42,11 +42,12 @@
 
 ### Task 3：拖拉、改名、選單
 
-檔案：`SideNav.Drag.cs`、`SideNav.Rename.cs`。測試 `SideNavDragTests.cs`。
+檔案：`SideNav.Drag.cs`、`SideNav.Pick.cs`、`SideNav.Rename.cs`、`SideNav.Menu.cs`。測試 `SideNavDragTests.cs`、`SideNavPickTests.cs`。
 
-- 事件 `Dropped`：`SideNavDrop(Item, Target, Where)`，`Where` 是 `Before`／`After`／`Into`。元件不改資料，由程式決定。
+- 事件 `Dropped`：`SideNavDrop(Items, Target, Place)`，`Place` 是 `Before`／`After`／`Into`（群組裡的最後）。元件不改資料，由程式決定。
+- `PickedItems`、`ClearPicked`：按 Ctrl 或 Shift 選起來的插件。
 - `Rename(item)`：名稱變成輸入框，改好觸發 `Renamed(item, text)`。左側欄收合時在小視窗裡改。
-- `MenuRequested(item, control, atPointer)`：右鍵、選單鍵、觸控長按後放開。
+- `MenuRequested(item, items, control, atPointer)`：右鍵、選單鍵、觸控長按後放開。
 
 ## 主程式
 

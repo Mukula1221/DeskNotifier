@@ -423,6 +423,17 @@ public sealed class MailPlugin(Func<IMailbox> createMailbox, TimeProvider time) 
 
 `TrashChanges`、`SyncTrashAsync` 和 `PollRequest.SaveCheckpoint` 從主程式 1.8.0 才有，用到的插件要把 `MinimumHostVersion` 設成 1.8.0。
 
+### 使用者按了「重新整理」
+
+通知清單的標題旁有「重新整理」，請插件現在就檢查有沒有新的。
+
+- **定時查詢**：不用做任何事。`PollingNotifierPlugin` 收到後馬上查下一輪，之後重新算間隔。正在查的話，查完再查一次。
+- **即時連線**：有新的本來就會馬上送來，也不用做。主程式看到插件沒有讀 `context.RefreshRequests`，就當成已經檢查完了。
+
+自己寫查詢迴圈、沒有用 `PollingNotifierPlugin` 的插件才要處理：`RunAsync` 一開始就讀 `context.RefreshRequests`，收到要求時馬上查，新的都送出去之後呼叫 `context.RefreshFinished()`。最多等 1 分鐘，沒有呼叫的話畫面會說「沒有檢查：還沒有回應」。
+
+`RefreshRequests` 和 `RefreshFinished` 從主程式 1.12.0 才有，用到的插件要把 `MinimumHostVersion` 設成 1.12.0。
+
 ### 在來源刪掉的
 
 傳的人刪掉訊息、信被刪掉或搬走，這一則就不該留在 Desk Notifier。做法和上面一樣，只是換成：
@@ -744,7 +755,7 @@ dotnet run --project src/DeskNotifier.Release -- keygen --out D:\keys\desk-notif
 - `PluginInfo`、`NotificationItem`、`NotificationKind` 和 `PollResult` 只會加上有預設值的屬性。
 - `PollRequest` 只會加上成員。
 
-主程式 0.2.0 加了 `MarkDeleted` 和 `DeletedElsewhere`。0.3.0 加了 `NotificationItem.Content`。0.16.0 加了 `IPluginContext.ReadChanges` 和 `PollingNotifierPlugin.SyncReadAsync`。1.8.0 加了 `IPluginContext.TrashChanges`、`PollingNotifierPlugin.SyncTrashAsync` 和 `PollRequest.SaveCheckpoint`。1.9.0 加了 `MessageContent.Media`、`ContentAttachment.Reference`、`ContentAttachment.Checksum` 和 `LoadFileAsync`。1.11.0 加了 `SettingField.SignIn`、`SettingField.Steps` 和 `FieldChoice.Website`。
+主程式 0.2.0 加了 `MarkDeleted` 和 `DeletedElsewhere`。0.3.0 加了 `NotificationItem.Content`。0.16.0 加了 `IPluginContext.ReadChanges` 和 `PollingNotifierPlugin.SyncReadAsync`。1.8.0 加了 `IPluginContext.TrashChanges`、`PollingNotifierPlugin.SyncTrashAsync` 和 `PollRequest.SaveCheckpoint`。1.9.0 加了 `MessageContent.Media`、`ContentAttachment.Reference`、`ContentAttachment.Checksum` 和 `LoadFileAsync`。1.11.0 加了 `SettingField.SignIn`、`SettingField.Steps` 和 `FieldChoice.Website`。1.12.0 加了 `IPluginContext.RefreshRequests` 和 `IPluginContext.RefreshFinished`。
 
 用到新版才有的功能，就調高 `MinimumHostVersion`。使用者的主程式太舊時：
 
