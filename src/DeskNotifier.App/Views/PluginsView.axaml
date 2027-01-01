@@ -1,6 +1,8 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:forms="using:DeskKit.UI.Forms"
+             xmlns:look="using:DeskKit.UI.Look"
+             xmlns:plugins="using:DeskNotifier.Core.Plugins"
              xmlns:ui="using:DeskKit.UI"
              xmlns:vm="using:DeskNotifier.App.ViewModels"
              xmlns:views="using:DeskNotifier.App.Views"
@@ -9,11 +11,47 @@
              x:DataType="vm:PluginsViewModel"
              ClipToBounds="False">
 
-  <!-- 「從檔案安裝…」和「測試連線」加了 flush，會往左伸出去。UserControl 和 ContentControl 預設會切掉伸出去的地方，所以這裡和兩個 ContentControl 都不切 -->
+  <!-- 「從檔案安裝…」加了 flush，會往左伸出去。UserControl 和 ContentControl 預設會切掉伸出去的地方，所以這裡和兩個 ContentControl 都不切 -->
   <UserControl.Styles>
-    <!-- 卡片風格每份表單是一張卡片，名稱和插件的設定分成兩張 -->
-    <Style Selector=":is(Window).cards StackPanel.forms">
-      <Setter Property="Spacing" Value="12" />
+    <!-- 右欄的標題，比卡片的標題大一點 -->
+    <Style Selector="TextBlock.name">
+      <Setter Property="FontSize" Value="16" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    </Style>
+    <Style Selector="TextBox.name">
+      <Setter Property="MinHeight" Value="28" />
+      <Setter Property="Padding" Value="8,3" />
+    </Style>
+    <Style Selector="Border.header">
+      <Setter Property="BorderThickness" Value="0,0,0,1" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+    </Style>
+    <Style Selector="Border.header.scrolled">
+      <Setter Property="BorderBrush" Value="{DynamicResource DeskKitLineBrush}" />
+    </Style>
+    <!-- 狀態的原因後面的淡底 -->
+    <Style Selector="Border.tint">
+      <Setter Property="Background" Value="{DynamicResource DeskKitSubtleBrush}" />
+      <Setter Property="Opacity" Value="0.1" />
+      <Setter Property="CornerRadius" Value="8" />
+    </Style>
+    <Style Selector="Border.tint.problem">
+      <Setter Property="Background" Value="{DynamicResource DeskKitProblemBrush}" />
+    </Style>
+    <Style Selector="Border#ActionBar">
+      <Setter Property="Padding" Value="16,8,8,8" />
+      <Setter Property="Margin" Value="0,0,0,16" />
+      <Setter Property="VerticalAlignment" Value="Bottom" />
+    </Style>
+    <!-- 比平常的按鈕窄一點，視窗最小時三個才排得進同一行 -->
+    <Style Selector="Border#ActionBar Button">
+      <Setter Property="Padding" Value="10,8" />
+    </Style>
+    <Style Selector="ui|MessageBar#SavedBar">
+      <Setter Property="Margin" Value="0,0,0,16" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="VerticalAlignment" Value="Bottom" />
     </Style>
   </UserControl.Styles>
 
@@ -60,6 +98,19 @@
           </StackPanel>
         </DockPanel>
       </Border>
+    </DataTemplate>
+
+    <!-- 第一張卡片最下面的一列 -->
+    <DataTemplate x:Key="Test" x:DataType="vm:PluginDetailViewModel">
+      <DockPanel>
+        <Button x:Name="TestButton" DockPanel.Dock="Right" VerticalAlignment="Center" Content="測試連線" IsEnabled="{Binding CanTest}" Click="OnTestClick"
+                ToolTip.Tip="{Binding TestTip}" ToolTip.ShowOnDisabled="True" />
+        <DockPanel HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,12,0" IsVisible="{Binding TestMessage, Converter={x:Static ObjectConverters.IsNotNull}}">
+          <!-- 只有一行「測試中…」的話，分不出是卡住還是在跑 -->
+          <ProgressBar DockPanel.Dock="Left" IsIndeterminate="True" MinWidth="0" Width="60" Margin="0,0,8,0" VerticalAlignment="Center" IsVisible="{Binding MessageIsProgress}" />
+          <TextBlock Classes.problem="{Binding MessageIsProblem}" Text="{Binding TestMessage}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+        </DockPanel>
+      </DockPanel>
     </DataTemplate>
 
     <!-- 載入好和沒有載入的插件，右欄右上角都用這一份 -->
@@ -180,56 +231,94 @@
             </DockPanel>
           </Border>
 
-          <ContentControl Content="{Binding Shown}" ClipToBounds="False">
+          <ContentControl x:Name="ShownDetail" Content="{Binding Shown}" ClipToBounds="False">
             <ContentControl.DataTemplates>
               <DataTemplate DataType="vm:PluginDetailViewModel">
-                <DockPanel>
-                  <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
-                    <ContentControl DockPanel.Dock="Right" VerticalAlignment="Top" Content="{Binding}" ContentTemplate="{StaticResource More}" />
-                    <Border Classes="icon large" DockPanel.Dock="Left" Background="{Binding Tint.Tile}" Margin="0,0,13,0">
-                      <views:LineIcon Data="{Binding Icon}" Foreground="{Binding Tint.Icon}" />
+                <DockPanel x:Name="Detail">
+                  <!-- 捲動時標題留著，下面出現一條線 -->
+                  <Border x:Name="DetailHeader" DockPanel.Dock="Top" Classes="header" Margin="0,0,-24,0" Padding="0,0,24,12">
+                    <StackPanel Spacing="8">
+                      <DockPanel>
+                        <ContentControl DockPanel.Dock="Right" VerticalAlignment="Top" Content="{Binding}" ContentTemplate="{StaticResource More}" />
+                        <Border Classes="icon large" DockPanel.Dock="Left" Background="{Binding Tint.Tile}" Margin="0,0,13,0">
+                          <views:LineIcon Data="{Binding Icon}" Foreground="{Binding Tint.Icon}" />
+                        </Border>
+                        <StackPanel VerticalAlignment="Center">
+                          <Panel Height="28" Margin="0,0,8,0">
+                            <!-- 名稱太長時截掉名稱，鉛筆留著 -->
+                            <DockPanel HorizontalAlignment="Left" IsVisible="{Binding !IsRenaming}">
+                              <Button x:Name="RenameButton" DockPanel.Dock="Right" Classes="flat" Width="28" Height="28" Padding="0" Margin="2,0,0,0" HorizontalContentAlignment="Center"
+                                      IsEnabled="{Binding CanEdit}" Click="OnRenameClick" ToolTip.Tip="改名" AutomationProperties.Name="改名">
+                                <views:LineIcon Data="{StaticResource RenameIcon}" Width="14" Height="14" />
+                              </Button>
+                              <ui:EvenTextBlock Classes="name" Text="{Binding Title}" ToolTip.Tip="{Binding Title}" VerticalAlignment="Center" />
+                            </DockPanel>
+                            <!-- 用欄位限制寬度：直接寫 MaxWidth 的話，寬的時候會跑到中間 -->
+                            <Grid IsVisible="{Binding IsRenaming}">
+                              <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" MaxWidth="280" />
+                              </Grid.ColumnDefinitions>
+                              <TextBox x:Name="NameBox" Classes="name" Text="{Binding TypedName}" MaxLength="{x:Static plugins:PluginEntry.MaxDisplayNameLength}"
+                                       KeyDown="OnNameKeyDown" LostFocus="OnNameLostFocus" AutomationProperties.Name="名稱" />
+                            </Grid>
+                          </Panel>
+                          <DockPanel>
+                            <Path DockPanel.Dock="Left" Classes="status" VerticalAlignment="Center" Margin="0,0,6,0"
+                                  Classes.ok="{Binding StatusKind, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:StatusKind.Ok}}"
+                                  Classes.idle="{Binding StatusKind, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:StatusKind.Idle}}"
+                                  Classes.attention="{Binding StatusKind, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:StatusKind.Attention}}"
+                                  Classes.notloaded="{Binding StatusKind, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:StatusKind.NotLoaded}}" />
+                            <TextBlock Classes="caption" Classes.problem="{Binding ReasonIsProblem}" Text="{Binding Status}" TextTrimming="CharacterEllipsis" />
+                          </DockPanel>
+                        </StackPanel>
+                      </DockPanel>
+                      <TextBlock Classes="problem" Text="{Binding Problem}" TextWrapping="Wrap"
+                                 IsVisible="{Binding Problem, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                    </StackPanel>
+                  </Border>
+
+                  <Panel>
+                    <!-- 焦點外框會超出控制項 4 個單位，四周要留位置。往右伸到視窗邊，和設定畫面一樣 -->
+                    <ScrollViewer x:Name="DetailScroll" Margin="-4,0,-24,0" ScrollChanged="OnDetailScrolled">
+                      <StackPanel Margin="4,4,24,12" RequestBringIntoView="OnRequestBringIntoView">
+                        <Panel x:Name="Reason" Margin="0,0,0,12" IsVisible="{Binding Reason, Converter={x:Static ObjectConverters.IsNotNull}}">
+                          <Border Classes="tint" Classes.problem="{Binding ReasonIsProblem}" />
+                          <TextBlock Classes.problem="{Binding ReasonIsProblem}" Text="{Binding Reason}" TextWrapping="Wrap" Margin="16,8" />
+                        </Panel>
+                        <TextBlock Text="{Binding Description}" TextWrapping="Wrap" Margin="0,0,0,8"
+                                   IsVisible="{Binding Description, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                        <ContentControl Content="{Binding UpdateBar}" ContentTemplate="{StaticResource UpdateBar}"
+                                        IsVisible="{Binding UpdateBar, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                        <TextBlock Classes="problem" Text="{Binding InstallProblem}" TextWrapping="Wrap" Margin="0,0,0,8"
+                                   IsVisible="{Binding ShowsInstallProblem}" />
+                        <!-- 卡片下面的那一列要用整個插件的資料，不是表單的 -->
+                        <forms:FormView x:Name="DetailForm" DataContext="{Binding Form}" IsEnabled="{Binding #Detail.((vm:PluginDetailViewModel)DataContext).CanEdit, FallbackValue=False}"
+                                        Footer="{Binding #Detail.DataContext}" FooterTemplate="{StaticResource Test}" />
+                        <!-- 最後一項捲得到長條的上面 -->
+                        <Panel Height="{Binding #ActionBar.Bounds.Height}" Margin="0,0,0,12" IsVisible="{Binding ShowsBar}" />
+                      </StackPanel>
+                    </ScrollViewer>
+
+                    <Border x:Name="ActionBar" Classes="floating" IsVisible="False" look:Entrance.IsOpen="{Binding ShowsBar}"
+                            PropertyChanged="OnActionBarChanged" PointerWheelChanged="OnFloatingBarWheel">
+                      <views:BarPanel>
+                        <StackPanel Spacing="6" VerticalAlignment="Center">
+                          <TextBlock Classes.problem="{Binding BarTextIsProblem}" Text="{Binding BarText}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                          <!-- 只有一行「儲存中…」的話，分不出是卡住還是在跑 -->
+                          <ProgressBar IsIndeterminate="True" MinWidth="0" IsVisible="{Binding BarTextIsProgress}" />
+                        </StackPanel>
+                        <WrapPanel VerticalAlignment="Center" ItemSpacing="8" LineSpacing="8">
+                          <!-- 沒改過的設定不用存，所以「放棄修改」和「儲存」改了才出現 -->
+                          <Button Content="放棄修改" IsVisible="{Binding ShowsDiscard}" IsEnabled="{Binding CanSave}" Click="OnDiscardClick"
+                                  ToolTip.Tip="{Binding SaveTip}" ToolTip.ShowOnDisabled="True" />
+                          <Button Content="儲存" IsVisible="{Binding ShowsPlainSave}" IsEnabled="{Binding CanSave}" Click="OnSaveClick"
+                                  ToolTip.Tip="{Binding SaveTip}" ToolTip.ShowOnDisabled="True" />
+                          <Button Classes="primary" Content="{Binding PrimaryText}" IsVisible="{Binding ShowsPrimary}" IsEnabled="{Binding CanPrimary}" Click="OnPrimaryClick"
+                                  ToolTip.Tip="{Binding PrimaryTip}" ToolTip.ShowOnDisabled="True" />
+                        </WrapPanel>
+                      </views:BarPanel>
                     </Border>
-                    <StackPanel VerticalAlignment="Center">
-                      <ui:EvenTextBlock Classes="subheading" Text="{Binding Name}" ToolTip.Tip="{Binding Name}" />
-                      <TextBlock Classes="caption" Text="{Binding Status}" TextWrapping="Wrap" />
-                    </StackPanel>
-                  </DockPanel>
-
-                  <TextBlock DockPanel.Dock="Top" Text="{Binding Description}" TextWrapping="Wrap" Margin="0,0,0,8"
-                             IsVisible="{Binding Description, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                  <ContentControl DockPanel.Dock="Top" Content="{Binding UpdateBar}" ContentTemplate="{StaticResource UpdateBar}" Margin="0,0,0,8"
-                                  IsVisible="{Binding UpdateBar, Converter={x:Static ObjectConverters.IsNotNull}}" />
-                  <TextBlock DockPanel.Dock="Top" Classes="problem" Text="{Binding InstallProblem}" TextWrapping="Wrap" Margin="0,0,0,8"
-                             IsVisible="{Binding ShowsInstallProblem}" />
-                  <TextBlock DockPanel.Dock="Top" Classes="problem" Text="{Binding Problem}" TextWrapping="Wrap" Margin="0,0,0,8"
-                             IsVisible="{Binding Problem, Converter={x:Static ObjectConverters.IsNotNull}}" />
-
-                  <StackPanel DockPanel.Dock="Bottom" Spacing="6" Margin="0,10,0,20">
-                    <WrapPanel ItemSpacing="8">
-                      <Button x:Name="TestButton" Content="測試連線" IsEnabled="{Binding CanTest}" Click="OnTestClick"
-                              ToolTip.Tip="{Binding TestTip}" ToolTip.ShowOnDisabled="True" />
-                      <!-- 沒改過的設定不用存，所以「儲存」和「放棄修改」改了才出現 -->
-                      <Button Classes="primary" Content="{Binding PrimaryText}" IsVisible="{Binding ShowsPrimary}" IsEnabled="{Binding CanPrimary}" Click="OnPrimaryClick"
-                              ToolTip.Tip="{Binding PrimaryTip}" ToolTip.ShowOnDisabled="True" />
-                      <Button Content="儲存" IsVisible="{Binding ShowsPlainSave}" IsEnabled="{Binding CanSave}" Click="OnSaveClick"
-                              ToolTip.Tip="{Binding SaveTip}" ToolTip.ShowOnDisabled="True" />
-                      <Button Content="放棄修改" IsVisible="{Binding ShowsDiscard}" IsEnabled="{Binding CanSave}" Click="OnDiscardClick"
-                              ToolTip.Tip="{Binding SaveTip}" ToolTip.ShowOnDisabled="True" />
-                    </WrapPanel>
-                    <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding Message, Converter={x:Static ObjectConverters.IsNotNull}}">
-                      <!-- 只有一行「測試中…」的話，分不出是卡住還是在跑 -->
-                      <ProgressBar IsIndeterminate="True" Width="120" VerticalAlignment="Center" IsVisible="{Binding MessageIsProgress}" />
-                      <TextBlock Text="{Binding Message}" Classes.problem="{Binding MessageIsProblem}" TextWrapping="Wrap" />
-                    </StackPanel>
-                  </StackPanel>
-
-                  <!-- 焦點外框會超出控制項 4 個單位，四周要留位置。往右伸到視窗邊，和設定畫面一樣 -->
-                  <ScrollViewer Margin="-4,0,-24,0" IsEnabled="{Binding CanEdit}">
-                    <StackPanel Classes="forms" Margin="4,4,24,4">
-                      <forms:FormView DataContext="{Binding NameForm}" />
-                      <forms:FormView DataContext="{Binding Form}" />
-                    </StackPanel>
-                  </ScrollViewer>
+                  </Panel>
                 </DockPanel>
               </DataTemplate>
 
@@ -253,6 +342,7 @@
             </ContentControl.DataTemplates>
           </ContentControl>
         </DockPanel>
+        <ui:MessageBar x:Name="SavedBar" Grid.Column="1" />
       </Grid>
     </Panel>
   </DockPanel>

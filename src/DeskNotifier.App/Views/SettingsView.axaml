@@ -28,33 +28,6 @@
   </UserControl.Resources>
 
   <UserControl.Styles>
-    <!-- 照 Windows 11 的設定 app：一個區塊一張卡片，一個設定一列，列和列之間一條線 -->
-    <Style Selector="Border.group">
-      <Setter Property="Background" Value="{DynamicResource DeskKitCardBrush}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource DeskKitLineBrush}" />
-      <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="CornerRadius" Value="{DynamicResource DeskKitCardCornerRadius}" />
-    </Style>
-    <Style Selector="Border.setting">
-      <Setter Property="MinHeight" Value="48" />
-      <Setter Property="Padding" Value="16,8" />
-      <Setter Property="BorderBrush" Value="{DynamicResource DeskKitLineBrush}" />
-      <Setter Property="BorderThickness" Value="0,1,0,0" />
-    </Style>
-    <Style Selector="Border.setting:nth-child(1)">
-      <Setter Property="BorderThickness" Value="0" />
-    </Style>
-    <!-- 有說明的列比控制項高，右邊的輸入框和下拉選單不置中會被撐高 -->
-    <Style Selector="Border.setting > Grid > :is(Control)">
-      <Setter Property="VerticalAlignment" Value="Center" />
-    </Style>
-    <!-- 名稱下面一行小灰字說明，照 Windows 11 設定 app 的寫法 -->
-    <Style Selector="StackPanel.label">
-      <Setter Property="Spacing" Value="2" />
-    </Style>
-    <Style Selector="StackPanel.label > TextBlock">
-      <Setter Property="TextWrapping" Value="Wrap" />
-    </Style>
     <Style Selector="TextBlock.subheading">
       <Setter Property="Margin" Value="0,8,0,0" />
     </Style>
@@ -96,7 +69,7 @@
       <ui:EvenTextBlock Classes="heading" Text="設定" Margin="0,0,0,4" />
 
       <ui:EvenTextBlock Classes="subheading" Text="外觀" />
-      <Border Classes="group">
+      <Border Classes="settings">
         <StackPanel>
           <Border Classes="setting">
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
@@ -146,7 +119,7 @@
       </Border>
 
       <ui:EvenTextBlock Classes="subheading" Text="一般" />
-      <Border Classes="group">
+      <Border Classes="settings">
         <StackPanel>
           <Border Classes="setting">
             <ContentControl Content="{Binding StartWithSystem}" ContentTemplate="{StaticResource Switch}" />
@@ -166,7 +139,7 @@
         <ui:EvenTextBlock Classes="subheading" Text="通知規則" />
         <TextBlock Classes="caption" Text="所有插件共用" VerticalAlignment="Bottom" Margin="0,0,0,1" />
       </StackPanel>
-      <Border Classes="group">
+      <Border Classes="settings">
         <StackPanel>
           <Border Classes="setting">
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16" DataContext="{Binding QuietOutsideWorkHours}">
@@ -225,7 +198,7 @@
       </Border>
 
       <ui:EvenTextBlock Classes="subheading" Text="匯出和匯入設定" />
-      <Border Classes="group">
+      <Border Classes="settings">
         <StackPanel Margin="16,12" Spacing="8">
           <TextBlock Text="檔案裡有公司網址，不要放到公開的地方" TextWrapping="Wrap" />
           <ContentControl Content="{Binding IncludeMyAccount}" ContentTemplate="{StaticResource Check}" />
@@ -241,7 +214,7 @@
       <!-- 「插件」畫面按了「更新主程式」時，標題和內容一起捲進畫面 -->
       <StackPanel x:Name="VersionSection" Spacing="8" DataContext="{Binding HostUpdate}" x:DataType="vm:HostUpdateViewModel">
         <ui:EvenTextBlock Classes="subheading" Text="版本" />
-        <Border Classes="group">
+        <Border Classes="settings">
           <StackPanel>
             <Border Classes="setting" Padding="16,12">
               <StackPanel Spacing="12" VerticalAlignment="Center">
@@ -269,7 +242,7 @@
       </StackPanel>
 
       <ui:EvenTextBlock Classes="subheading" Text="開發者" />
-      <Border Classes="group">
+      <Border Classes="settings">
         <StackPanel>
           <Border Classes="setting">
             <!-- 打開前要先問，所以不像其他開關一樣按了就存：單向綁定，按下去由 OnAllowPluginFilesClick 處理 -->

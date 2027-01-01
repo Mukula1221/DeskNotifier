@@ -16,7 +16,7 @@ public sealed class PluginEntry
     internal const int MaxChoiceLength = 200;
 
     /// <summary>顯示名稱最多幾個字。存檔、讀設定檔和匯入都用這個長度整理。</summary>
-    internal const int MaxDisplayNameLength = 50;
+    public const int MaxDisplayNameLength = 50;
 
     private const int MaxLabelLength = 100;
     private const int MaxHelpLength = 500;
@@ -111,6 +111,9 @@ public sealed class PluginEntry
     /// <summary>一組連線寫進 log 的來源，插件自己寫的 log 也一樣，才看得出是哪一組。</summary>
     internal static string LogSourceOf(string? connectionId) => $"插件 {connectionId}";
 
+    /// <summary>改成 <paramref name="displayName"/> 存好之後，<see cref="DisplayName"/> 會是什麼。整理完是空的話是 <see cref="PluginInfo.Name"/>。</summary>
+    public string NameAfterSaving(string? displayName) => StoredName(displayName) ?? Info.Name;
+
     /// <summary>
     /// 在這些內容下有沒有存過這個密碼欄位的密碼，<paramref name="values"/> 可以是畫面上還沒存的。換了伺服器或帳號就沒有。
     /// 可以直接給 <c>FormModel</c> 的 <c>hasSavedSecret</c>：很快返回，不會丟例外，讀不到密碼庫時當作沒有存過，原因記到 log。
@@ -179,7 +182,7 @@ public sealed class PluginEntry
         var fields = PluginFields.Select(f => ForDisplay(f, connection?.KnownChoices.GetValueOrDefault(f.Key) ?? [])).ToList();
 
         // 存的時候整理過，但是設定檔可能被改過
-        _saved = new Saved(connection, values, fields, StoredName(connection?.DisplayName) ?? Info.Name);
+        _saved = new Saved(connection, values, fields, NameAfterSaving(connection?.DisplayName));
     }
 
     /// <summary>沒有在執行時的狀態，例如還沒輸入密碼。</summary>

@@ -348,7 +348,7 @@ public static class PluginContractChecks
 
     private static string? FindAddressProblem(Uri? address) =>
         FormRules.Check([AddressField], new Dictionary<string, string> { [AddressField.Key] = address?.OriginalString ?? "" }, _ => false)
-            .Select(p => p.Message == "必填" ? "沒有網址" : p.Message).FirstOrDefault();
+            .Select(p => p.Message == "還沒填" ? "沒有網址" : p.Message).FirstOrDefault();
 
     // 內文不到 20 字的不比，太短的字很容易剛好出現在別的 log 裡
     private static bool LogsContent(IReadOnlyList<RecordingContext.Call> calls, IReadOnlyList<MessageContent> contents)

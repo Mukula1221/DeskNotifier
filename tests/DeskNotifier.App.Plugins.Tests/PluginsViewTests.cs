@@ -119,13 +119,13 @@ public sealed partial class PluginsViewTests : IDisposable
         Click(window, ButtonWith(page, "儲存"));
 
         // 網址、帳號、密碼都沒填，問題在各自的欄位下面
-        await HeadlessApp.Until(() => Problems(page).Count == 3, "沒有三個「必填」");
+        await HeadlessApp.Until(() => Problems(page).Count == 3, "沒有三個「還沒填」");
         var problems = Problems(page);
         ExpectBetween(problems[0], server, Input<ComboBox>(page, "登入方式（必填）"));
         ExpectBetween(problems[1], Input<TextBox>(page, "帳號（必填）"), Input<TextBox>(page, "密碼（必填）"));
-        ExpectBetween(problems[2], Input<TextBox>(page, "密碼（必填）"), Input<CheckBox>(page, "私訊"));
+        ExpectBetween(problems[2], Input<TextBox>(page, "密碼（必填）"), Input<ToggleSwitch>(page, "私訊"));
         Assert.Empty(desk.Services.Settings.Current.Connections);
-        Assert.DoesNotContain("已儲存", Texts(page));
+        Assert.DoesNotContain(Texts(page), t => t.StartsWith("已儲存", StringComparison.Ordinal) && t != SavedPassword);
 
         void ExpectBetween(Rect problem, Control above, Control below)
         {
@@ -145,7 +145,7 @@ public sealed partial class PluginsViewTests : IDisposable
         Type(window, Input<TextBox>(page, "密碼（必填）"), FakePassword);
         Click(window, ButtonWith(page, "儲存"));
 
-        await HeadlessApp.Until(() => Texts(page).Contains("已儲存"), "按了儲存沒有說存好了");
+        await HeadlessApp.Until(() => Texts(page).Contains("已儲存，還沒啟用"), "按了儲存沒有說存好了");
         var demo = DemoOf(desk);
         Assert.Equal("tester", demo.Values["account"]);
         Assert.True(demo.HasSecret("password", demo.Values));
@@ -357,7 +357,7 @@ public sealed partial class PluginsViewTests : IDisposable
         await desk.Services.Plugins.SetEnabledAsync("demo", true);
 
         await HeadlessApp.Until(() => StatusOf(page, "示範插件") == "需要重新登入：帳號或密碼錯誤", "左欄沒有說「需要重新登入」和原因");
-        await HeadlessApp.Until(() => DetailTexts(page).Contains("需要重新登入：帳號或密碼錯誤"), "右欄沒有說為什麼要重新登入");
+        await HeadlessApp.Until(() => DetailTexts(page) is var texts && texts.Contains("需要重新登入") && texts.Contains("帳號或密碼錯誤"), "右欄沒有說為什麼要重新登入");
     });
 
     [Fact]
@@ -379,14 +379,15 @@ public sealed partial class PluginsViewTests : IDisposable
                 return StatusOf(page, "示範插件") == stopped;
             },
             "插件一直出錯，沒有停下來");
-        Assert.Contains(stopped, DetailTexts(page));
+        Assert.Contains("出錯已停止", DetailTexts(page));
+        Assert.Contains("插件發生錯誤，已經試了 5 次", DetailTexts(page));
 
         ClickMenuItem(window, page, "重新啟動");
 
         // 重新啟動之後又開始試，出錯了會等一下再試，所以是「連不上」。左欄和右欄講的要一樣
         const string retrying = "連不上：插件發生錯誤，等一下再試";
         await HeadlessApp.Until(
-            () => StatusOf(page, "示範插件") == retrying && DetailTexts(page).Contains(retrying) && !CanUseMenuItem(window, page, "重新啟動"),
+            () => StatusOf(page, "示範插件") == retrying && DetailTexts(page).Contains("連不上") && DetailTexts(page).Contains("插件發生錯誤，等一下再試") && !CanUseMenuItem(window, page, "重新啟動"),
             "按了重新啟動，插件沒有重新開始");
     });
 
@@ -421,10 +422,10 @@ public sealed partial class PluginsViewTests : IDisposable
         Assert.False(HasButton(page, "重新啟動"));
         Assert.False(HasButton(page, "停用"));
 
-        // 按鈕列的主按鈕可以是「啟用」，標題那一列只有「更多操作」
+        // 下面的長條可以有「啟用」，標題那一列只有改名和「更多操作」
         var more = MoreButton(page);
         var header = more.GetVisualAncestors().OfType<DockPanel>()
-            .First(d => d.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Classes.Contains("subheading")));
+            .First(d => d.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Classes.Contains("name")));
         Assert.DoesNotContain(header.GetVisualDescendants().OfType<Button>(), b => b.Content as string is "啟用" or "停用" or "重新啟動");
         Assert.Contains("flat", more.Classes);
         Assert.Equal("更多操作", ToolTip.GetTip(more));
@@ -859,8 +860,8 @@ public sealed partial class PluginsViewTests : IDisposable
         Assert.Null(ToolTip.GetTip(ButtonWith(page, "測試連線")));
         var test = Area(ButtonWith(page, "測試連線"), page);
 
-        Replace(window, Input<TextBox>(page, "顯示名稱"), "我的示範");
-        Assert.Equal(["測試連線", "儲存", "放棄修改"], ActionButtons(page));
+        Rename(window, page, "我的示範");
+        Assert.Equal(["測試連線", "放棄修改", "儲存"], ActionButtons(page));
         foreach (var text in new[] { "儲存", "放棄修改" })
         {
             Assert.True(ButtonWith(page, text).IsEffectivelyEnabled);
@@ -873,7 +874,7 @@ public sealed partial class PluginsViewTests : IDisposable
         Assert.Equal(test, Area(ButtonWith(page, "測試連線"), page));
 
         // 改回原本的樣子就是沒有改
-        Replace(window, Input<TextBox>(page, "顯示名稱"), "示範插件");
+        Rename(window, page, "示範插件");
         Assert.Equal(["測試連線"], ActionButtons(page));
     });
 
@@ -945,7 +946,7 @@ public sealed partial class PluginsViewTests : IDisposable
 
         // 插件不理會取消，存檔要等 10 秒
         Assert.True(window.ViewModel.Plugins.IsBusy);
-        Assert.Equal("正在儲存，完成後才能操作", ToolTip.GetTip(ButtonWith(page, "測試連線")));
+        await HeadlessApp.Until(() => ToolTip.GetTip(ButtonWith(page, "測試連線")) as string == "正在儲存，完成後才能操作", "沒有說正在儲存");
 
         mail.IgnoresCancellation = false;
         _time.Advance(TimeSpan.FromSeconds(10));
@@ -1122,9 +1123,9 @@ public sealed partial class PluginsViewTests : IDisposable
         await HeadlessApp.Until(() => DemoOf(desk).Values["account"] == "tester", "用鍵盤按儲存沒有存起來");
         Assert.True(DemoOf(desk).HasSecret("password", DemoOf(desk).Values));
 
-        // 儲存按鈕存好之後不能按，焦點要留在附近，用鍵盤的人才不用從頭走一次
-        await HeadlessApp.Until(() => Focused(window) == ButtonWith(page, "測試連線"), "存好之後焦點不見了");
-        Assert.Contains(":focus-visible", ButtonWith(page, "測試連線").Classes);
+        // 儲存按鈕存好之後就不見了，焦點移到標題的「更多操作」，用鍵盤的人才不用從頭走一次。表單裡的按鈕會讓畫面捲走，所以不用
+        await HeadlessApp.Until(() => Focused(window) == MoreButton(page), "存好之後焦點不見了");
+        Assert.Contains(":focus-visible", MoreButton(page).Classes);
     });
 
     [Fact]
@@ -1185,21 +1186,57 @@ public sealed partial class PluginsViewTests : IDisposable
         {
             var window = desk.Window;
             var page = ShowPage(window);
-            Click(window, ButtonWith(page, "載入清單"));
+            Click(window, LoadButton(page, "指定頻道"));
             await HeadlessApp.Until(() => HasOption(page, "閒聊"), "載入清單之後沒有頻道");
 
             Click(window, Option(page, "閒聊"));
             Click(window, ButtonWith(page, "儲存"));
-            await HeadlessApp.Until(() => Texts(page).Contains("已儲存"), "按了儲存沒有說存好了");
+            await HeadlessApp.Until(() => Texts(page).Contains("已儲存，還沒啟用"), "按了儲存沒有說存好了");
         }
 
+        // 打開過的列出來，其他的要按「載入清單」才看得到
         await using (var reopened = await OpenAsync())
         {
             var page = ShowPage(reopened.Window);
             Assert.True(Option(page, "閒聊").IsChecked);
-            Assert.False(HasOption(page, "c2"));
-            Assert.False(HasOption(page, "公告"));
+            Assert.Single(Options(page));
+            Assert.DoesNotContain("c2", DetailTexts(page));
         }
+    });
+
+    // 存好之後表單是新的一份，清單不見的話要再載入一次，畫面也會突然變短
+    [Fact]
+    public Task LoadedChannels_StayAfterSavingOrDiscarding_UnlessTheServerChanged() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync(before: services => SaveDemoAsync(services, "normal"));
+        var window = desk.Window;
+        var page = ShowPage(window);
+        Click(window, LoadButton(page, "指定頻道"));
+        await HeadlessApp.Until(() => HasOption(page, "閒聊"), "載入清單之後沒有頻道");
+        Assert.Equal(3, Count());
+
+        Click(window, Option(page, "閒聊"));
+        Click(window, ButtonWith(page, "儲存"));
+        await HeadlessApp.Until(() => Texts(page).Contains("已儲存，還沒啟用"), "按了儲存沒有說存好了");
+        window.UpdateLayout();
+        Assert.Equal(3, Count());
+        Assert.True(Option(page, "閒聊").IsChecked);
+
+        Click(window, Option(page, "閒聊"));
+        Click(window, ButtonWith(page, "放棄修改"));
+        window.UpdateLayout();
+        Assert.Equal(3, Count());
+        Assert.True(Option(page, "閒聊").IsChecked);
+
+        // 清單可能是用還沒存的網址載入的
+        Type(window, Input<TextBox>(page, "Server 網址（必填）"), "x");
+        Click(window, ButtonWith(page, "放棄修改"));
+        window.UpdateLayout();
+        Assert.Equal(1, Count());
+        Assert.True(Option(page, "閒聊").IsChecked);
+
+        // 沒有捲到的不會在畫面上，所以看清單裡有幾個
+        int Count() => page.GetVisualDescendants().OfType<ItemsControl>().Single(l => l.IsEffectivelyVisible && AutomationProperties.GetName(l) == "指定頻道").ItemCount;
     });
 
     [Fact]
@@ -1297,7 +1334,18 @@ public sealed partial class PluginsViewTests : IDisposable
         // 插件不理會取消，要等 10 秒才放棄它
         const string saving = "正在儲存，完成後才能操作";
         Assert.True(window.ViewModel.Plugins.IsBusy);
-        Assert.False(Input<TextBox>(page, "信箱網址（必填）").IsEffectivelyEnabled);
+
+        // 過一下才變灰，但是一按下去就不能改了
+        var server = Input<TextBox>(page, "信箱網址（必填）");
+        Assert.True(server.IsEffectivelyEnabled);
+        Click(window, server);
+        server.Focus();
+        window.KeyTextInput("x");
+        Press(window, PhysicalKey.Backspace);
+        Assert.Equal("https://other.example.com", server.Text);
+        await HeadlessApp.Until(() => !server.IsEffectivelyEnabled, "存很久還沒有變灰");
+        window.UpdateLayout();
+        Assert.Equal("儲存中…", BarText(page));
         Assert.Equal(saving, ToolTip.GetTip(ButtonWith(page, "測試連線")));
         Assert.Equal([saving, saving, saving, saving, saving], MenuReasons(window, page));
 
@@ -1669,11 +1717,10 @@ public sealed partial class PluginsViewTests : IDisposable
 
         var dialog = await DialogAsync<InstallDialog>(window);
         Assert.True(plugins.IsBlocked);
-        Assert.Contains("已儲存", DetailTexts(page));
+        Assert.Equal("https://other.example.com", desk.Services.Plugins.Plugins.Single().Values["server"]);
 
         Click(dialog, ButtonWith(dialog, "取消"));
         await HeadlessApp.Until(() => window.OwnedWindows.Count == 0 && !plugins.IsBlocked, "按了取消，確認視窗沒有關掉");
-        Assert.Contains("已儲存", DetailTexts(page));
         Assert.Equal("https://other.example.com", Input<TextBox>(page, "信箱網址（必填）").Text);
     });
 
@@ -2302,17 +2349,17 @@ public sealed partial class PluginsViewTests : IDisposable
         var window = desk.Window;
         var page = ShowPage(window);
         Assert.Equal(["Alpha", "Beta"], PluginNames(page));
-        Assert.Equal("Alpha", Input<TextBox>(page, "顯示名稱").Text);
+        Assert.Equal("Alpha", TitleOf(page));
 
-        Replace(window, Input<TextBox>(page, "顯示名稱"), "Gamma");
+        Rename(window, page, "Gamma");
         Click(window, ButtonWith(page, "儲存"));
 
         await HeadlessApp.Until(() => PluginNames(page).SequenceEqual(["Beta", "Gamma"]), "左欄沒有換成新名稱，或沒有依新名稱排序");
         Assert.True(PluginButton(page, "Gamma").IsChecked);
         Assert.Contains("Gamma", Headings(page));
         Assert.DoesNotContain("Alpha", Headings(page));
-        Assert.Contains("已儲存", Texts(page));
-        Assert.Equal("Gamma", Input<TextBox>(page, "顯示名稱").Text);
+        Assert.Contains("已儲存，還沒啟用", Texts(page));
+        Assert.Equal("Gamma", TitleOf(page));
         Assert.False(HasButton(page, "儲存"));
         Assert.Equal("Gamma", desk.Services.Settings.Current.Connections.Single(c => c.ConnectionId == "alpha").DisplayName);
     });
@@ -2329,7 +2376,7 @@ public sealed partial class PluginsViewTests : IDisposable
         // 名稱一樣時依識別碼排，第二個是 mail-b
         Click(window, PluginButtons(page).ElementAt(1));
         Assert.Equal("mail-b", window.ViewModel.Plugins.Selected!.Entry!.ConnectionId);
-        Replace(window, Input<TextBox>(page, "顯示名稱"), "公司郵件");
+        Rename(window, page, "公司郵件");
         Click(window, ButtonWith(page, "儲存"));
 
         await HeadlessApp.Until(() => PluginNames(page).SequenceEqual(["公司郵件", "郵件"]), "左欄沒有換成新名稱");
@@ -2348,21 +2395,21 @@ public sealed partial class PluginsViewTests : IDisposable
         Click(window, PluginButton(page, "示範插件"));
         Assert.False(HasButton(page, "儲存"));
 
-        Replace(window, Input<TextBox>(page, "顯示名稱"), "我的示範");
+        Rename(window, page, "我的示範");
         Assert.True(ButtonWith(page, "儲存").IsEffectivelyEnabled);
         Click(window, ButtonWith(page, "放棄修改"));
 
-        Assert.Equal("示範插件", Input<TextBox>(page, "顯示名稱").Text);
+        Assert.Equal("示範插件", TitleOf(page));
         Assert.False(HasButton(page, "儲存"));
 
         // 只改了顯示名稱，換插件也要先問
-        Replace(window, Input<TextBox>(page, "顯示名稱"), "我的示範");
+        Rename(window, page, "我的示範");
         Click(window, PluginButton(page, "信箱"));
         Assert.Contains(AskToDiscard, Texts(page));
         Click(window, ButtonWith(Prompt(page), "放棄修改"));
         Click(window, PluginButton(page, "示範插件"));
 
-        Assert.Equal("示範插件", Input<TextBox>(page, "顯示名稱").Text);
+        Assert.Equal("示範插件", TitleOf(page));
         Assert.Contains("示範插件", PluginNames(page));
         Assert.Empty(desk.Services.Settings.Current.Connections);
     });
@@ -2375,11 +2422,11 @@ public sealed partial class PluginsViewTests : IDisposable
         var window = desk.Window;
         var page = ShowPage(window);
 
-        Replace(window, Input<TextBox>(page, "顯示名稱"), "公司的聊天室");
+        Rename(window, page, "公司的聊天室");
         Click(window, ButtonWith(page, "儲存"));
 
         await HeadlessApp.Until(() => PluginNames(page).SequenceEqual(["公司的聊天室"]), "左欄沒有換成新名稱");
-        Assert.Contains("已儲存", Texts(page));
+        Assert.Contains("已儲存，還沒啟用", Texts(page));
         Assert.Contains("公司的聊天室", Headings(page));
         var stored = desk.Services.Settings.Current.Connections.Single();
         Assert.Equal(("公司的聊天室", false), (stored.DisplayName, stored.IsEnabled));
@@ -2399,7 +2446,7 @@ public sealed partial class PluginsViewTests : IDisposable
         Assert.False(HasButton(page, "啟用"));
         Assert.Contains("primary", ButtonWith(page, "儲存並啟用").Classes);
         Assert.DoesNotContain("primary", ButtonWith(page, "儲存").Classes);
-        Assert.Equal(["測試連線", "儲存並啟用", "儲存", "放棄修改"], ActionButtons(page));
+        Assert.Equal(["測試連線", "放棄修改", "儲存", "儲存並啟用"], ActionButtons(page));
         Assert.True(ToolTip.GetShowOnDisabled(ButtonWith(page, "儲存並啟用")));
     });
 
@@ -2436,7 +2483,7 @@ public sealed partial class PluginsViewTests : IDisposable
 
         Type(window, Input<TextBox>(page, "帳號（必填）"), "other");
 
-        Assert.Equal(["測試連線", "儲存", "放棄修改"], ActionButtons(page));
+        Assert.Equal(["測試連線", "放棄修改", "儲存"], ActionButtons(page));
         Assert.Contains("primary", ButtonWith(page, "儲存").Classes);
         Assert.True(ButtonWith(page, "儲存").IsEffectivelyEnabled);
     });
@@ -2478,10 +2525,10 @@ public sealed partial class PluginsViewTests : IDisposable
         Click(window, ButtonWith(page, "儲存並啟用"));
 
         await HeadlessApp.Until(() => Texts(page).Contains("已儲存並啟用"), "按了「儲存並啟用」沒有說存好並啟用了");
-        Assert.Equal(["儲存中…", "啟用中…", "已儲存並啟用"], messages.Select(m => m.Message));
+        Assert.Equal(["儲存中…", "啟用中…"], messages.Select(m => m.Message));
 
         // 存好之後就沒有還沒存的修改了，按鈕上的字不能做到一半變成「啟用」
-        Assert.All(messages.Take(2), m => Assert.Equal("儲存並啟用", m.Button));
+        Assert.All(messages, m => Assert.Equal("儲存並啟用", m.Button));
     });
 
     [Fact]
@@ -2494,7 +2541,7 @@ public sealed partial class PluginsViewTests : IDisposable
 
         Click(window, ButtonWith(page, "儲存並啟用"));
 
-        await HeadlessApp.Until(() => Problems(page).Count == 3, "沒有三個「必填」");
+        await HeadlessApp.Until(() => Problems(page).Count == 3, "沒有三個「還沒填」");
         var detail = window.ViewModel.Plugins.Detail!;
         Assert.Null(detail.Message);
         Assert.DoesNotContain(Texts(page), t => t is "儲存中…" or "啟用中…" or "已儲存並啟用");
@@ -2602,7 +2649,7 @@ public sealed partial class PluginsViewTests : IDisposable
 
         Click(window, ButtonWith(page, "儲存"));
 
-        await HeadlessApp.Until(() => Texts(page).Contains("已儲存"), "按了儲存沒有說存好了");
+        await HeadlessApp.Until(() => Texts(page).Contains("已儲存，還沒啟用"), "按了儲存沒有說存好了");
         Assert.False(desk.Services.Settings.Current.Connections.Single(c => c.ConnectionId == "demo").IsEnabled);
         Assert.True(HasMenuItem(window, page, "啟用"));
         Assert.Equal(["測試連線", "啟用"], ActionButtons(page));
@@ -2648,11 +2695,11 @@ public sealed partial class PluginsViewTests : IDisposable
         await mail.NextRunAsync();
         await mail.ExpectNoNewRunAsync();
         Assert.Equal(1, mail.Runs);
-        Assert.Equal(["儲存中…", "啟用中…", "已儲存並啟用"], messages);
+        Assert.Equal(["儲存中…", "啟用中…"], messages);
 
         // 已經啟用，沒有修改，再按也不會再存或啟用
         await detail.SaveOrEnableAsync();
-        Assert.Equal(["儲存中…", "啟用中…", "已儲存並啟用"], messages);
+        Assert.Equal(["儲存中…", "啟用中…"], messages);
     });
 
     [Fact]
@@ -2670,10 +2717,10 @@ public sealed partial class PluginsViewTests : IDisposable
             if (e.PropertyName != nameof(PluginDetailViewModel.Message) || detail.Message != "啟用中…") return;
 
             // 存好了，正在啟用
-            // 表單在 ScrollViewer 裡，它關掉，裡面的欄位就都不能改
-            if (page.GetVisualDescendants().OfType<ScrollViewer>().First(s => ReferenceEquals(s.DataContext, detail)).IsEffectivelyEnabled) seen.Add("欄位能改");
-            foreach (var text in new[] { "測試連線", "儲存", "放棄修改" })
-                if (HasButton(page, text) && ButtonWith(page, text).IsEffectivelyEnabled) seen.Add($"「{text}」能按");
+            if (detail.CanEdit) seen.Add("欄位能改");
+            if (detail.CanTest) seen.Add("「測試連線」能按");
+            if (detail.CanSave) seen.Add("「儲存」和「放棄修改」能按");
+            if (detail.CanPrimary) seen.Add("「儲存並啟用」能按");
             seen.Add("checked");
         };
 
@@ -2724,8 +2771,9 @@ public sealed partial class PluginsViewTests : IDisposable
         var names = new[] { "測試連線", "啟用", "儲存並啟用", "儲存", "放棄修改" };
         return [.. page.GetVisualDescendants().OfType<Button>()
             .Where(b => b.IsEffectivelyVisible && b.Content is string text && names.Contains(text))
+            // 「測試連線」在表單裡，其他的在下面的長條
             // 按鈕放開後還在從 98% 彈回來，用 Area 量會往下偏一點，順序就反了。Bounds 不受縮放影響
-            .OrderBy(b => b.Bounds.Top).ThenBy(b => b.Bounds.Left)
+            .OrderBy(b => b.Name == "TestButton" ? 0 : 1).ThenBy(b => b.Bounds.Top).ThenBy(b => b.Bounds.Left)
             .Select(b => (string)b.Content!)];
     }
 
@@ -2808,7 +2856,7 @@ public sealed partial class PluginsViewTests : IDisposable
     // 頁面的大標題，和右欄插件名稱那種區塊標題
     private static List<string> Headings(Visual root) =>
         [.. root.GetVisualDescendants().OfType<TextBlock>()
-            .Where(t => t.IsEffectivelyVisible && (t.Classes.Contains("heading") || t.Classes.Contains("subheading"))).Select(t => t.Text!)];
+            .Where(t => t.IsEffectivelyVisible && (t.Classes.Contains("heading") || t.Classes.Contains("name") || t.Classes.Contains("subheading"))).Select(t => t.Text!)];
 
     // 右欄的文字，不含左欄的插件清單
     private static List<string> DetailTexts(PluginsView page) =>
@@ -2901,16 +2949,33 @@ public sealed partial class PluginsViewTests : IDisposable
 
     private static bool HasInput(Visual root, string name) => Inputs(root).Any(c => AutomationProperties.GetName(c) == name);
 
-    private static IEnumerable<CheckBox> Options(Visual root) => Inputs(root).OfType<CheckBox>().Where(c => c.DataContext?.GetType().Name == "OptionModel");
+    // 按鉛筆，改好按 Enter
+    private static void Rename(Window window, PluginsView page, string name)
+    {
+        Click(window, page.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "RenameButton" && b.IsEffectivelyVisible));
+        Replace(window, Input<TextBox>(page, "名稱"), name);
+        window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        window.UpdateLayout();
+    }
 
-    private static CheckBox Option(Visual root, string label) => Assert.Single(Options(root), c => c.DataContext!.ToString() == label);
+    // 右欄的標題，包含還沒儲存的名稱
+    private static string TitleOf(PluginsView page) =>
+        page.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Classes.Contains("name") && t.IsEffectivelyVisible).Text!;
+
+    // 「載入清單」或「重新載入」
+    private static Button LoadButton(Visual root, string field) =>
+        Assert.Single(Inputs(root).OfType<Button>(), b => AutomationProperties.GetName(b)?.StartsWith(field + "：", StringComparison.Ordinal) == true);
+
+    private static IEnumerable<ToggleSwitch> Options(Visual root) => Inputs(root).OfType<ToggleSwitch>().Where(c => c.DataContext?.GetType().Name == "OptionModel");
+
+    private static ToggleSwitch Option(Visual root, string label) => Assert.Single(Options(root), c => c.DataContext!.ToString() == label);
 
     private static bool HasOption(Visual root, string label) => Options(root).Any(c => c.DataContext!.ToString() == label);
 
     private static List<Rect> Problems(PluginsView page)
     {
         page.UpdateLayout();
-        return [.. page.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible && t.Text == "必填").Select(t => Area(t, page)).OrderBy(a => a.Top)];
+        return [.. page.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible && t.Text == "還沒填").Select(t => Area(t, page)).OrderBy(a => a.Top)];
     }
 
     private static Rect Area(Visual control, Visual root) => new(control.TranslatePoint(default, root)!.Value, control.Bounds.Size);

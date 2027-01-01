@@ -220,14 +220,6 @@
     <Style Selector="CheckBox.select /template/ Grid > Grid, CheckBox.all /template/ Grid > Grid">
       <Setter Property="Height" Value="20" />
     </Style>
-    <!-- 方框比旁邊的圖示小一點，圖示才是主角。控制項還是 20，按得到的範圍不變 -->
-    <Style Selector="CheckBox.select, CheckBox.all">
-      <Setter Property="CornerRadius" Value="3" />
-    </Style>
-    <Style Selector="CheckBox.select /template/ Border#NormalRectangle, CheckBox.all /template/ Border#NormalRectangle, CheckBox.select /template/ Viewbox, CheckBox.all /template/ Viewbox">
-      <Setter Property="Width" Value="16" />
-      <Setter Property="Height" Value="16" />
-    </Style>
     <!-- 只勾了一部分時畫一條橫線。Fluent 畫的是一塊白色方塊，在小方框裡太重 -->
     <Style Selector="CheckBox.all:indeterminate /template/ Path#CheckGlyph">
       <Setter Property="Data" Value="M0 0h8v1.6h-8z" />

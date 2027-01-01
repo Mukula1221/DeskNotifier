@@ -94,7 +94,7 @@ public sealed partial class PluginsViewTests
         await HeadlessApp.Until(() =>
         {
             _time.Advance(TimeSpan.FromMinutes(1));
-            return Texts(page).Contains("需要重新登入：登入失效了");
+            return Texts(page) is var texts && texts.Contains("需要重新登入") && texts.Contains("登入失效了");
         }, "收回權限之後沒有說要重新登入");
         await HeadlessApp.Until(() => HasButton(page, "用瀏覽器登入") && !Texts(page).Contains("已登入"), "登入失效了還說已登入");
     });

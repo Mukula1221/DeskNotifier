@@ -10,13 +10,29 @@ using DeskNotifier.Core.Updates;
 namespace DeskNotifier.App.ViewModels;
 
 /// <summary>
-/// 「插件」畫面右欄：一個插件的說明、狀態、顯示名稱、連線設定，以及啟用、停用、重新啟動、測試連線和儲存。只能在畫面執行緒上使用。
+/// 「插件」畫面右欄：一個插件的名稱、狀態、說明和設定，以及啟用、停用、重新啟動、測試連線和儲存。只能在畫面執行緒上使用。
 /// </summary>
 public sealed class PluginDetailViewModel : PluginMenuViewModel, IDisposable
 {
     private const string LogSource = "畫面";
     private const string Testing = "測試中…";
-    private const string NameKey = "name";
+    private const string Saving = "儲存中…";
+    private const string Enabling = "啟用中…";
+
+    // 表單的區塊名稱
+    private const string Connection = "連線";
+
+    /// <summary>
+    /// 存檔超過這麼久，畫面才變灰、顯示「儲存中…」。通常一下就存好，馬上變灰再變回來看起來像閃了一下。
+    /// 這段時間裡屬性已經是「不能改」，只是還沒通知畫面，所以畫面自己要看 <see cref="CanEdit"/> 擋住輸入。
+    /// </summary>
+    private static readonly TimeSpan QuietFor = TimeSpan.FromMilliseconds(200);
+
+    private static readonly string[] BarProperties =
+    [
+        nameof(BarText), nameof(BarTextIsProblem), nameof(BarTextIsProgress), nameof(ShowsDiscard), nameof(ShowsPlainSave), nameof(ShowsPrimary),
+        nameof(PrimaryText), nameof(CanSave), nameof(SaveTip), nameof(CanPrimary), nameof(PrimaryTip),
+    ];
 
     private readonly PluginEntry _entry;
     private readonly PluginManager _plugins;
@@ -25,20 +41,29 @@ public sealed class PluginDetailViewModel : PluginMenuViewModel, IDisposable
     private readonly PluginsViewModel _page;
 
     private FormModel _form;
-    private FormModel _nameForm;
     private CancellationTokenSource? _testing;
     private string _name = "";
+    private string? _typedName;
+    private string? _typedNameBefore;
+    private bool _isRenaming;
     private string _status = "";
+    private StatusKind _statusKind;
+    private string? _reason;
+    private bool _reasonIsProblem;
     private bool _isInUse;
     private bool _mutesToasts;
     private string? _problem;
     private string? _message;
     private bool _messageIsProblem;
+    private bool _messageIsAboutTest;
     private bool _isSaving;
     private bool _isRunningPrimary;
     private string? _primaryTextWhileRunning;
     private string? _runningPrimaryTip;
     private bool _isRemoving;
+    private bool _isWorking;
+    private bool _isQuiet;
+    private int _works;
     private UpdateBarViewModel? _updateBar;
     private bool _isDisposed;
 
@@ -53,16 +78,39 @@ public sealed class PluginDetailViewModel : PluginMenuViewModel, IDisposable
         Look = PluginLook.Of(entry.Info.Icon, entry.Info.AccentColor);
         _form = CreateForm();
         _form.PropertyChanged += OnFormChanged;
-        _nameForm = CreateNameForm();
-        _nameForm.PropertyChanged += OnFormChanged;
         Refresh();
     }
 
-    /// <summary>插件的顯示名稱，整理過。存好新的名稱之後跟著變。</summary>
+    /// <summary>存好的顯示名稱，整理過。</summary>
     public string Name
     {
         get => _name;
-        private set => SetProperty(ref _name, value);
+        private set
+        {
+            if (SetProperty(ref _name, value)) OnNameChanged();
+        }
+    }
+
+    /// <summary>標題。改了還沒儲存時是新的名稱。</summary>
+    public string Title => _typedName is null ? Name : _entry.NameAfterSaving(_typedName);
+
+    /// <summary>標題換成輸入框，正在改名稱。</summary>
+    public bool IsRenaming
+    {
+        get => _isRenaming;
+        private set => SetProperty(ref _isRenaming, value);
+    }
+
+    /// <summary>改名稱的輸入框裡的字。清空就是換回插件自己的名稱。</summary>
+    public string TypedName
+    {
+        get => _typedName ?? Name;
+        set
+        {
+            if (value == TypedName) return;
+            _typedName = value;
+            OnNameChanged();
+        }
     }
 
     /// <summary>插件的說明，整理過。</summary>
@@ -83,28 +131,36 @@ public sealed class PluginDetailViewModel : PluginMenuViewModel, IDisposable
             _form.PropertyChanged -= OnFormChanged;
             SetProperty(ref _form, value);
             _form.PropertyChanged += OnFormChanged;
-            OnSaveStateChanged();
+            OnBarChanged();
         }
     }
 
-    /// <summary>「顯示名稱」的表單，放在連線設定的上面，和連線設定一起儲存。存好、放棄修改或匯入之後換成新的一份。</summary>
-    public FormModel NameForm
-    {
-        get => _nameForm;
-        private set
-        {
-            _nameForm.PropertyChanged -= OnFormChanged;
-            SetProperty(ref _nameForm, value);
-            _nameForm.PropertyChanged += OnFormChanged;
-            OnSaveStateChanged();
-        }
-    }
-
-    /// <summary>狀態和原因，例如「需要重新登入：帳號或密碼錯誤」。</summary>
+    /// <summary>狀態，例如「需要重新登入」。原因在 <see cref="Reason"/>。</summary>
     public string Status
     {
         get => _status;
         private set => SetProperty(ref _status, value);
+    }
+
+    /// <summary>狀態前面的圖示。</summary>
+    public StatusKind StatusKind
+    {
+        get => _statusKind;
+        private set => SetProperty(ref _statusKind, value);
+    }
+
+    /// <summary>為什麼是這個狀態，例如「帳號或密碼錯誤」。整理過。沒有的話是 null。</summary>
+    public string? Reason
+    {
+        get => _reason;
+        private set => SetProperty(ref _reason, value);
+    }
+
+    /// <summary><see cref="Reason"/> 是連不上、要重新登入這類要處理的事。</summary>
+    public bool ReasonIsProblem
+    {
+        get => _reasonIsProblem;
+        private set => SetProperty(ref _reasonIsProblem, value);
     }
 
     /// <summary>使用者啟用了這個插件。</summary>
@@ -115,7 +171,7 @@ public sealed class PluginDetailViewModel : PluginMenuViewModel, IDisposable
         {
             if (!SetProperty(ref _isInUse, value)) return;
             OnPropertyChanged(nameof(EnableText));
-            OnPrimaryStateChanged();
+            OnBarChanged();
         }
     }
 
@@ -170,15 +226,24 @@ public sealed class PluginDetailViewModel : PluginMenuViewModel, IDisposable
         internal set => SetProperty(ref _problem, value);
     }
 
-    /// <summary>測試連線和儲存的結果，例如「連線成功」「帳號或密碼錯誤」「已儲存」。</summary>
+    /// <summary>
+    /// 測試連線或儲存的經過和結果，例如「連線成功」「帳號或密碼錯誤」「啟用中…」。
+    /// 測試連線的寫在按鈕旁邊（<see cref="TestMessage"/>），儲存的寫在下面的長條（<see cref="BarText"/>）。
+    /// </summary>
     public string? Message
     {
         get => _message;
         private set
         {
-            if (SetProperty(ref _message, value)) OnPropertyChanged(nameof(MessageIsProgress));
+            if (!SetProperty(ref _message, value)) return;
+            OnPropertyChanged(nameof(MessageIsProgress));
+            OnPropertyChanged(nameof(TestMessage));
+            OnBarChanged();
         }
     }
+
+    /// <summary><see cref="Message"/> 講的是測試連線。不是的話是 null。</summary>
+    public string? TestMessage => _messageIsAboutTest ? Message : null;
 
     /// <summary><see cref="Message"/> 是「測試中…」「儲存中…」這類還在跑的事，畫面在前面放一條進度條。</summary>
     public bool MessageIsProgress => _message?.EndsWith('…') == true;
@@ -190,6 +255,19 @@ public sealed class PluginDetailViewModel : PluginMenuViewModel, IDisposable
         private set => SetProperty(ref _messageIsProblem, value);
     }
 
+    /// <summary>浮在表單下面的長條：改了設定、還沒啟用，或正在儲存時才有。</summary>
+    public bool ShowsBar => !_isRemoving && (ShowsPrimary || _isSaving);
+
+    /// <summary>長條上的字，例如「有還沒儲存的修改」。</summary>
+    public string BarText =>
+        !_messageIsAboutTest && Message is { } message ? message : _isSaving ? Saving : HasChanges ? "有還沒儲存的修改" : "還沒啟用";
+
+    /// <summary><see cref="BarText"/> 是失敗的原因。</summary>
+    public bool BarTextIsProblem => !_messageIsAboutTest && Message is not null && MessageIsProblem;
+
+    /// <summary><see cref="BarText"/> 是「儲存中…」這類還在跑的事。</summary>
+    public bool BarTextIsProgress => BarText.EndsWith('…');
+
     /// <summary>正在儲存。這段時間表單不能改，不然存好之後換新表單時，存檔途中改的會不見。</summary>
     public bool IsSaving
     {
@@ -197,9 +275,7 @@ public sealed class PluginDetailViewModel : PluginMenuViewModel, IDisposable
         private set
         {
             if (!SetProperty(ref _isSaving, value)) return;
-            OnPropertyChanged(nameof(CanEdit));
-            OnSaveStateChanged();
-            OnTestStateChanged();
+            OnWorkChanged();
         }
     }
 
@@ -243,8 +319,10 @@ public sealed class PluginDetailViewModel : PluginMenuViewModel, IDisposable
         : IsInUse ? SaveTip
         : (HasChanges ? SaveTip : null) ?? ToggleState.Reason;
 
-    /// <summary>連線設定或顯示名稱有還沒存的修改。</summary>
-    internal bool HasChanges => _form.HasChanges || _nameForm.HasChanges;
+    /// <summary>設定或名稱有還沒存的修改。</summary>
+    internal bool HasChanges => _form.HasChanges || HasNewName;
+
+    private bool HasNewName => Title != Name;
 
     // 正在做的是哪一件事。測試連線時還可以按「儲存」，兩個都在跑就先說儲存
     private string BusyReason => _runningPrimaryTip ?? (_isSaving ? PluginActions.Busy : PluginActions.Testing);
@@ -252,31 +330,32 @@ public sealed class PluginDetailViewModel : PluginMenuViewModel, IDisposable
     /// <summary>
     /// 檢查並儲存。有問題就顯示在欄位下面，什麼都不存。存好之後清掉輸入過的密碼，換成新的表單，啟用中的插件會用新的設定重新連線。
     /// </summary>
-    public async Task SaveAsync()
+    /// <returns>存好之後要跳出來告訴使用者的話。沒有存，或已經寫在長條上的話是 null。</returns>
+    public async Task<string?> SaveAsync()
     {
-        if (!CanSave) return;
-        if (await TrySaveAsync(progress: null)) ShowMessage("已儲存", isProblem: false);
+        if (!CanSave || !await TrySaveAsync(progress: null)) return null;
+        if (IsInUse) return "已儲存";
+
+        // 還沒啟用的話長條還在，寫在上面就好
+        ShowMessage("已儲存，還沒啟用", isProblem: false);
+        return null;
     }
 
     /// <summary>
     /// 主按鈕：已啟用時是「儲存」。沒啟用時有修改是「儲存並啟用」，先存再啟用，沒有修改是「啟用」，等於「…」選單的「啟用」。
     /// <see cref="CanPrimary"/> 是 false 時什麼都不做。
     /// </summary>
-    public async Task SaveOrEnableAsync()
+    /// <returns>和 <see cref="SaveAsync"/> 一樣。</returns>
+    public async Task<string?> SaveOrEnableAsync()
     {
-        if (IsInUse)
-        {
-            await SaveAsync();
-            return;
-        }
-
-        if (!CanPrimary || _page.IsBlocked) return;
+        if (IsInUse) return await SaveAsync();
+        if (!CanPrimary || _page.IsBlocked) return null;
 
         var hasChanges = HasChanges;
         _primaryTextWhileRunning = PrimaryText;
         _runningPrimaryTip = hasChanges ? PluginActions.SavingAndEnabling : PluginActions.Enabling;
         _isRunningPrimary = true;
-        OnRunningPrimaryChanged();
+        OnWorkChanged();
 
         // 存完到開始啟用中間不能有空檔，不然這時開始匯入設定，會在存好的設定上又被蓋掉
         _page.WorkStarted();
@@ -285,22 +364,30 @@ public sealed class PluginDetailViewModel : PluginMenuViewModel, IDisposable
             Problem = null;
             if (!hasChanges)
             {
+                ShowMessage(Enabling, isProblem: false);
                 Problem = await TryEnableAsync();
-                return;
+                if (!_isDisposed) Message = null;
+                return null;
             }
 
-            if (!await TrySaveAsync("儲存中…"))
+            if (!await TrySaveAsync(Saving))
             {
                 Message = null;
-                return;
+                return null;
             }
 
-            if (_isDisposed) return;
-            ShowMessage("啟用中…", isProblem: false);
+            if (_isDisposed) return null;
+            ShowMessage(Enabling, isProblem: false);
             var reason = await TryEnableAsync();
-            if (_isDisposed) return;
-            if (reason is null) ShowMessage("已儲存並啟用", isProblem: false);
-            else ShowMessage($"已儲存，但沒有啟用：{reason}", isProblem: true);
+            if (_isDisposed) return null;
+            if (reason is not null)
+            {
+                ShowMessage($"已儲存，但沒有啟用：{reason}", isProblem: true);
+                return null;
+            }
+
+            Message = null;
+            return "已儲存並啟用";
         }
         finally
         {
@@ -308,7 +395,7 @@ public sealed class PluginDetailViewModel : PluginMenuViewModel, IDisposable
             _isRunningPrimary = false;
             _primaryTextWhileRunning = null;
             _runningPrimaryTip = null;
-            OnRunningPrimaryChanged();
+            OnWorkChanged();
         }
     }
 
@@ -319,7 +406,8 @@ public sealed class PluginDetailViewModel : PluginMenuViewModel, IDisposable
         if (!HasChanges || _isSaving || _isRemoving || _page.IsBlocked) return false;
 
         var form = _form;
-        var displayName = _nameForm.HasChanges ? _nameForm.Values[NameKey] : null;
+        EndRename();
+        var displayName = HasNewName ? TypedName : null;
         Message = null;
         if (progress is not null) ShowMessage(progress, isProblem: false);
         IsSaving = true;
@@ -343,8 +431,8 @@ public sealed class PluginDetailViewModel : PluginMenuViewModel, IDisposable
         }
 
         form.ForgetTypedSecrets();
-        Form = CreateForm();
-        NameForm = CreateNameForm();
+        ReplaceForm();
+        ForgetTypedName();
         Refresh();
         return true;
     }
@@ -352,16 +440,16 @@ public sealed class PluginDetailViewModel : PluginMenuViewModel, IDisposable
     /// <summary>用表單上還沒存的值測試連線，什麼都不存。測試中再呼叫一次會取消前一次，重新測試。</summary>
     public async Task TestAsync()
     {
-        if (_page.IsBlocked || _isRemoving || _isRunningPrimary) return;
+        if (_page.IsBlocked || !CanEdit) return;
 
         CancelTest();
         var testing = _testing = new CancellationTokenSource();
         OnTestStateChanged();
-        ShowMessage(Testing, isProblem: false);
+        ShowMessage(Testing, isProblem: false, isAboutTest: true);
         try
         {
             var reason = await _plugins.TestAsync(_entry.ConnectionId, _form.Values, _form.TypedSecrets, testing.Token);
-            if (ReferenceEquals(_testing, testing)) ShowMessage(reason ?? "連線成功", isProblem: reason is not null);
+            if (ReferenceEquals(_testing, testing)) ShowMessage(reason ?? "連線成功", isProblem: reason is not null, isAboutTest: true);
         }
         catch (OperationCanceledException) when (testing.IsCancellationRequested)
         {
@@ -407,6 +495,32 @@ public sealed class PluginDetailViewModel : PluginMenuViewModel, IDisposable
         Refresh();
     }
 
+    /// <summary>標題換成輸入框。</summary>
+    public void BeginRename()
+    {
+        if (!CanEdit || IsRenaming) return;
+        _typedNameBefore = _typedName;
+        IsRenaming = true;
+    }
+
+    /// <summary>名稱打好了，換回標題。要按儲存才會存。</summary>
+    public void EndRename()
+    {
+        if (!IsRenaming) return;
+        IsRenaming = false;
+        _typedName = HasNewName ? Title : null;
+        OnNameChanged();
+    }
+
+    /// <summary>不改了，換回打開輸入框之前的名稱。</summary>
+    public void CancelRename()
+    {
+        if (!IsRenaming) return;
+        IsRenaming = false;
+        _typedName = _typedNameBefore;
+        OnNameChanged();
+    }
+
     /// <summary>「放棄修改」：清掉輸入過的密碼，換回存好的設定。</summary>
     public void Discard()
     {
@@ -419,8 +533,8 @@ public sealed class PluginDetailViewModel : PluginMenuViewModel, IDisposable
     {
         CancelTest();
         _form.ForgetTypedSecrets();
-        Form = CreateForm();
-        NameForm = CreateNameForm();
+        ReplaceForm();
+        ForgetTypedName();
         Message = null;
         Problem = null;
         Refresh();
@@ -462,7 +576,10 @@ public sealed class PluginDetailViewModel : PluginMenuViewModel, IDisposable
     {
         var state = _entry.State;
         Name = _entry.DisplayName;
-        Status = StatusKinds.TextOf(_entry);
+        Status = StatusKinds.LabelOf(_entry);
+        StatusKind = StatusKinds.Of(state);
+        ReasonIsProblem = state.NeedsAttention;
+        Reason = state.Reason;
 
         // 登入可能在執行中失效
         if (state.Condition == PluginCondition.SignInNeeded) _form.RefreshSavedSecrets();
@@ -471,10 +588,8 @@ public sealed class PluginDetailViewModel : PluginMenuViewModel, IDisposable
         if (_isRemoving != (state.Condition == PluginCondition.Removing))
         {
             _isRemoving = !_isRemoving;
-            OnPropertyChanged(nameof(CanEdit));
-            OnSaveStateChanged();
-            OnPropertyChanged(nameof(CanTest));
-            OnPropertyChanged(nameof(TestTip));
+            OnEditStateChanged();
+            OnBarChanged();
         }
 
         RefreshActions();
@@ -495,7 +610,7 @@ public sealed class PluginDetailViewModel : PluginMenuViewModel, IDisposable
         ShowsRemoveConnection = _plugins.Plugins.Count(e => e.Info.Id == _entry.Info.Id) > 1;
 
         // 「儲存並啟用」看的也是能不能啟用
-        if (ToggleState != before) OnPrimaryStateChanged();
+        if (ToggleState != before) OnBarChanged();
     }
 
     /// <summary>換到別的插件或關閉時呼叫：取消正在測試的連線，清掉輸入過的密碼。</summary>
@@ -506,7 +621,6 @@ public sealed class PluginDetailViewModel : PluginMenuViewModel, IDisposable
         CancelTest();
         _form.ForgetTypedSecrets();
         _form.PropertyChanged -= OnFormChanged;
-        _nameForm.PropertyChanged -= OnFormChanged;
     }
 
     private async Task SetEnabledAsync(bool isEnabled)
@@ -550,59 +664,105 @@ public sealed class PluginDetailViewModel : PluginMenuViewModel, IDisposable
         form = new FormModel(
             _entry.Fields, _entry.Values, (key, values) => _plugins.HasSecret(_entry.ConnectionId, key, values),
             (key, cancelled) => _plugins.LoadChoicesAsync(_entry.ConnectionId, key, form!.Values, form.TypedSecrets, cancelled),
-            (key, cancelled) => _plugins.SignInAsync(_entry.ConnectionId, key, form!.Values, _page.OpenInBrowser, cancelled));
+            (key, cancelled) => _plugins.SignInAsync(_entry.ConnectionId, key, form!.Values, _page.OpenInBrowser, cancelled),
+            SectionsOf(_entry.Fields));
         return form;
     }
 
-    // 只有一個文字欄位，沒有密碼也沒有清單
-    private FormModel CreateNameForm() => new(
-        [new SettingField(NameKey, "顯示名稱", FieldKind.Text) { Default = _entry.Info.Name }],
-        new Dictionary<string, string> { [NameKey] = _entry.DisplayName },
-        (_, _) => false,
-        (_, _) => Task.FromResult<IReadOnlyList<FieldChoice>>([]));
-
-    private void ShowMessage(string text, bool isProblem)
+    // 載入過的清單留著，不用再按一次「載入清單」。換了伺服器或帳號的話，那份清單可能是別人的，就不留
+    private void ReplaceForm()
     {
+        var (old, next) = (_form, CreateForm());
+        var section = SectionsOf(_entry.Fields);
+        if (_entry.Fields.Where(f => section(f) == Connection).All(f => old.Values.GetValueOrDefault(f.Key) == next.Values.GetValueOrDefault(f.Key)))
+            next.TakeLoadedChoices(old);
+        Form = next;
+    }
+
+    // 插件沒有說哪些欄位是連線用的。最後一個網址、帳號或密碼，和前面的每一項都算
+    private static Func<SettingField, string> SectionsOf(IReadOnlyList<SettingField> fields)
+    {
+        var connection = fields.Reverse().SkipWhile(f => !(f.IsIdentity || f.Kind is FieldKind.Url or FieldKind.Secret)).Select(f => f.Key).ToHashSet();
+        return field => connection.Contains(field.Key) ? Connection : "通知";
+    }
+
+    private void ShowMessage(string text, bool isProblem, bool isAboutTest = false)
+    {
+        _messageIsAboutTest = isAboutTest;
         MessageIsProblem = isProblem;
         Message = text;
     }
 
-    private void OnSaveStateChanged()
+    private void ForgetTypedName()
     {
-        OnPropertyChanged(nameof(CanSave));
-        OnPropertyChanged(nameof(SaveTip));
-        OnPropertyChanged(nameof(ShowsDiscard));
-        OnPrimaryStateChanged();
+        IsRenaming = false;
+        _typedName = null;
+        OnNameChanged();
     }
 
-    private void OnRunningPrimaryChanged()
+    private void OnNameChanged()
     {
+        OnPropertyChanged(nameof(Title));
+        OnPropertyChanged(nameof(TypedName));
+        OnBarChanged();
+    }
+
+    // 長條收起來的時候只說要收，裡面的字和按鈕先不動，不然淡出的途中會換成別的
+    private void OnBarChanged()
+    {
+        if (_isQuiet) return;
+        if (ShowsBar)
+        {
+            foreach (var name in BarProperties) OnPropertyChanged(name);
+        }
+
+        OnPropertyChanged(nameof(ShowsBar));
+    }
+
+    private void OnEditStateChanged()
+    {
+        if (_isQuiet) return;
         OnPropertyChanged(nameof(CanEdit));
-        OnSaveStateChanged();
-        OnTestStateChanged();
-    }
-
-    private void OnPrimaryStateChanged()
-    {
-        OnPropertyChanged(nameof(PrimaryText));
-        OnPropertyChanged(nameof(ShowsPrimary));
-        OnPropertyChanged(nameof(ShowsPlainSave));
-        OnPropertyChanged(nameof(CanPrimary));
-        OnPropertyChanged(nameof(PrimaryTip));
+        OnPropertyChanged(nameof(CanTest));
+        OnPropertyChanged(nameof(TestTip));
     }
 
     private void OnTestStateChanged()
     {
-        OnPropertyChanged(nameof(CanTest));
-        OnPropertyChanged(nameof(TestTip));
+        OnEditStateChanged();
         RefreshActions();
+    }
+
+    // 開始或結束儲存、啟用。「儲存並啟用」從頭到尾算同一次
+    private void OnWorkChanged()
+    {
+        var isWorking = _isSaving || _isRunningPrimary;
+        if (isWorking != _isWorking)
+        {
+            _isWorking = isWorking;
+            _isQuiet = isWorking;
+            if (isWorking) _ = StopBeingQuietAsync(++_works);
+        }
+
+        OnEditStateChanged();
+        OnBarChanged();
+        RefreshActions();
+    }
+
+    private async Task StopBeingQuietAsync(int work)
+    {
+        await Task.Delay(QuietFor);
+        if (work != _works || !_isQuiet) return;
+        _isQuiet = false;
+        OnEditStateChanged();
+        OnBarChanged();
     }
 
     private void OnFormChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(FormModel.HasChanges)) OnSaveStateChanged();
+        if (e.PropertyName == nameof(FormModel.HasChanges)) OnBarChanged();
 
-        // 改了之後，上一次的「已儲存」或測試結果就不是現在填的內容了
+        // 改了之後，上一次的儲存或測試結果就不是現在填的內容了
         if ((e.PropertyName is nameof(FormModel.Values) or nameof(FormModel.TypedSecrets)) && _testing is null) Message = null;
     }
 }

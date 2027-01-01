@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
@@ -5,6 +6,8 @@ using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using DeskKit.UI;
+using DeskKit.UI.Forms;
+using DeskKit.UI.Look;
 using DeskNotifier.App.ViewModels;
 
 namespace DeskNotifier.App.Views;
@@ -12,11 +15,17 @@ namespace DeskNotifier.App.Views;
 /// <summary>「插件」畫面，<c>DataContext</c> 是 <see cref="PluginsViewModel"/>。</summary>
 internal sealed partial class PluginsView : UserControl
 {
-    public PluginsView() => InitializeComponent();
+    public PluginsView()
+    {
+        InitializeComponent();
+        ShownDetail.PropertyChanged += OnShownDetailChanged;
+        foreach (var input in new RoutedEvent[] { PointerPressedEvent, KeyDownEvent, TextInputEvent })
+            ShownDetail.AddHandler(input, OnInputToTheForm, RoutingStrategies.Tunnel);
+    }
 
-    private async void OnSaveClick(object? sender, RoutedEventArgs e) => await RunAsync(sender, "TestButton", detail => detail.SaveAsync());
+    private async void OnSaveClick(object? sender, RoutedEventArgs e) => await RunAsync(sender, "MoreButton", async detail => ShowResult(sender, await detail.SaveAsync()));
 
-    private async void OnPrimaryClick(object? sender, RoutedEventArgs e) => await RunAsync(sender, "TestButton", detail => detail.SaveOrEnableAsync());
+    private async void OnPrimaryClick(object? sender, RoutedEventArgs e) => await RunAsync(sender, "MoreButton", async detail => ShowResult(sender, await detail.SaveOrEnableAsync()));
 
     private async void OnTestClick(object? sender, RoutedEventArgs e) => await RunAsync(sender, "TestButton", detail => detail.TestAsync());
 
@@ -26,11 +35,77 @@ internal sealed partial class PluginsView : UserControl
 
     private async void OnMuteClick(object? sender, RoutedEventArgs e) => await RunAsync(sender, "MoreButton", detail => detail.ToggleMuteAsync());
 
-    private async void OnDiscardClick(object? sender, RoutedEventArgs e) => await RunAsync(sender, "TestButton", detail =>
+    private async void OnDiscardClick(object? sender, RoutedEventArgs e) => await RunAsync(sender, "MoreButton", detail =>
     {
         detail.Discard();
         return Task.CompletedTask;
     });
+
+    private void OnRenameClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Control { DataContext: PluginDetailViewModel detail } || Find<TextBox>("NameBox") is not { } box) return;
+        detail.BeginRename();
+        box.Focus();
+        box.SelectAll();
+    }
+
+    private void OnNameKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key is not (Key.Enter or Key.Escape) || sender is not Control { DataContext: PluginDetailViewModel detail }) return;
+        if (e.Key == Key.Enter) detail.EndRename();
+        else detail.CancelRename();
+        e.Handled = true;
+        FocusButton(NavigationMethod.Tab, "RenameButton");
+    }
+
+    // 按了別的地方就是打好了，和檔案總管一樣
+    private void OnNameLostFocus(object? sender, RoutedEventArgs e) => ((sender as Control)?.DataContext as PluginDetailViewModel)?.EndRename();
+
+    private void OnDetailScrolled(object? sender, ScrollChangedEventArgs e) =>
+        Find<Border>("DetailHeader")?.Classes.Set("scrolled", sender is ScrollViewer { Offset.Y: > 0 });
+
+    // 滑鼠停在長條上時，滾輪也要捲得動後面的表單
+    private void OnFloatingBarWheel(object? sender, PointerWheelEventArgs e)
+    {
+        if (Find<ScrollViewer>("DetailScroll")?.Presenter is not { } presenter) return;
+        presenter.RaiseEvent(e);
+        e.Handled = true;
+    }
+
+    // 正在儲存的表單過一下才變灰，在那之前也不能改，不然存好換成新的表單時會不見
+    private void OnInputToTheForm(object? sender, RoutedEventArgs e)
+    {
+        if (ShownDetail.Content is PluginDetailViewModel { CanEdit: false } && e.Source is Visual source && Find<FormView>("DetailForm")?.IsVisualAncestorOf(source) == true)
+            e.Handled = true;
+    }
+
+    // 兩個插件用的是同一組控制項，捲到哪裡、「已儲存」和長條不能留給下一個
+    private void OnShownDetailChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property != ContentControl.ContentProperty) return;
+        SavedBar.Close();
+        if (Find<ScrollViewer>("DetailScroll") is { } scroll) scroll.Offset = default;
+        if (e.NewValue is PluginDetailViewModel { ShowsBar: false } && Find<Border>("ActionBar") is { } bar) bar.IsVisible = false;
+    }
+
+    // 長條和「已儲存」在同一個位置，存好馬上又改一項時會疊在一起
+    private void OnActionBarChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property == Entrance.IsOpenProperty && e.GetNewValue<bool>()) SavedBar.Close();
+    }
+
+    // 欄位有問題就不會存，那一格可能捲到看不到的地方了
+    private void ShowResult(object? sender, string? saved)
+    {
+        if (saved is not null) SavedBar.Show(saved);
+        else Find<FormView>("DetailForm")?.GoToFirstProblem(Focusing.MethodOf(sender));
+    }
+
+    // 焦點走到的欄位要捲到長條上面，不能被蓋住
+    private void OnRequestBringIntoView(object? sender, RequestBringIntoViewEventArgs e)
+    {
+        if (Find<Border>("ActionBar") is { IsVisible: true } bar) e.TargetRect = e.TargetRect.Inflate(new Thickness(0, 0, 0, bar.Bounds.Height + bar.Margin.Bottom + 4));
+    }
 
     private async void OnBrowseClick(object? sender, RoutedEventArgs e)
     {
@@ -116,6 +191,10 @@ internal sealed partial class PluginsView : UserControl
                 option.SetCurrentValue(ToggleButton.IsCheckedProperty, item.IsSelected);
         }
     });
+
+    /// <summary>右欄裡的控制項。右欄是 DataTemplate，裡面的名稱不會變成欄位。</summary>
+    private T? Find<T>(string name)
+        where T : Control => ShownDetail.GetVisualDescendants().OfType<T>().FirstOrDefault(c => c.Name == name);
 
     /// <summary>把焦點移到 <paramref name="names"/> 裡第一個看得到的按鈕。</summary>
     private void FocusButton(NavigationMethod method, params string[] names)

@@ -58,7 +58,7 @@ public sealed class ScrollPlaceTests : IDisposable
 
         Click(window, NavRow(window, "設定"));
         window.UpdateLayout();
-        var card = window.GetVisualDescendants().OfType<SettingsView>().Single().GetVisualDescendants().OfType<Border>().First(b => b.Classes.Contains("group") && b.IsEffectivelyVisible);
+        var card = window.GetVisualDescendants().OfType<SettingsView>().Single().GetVisualDescendants().OfType<Border>().First(b => b.Classes.Contains("settings") && b.IsEffectivelyVisible);
         ExpectAtTheEdge("設定", card.FindAncestorOfType<ScrollViewer>()!, card);
 
         ScrollViewer Viewer(string name) => window.GetVisualDescendants().OfType<ScrollViewer>().Single(s => s.Name == name && s.IsEffectivelyVisible);

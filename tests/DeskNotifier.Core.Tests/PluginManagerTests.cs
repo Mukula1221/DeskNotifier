@@ -627,7 +627,7 @@ public sealed class PluginManagerTests : IAsyncDisposable
         var problems = await manager.SaveAsync("demo", DemoValues(server: "http://demo.example.com", account: ""), Password("s3cret-pw"));
 
         Assert.Equal(["server", "account"], problems.Select(p => p.FieldKey));
-        Assert.Equal("必填", problems[1].Message);
+        Assert.Equal("還沒填", problems[1].Message);
         Assert.False(File.Exists(SettingsPath));
         Assert.Empty(_secrets.Names);
         Assert.Same(before, Demo(manager).Values);
