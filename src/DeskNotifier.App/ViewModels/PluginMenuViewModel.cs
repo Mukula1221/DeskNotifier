@@ -70,7 +70,7 @@ public abstract class PluginMenuViewModel : ObservableObject
         private set => SetProperty(ref _removeConnectionState, value);
     }
 
-    /// <summary>「移除…」能不能用。</summary>
+    /// <summary>「移除整個插件…」能不能用。</summary>
     public ActionState RemoveState
     {
         get => _removeState;

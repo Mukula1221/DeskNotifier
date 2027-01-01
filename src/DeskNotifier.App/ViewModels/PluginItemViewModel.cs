@@ -182,7 +182,7 @@ public sealed class PluginItemViewModel : PluginMenuViewModel
     /// <summary>上次啟動資料夾刪不掉的那一列。插件已經移除了，通知也刪了。</summary>
     internal bool IsLeftover => Removal is not null;
 
-    /// <summary>「移除…」要交給 <see cref="PluginRemover.RemoveAsync"/> 的資料夾和識別碼。「讀不了放插件的資料夾」那一列和上次啟動資料夾刪不掉的那一列是 null。</summary>
+    /// <summary>「移除整個插件…」要交給 <see cref="PluginRemover.RemoveAsync"/> 的資料夾和識別碼。「讀不了放插件的資料夾」那一列和上次啟動資料夾刪不掉的那一列是 null。</summary>
     internal (string Folder, string? Id)? RemoveTarget =>
         Entry is { } entry ? (entry.FolderName, entry.Info.Id)
         : Broken is { Folder: { } folder } broken ? (folder, broken.Id)

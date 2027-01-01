@@ -64,7 +64,7 @@ public static class PluginActions
         return c.IsLoaded && c.Condition == PluginCondition.Stopped ? Usable : Off(NotStopped);
     }
 
-    /// <summary>「移除…」。還沒裝好的也能移除，等於取消安裝。</summary>
+    /// <summary>「移除整個插件…」。還沒裝好的也能移除，等於取消安裝。</summary>
     public static ActionState Remove(PluginActionContext c)
     {
         ArgumentNullException.ThrowIfNull(c);

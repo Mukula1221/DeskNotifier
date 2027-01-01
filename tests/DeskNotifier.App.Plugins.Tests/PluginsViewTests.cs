@@ -448,7 +448,7 @@ public sealed partial class PluginsViewTests : IDisposable
 
         var menu = OpenMenu(window, page);
         var items = MenuItems(menu);
-        Assert.Equal(["停用", "重新啟動", "不跳通知", "新增一組連線", "移除這組連線…", "移除…"], items.Select(i => i.Header as string));
+        Assert.Equal(["停用", "重新啟動", "不跳通知", "新增一組連線", "移除這組連線…", "移除整個插件…"], items.Select(i => i.Header as string));
         Assert.Equal([true, true, true, true, false, true], items.Select(i => i.IsEffectivelyVisible));
         Assert.True(items[0].IsEffectivelyEnabled);
         Assert.Null(ToolTip.GetTip(items[0]));
@@ -619,7 +619,7 @@ public sealed partial class PluginsViewTests : IDisposable
 
         var menu = OpenMenu(window, page);
         var items = MenuItems(menu);
-        Assert.Equal(["啟用", "重新啟動", "不跳通知", "新增一組連線", "移除這組連線…", "移除…"], items.Select(i => i.Header as string));
+        Assert.Equal(["啟用", "重新啟動", "不跳通知", "新增一組連線", "移除這組連線…", "移除整個插件…"], items.Select(i => i.Header as string));
         Assert.Equal([true, true, false, true, false, true], items.Select(i => i.IsEffectivelyVisible));
         Assert.False(items[0].IsEffectivelyEnabled);
         Assert.Equal("插件沒有載入，不能啟用", ToolTip.GetTip(items[0]));
@@ -645,7 +645,7 @@ public sealed partial class PluginsViewTests : IDisposable
         Assert.Contains("讀不了放插件的資料夾，詳細內容在 log。", DetailTexts(page));
 
         var menu = OpenMenu(window, page);
-        var remove = MenuItemWith(menu, "移除…");
+        var remove = MenuItemWith(menu, "移除整個插件…");
         Assert.False(remove.IsEffectivelyEnabled);
         Assert.Equal("讀不到已安裝的插件紀錄，重新啟動後再試", ToolTip.GetTip(remove));
         Assert.True(ToolTip.GetShowOnDisabled(remove));
@@ -764,6 +764,37 @@ public sealed partial class PluginsViewTests : IDisposable
         Assert.Contains(_secrets.Names, n => n.StartsWith(DemoSecrets, StringComparison.Ordinal));
         Assert.Equal("正常", StatusOf(page, "示範插件"));
         Assert.False(HasMenuItem(window, page, "移除這組連線…"));
+    });
+
+    // 選的是其中一組時，只寫那一組的名稱的話，使用者會以為只刪那一組
+    [Fact]
+    public Task Remove_WithSeveralConnections_SaysThatAllOfThemGo() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync(WithDemo(), before: async services =>
+        {
+            await SaveDemoAsync(services, "normal");
+            await services.Plugins.AddConnectionAsync("demo");
+        });
+        var window = desk.Window;
+        var page = ShowPage(window);
+        Click(window, PluginButton(page, "示範插件 2"));
+
+        ClickMenuItem(window, page, "移除整個插件…");
+        var dialog = await DialogAsync<ConfirmDialog>(window);
+        HeadlessApp.SaveLook(dialog, "remove-plugin-with-two-connections.png");
+        var shown = Texts(dialog);
+        Assert.Contains("要移除整個「示範插件」插件嗎？", shown);
+        Assert.Contains("下面 2 組連線的設定、存起來的密碼和收到的通知都會一起刪除，刪除後救不回來。插件的檔案在重新啟動後刪除。", shown);
+        Assert.Contains("示範插件", shown);
+        Assert.Contains("示範插件 2", shown);
+        Click(dialog, ButtonWith(dialog, "取消"));
+        await HeadlessApp.Until(() => window.OwnedWindows.Count == 0, "按了取消，確認視窗還在");
+        Assert.Equal(2, desk.Services.Plugins.Plugins.Count);
+
+        ClickMenuItem(window, page, "移除整個插件…");
+        dialog = await DialogAsync<ConfirmDialog>(window);
+        Click(dialog, ButtonWith(dialog, "移除"));
+        await HeadlessApp.Until(() => desk.Services.Settings.Current.Connections.Count == 0, "兩組連線沒有一起刪掉");
     });
 
     [Fact]
@@ -1847,7 +1878,7 @@ public sealed partial class PluginsViewTests : IDisposable
 
         // 還沒存的修改不用問，設定本來就要刪
         Replace(window, Input<TextBox>(page, "Server 網址（必填）"), "https://other.example.com");
-        ClickMenuItem(window, page, "移除…");
+        ClickMenuItem(window, page, "移除整個插件…");
         var dialog = await DialogAsync<ConfirmDialog>(window);
         var shown = Texts(dialog);
         Assert.Contains("要移除「示範插件」嗎？", shown);
@@ -1890,13 +1921,13 @@ public sealed partial class PluginsViewTests : IDisposable
         var window = desk.Window;
         var page = ShowPage(window);
 
-        ClickMenuItem(window, page, "移除…");
+        ClickMenuItem(window, page, "移除整個插件…");
         var dialog = await DialogAsync<ConfirmDialog>(window);
         Click(dialog, ButtonWith(dialog, "取消"));
         await HeadlessApp.Until(() => window.OwnedWindows.Count == 0, "按了取消，確認視窗沒有關掉");
 
         // 用 X 關掉也是取消
-        ClickMenuItem(window, page, "移除…");
+        ClickMenuItem(window, page, "移除整個插件…");
         dialog = await DialogAsync<ConfirmDialog>(window);
         dialog.Close();
         await HeadlessApp.Until(() => window.OwnedWindows.Count == 0, "確認視窗沒有關掉");
@@ -1907,7 +1938,7 @@ public sealed partial class PluginsViewTests : IDisposable
         Assert.Single(desk.Services.Settings.Current.Connections);
         Assert.Contains(_secrets.Names, n => n.StartsWith(DemoSecrets, StringComparison.Ordinal));
         Assert.Empty(ProblemTexts(page));
-        Assert.True(CanUseMenuItem(window, page, "移除…"));
+        Assert.True(CanUseMenuItem(window, page, "移除整個插件…"));
     });
 
     [Fact]
@@ -1926,7 +1957,7 @@ public sealed partial class PluginsViewTests : IDisposable
         Assert.Contains("版本 0.1.0", DetailTexts(page));
         var menu = OpenMenu(window, page);
         var items = MenuItems(menu);
-        Assert.Equal(["啟用", "重新啟動", "不跳通知", "新增一組連線", "移除這組連線…", "移除…"], items.Select(i => i.Header as string));
+        Assert.Equal(["啟用", "重新啟動", "不跳通知", "新增一組連線", "移除這組連線…", "移除整個插件…"], items.Select(i => i.Header as string));
         Assert.All(items.Take(5), i =>
         {
             Assert.False(i.IsEffectivelyEnabled);
@@ -1936,7 +1967,7 @@ public sealed partial class PluginsViewTests : IDisposable
         menu.Hide();
         Dispatcher.UIThread.RunJobs();
 
-        ClickMenuItem(window, page, "移除…");
+        ClickMenuItem(window, page, "移除整個插件…");
         var dialog = await DialogAsync<ConfirmDialog>(window);
         Assert.Contains("要移除「示範插件」嗎？", Texts(dialog));
         Assert.Contains("插件還沒裝好，移除後不會安裝。", Texts(dialog));
@@ -1958,7 +1989,7 @@ public sealed partial class PluginsViewTests : IDisposable
         var page = ShowPage(window);
         _secrets.FailsToDelete = _ => true;
 
-        ClickMenuItem(window, page, "移除…");
+        ClickMenuItem(window, page, "移除整個插件…");
         var dialog = await DialogAsync<ConfirmDialog>(window);
         Click(dialog, ButtonWith(dialog, "移除"));
 
@@ -1977,7 +2008,7 @@ public sealed partial class PluginsViewTests : IDisposable
         var window = desk.Window;
         var page = ShowPage(window);
 
-        ClickMenuItem(window, page, "移除…");
+        ClickMenuItem(window, page, "移除整個插件…");
         var dialog = await DialogAsync<ConfirmDialog>(window);
 
         // 像別的程式開著 plugins.json
@@ -1995,7 +2026,7 @@ public sealed partial class PluginsViewTests : IDisposable
         Assert.False(PendingBar(page).IsEffectivelyVisible);
         Assert.Single(desk.Services.Settings.Current.Connections);
         Assert.Contains(_secrets.Names, n => n.StartsWith(DemoSecrets, StringComparison.Ordinal));
-        Assert.True(CanUseMenuItem(window, page, "移除…"));
+        Assert.True(CanUseMenuItem(window, page, "移除整個插件…"));
     });
 
     [Fact]
@@ -2025,7 +2056,7 @@ public sealed partial class PluginsViewTests : IDisposable
         var window = desk.Window;
         var page = ShowPage(window);
 
-        ClickMenuItem(window, page, "移除…");
+        ClickMenuItem(window, page, "移除整個插件…");
         var dialog = await DialogAsync<ConfirmDialog>(window);
         var buttons = dialog.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible).ToList();
         Assert.Equal(["移除", "取消"], buttons.Select(b => b.Content as string));
@@ -2164,7 +2195,7 @@ public sealed partial class PluginsViewTests : IDisposable
         var window = desk.Window;
         var page = ShowPage(window);
 
-        ClickMenuItem(window, page, "移除…");
+        ClickMenuItem(window, page, "移除整個插件…");
         var dialog = await DialogAsync<ConfirmDialog>(window);
 
         // 像別的程式開著 settings.json
@@ -2203,7 +2234,7 @@ public sealed partial class PluginsViewTests : IDisposable
         var broken = Assert.Single(desk.Services.Plugins.Broken);
         Assert.False(desk.Services.Installer.IsRecorded(broken.Folder!));
 
-        ClickMenuItem(window, page, "移除…");
+        ClickMenuItem(window, page, "移除整個插件…");
         var dialog = await DialogAsync<ConfirmDialog>(window);
         Click(dialog, ButtonWith(dialog, "移除"));
 
@@ -2211,7 +2242,7 @@ public sealed partial class PluginsViewTests : IDisposable
             () => !window.ViewModel.Plugins.IsBlocked && StatusOf(page, "示範插件") == "重新啟動後移除", "載入失敗、沒有紀錄的插件移除後，左欄沒有變成重新啟動後移除");
         Assert.Empty(window.OwnedWindows);
         Assert.Empty(ProblemTexts(page));
-        Assert.False(CanUseMenuItem(window, page, "移除…"));
+        Assert.False(CanUseMenuItem(window, page, "移除整個插件…"));
     });
 
     [Fact]
@@ -2226,7 +2257,7 @@ public sealed partial class PluginsViewTests : IDisposable
         Click(window, PluginButton(page, "Broken"));
         Assert.Equal("沒有載入", StatusOf(page, "Broken"));
 
-        ClickMenuItem(window, page, "移除…");
+        ClickMenuItem(window, page, "移除整個插件…");
         var dialog = await DialogAsync<ConfirmDialog>(window);
         Click(dialog, ButtonWith(dialog, "移除"));
 
@@ -2234,7 +2265,7 @@ public sealed partial class PluginsViewTests : IDisposable
         Assert.Equal(["示範插件", "Broken", "Other"], PluginNames(page));
         Assert.Equal("沒有載入", StatusOf(page, "Other"));
         Assert.Contains("重新啟動後才會移除：Broken", Texts(PendingBar(page)));
-        Assert.False(CanUseMenuItem(window, page, "移除…"));
+        Assert.False(CanUseMenuItem(window, page, "移除整個插件…"));
     });
 
     [Fact]
@@ -2247,7 +2278,7 @@ public sealed partial class PluginsViewTests : IDisposable
         var window = desk.Window;
         var page = ShowPage(window);
         Click(window, PluginButton(page, "Broken"));
-        ClickMenuItem(window, page, "移除…");
+        ClickMenuItem(window, page, "移除整個插件…");
         var dialog = await DialogAsync<ConfirmDialog>(window);
 
         using (new FileStream(Path.Combine(Data, "plugins.json"), FileMode.Open, FileAccess.Read, FileShare.None))
@@ -2259,7 +2290,7 @@ public sealed partial class PluginsViewTests : IDisposable
         }
 
         Assert.Equal("沒有載入", StatusOf(page, "Broken"));
-        Assert.True(CanUseMenuItem(window, page, "移除…"));
+        Assert.True(CanUseMenuItem(window, page, "移除整個插件…"));
     });
 
     [Fact]

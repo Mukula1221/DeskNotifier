@@ -77,7 +77,7 @@ public sealed partial class PluginsViewModel
     }
 
     /// <summary>
-    /// 「移除…」：用 <paramref name="confirm"/> 問過，按了「移除」才移除左欄選到的插件。設定、密碼和通知馬上刪掉，插件的檔案重新啟動後才刪。
+    /// 「移除整個插件…」：用 <paramref name="confirm"/> 問過，按了「移除」才移除左欄選到的插件和它的每一組連線。設定、密碼和通知馬上刪掉，插件的檔案重新啟動後才刪。
     /// 剛從檔案安裝、還沒重新啟動的，等於取消安裝，那一列從左欄消失，改選左欄第一個。
     /// 有還沒存的修改時不問要不要放棄，直接丟掉，因為設定本來就要刪。和「從檔案安裝…」一樣，先等存檔做完，移除時整頁擋住，
     /// 這段時間也算在 <see cref="IsBusy"/> 裡。結果的訊息顯示在右欄標題下面。
@@ -92,7 +92,7 @@ public sealed partial class PluginsViewModel
         _isRemoving = true;
         try
         {
-            if (!await confirm(ConfirmViewModel.ForRemovingPlugin(item.Name, item.Install is not null))) return;
+            if (!await confirm(AskBeforeRemoving(item))) return;
 
             await WaitUntilIdleAsync();
 
@@ -174,9 +174,23 @@ public sealed partial class PluginsViewModel
         }
     }
 
+    // 有好幾組連線時，左欄選到的只是其中一組。只寫那一組的名稱的話，使用者會以為其他的還在
+    private ConfirmViewModel AskBeforeRemoving(PluginItemViewModel item)
+    {
+        List<PluginEntry> connections = [.. _plugins.Plugins.Where(e => item.Entry is { } entry && e.Info.Id == entry.Info.Id)];
+        if (connections.Count < 2) return ConfirmViewModel.ForRemovingPlugin(item.Name, item.Install is not null);
+
+        return new ConfirmViewModel(
+            $"要移除整個「{connections[0].Info.Name}」插件嗎？",
+            $"下面 {connections.Count} 組連線的設定、存起來的密碼和收到的通知都會一起刪除，刪除後救不回來。插件的檔案在重新啟動後刪除。", "移除")
+        {
+            Points = [.. connections.Select(c => c.DisplayName)],
+        };
+    }
+
     /// <summary>
     /// 「移除這組連線…」：用 <paramref name="confirm"/> 問過，按了「移除」才移除左欄選到的這組連線。設定、密碼、通知和「上次看到哪裡」馬上刪掉，
-    /// 左欄那一列消失，改選同一個插件剩下的第一組。和「移除…」一樣，先等存檔做完，移除時整頁擋住。結果的訊息顯示在右欄標題下面。
+    /// 左欄那一列消失，改選同一個插件剩下的第一組。和「移除整個插件…」一樣，先等存檔做完，移除時整頁擋住。結果的訊息顯示在右欄標題下面。
     /// </summary>
     /// <param name="confirm">顯示確認視窗，使用者按「移除」時回傳 true。</param>
     public async Task RemoveConnectionAsync(Func<ConfirmViewModel, Task<bool>> confirm)

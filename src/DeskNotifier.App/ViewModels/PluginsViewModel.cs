@@ -19,7 +19,7 @@ namespace DeskNotifier.App.ViewModels;
 /// </summary>
 /// <remarks>
 /// 匯入設定會換掉連線的設定，不能和這一頁的存檔、安裝同時做。匯入前先用 <see cref="WaitUntilIdleAsync"/> 等 <see cref="IsBusy"/> 變成 false，
-/// 再把 <see cref="IsBlocked"/> 設成 true，匯入完設回 false，表單會換成新的設定。「從檔案安裝…」和「移除…」也照這個做法。
+/// 再把 <see cref="IsBlocked"/> 設成 true，匯入完設回 false，表單會換成新的設定。「從檔案安裝…」和「移除整個插件…」也照這個做法。
 /// </remarks>
 public sealed partial class PluginsViewModel : ObservableObject, IDisposable
 {
@@ -295,7 +295,7 @@ public sealed partial class PluginsViewModel : ObservableObject, IDisposable
     /// <summary>左欄同一個插件的每一列：有好幾組連線時不只一列，沒有裝是空的。</summary>
     internal IReadOnlyList<PluginItemViewModel> RowsOf(string pluginId) => [.. Items.Where(i => i.PluginId == pluginId || i.Removal?.Id == pluginId)];
 
-    /// <summary><c>plugins.json</c> 讀得到，「移除…」才知道要刪哪個資料夾。</summary>
+    /// <summary><c>plugins.json</c> 讀得到，「移除整個插件…」才知道要刪哪個資料夾。</summary>
     internal bool IsListReady => _services.Installer.IsListReady;
 
     /// <summary>用瀏覽器打開插件要使用者登入的網頁，只開 https。打不開時主視窗下面會說。</summary>
@@ -463,7 +463,7 @@ public sealed partial class PluginsViewModel : ObservableObject, IDisposable
     });
 
     // 從檔案安裝和移除做完時也直接呼叫一次，不等事件排進畫面執行緒：回到畫面時清單已經換好，焦點才找得到還在的按鈕。
-    // 排進安裝或移除時會把 plugins.json 重建好，「移除…」可能從不能用變成能用，所以每一列都要重算
+    // 排進安裝或移除時會把 plugins.json 重建好，「移除整個插件…」可能從不能用變成能用，所以每一列都要重算
     private void ShowInstalls()
     {
         if (_isDisposed) return;

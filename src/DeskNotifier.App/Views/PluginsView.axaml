@@ -94,7 +94,7 @@
                       ToolTip.Tip="{Binding RemoveConnectionState.Reason}" ToolTip.ShowOnDisabled="True">
               <MenuItem.Icon><views:LineIcon Data="{StaticResource RemoveIcon}" /></MenuItem.Icon>
             </MenuItem>
-            <MenuItem Header="移除…" Click="OnRemoveClick" IsEnabled="{Binding RemoveState.IsEnabled}"
+            <MenuItem Header="移除整個插件…" Click="OnRemoveClick" IsEnabled="{Binding RemoveState.IsEnabled}"
                       ToolTip.Tip="{Binding RemoveState.Reason}" ToolTip.ShowOnDisabled="True">
               <MenuItem.Icon><views:LineIcon Data="{StaticResource TrashIcon}" /></MenuItem.Icon>
             </MenuItem>
