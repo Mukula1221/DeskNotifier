@@ -66,6 +66,21 @@ public sealed record AppSettings(
     /// <summary>左側欄收成只剩圖示。只記在這台電腦，不在設定的匯出匯入裡。</summary>
     public bool IsSideNavCollapsed { get; init; }
 
+    /// <summary>主視窗的寬，不是最大化時的。這裡以下都只記在這台電腦，打開時用 <see cref="WindowPlace.Restore"/> 調到螢幕放得下。</summary>
+    public double WindowWidth { get; init; } = 1100;
+
+    /// <summary>主視窗的高。</summary>
+    public double WindowHeight { get; init; } = 720;
+
+    /// <summary>主視窗的左邊在哪裡，實際的點。還沒打開過是 null。</summary>
+    public int? WindowX { get; init; }
+
+    /// <summary>主視窗的上面在哪裡。</summary>
+    public int? WindowY { get; init; }
+
+    /// <summary>上次關掉時是最大化。</summary>
+    public bool IsWindowMaximized { get; init; }
+
     /// <summary>「自動下載新版」：有主程式的新版就在背景下載，預設打開。只記在這台電腦，不在設定的匯出匯入裡。</summary>
     public bool AutoDownloadHostUpdates { get; init; } = true;
 

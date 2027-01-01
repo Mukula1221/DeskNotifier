@@ -10,7 +10,7 @@ using DeskNotifier.Core.Plugins.Packages;
 
 namespace DeskNotifier.App.Views;
 
-/// <summary>主視窗：左側選單是所有通知、回收桶這些地方、每個插件和使用者分的群組、插件和設定。關掉只是收起來，位置和大小留到程式結束。</summary>
+/// <summary>主視窗：左側選單是所有通知、回收桶這些地方、每個插件和使用者分的群組、插件和設定。關掉只是收起來，下次打開的大小和位置都和關掉時一樣。</summary>
 internal sealed partial class MainWindow : Window
 {
     // 左側選單和右邊的內容各要這麼寬才排得下，視窗的 MinWidth 是兩個加起來
@@ -79,20 +79,30 @@ internal sealed partial class MainWindow : Window
         ActualThemeVariantChanged += (_, _) => ShowPalette();
         PropertyChanged += (_, e) =>
         {
-            if (e.Property == ClientSizeProperty) Nav.WidthLimit = ClientSize.Width - ContentWidth;
+            if (e.Property == ClientSizeProperty)
+            {
+                Nav.WidthLimit = ClientSize.Width - ContentWidth;
+                NotePlace();
+            }
+
             if (e.Property != IsVisibleProperty) return;
+            if (!IsVisible) SavePlace();
             ViewModel.Notifications.IsShown = IsVisible;
             ViewModel.Plugins.IsWindowShown = IsVisible;
 
             // 視窗收起來的時候，使用者可能在工作管理員改了開機啟動
             if (IsVisible && ViewModel.ShowsSettings) ViewModel.Settings.ReadStartup();
         };
+        RestorePlace(services.Settings.Current);
     }
 
     public MainViewModel ViewModel { get; }
 
     protected override void OnClosing(WindowClosingEventArgs e)
     {
+        // 選「結束」或關機時視窗可能還開著，不會先收起來
+        SavePlace();
+
         // 使用者按 X 只收起來，程式繼續常駐。選「結束」時是 ApplicationShutdown，要真的關掉
         if (e.CloseReason == WindowCloseReason.WindowClosing && !e.IsProgrammatic)
         {

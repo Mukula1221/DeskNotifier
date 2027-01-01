@@ -459,6 +459,45 @@ public sealed partial class NotificationsViewTests
         return groups.Items.OfType<MenuItem>().Single(i => (i.Header as string ?? (i.Header as TextBlock)?.Text) == text);
     }
 
+    [Fact]
+    public Task Window_SizeAndPlace_AreRemembered() => HeadlessApp.RunAsync(async () =>
+    {
+        await using (var desk = Open(seenWelcome: true))
+        {
+            var window = desk.Window;
+            Assert.Equal(new Size(1100, 720), window.ClientSize);
+            window.Width = 900;
+            window.Height = 600;
+            window.Position = new PixelPoint(120, 80);
+            await HeadlessApp.Until(() => window.ClientSize == new Size(900, 600), "視窗沒有變小");
+
+            // 收起來就存，不用等程式結束
+            window.Hide();
+            var saved = desk.Services.Settings.Current;
+            Assert.Equal((900, 600, 120, 80, false), (saved.WindowWidth, saved.WindowHeight, saved.WindowX, saved.WindowY, saved.IsWindowMaximized));
+        }
+
+        await using (var restarted = Open(seenWelcome: true))
+        {
+            var window = restarted.Window;
+            await HeadlessApp.Until(() => window.ClientSize == new Size(900, 600), "重開之後大小不一樣");
+            Assert.Equal(new PixelPoint(120, 80), window.Position);
+
+            // 最大化之後，記住的還是原本的大小。測試的視窗不會自己變大，所以自己改
+            window.WindowState = WindowState.Maximized;
+            window.Width = 1600;
+            await HeadlessApp.Until(() => window.ClientSize.Width == 1600, "視窗沒有變大");
+        }
+
+        await using (var maximized = Open(seenWelcome: true))
+        {
+            var window = maximized.Window;
+            Assert.Equal(WindowState.Maximized, window.WindowState);
+            var saved = maximized.Services.Settings.Current;
+            Assert.Equal((900, 600, 120, 80, true), (saved.WindowWidth, saved.WindowHeight, saved.WindowX, saved.WindowY, saved.IsWindowMaximized));
+        }
+    });
+
     // 例如匯入設定
     [Fact]
     public Task Nav_FollowsSettingsChangedElsewhere() => HeadlessApp.RunAsync(async () =>

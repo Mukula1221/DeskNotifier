@@ -263,6 +263,18 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Plugins.SelectConnection(connectionId);
     }
 
+    /// <summary>記住主視窗的大小和位置，下次打開一樣。</summary>
+    /// <param name="place">不是最大化時的樣子。</param>
+    /// <param name="isMaximized">現在是最大化。</param>
+    public void SaveWindowPlace(WindowPlace place, bool isMaximized)
+    {
+        ArgumentNullException.ThrowIfNull(place);
+        var old = _services.Settings.Current;
+        var changed = old with { WindowWidth = place.Width, WindowHeight = place.Height, WindowX = place.X, WindowY = place.Y, IsWindowMaximized = isMaximized };
+        if (changed == old) return;
+        Save(s => s with { WindowWidth = place.Width, WindowHeight = place.Height, WindowX = place.X, WindowY = place.Y, IsWindowMaximized = isMaximized });
+    }
+
     /// <summary>不再跟著主程式的零件更新。</summary>
     public void Dispose()
     {

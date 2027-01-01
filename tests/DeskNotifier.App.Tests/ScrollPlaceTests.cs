@@ -29,6 +29,9 @@ public sealed class ScrollPlaceTests : IDisposable
     [Fact]
     public Task EveryPage_ScrollsAtTheEdgeOfTheWindow() => OnWindow(async (window, services) =>
     {
+        // 閱讀畫面一行最寬 720，視窗太寬的話內容不會貼到右邊
+        window.Width = 860;
+        await HeadlessApp.Until(() => window.ClientSize.Width == 860, "視窗沒有變窄");
         var paragraphs = string.Join("\n\n", Enumerable.Range(1, 40).Select(i => $"第 {i} 段，內文很長，要捲動才看得完。"));
         for (var i = 1; i <= 30; i++)
         {
