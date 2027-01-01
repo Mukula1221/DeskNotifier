@@ -48,10 +48,10 @@ public static class PluginPacker
 
         var source = Path.TrimEndingDirectorySeparator(Path.GetFullPath(publishFolder));
         var folderName = Path.GetFileName(source);
-        var parent = Path.GetDirectoryName(source) ?? throw new InvalidOperationException("不能打包磁碟機的根目錄。");
+        var parent = Path.GetDirectoryName(source) ?? throw new ReleaseProblem("不能打包磁碟機的根目錄");
 
         var info = Inspect(parent, folderName, hostVersion);
-        if (info.Version is null) throw new InvalidOperationException("插件的 Info.Version 沒有填，沒有打包。");
+        if (info.Version is null) throw new ReleaseProblem("插件沒有填 Info.Version");
 
         // 主程式把沒有填的 MinimumHostVersion 當成沒有下限，說明檔一定要有值
         var manifest = new PluginManifest(folderName, info.Id, info.Name, info.Version, info.MinimumHostVersion ?? new Version(0, 0));
@@ -76,7 +76,7 @@ public static class PluginPacker
         }
         catch (PluginPackageException ex)
         {
-            throw new InvalidOperationException($"打好的插件檔使用者裝不起來：{ex.Message}");
+            throw new ReleaseProblem($"打包後的插件檔無法安裝：{ex.Message}");
         }
 
         Directory.CreateDirectory(outputFolder);
@@ -126,7 +126,7 @@ public static class PluginPacker
             .OrderBy(f => f.Name, StringComparer.Ordinal)
             .ToList();
         if (files.Any(f => string.Equals(f.Name, PluginManifest.FileName, StringComparison.OrdinalIgnoreCase)))
-            throw new InvalidOperationException($"資料夾裡已經有「{PluginManifest.FileName}」，打包時會自己產生，請先刪掉。");
+            throw new ReleaseProblem($"資料夾裡已經有「{PluginManifest.FileName}」", "刪除這個檔案，打包時會產生。");
 
         using var stream = new MemoryStream();
         using (var zip = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))

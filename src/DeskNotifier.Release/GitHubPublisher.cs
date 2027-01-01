@@ -3,36 +3,20 @@ using System.Text.Json;
 
 namespace DeskNotifier.Release;
 
-/// <summary>主程式的 Release 要上傳什麼。</summary>
+/// <summary>一個 Release 要上傳什麼。</summary>
 /// <param name="GitHubRepo">GitHub 上的 repo，例如 <c>Mukula1221/DeskNotifier</c>。</param>
-/// <param name="Repo">本機 desk-notifier 的資料夾，在這裡打標籤、推標籤。</param>
-/// <param name="Tag">標籤，例如 <c>v1.0.0</c>。</param>
-/// <param name="Commit">標籤打在這個 commit，用來找這次的 Release check。</param>
-/// <param name="DeskKitCommit">寫進標籤訊息。Actions 照它 checkout deskkit。</param>
+/// <param name="Repo">本機 repo 的資料夾，在這裡執行 git 和 gh。</param>
+/// <param name="Tag">標籤，例如 <c>v1.0.0</c>，插件是 <c>2026.12.11</c>。</param>
+/// <param name="Commit">標籤打在這個 commit，也用來找這次的 Release check。</param>
+/// <param name="DeskKitCommit">主程式才有，寫進標籤訊息，Actions 照它 checkout deskkit。插件是 null，標籤由 GitHub 在設為正式版時建立。</param>
 /// <param name="Released">發布指令寫好的資料夾。</param>
-/// <param name="Notes"><c>release-notes.md</c> 的完整路徑。</param>
 /// <param name="Files">要上傳的檔名，都在 <paramref name="Released"/> 裡。</param>
-/// <param name="GoLive">維護者一開始就答應檢查過了改成正式。沒有的話留著草稿。</param>
-/// <param name="CheckPublished">改成正式之後，用主程式抓的網址確認下載得到。</param>
-/// <param name="CheckCommand">之後想再確認一次時，維護者自己跑的那一行。</param>
-internal sealed record HostUpload(
-    string GitHubRepo, string Repo, string Tag, string Commit, string DeskKitCommit, string Released, string Notes, IReadOnlyList<string> Files,
-    bool GoLive, Func<Task> CheckPublished, string CheckCommand);
-
-/// <summary>插件的 Release 要上傳什麼。</summary>
-/// <param name="GitHubRepo">GitHub 上的 repo，例如 <c>Mukula1221/DeskNotifierPlugins</c>。</param>
-/// <param name="Repo">本機插件 repo 的資料夾。</param>
-/// <param name="Tag">標籤，例如 <c>2026.12.11</c>。</param>
-/// <param name="Commit">改成正式時，GitHub 把標籤打在這個 commit。</param>
-/// <param name="Released">發布指令寫好的資料夾。</param>
-/// <param name="Notes"><c>release-notes.md</c> 的完整路徑。</param>
-/// <param name="Files">要上傳的檔名，都在 <paramref name="Released"/> 裡。</param>
-/// <param name="GoLive">維護者一開始就答應檢查過了改成正式。沒有的話留著草稿。</param>
-/// <param name="CheckPublished">改成正式之後，用主程式抓的網址確認下載得到。</param>
-/// <param name="CheckCommand">之後想再確認一次時，維護者自己跑的那一行。</param>
-internal sealed record PluginUpload(
-    string GitHubRepo, string Repo, string Tag, string Commit, string Released, string Notes, IReadOnlyList<string> Files,
-    bool GoLive, Func<Task> CheckPublished, string CheckCommand);
+internal sealed record ReleaseUpload(
+    string GitHubRepo, string Repo, string Tag, string Commit, string? DeskKitCommit, string Released, IReadOnlyList<string> Files)
+{
+    /// <summary>Release 的說明檔。</summary>
+    public string Notes => Path.Combine(Released, ReleaseFolder.NotesFileName);
+}
 
 /// <summary>要抓 GitHub 打包好的哪一份 macOS 版。</summary>
 /// <param name="GitHubRepo">GitHub 上的 repo，例如 <c>Mukula1221/DeskNotifier</c>。</param>
@@ -42,7 +26,7 @@ internal sealed record PluginUpload(
 /// <param name="Files">一定要有的檔案。</param>
 internal sealed record MacDownload(string GitHubRepo, string Repo, string Commit, string Folder, IReadOnlyList<string> Files);
 
-/// <summary>發布指令加 <c>--publish</c> 時，在 GitHub 上做的事。測試換成假的，不會真的上傳。</summary>
+/// <summary>發布指令加 <c>--publish</c> 時，在 GitHub 上做的事。每一件做到一半停下來都可以再做一次。測試換成假的，不會真的上傳。</summary>
 internal interface IReleasePublisher
 {
     /// <summary>確認 gh 登入了。在打包之前先確認，不用等測試跑完才發現。</summary>
@@ -58,18 +42,48 @@ internal interface IReleasePublisher
     /// <exception cref="InvalidOperationException">沒有打包、打包失敗、少了檔案，或檔案的來源不對。</exception>
     Task DownloadMacAsync(MacDownload download);
 
-    /// <summary>打標籤、推上去、建 Release 草稿，等 Release check 在每個系統都過。<see cref="HostUpload.GoLive"/> 的話改成正式，最後確認下載得到。</summary>
-    /// <exception cref="InvalidOperationException">有一步失敗。訊息寫要跑哪幾行才能重來。</exception>
-    Task PublishHostAsync(HostUpload upload);
+    /// <summary>到現在為止的 Release check。推標籤之前先記下來，同一個 commit 重推標籤時，才不會拿到上一次的結果。</summary>
+    /// <exception cref="InvalidOperationException">查不到。</exception>
+    IReadOnlyList<long> Checks(ReleaseUpload upload);
 
-    /// <summary>建 Release 草稿。<see cref="PluginUpload.GoLive"/> 的話改成正式，最後確認下載得到。</summary>
-    /// <exception cref="InvalidOperationException">有一步失敗。訊息寫要跑哪幾行才能重來。</exception>
-    Task PublishPluginsAsync(PluginUpload upload);
+    /// <summary>建立標籤，推到 GitHub。已經有的話確認指到同一個 commit，不會再建一次。</summary>
+    /// <exception cref="InvalidOperationException">建不了、推不上去，或標籤指到別的 commit。</exception>
+    Task TagAsync(ReleaseUpload upload);
+
+    /// <summary>建立 Release 草稿。已經有草稿的話只補傳缺的檔案。</summary>
+    /// <exception cref="InvalidOperationException">傳不上去，或已經是正式版。</exception>
+    void Upload(ReleaseUpload upload);
+
+    /// <summary>等 Release check 在每個系統都通過。</summary>
+    /// <param name="upload">這次的 Release。</param>
+    /// <param name="oldChecks"><see cref="Checks"/> 記下的。</param>
+    /// <param name="known">上次已經找到的那一次。沒通過的話，只重跑沒通過的項目。還沒找到是 null。</param>
+    /// <param name="found">找到這次的 Release check 時呼叫。</param>
+    /// <exception cref="InvalidOperationException">沒通過、沒開始，或等太久。</exception>
+    Task CheckAsync(ReleaseUpload upload, IReadOnlyList<long> oldChecks, long? known, Action<long> found);
+
+    /// <summary>把草稿設為正式版。</summary>
+    /// <exception cref="InvalidOperationException">改不了。</exception>
+    void GoLive(ReleaseUpload upload);
+
+    /// <summary>確認使用者下載得到。GitHub 換成新版要幾分鐘，所以會試好幾次。</summary>
+    /// <param name="tag">標籤。</param>
+    /// <param name="checkPublished">用主程式抓的網址確認一次。</param>
+    /// <exception cref="InvalidOperationException">等了 5 分鐘還是不對。</exception>
+    Task ConfirmAsync(string tag, Func<Task> checkPublished);
+
+    /// <summary>刪掉上次留下的草稿和標籤，才能重新開始。</summary>
+    /// <param name="gitHubRepo">GitHub 上的 repo。</param>
+    /// <param name="repo">本機 repo 的資料夾。</param>
+    /// <param name="tag">標籤。</param>
+    /// <returns>已經是正式版的話什麼都不刪，回傳 false。使用者可能已經下載了。</returns>
+    /// <exception cref="InvalidOperationException">查不到，或刪不掉。</exception>
+    bool Discard(string gitHubRepo, string repo, string tag);
 }
 
 /// <summary>用 git 和 gh 做 <see cref="IReleasePublisher"/> 的事（主程式設計第 18.3 節、插件更新設計第 16 節）。</summary>
 /// <param name="shell">執行 git 和 gh。</param>
-/// <param name="output">印給維護者看的進度。</param>
+/// <param name="output">紀錄檔。</param>
 /// <param name="wait">等一段時間再查 Actions。測試換成不等。</param>
 internal sealed class GitHubPublisher(IReleaseShell shell, TextWriter output, Func<TimeSpan, Task> wait) : IReleasePublisher
 {
@@ -100,28 +114,26 @@ internal sealed class GitHubPublisher(IReleaseShell shell, TextWriter output, Fu
     public void CheckSignedIn()
     {
         var (exitCode, printed) = shell.Run("gh", ["auth", "status", "--hostname", "github.com"], Environment.CurrentDirectory);
-        if (exitCode != 0) throw new InvalidOperationException(Lines("gh 還沒登入 GitHub，先執行 gh auth login，登入之後再跑一次。", printed.Trim()));
+        if (exitCode != 0) throw new ReleaseProblem("GitHub CLI 沒有登入", "執行 gh auth login 登入。", printed.Trim());
     }
 
     public string PushedCommit(string repo) => shell.PushedMain(repo, repo);
 
     public async Task DownloadMacAsync(MacDownload download)
     {
-        const string windowsOnly = "只發布 Windows 版的話，重跑時不要加 --macos。";
+        const string windowsOnly = "只發布 Windows 版時，選擇「重新開始」並且不包含 macOS 版。";
         var (repo, folder) = (download.GitHubRepo, download.Folder);
         var page = $"https://github.com/{repo}/actions/workflows/{MacPackages.Workflow}";
-        output.WriteLine("抓 GitHub 打包好的 macOS 版");
-        var run = Runs(download.Repo, repo, MacPackages.Workflow, failure => Lines($"查不到 GitHub 打包 macOS 版的結果：{failure}", windowsOnly))
-            .FirstOrDefault(run => run.HeadSha == download.Commit)
-            ?? throw new InvalidOperationException(Lines($"GitHub 沒有打包這個 commit 的 macOS 版。到 {page} 按「Run workflow」，做完再發布一次。", windowsOnly));
-        await WatchAsync(download.Repo, repo, run.Id, new Watched(
-            "打包 macOS 版", "沒有發布", windowsOnly, _ => Lines("晚一點再發布一次。", windowsOnly), Lines("跑完再發布一次。", windowsOnly)));
+        var package = Lines($"到 {page} 按「Run workflow」，完成後再重試。", windowsOnly);
+        var run = Runs(download.Repo, repo, MacPackages.Workflow, "查不到 macOS 版的打包結果").FirstOrDefault(run => run.HeadSha == download.Commit)
+            ?? throw new ReleaseProblem($"GitHub 沒有打包這個 commit 的 macOS 版（{MacPackages.Workflow}）", package);
+        await WatchAsync(download.Repo, repo, run.Id, after: 0, "macOS 版的打包", package);
 
         var id = run.Id.ToString(CultureInfo.InvariantCulture);
-        Run(download.Repo, "gh", ["run", "download", id, "--repo", repo, "--name", MacPackages.Artifact, "--dir", folder], failure => Lines($"下載 macOS 版失敗：{failure}", windowsOnly));
+        Run(download.Repo, "gh", ["run", "download", id, "--repo", repo, "--name", MacPackages.Artifact, "--dir", folder], "macOS 版下載失敗");
         foreach (var path in Paths(folder, download.Files))
         {
-            if (!File.Exists(path)) throw new InvalidOperationException(Lines($"{run.Url} 沒有 {Path.GetFileName(path)}，沒有發布。", windowsOnly));
+            if (!File.Exists(path)) throw new ReleaseProblem($"macOS 版的打包結果缺少 {Path.GetFileName(path)}", Lines($"查看 {run.Url}。", windowsOnly));
 
             // GitHub 打包時簽了證明，寫著是哪個 repo、哪個 workflow、哪個 commit 做的
             Run(
@@ -131,184 +143,75 @@ internal sealed class GitHubPublisher(IReleaseShell shell, TextWriter output, Fu
                     "attestation", "verify", path, "--repo", repo, "--signer-workflow", $"{repo}/.github/workflows/{MacPackages.Workflow}",
                     "--source-ref", "refs/heads/main", "--source-digest", download.Commit, "--deny-self-hosted-runners",
                 ],
-                failure => $"{Path.GetFileName(path)} 證明不了是 GitHub 從 {download.Commit} 打包的，沒有發布：{failure}");
+                $"無法證明 {Path.GetFileName(path)} 是 GitHub 從這個 commit 打包的");
         }
     }
 
-    public async Task PublishHostAsync(HostUpload upload)
+    public IReadOnlyList<long> Checks(ReleaseUpload upload) =>
+        [.. Runs(upload.Repo, upload.GitHubRepo, ReleaseCheck, "查不到 GitHub Actions 的 Release check").Select(run => run.Id)];
+
+    public async Task TagAsync(ReleaseUpload upload)
+    {
+        var tag = upload.Tag;
+        if (shell.Git(upload.Repo, "tag", "-l", tag).Length == 0)
+            Run(upload.Repo, "git", ["tag", "-a", tag, "-m", $"deskkit {upload.DeskKitCommit}"], "標籤建立失敗");
+        else if (shell.Git(upload.Repo, "rev-parse", $"{tag}^{{commit}}") is var found && found != upload.Commit)
+            throw new ReleaseProblem($"標籤 {tag} 指到另一個 commit（{found}）", "選擇「重新開始」。");
+
+        if (shell.Git(upload.Repo, "ls-remote", "--tags", "origin", $"refs/tags/{tag}").Length == 0) await PushTagAsync(upload);
+    }
+
+    public void Upload(ReleaseUpload upload)
     {
         var (repo, tag) = (upload.GitHubRepo, upload.Tag);
-        var startOver = HostStartOver(upload);
-
-        // 刪掉標籤重推時，同一個 commit 已經有上一次的 Release check，不能拿它的結果
-        var before = Runs(upload.Repo, repo, ReleaseCheck, failure => Lines($"查不到 GitHub Actions 的 Release check，還沒打標籤：{failure}", $"重跑之前刪掉 {upload.Released}。"))
-            .Select(run => run.Id)
-            .ToHashSet();
-
-        output.WriteLine($"打標籤 {tag}，推上 GitHub");
-        Run(upload.Repo, "git", ["tag", "-a", tag, "-m", $"deskkit {upload.DeskKitCommit}"], failure => Lines($"打標籤失敗：{failure}", $"重跑之前刪掉 {upload.Released}。"));
-        await PushTagAsync(upload);
-
-        output.WriteLine("上傳到 Release 草稿，同事還看不到。檔案大，要幾分鐘");
-        var draft = Run(
-            upload.Repo,
-            "gh",
-            ["release", "create", tag, "--repo", repo, "--verify-tag", "--draft", "--title", tag, "--notes-file", upload.Notes, .. Paths(upload.Released, upload.Files)],
-            failure => Lines($"建 Release 草稿失敗：{failure}", startOver));
-        output.WriteLine($"草稿：{draft}");
-
-        output.WriteLine("等 GitHub Actions 的 Release check 在每個系統都跑完，大約 10 分鐘");
-        var id = await FindCheckAsync(upload, before, startOver);
-        await WatchAsync(upload.Repo, repo, id, new Watched(
-            "Release check",
-            "沒有改成正式版",
-            startOver,
-            url => Lines(
-                $"草稿和標籤都還能用，不要刪，也不用重新打包。晚一點跑第一行，等 {url} 跑完而且都過了，再跑第二行：",
-                $"gh run rerun {id} --repo {repo} --failed",
-                Edit(tag, repo)),
-            Lines("跑完而且過了的話，自己改成正式：", Edit(tag, repo), startOver)));
-
-        output.WriteLine("Release check 都過了");
-        if (upload.GoLive) await PublishAsync(upload.Repo, repo, tag, upload.CheckPublished, upload.CheckCommand);
-        else KeepDraft(tag, repo, startOver);
-    }
-
-    public async Task PublishPluginsAsync(PluginUpload upload)
-    {
-        var (repo, tag) = (upload.GitHubRepo, upload.Tag);
-        var startOver = Lines($"要重來的話，跑這一行（說找不到可以略過），再刪掉 {upload.Released}：", $"gh release delete {tag} --repo {repo} --yes");
-
-        // 草稿還沒有標籤，改成正式時 GitHub 才在 --target 的 commit 打標籤
-        output.WriteLine("上傳到 Release 草稿，同事還看不到");
-        var draft = Run(
-            upload.Repo,
-            "gh",
-            ["release", "create", tag, "--repo", repo, "--target", upload.Commit, "--draft", "--title", $"插件 {tag}", "--notes-file", upload.Notes, .. Paths(upload.Released, upload.Files)],
-            failure => Lines($"建 Release 草稿失敗：{failure}", startOver));
-        output.WriteLine($"草稿：{draft}");
-
-        if (upload.GoLive) await PublishAsync(upload.Repo, repo, tag, upload.CheckPublished, upload.CheckCommand);
-        else KeepDraft(tag, repo, startOver);
-    }
-
-    private void KeepDraft(string tag, string repo, string startOver) =>
-        output.WriteLine(Lines($"照一開始的回答，{tag} 只留草稿，同事還看不到。要改成正式的話跑：", Edit(tag, repo), startOver));
-
-    private static string HostStartOver(HostUpload upload) => Lines(
-        $"要重來的話，照順序跑這三行（說找不到可以略過），再刪掉 {upload.Released}：",
-        $"gh release delete {upload.Tag} --repo {upload.GitHubRepo} --cleanup-tag --yes",
-        $"git push origin :refs/tags/{upload.Tag}",
-        $"git tag -d {upload.Tag}");
-
-    private static string Edit(string tag, string repo) => $"gh release edit {tag} --repo {repo} --draft=false --latest";
-
-    private static string Lines(params string[] lines) => string.Join(Environment.NewLine, lines);
-
-    private static IEnumerable<string> Paths(string folder, IEnumerable<string> files) => files.Select(file => Path.Combine(folder, file));
-
-    private async Task PushTagAsync(HostUpload upload)
-    {
-        for (var time = 1; ; time++)
+        if (Find(upload.Repo, repo, tag) is not { } draft)
         {
-            var (exitCode, printed) = shell.Run("git", ["push", "origin", upload.Tag], upload.Repo);
-            if (exitCode == 0) return;
-
-            var failure = printed.Trim();
-            if (time == PushTimes)
-                throw new InvalidOperationException(Lines($"推標籤失敗：{failure}", $"要重來的話，先跑 git tag -d {upload.Tag}，再刪掉 {upload.Released}。"));
-
-            // 當掉時前面有幾十行除錯資料，最後一行才是 git 說的原因
-            output.WriteLine($"推標籤失敗，{PushInterval.TotalSeconds:0} 秒後再推一次：{failure.Split('\n')[^1]}");
-            await wait(PushInterval);
-        }
-    }
-
-    private async Task<long> FindCheckAsync(HostUpload upload, HashSet<long> before, string startOver)
-    {
-        for (var time = 0; time < FindTimes; time++)
-        {
-            try
-            {
-                var found = Runs(upload.Repo, upload.GitHubRepo, ReleaseCheck, failure => failure)
-                    .FirstOrDefault(run => !before.Contains(run.Id) && (run.HeadSha == upload.Commit || run.HeadBranch == upload.Tag));
-                if (found is not null)
-                {
-                    output.WriteLine($"Release check：{found.Url}");
-                    return found.Id;
-                }
-            }
-            catch (InvalidOperationException ex)
-            {
-                // 網路斷一下不用整個重來，下一輪再查
-                output.WriteLine($"查 Actions 失敗，等一下再試：{ex.Message}");
-            }
-
-            await wait(FindInterval);
+            // 插件的草稿還沒有標籤，設為正式版時 GitHub 才在 --target 的 commit 建立
+            string[] where = upload.DeskKitCommit is null ? ["--target", upload.Commit] : ["--verify-tag"];
+            var title = upload.DeskKitCommit is null ? $"插件 {tag}" : tag;
+            Run(
+                upload.Repo,
+                "gh",
+                ["release", "create", tag, "--repo", repo, .. where, "--draft", "--title", title, "--notes-file", upload.Notes, .. Paths(upload.Released, upload.Files)],
+                "檔案上傳失敗");
+            return;
         }
 
-        throw new InvalidOperationException(Lines(
-            $"推了標籤 {upload.Tag} 5 分鐘，GitHub Actions 的 Release check 還沒開始。到 https://github.com/{upload.GitHubRepo}/actions 看 {ReleaseCheck} 是不是被停用了。",
-            startOver));
+        if (!draft.IsDraft) throw AlreadyPublic(tag);
+        var missing = upload.Files.Where(file => !draft.Files.Contains((file, new FileInfo(Path.Combine(upload.Released, file)).Length))).ToList();
+        if (missing.Count == 0) return;
+
+        // 傳到一半的檔案會留在草稿裡，--clobber 先刪掉再傳
+        output.WriteLine($"草稿缺少 {string.Join('、', missing)}");
+        Run(upload.Repo, "gh", ["release", "upload", tag, .. Paths(upload.Released, missing), "--repo", repo, "--clobber"], "檔案上傳失敗");
     }
 
-    private async Task WatchAsync(string folder, string repo, long id, Watched what)
+    public async Task CheckAsync(ReleaseUpload upload, IReadOnlyList<long> oldChecks, long? known, Action<long> found)
     {
-        var attempt = 0;
-        for (var reruns = 0; ; reruns++)
+        var after = 0;
+        if (known is { } id)
         {
-            var run = await CompletedAsync(folder, repo, id, attempt, what);
-            if (run.Conclusion == "success") return;
-            if (run.WithoutMachine.Count == 0)
-                throw new InvalidOperationException(Lines($"{what.Name} 沒過（{run.Conclusion}），{what.Stopped}。到 {run.Url} 看哪裡失敗。", what.StartOver));
-
-            var machines = string.Join('、', run.WithoutMachine);
-            var goOn = what.GoOn(run.Url);
-            if (reruns == MaxReruns)
-                throw new InvalidOperationException(Lines($"重跑了 {MaxReruns} 次，GitHub 還是沒有電腦可以跑 {machines}，{what.Stopped}。", goOn));
-
-            output.WriteLine($"GitHub 沒有電腦可以跑 {machines}，還沒開始就取消了，不是測試沒過。重跑這一項，第 {reruns + 1} 次，最多 {MaxReruns} 次");
-            Run(folder, "gh", ["run", "rerun", id.ToString(CultureInfo.InvariantCulture), "--repo", repo, "--failed"], failure => Lines($"重跑失敗：{failure}", goOn));
-            attempt = run.Attempt;
+            var last = View(upload.Repo, upload.GitHubRepo, id);
+            if (last is { Status: "completed", Conclusion: not "success" })
+            {
+                Rerun(upload.Repo, upload.GitHubRepo, id);
+                after = last.Attempt;
+            }
         }
-    }
-
-    /// <summary>等到跑完。</summary>
-    /// <param name="after">只看這一次之後的結果。剛要求重跑時，GitHub 會先回上一次的。</param>
-    private async Task<CheckRun> CompletedAsync(string folder, string repo, long id, int after, Watched what)
-    {
-        var url = "";
-        for (var time = 1; time <= WatchTimes; time++)
+        else
         {
-            CheckRun? run = null;
-            try
-            {
-                run = View(folder, repo, id);
-            }
-            catch (InvalidOperationException ex)
-            {
-                output.WriteLine($"查 Actions 失敗，等一下再試：{ex.Message}");
-            }
-
-            if (run is not null)
-            {
-                url = run.Url;
-                if (run.Status == "completed" && run.Attempt > after) return run;
-                if (time % 10 == 0) output.WriteLine($"還在跑，等了 {time * WatchInterval.TotalMinutes:0} 分鐘：{run.Url}");
-            }
-
-            await wait(WatchInterval);
+            id = await FindCheckAsync(upload, oldChecks);
+            found(id);
         }
 
-        throw new InvalidOperationException(Lines($"等了 1 小時，{what.Name} 還沒跑完：{url}。", what.TooLong));
+        await WatchAsync(upload.Repo, upload.GitHubRepo, id, after, "Release check ", help: null);
     }
 
-    private async Task PublishAsync(string folder, string repo, string tag, Func<Task> checkPublished, string checkCommand)
-    {
-        output.WriteLine($"把 {tag} 改成正式版");
-        Run(folder, "gh", ["release", "edit", tag, "--repo", repo, "--draft=false", "--latest"], failure => Lines($"改成正式版失敗：{failure}", "草稿還在，再跑一次：", Edit(tag, repo)));
+    public void GoLive(ReleaseUpload upload) =>
+        Run(upload.Repo, "gh", ["release", "edit", upload.Tag, "--repo", upload.GitHubRepo, "--draft=false", "--latest"], "無法設為正式版");
 
-        output.WriteLine("用主程式抓的網址重新下載一次，確認簽章和檔案。GitHub 換成新版要一點時間，最多等 5 分鐘");
+    public async Task ConfirmAsync(string tag, Func<Task> checkPublished)
+    {
         for (var time = 1; ; time++)
         {
             try
@@ -318,24 +221,153 @@ internal sealed class GitHubPublisher(IReleaseShell shell, TextWriter output, Fu
             }
             catch (InvalidOperationException ex) when (time < CheckTimes)
             {
-                output.WriteLine($"還沒確認到：{ex.Message}{Environment.NewLine}{CheckInterval.TotalSeconds:0} 秒後再試一次");
+                output.WriteLine($"{ex.Message}{Environment.NewLine}{CheckInterval.TotalSeconds:0} 秒後再試");
                 await wait(CheckInterval);
             }
             catch (InvalidOperationException ex)
             {
                 // repo 開了 immutable releases，正式版的檔案不能補也不能換（主程式設計第 19.2 節）
-                throw new InvalidOperationException(
-                    Lines(
-                        $"{tag} 已經改成正式版了，但等了 5 分鐘，下載確認還是沒過：{ex.Message}",
-                        "不要刪掉這一版，也不要重新打包。過幾分鐘再確認一次：",
-                        checkCommand,
-                        "一直沒過的話，正式版的檔案不能再換，修好之後發下一個版本。"),
-                    ex);
+                throw new ReleaseProblem(
+                    $"5 分鐘後仍無法確認下載：{ex.Message}",
+                    Lines($"{tag} 已公開，不要刪除。過幾分鐘再重試。", "持續失敗時，修正後發布下一個版本。"),
+                    inner: ex);
             }
         }
     }
 
-    private List<CheckRun> Runs(string folder, string repo, string workflow, Func<string, string> failure)
+    public bool Discard(string gitHubRepo, string repo, string tag)
+    {
+        if (Find(repo, gitHubRepo, tag) is { } release)
+        {
+            if (!release.IsDraft) return false;
+            Run(repo, "gh", ["release", "delete", tag, "--repo", gitHubRepo, "--yes"], "草稿刪除失敗");
+        }
+
+        if (shell.Git(repo, "ls-remote", "--tags", "origin", $"refs/tags/{tag}").Length > 0) Run(repo, "git", ["push", "origin", $":refs/tags/{tag}"], "GitHub 上的標籤刪除失敗");
+        if (shell.Git(repo, "tag", "-l", tag).Length > 0) Run(repo, "git", ["tag", "-d", tag], "本機的標籤刪除失敗");
+        return true;
+    }
+
+    public static ReleaseProblem AlreadyPublic(string tag) => new($"{tag} 已經是正式版", "正式版不能重新上傳或刪除。需要修正時，發布下一個版本。");
+
+    private static string Lines(params string[] lines) => string.Join(Environment.NewLine, lines);
+
+    private static IEnumerable<string> Paths(string folder, IEnumerable<string> files) => files.Select(file => Path.Combine(folder, file));
+
+    // 草稿也找得到。沒有的話是 null
+    private Found? Find(string folder, string repo, string tag)
+    {
+        var (exitCode, printed) = shell.Run("gh", ["release", "view", tag, "--repo", repo, "--json", "isDraft,assets"], folder);
+        if (exitCode != 0)
+        {
+            return printed.Contains("release not found", StringComparison.OrdinalIgnoreCase)
+                ? null
+                : throw new ReleaseProblem($"查不到 {tag} 目前的狀態", details: printed.Trim(), isTemporary: true);
+        }
+
+        return Parse(printed, "gh release view", json => new Found(
+            json.GetProperty("isDraft").GetBoolean(),
+            [
+                .. json.GetProperty("assets").EnumerateArray().Where(asset => Text(asset, "state") == "uploaded")
+                    .Select(asset => (Text(asset, "name"), asset.GetProperty("size").GetInt64())),
+            ]));
+    }
+
+    private async Task PushTagAsync(ReleaseUpload upload)
+    {
+        for (var time = 1; ; time++)
+        {
+            var (exitCode, printed) = shell.Run("git", ["push", "origin", upload.Tag], upload.Repo);
+            if (exitCode == 0) return;
+
+            // 當掉時前面有幾十行除錯資料，最後一行才是 git 說的原因
+            var reason = printed.Trim().Split('\n')[^1];
+            if (time == PushTimes) throw new ReleaseProblem($"標籤推送失敗：{reason}", details: printed.Trim());
+            output.WriteLine($"{PushInterval.TotalSeconds:0} 秒後再推一次：{reason}");
+            await wait(PushInterval);
+        }
+    }
+
+    private async Task<long> FindCheckAsync(ReleaseUpload upload, IReadOnlyList<long> before)
+    {
+        for (var time = 0; time < FindTimes; time++)
+        {
+            try
+            {
+                var found = Runs(upload.Repo, upload.GitHubRepo, ReleaseCheck, "查不到 GitHub Actions")
+                    .FirstOrDefault(run => !before.Contains(run.Id) && (run.HeadSha == upload.Commit || run.HeadBranch == upload.Tag));
+                if (found is not null)
+                {
+                    output.WriteLine($"Release check：{found.Url}");
+                    return found.Id;
+                }
+            }
+            catch (InvalidOperationException ex)
+            {
+                // 網路斷一下不用停下來，下一輪再查
+                output.WriteLine(ex.Message);
+            }
+
+            await wait(FindInterval);
+        }
+
+        throw new ReleaseProblem("Release check 5 分鐘後仍未開始", $"到 https://github.com/{upload.GitHubRepo}/actions 確認 {ReleaseCheck} 是否已停用。");
+    }
+
+    /// <summary>等 Actions 跑完。GitHub 沒有電腦可以跑的話自己重跑。</summary>
+    /// <param name="after">只看這一次之後的結果，看 <see cref="CompletedAsync"/>。</param>
+    /// <param name="what">在等什麼，接在句子開頭。</param>
+    /// <param name="help">沒過的時候怎麼處理。null 的話請維護者去看那一次的結果。</param>
+    private async Task WatchAsync(string folder, string repo, long id, int after, string what, string? help)
+    {
+        for (var reruns = 0; ; reruns++)
+        {
+            var run = await CompletedAsync(folder, repo, id, after, what);
+            if (run.Conclusion == "success") return;
+            var look = $"查看 {run.Url}。";
+            if (run.WithoutMachine.Count == 0)
+            {
+                var failed = run.Failed.Count == 0 ? run.Conclusion : string.Join('、', run.Failed);
+                throw new ReleaseProblem($"{what}未通過：{failed}", help is null ? look : Lines(look, help));
+            }
+
+            var machines = string.Join('、', run.WithoutMachine);
+            if (reruns == MaxReruns) throw new ReleaseProblem($"{what}重跑 {MaxReruns} 次後，GitHub 仍沒有電腦可以執行 {machines}", "晚一點再重試。");
+
+            output.WriteLine($"GitHub 沒有電腦可以執行 {machines}，第 {reruns + 1} 次重跑，最多 {MaxReruns} 次");
+            Rerun(folder, repo, id);
+            after = run.Attempt;
+        }
+    }
+
+    private void Rerun(string folder, string repo, long id) =>
+        Run(folder, "gh", ["run", "rerun", id.ToString(CultureInfo.InvariantCulture), "--repo", repo, "--failed"], "GitHub Actions 重跑失敗");
+
+    /// <summary>等到跑完。</summary>
+    /// <param name="after">只看這一次之後的結果。剛要求重跑時，GitHub 會先回上一次的。</param>
+    private async Task<CheckRun> CompletedAsync(string folder, string repo, long id, int after, string what)
+    {
+        var url = "";
+        for (var time = 1; time <= WatchTimes; time++)
+        {
+            try
+            {
+                var run = View(folder, repo, id);
+                url = run.Url;
+                if (run.Status == "completed" && run.Attempt > after) return run;
+            }
+            catch (InvalidOperationException ex)
+            {
+                output.WriteLine(ex.Message);
+            }
+
+            await wait(WatchInterval);
+        }
+
+        throw new ReleaseProblem($"{what}經過 1 小時仍未完成", $"查看 {url}，完成後再重試。");
+    }
+
+    private List<CheckRun> Runs(string folder, string repo, string workflow, string failure)
     {
         var printed = Run(
             folder, "gh", ["run", "list", "--repo", repo, "--workflow", workflow, "--limit", RunLimit.ToString(CultureInfo.InvariantCulture), "--json", RunFields], failure);
@@ -344,7 +376,7 @@ internal sealed class GitHubPublisher(IReleaseShell shell, TextWriter output, Fu
 
     private CheckRun View(string folder, string repo, long id)
     {
-        var printed = Run(folder, "gh", ["run", "view", id.ToString(CultureInfo.InvariantCulture), "--repo", repo, "--json", "attempt,status,conclusion,url,jobs"], failure => failure);
+        var printed = Run(folder, "gh", ["run", "view", id.ToString(CultureInfo.InvariantCulture), "--repo", repo, "--json", "attempt,status,conclusion,url,jobs"], "查不到 GitHub Actions 的結果");
         return Parse(printed, "gh run view", json => Read(json) with { Id = id });
     }
 
@@ -357,7 +389,7 @@ internal sealed class GitHubPublisher(IReleaseShell shell, TextWriter output, Fu
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException or FormatException)
         {
-            throw new InvalidOperationException($"讀不懂 {command} 的結果：{printed}", ex);
+            throw new ReleaseProblem($"{command} 的結果無法讀取", details: printed, inner: ex);
         }
     }
 
@@ -369,34 +401,31 @@ internal sealed class GitHubPublisher(IReleaseShell shell, TextWriter output, Fu
         Text(run, "status"),
         Text(run, "conclusion"),
         Text(run, "url"),
+        Unfinished(run, job => job.GetProperty("steps").GetArrayLength() > 0),
         WithoutMachine(run));
 
     // 沒過的每一項都一個步驟也沒跑，才是電腦不夠。有人自己取消時，整體的結果是 cancelled
-    private static IReadOnlyList<string> WithoutMachine(JsonElement run)
-    {
-        if (Text(run, "conclusion") != "failure" || !run.TryGetProperty("jobs", out var jobs)) return [];
+    private static IReadOnlyList<string> WithoutMachine(JsonElement run) =>
+        Text(run, "conclusion") == "failure" && Unfinished(run, job => job.GetProperty("steps").GetArrayLength() > 0).Count == 0 ? Unfinished(run, _ => true) : [];
 
-        var failed = jobs.EnumerateArray().Where(job => Text(job, "conclusion") is not ("success" or "skipped")).ToList();
-        return failed.All(job => job.GetProperty("steps").GetArrayLength() == 0) ? [.. failed.Select(job => Text(job, "name"))] : [];
-    }
+    private static IReadOnlyList<string> Unfinished(JsonElement run, Func<JsonElement, bool> isListed) => run.TryGetProperty("jobs", out var jobs)
+        ? [.. jobs.EnumerateArray().Where(job => Text(job, "conclusion") is not ("success" or "skipped" or "")).Where(isListed).Select(job => Text(job, "name"))]
+        : [];
 
     private static string Text(JsonElement run, string name) => run.TryGetProperty(name, out var value) ? value.GetString() ?? "" : "";
 
-    private string Run(string folder, string file, IReadOnlyList<string> arguments, Func<string, string> failure)
+    private string Run(string folder, string file, IReadOnlyList<string> arguments, string failure)
     {
         var (exitCode, printed) = shell.Run(file, arguments, folder);
-        if (exitCode != 0) throw new InvalidOperationException(failure(printed.Trim()));
-        return printed.Trim();
+        var text = printed.Trim();
+        return exitCode == 0 ? text : throw new ReleaseProblem(text.Length == 0 ? failure : $"{failure}：{text.Split('\n')[^1].Trim()}", details: text);
     }
 
-    /// <summary>等 Actions 跑完的時候，不同的事要說不同的話。</summary>
-    /// <param name="Name">在等什麼。</param>
-    /// <param name="Stopped">沒過的時候，什麼事沒有做。</param>
-    /// <param name="StartOver">沒過的時候怎麼重來。</param>
-    /// <param name="GoOn">一直沒有電腦可以跑的時候怎麼接著做，參數是那次執行的網址。</param>
-    /// <param name="TooLong">等太久的時候怎麼接著做。</param>
-    private sealed record Watched(string Name, string Stopped, string StartOver, Func<string, string> GoOn, string TooLong);
+    /// <summary>GitHub 上的 Release，和已經傳完的檔案。</summary>
+    private sealed record Found(bool IsDraft, IReadOnlyList<(string Name, long Size)> Files);
 
+    /// <param name="Failed">真的跑了但沒過的項目。</param>
+    /// <param name="WithoutMachine">沒有電腦可以跑的項目。有任何一項真的沒過時是空的。</param>
     private sealed record CheckRun(
-        long Id, int Attempt, string HeadBranch, string HeadSha, string Status, string Conclusion, string Url, IReadOnlyList<string> WithoutMachine);
+        long Id, int Attempt, string HeadBranch, string HeadSha, string Status, string Conclusion, string Url, IReadOnlyList<string> Failed, IReadOnlyList<string> WithoutMachine);
 }

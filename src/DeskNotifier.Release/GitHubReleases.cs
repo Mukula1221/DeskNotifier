@@ -13,5 +13,8 @@ internal static class GitHubReleases
     public static string UploadArguments(string folder, IEnumerable<string> files) =>
         $"--notes-file {Quote(Path.Combine(folder, ReleaseFolder.NotesFileName))} {string.Join(' ', files.Select(file => Quote(Path.Combine(folder, file))))}";
 
+    /// <summary>把草稿設為正式版的指令。</summary>
+    public static string GoLiveCommand(string repo, string tag) => $"gh release edit {tag} --repo {repo} --draft=false --latest";
+
     private static string Quote(string path) => path.Contains(' ', StringComparison.Ordinal) ? $"\"{path}\"" : path;
 }

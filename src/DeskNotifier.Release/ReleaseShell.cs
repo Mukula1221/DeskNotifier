@@ -38,12 +38,12 @@ internal sealed class ReleaseShell : IReleaseShell
         }
         catch (Win32Exception ex)
         {
-            throw new InvalidOperationException($"啟動不了 {file}，請確認有裝，而且在 PATH 裡。", ex);
+            throw new ReleaseProblem($"無法執行 {file}", $"安裝 {file}，並確認在 PATH 裡。", inner: ex);
         }
 
         using (process)
         {
-            if (process is null) throw new InvalidOperationException($"啟動不了 {file}。");
+            if (process is null) throw new ReleaseProblem($"無法執行 {file}");
 
             // 兩個輸出都要同時讀，不然其中一個塞滿，程式會卡住
             var error = process.StandardError.ReadToEndAsync();

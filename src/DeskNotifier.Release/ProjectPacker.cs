@@ -32,7 +32,7 @@ internal static class ProjectPacker
     public static PackedPlugin PackForRelease(string project, string output)
     {
         var (exitCode, printed, error) = PublishAndRun(project, output, DescribeCommand, capture: true);
-        if (exitCode != 0) throw new InvalidOperationException($"{Path.GetFileName(project)} 沒有打包：{error.Trim()}");
+        if (exitCode != 0) throw new ReleaseProblem($"{Path.GetFileName(project)} 打包失敗", details: error.Trim());
 
         return ReadDescription(printed, Path.GetFileName(project));
     }
@@ -50,11 +50,11 @@ internal static class ProjectPacker
         {
             return JsonSerializer.Deserialize<PackedPlugin>(last ?? "", JsonOptions) is { Path.Length: > 0 } packed
                 ? packed
-                : throw new InvalidOperationException($"{projectName} 打包後沒有回傳插件的介紹。");
+                : throw new ReleaseProblem($"{projectName} 打包後沒有回傳插件的介紹");
         }
         catch (JsonException ex)
         {
-            throw new InvalidOperationException($"{projectName} 打包後回傳的插件介紹看不懂：{last}", ex);
+            throw new ReleaseProblem($"{projectName} 打包後回傳的插件介紹無法讀取", details: last, inner: ex);
         }
     }
 
@@ -69,12 +69,12 @@ internal static class ProjectPacker
         try
         {
             var publish = Publish(project, publishFolder);
-            if (publish is not null) throw new InvalidOperationException($"{publish}{Environment.NewLine}dotnet publish 失敗，沒有打包。");
+            if (publish is not null) throw new ReleaseProblem($"{Path.GetFileName(project)} 的 dotnet publish 失敗", details: publish);
             return RunChild(command, publishFolder, output, capture);
         }
         catch (Win32Exception ex)
         {
-            throw new InvalidOperationException("啟動不了 dotnet，請確認有裝 .NET SDK。", ex);
+            throw new ReleaseProblem("無法執行 dotnet", "安裝 .NET SDK。", inner: ex);
         }
         finally
         {

@@ -35,7 +35,7 @@ internal sealed class DotNetReleases
         }
         catch (DownloadException ex)
         {
-            throw new InvalidOperationException($"查不到最新的 .NET 是哪一版：{UpdateErrors.Reason(ex)}", ex);
+            throw new ReleaseProblem($"查不到最新的 .NET 版本：{UpdateErrors.Reason(ex)}", inner: ex);
         }
 
         try
@@ -53,7 +53,7 @@ internal sealed class DotNetReleases
         }
         catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException)
         {
-            throw new InvalidOperationException($"微軟的 .NET 版本資料讀不懂（{Address}）：{ex.Message}", ex);
+            throw new ReleaseProblem($"微軟的 .NET 版本資料無法讀取（{Address}）：{ex.Message}", inner: ex);
         }
     }
 
@@ -75,7 +75,7 @@ internal sealed class DotNetReleases
         }
         catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException)
         {
-            throw new InvalidOperationException($"從 {file} 看不出帶著哪一版 .NET：{ex.Message}", ex);
+            throw new ReleaseProblem($"{file} 無法確認包含哪一版 .NET：{ex.Message}", inner: ex);
         }
     }
 

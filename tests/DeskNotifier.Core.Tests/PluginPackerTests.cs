@@ -68,7 +68,7 @@ public sealed class PluginPackerTests : IDisposable
 
         try
         {
-            var error = Assert.Throws<InvalidOperationException>(() => PluginPacker.Pack(broken, _output.FullName, Host));
+            var error = Assert.ThrowsAny<InvalidOperationException>(() => PluginPacker.Pack(broken, _output.FullName, Host));
 
             Assert.Contains("Broken.dll", error.Message);
             Assert.Empty(_output.GetFiles("*", SearchOption.AllDirectories));
@@ -82,7 +82,7 @@ public sealed class PluginPackerTests : IDisposable
     [Fact]
     public void PluginThatNeedsANewerHost_IsNotPacked()
     {
-        var error = Assert.Throws<InvalidOperationException>(() => PluginPacker.Pack(DemoPublishFolder(), _output.FullName, new Version(0, 0, 1)));
+        var error = Assert.ThrowsAny<InvalidOperationException>(() => PluginPacker.Pack(DemoPublishFolder(), _output.FullName, new Version(0, 0, 1)));
 
         Assert.Contains("需要更新主程式", error.Message);
         Assert.Empty(_output.GetFiles("*", SearchOption.AllDirectories));
@@ -93,7 +93,7 @@ public sealed class PluginPackerTests : IDisposable
     {
         var publish = DemoPublishFolder(p => File.WriteAllText(Path.Combine(p, PluginManifest.FileName), "{}"));
 
-        var error = Assert.Throws<InvalidOperationException>(() => PluginPacker.Pack(publish, _output.FullName, Host));
+        var error = Assert.ThrowsAny<InvalidOperationException>(() => PluginPacker.Pack(publish, _output.FullName, Host));
 
         Assert.Contains(PluginManifest.FileName, error.Message);
         Assert.Empty(_output.GetFiles("*", SearchOption.AllDirectories));
@@ -129,7 +129,7 @@ public sealed class PluginPackerTests : IDisposable
     {
         var output = Path.Combine(_output.FullName, "not-yet");
 
-        Assert.Throws<InvalidOperationException>(() => PluginPacker.Pack(DemoPublishFolder(), output, new Version(0, 0, 1)));
+        Assert.ThrowsAny<InvalidOperationException>(() => PluginPacker.Pack(DemoPublishFolder(), output, new Version(0, 0, 1)));
 
         Assert.False(Directory.Exists(output));
     }
@@ -141,7 +141,7 @@ public sealed class PluginPackerTests : IDisposable
         folder.Add("NoVersion", () => new FakePlugin { Info = new("no-version", "沒版本", "", null!, new Version(0, 1, 0), "M0 0", "#000000") });
         var output = Path.Combine(_output.FullName, "out");
 
-        var error = Assert.Throws<InvalidOperationException>(() => PluginPacker.Pack(Path.Combine(folder.Path, "NoVersion"), output, Host));
+        var error = Assert.ThrowsAny<InvalidOperationException>(() => PluginPacker.Pack(Path.Combine(folder.Path, "NoVersion"), output, Host));
 
         Assert.Contains("Info.Version", error.Message);
         Assert.False(Directory.Exists(output));
@@ -169,9 +169,9 @@ public sealed class PluginPackerTests : IDisposable
             File.WriteAllText(Path.Combine(folder, "x.txt"), "x");
         });
 
-        var error = Assert.Throws<InvalidOperationException>(() => PluginPacker.Pack(deep, _output.FullName, Host));
+        var error = Assert.ThrowsAny<InvalidOperationException>(() => PluginPacker.Pack(deep, _output.FullName, Host));
 
-        Assert.StartsWith("打好的插件檔使用者裝不起來：", error.Message);
+        Assert.StartsWith("打包後的插件檔無法安裝：", error.Message);
         Assert.Empty(_output.GetFiles("*", SearchOption.AllDirectories));
     }
 

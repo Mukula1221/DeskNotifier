@@ -29,7 +29,7 @@ public sealed class PackageAdvisoriesTests : IDisposable
         AddPackage("MailKit", "5.0.0", $"""<repository type="git" url="{MailKit}" />""");
         Publish(Advisory("GHSA-aaaa", "MailKit", "<= 5.0.0", "5.1.0"));
 
-        var error = Assert.Throws<InvalidOperationException>(Check);
+        var error = Assert.ThrowsAny<InvalidOperationException>(Check);
 
         Assert.Contains("MailKit 5.0.0", error.Message);
         Assert.Contains("5.1.0", error.Message);
@@ -81,7 +81,7 @@ public sealed class PackageAdvisoriesTests : IDisposable
     {
         AddPackage("Somewhere", "1.0.0", """<projectUrl>https://example.com/somewhere</projectUrl>""");
 
-        var error = Assert.Throws<InvalidOperationException>(Check);
+        var error = Assert.ThrowsAny<InvalidOperationException>(Check);
 
         Assert.Contains("Somewhere", error.Message);
         Assert.Empty(_asked);
@@ -93,7 +93,7 @@ public sealed class PackageAdvisoriesTests : IDisposable
         AddPackage("MailKit", "5.2.0", $"""<repository url="{MailKit}" />""");
         _answers["jstedfast/MailKit"] = (1, "gh: Not Found (HTTP 404)");
 
-        var error = Assert.Throws<InvalidOperationException>(Check);
+        var error = Assert.ThrowsAny<InvalidOperationException>(Check);
 
         Assert.Contains("jstedfast/MailKit", error.Message);
         Assert.Contains("HTTP 404", error.Message);
@@ -104,7 +104,7 @@ public sealed class PackageAdvisoriesTests : IDisposable
     {
         Directory.CreateDirectory(Source);
 
-        Assert.Contains("先編譯", Assert.Throws<InvalidOperationException>(Check).Message);
+        Assert.Contains("先編譯", Assert.ThrowsAny<InvalidOperationException>(Check).Message);
     }
 
     // 範圍是作者自己打的字。看不懂又沒有寫修好的版本時，當成有影響，讓人自己看

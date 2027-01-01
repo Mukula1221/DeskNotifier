@@ -28,7 +28,7 @@ internal static class PreviewFile
     public static PluginPreview Read(string projectFolder)
     {
         var path = Path.Combine(projectFolder, FileName);
-        if (!File.Exists(path)) throw new InvalidOperationException($"沒有 {path}，寫上通知的範例和要準備的東西再發布。");
+        if (!File.Exists(path)) throw new ReleaseProblem($"找不到 {path}", "寫上通知的範例和需要準備的項目。");
 
         PluginPreview? preview;
         try
@@ -37,7 +37,7 @@ internal static class PreviewFile
         }
         catch (JsonException ex)
         {
-            throw new InvalidOperationException($"{path} 看不懂：{ex.Message}", ex);
+            throw new ReleaseProblem($"{path} 無法讀取：{ex.Message}", inner: ex);
         }
 
         if (FindProblem(preview) is { } problem) throw new InvalidOperationException($"{path} {problem}");

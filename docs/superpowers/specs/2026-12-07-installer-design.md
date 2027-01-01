@@ -133,9 +133,9 @@
 先講一個完整的例子。維護者修好「通知」畫面搜尋的一個問題，發 0.5.1：
 
 1. 維護者把 `Directory.Build.props` 的 `<Version>` 從 `0.5.0` 改成 `0.5.1`，在 `CHANGELOG.md` 最上面加 `## 0.5.1 - 2026-12-20` 和一行「修正搜尋有時候找不到剛收到的通知」。
-2. 維護者跑 `host-release`。指令打包、產生 `Setup.exe`、`Portable.zip`、full 和 delta 套件、主程式索引，用私鑰簽章，印出要跑的 git 和 `gh` 指令。
-3. 維護者打標籤 `v0.5.1`、推上去，用印出來的指令建一個 Release 草稿。GitHub Actions 跑檢查和測試。
-4. Actions 過了，維護者把草稿改成正式。
+2. 維護者雙擊 `release.bat`，選主程式，打完金鑰的密碼。發布工具打包、產生 `Setup.exe`、`Portable.zip`、full 和 delta 套件、主程式索引，用私鑰簽章。
+3. 發布工具打標籤 `v0.5.1`、推上去，上傳成 Release 草稿。GitHub Actions 跑檢查和測試。
+4. Actions 過了，發布工具把草稿設為正式版。
 5. 同事的 Desk Notifier 當天檢查一次，抓到新的主程式索引，驗過簽章，發現 0.5.1。背景下載 delta 套件，約 3 MB【估計】。
 6. 下載好之後，「設定」的「版本」區塊寫「新版 0.5.1 已經下載好，重新啟動後更新」。主視窗上方出現同一句和「重新啟動並更新」。常駐圖示選單多一項「重新啟動並更新到 0.5.1」。
 7. 同事沒理它。隔天早上開機，Desk Notifier 開機啟動時先備份資料檔，把程式換成 0.5.1，幾秒後常駐圖示出現。整個過程沒有視窗。
@@ -780,13 +780,13 @@ dotnet vpk pack --packId DeskNotifierApp --packVersion 0.5.1 --packDir <publish 
 dotnet run --project src/DeskNotifier.Release -- host-release --key D:\keys\desk-notifier-signing.pem --forbidden D:\keys\forbidden-words.txt --output artifacts\releases --publish
 ```
 
-維護者平常雙擊 `release.bat` 選主程式，或跑 `./release.ps1 host`。`release.ps1` 記住金鑰和 `--forbidden` 檔案的位置，一律加 `--publish`。PATH 裡的 `dotnet` 找不到 `global.json` 指定的 SDK 時，改用使用者資料夾裡的（`%LOCALAPPDATA%\Microsoft\dotnet` 或 `~/.dotnet`，微軟安裝腳本的預設位置）。〔使用者定 12/27〕雙擊就能跑，SDK 自己找。任何一步失敗就停，不留下半成品（輸出寫到暫時資料夾，最後才改名）：
+維護者平常雙擊 `release.bat` 選主程式，或跑 `./release.ps1 host`。`release.ps1` 記住金鑰和 `--forbidden` 檔案的位置，一律加 `--publish`。PATH 裡的 `dotnet` 找不到 `global.json` 指定的 SDK 時，改用使用者資料夾裡的（`%LOCALAPPDATA%\Microsoft\dotnet` 或 `~/.dotnet`，微軟安裝腳本的預設位置）。〔使用者定 12/27〕雙擊就能跑，SDK 自己找。怎麼問、失敗時怎麼重試、怎麼接著做寫在[發布腳本的設計](2027-01-02-release-script-design.md)。依序做這些事：
 
 1. **檢查 git**：`desk-notifier` 在 `main`、沒有沒 commit 的改動、和 `origin/main` 一樣。標籤 `v{版本}` 本機和遠端都還不存在。旁邊的 `../deskkit` 也沒有沒 commit 的改動，而且目前的 commit 已經在 `deskkit` 的 `origin/main` 上。加 `--publish` 時，接著確認 `gh` 登入了，不用等測試跑完才發現。
 2. **檢查版本**：跑 `check`。
 3. **抓目前發布的主程式索引**：從 `latest/download/` 抓索引和簽章，用內建公鑰清單驗章。新版本號一定要比它大。第一次發布、還沒有任何 Release 時加 `--first`，`serial` 從 1 開始。
-4. **確認工具**：`.config/dotnet-tools.json` 裡 `vpk` 的版本等於 `Directory.Packages.props` 裡 Velopack 套件的版本（第 16 節）。`dotnet tool restore` 等打完密碼才跑。
-5. **問維護者**：加 `--publish` 時問要不要改成正式版，再問密碼、讀金鑰，確認公鑰在內建清單裡（插件更新設計第 16 節第 1、2 步）。
+4. **確認工具**：`.config/dotnet-tools.json` 裡 `vpk` 的版本等於 `Directory.Packages.props` 裡 Velopack 套件的版本（第 16 節）。
+5. **讀金鑰**：確認公鑰在內建清單裡（插件更新設計第 16 節第 1 步）。密碼在最前面就問完了，比第 1 步還早。
 6. **編譯和測試**：`dotnet test` 整個 solution，過了再 `dotnet publish`。
 7. **掃描打包結果**：在 publish 的每個檔案裡找下面的字串，找到就停：這台電腦的 Windows 帳號名稱、家目錄路徑、電腦名稱，以及 `--forbidden` 檔案裡每一行（公司名稱、內部主機）。`--forbidden` 的檔案放在任何 repo 外面，規則和金鑰檔一樣（在 git repo 裡就拒絕）。這是 stage 2 task-11 做過的手動掃描，改成自動。【提案】
 8. **準備上一版**：不是 `--first` 的話，照上一份主程式索引的 `tag` 和檔名下載上一版的 full 套件，用索引的 SHA-256 驗過，放進 `vpk` 的輸出資料夾，讓 `vpk` 算 delta。`vpk` 還需要哪些上一版的檔案，E9 確認【未驗證】。
@@ -795,7 +795,7 @@ dotnet run --project src/DeskNotifier.Release -- host-release --key D:\keys\desk
 11. **簽章**：用私鑰簽，再用 `DeskNotifier.Core` 內建的公鑰清單、走主程式同一段程式驗一次。
 12. **Release 說明** `release-notes.md`：這一版的條列、「要注意」、`Setup.exe` 和 `Portable.zip` 的 SHA-256、第一次安裝遇到 SmartScreen 怎麼辦（連到 README 的那一段）。
 13. **寫出檔案**到 `artifacts/releases/v{版本}/`：`host-index.json`、`host-index.json.sig`、`Setup.exe`、`Portable.zip`、full 和 delta 套件、`release-notes.md`。`vpk` 產生的 `releases.win.json` 和 `assets.win.json` 不上傳，主程式不用。
-14. **上傳**：先刪掉暫時資料夾，再照下面的順序執行。沒加 `--publish` 時只印出這些指令，由維護者自己執行：
+14. **上傳**：照下面的順序執行。沒加 `--publish` 時只印出這些指令，由維護者自己執行，這時候中途失敗什麼都不留：
 
 ```text
 git tag -a v0.5.1 -m "deskkit 3f2a9c1e…"
@@ -806,15 +806,10 @@ gh release edit v0.5.1 --repo OWNER/desk-notifier --draft=false --latest
 dotnet run --project src/DeskNotifier.Release -- check-published --host --expect v0.5.1
 ```
 
-- 加 `--publish` 時，`gh run watch` 換成自己查：推標籤之前先記下 `release-check.yml` 已經有的 run，推完每 10 秒查一次新出現、而且是這個 commit 的 run，5 分鐘沒出現就停。找到之後每 30 秒查一次，最多 1 小時。沒過的每一項都一個步驟也沒跑時，是 GitHub 沒有電腦可以跑，等 15 分鐘就取消了〔查過〕2026-12-27 發布 1.1.3 的紀錄。這時重跑那幾項，不當成測試沒過〔使用者定 12/27〕。最多重跑 3 次，再不行就停下來，印出之後接著做的兩行〔Claude 定〕最久多等 45 分鐘。有一項真的失敗，或有人自己取消，就不重跑。刪標籤重推時同一個 commit 已經有上一次的結果，所以要排除推標籤之前就有的 run。
+- 加 `--publish` 時，`gh run watch` 換成自己查：推標籤之前先記下 `release-check.yml` 已經有的 run，推完每 10 秒查一次新出現、而且是這個 commit 的 run，5 分鐘沒出現就停。找到之後每 30 秒查一次，最多 1 小時。沒過的每一項都一個步驟也沒跑時，是 GitHub 沒有電腦可以跑，等 15 分鐘就取消了〔查過〕2026-12-27 發布 1.1.3 的紀錄。這時重跑那幾項，不當成測試沒過〔使用者定 12/27〕。最多重跑 3 次，再不行就停下來，之後可以接著做〔Claude 定〕最久多等 45 分鐘。有一項真的失敗，或有人自己取消，就不重跑。刪標籤重推時同一個 commit 已經有上一次的結果，所以要排除推標籤之前就有的 run。
 - 推標籤失敗時，隔 5 秒再推一次，最多推 4 次，還是不行才停下來。〔使用者定 12/29〕失敗時自己多試幾次。〔Claude 定〕5 秒和 4 次。git 推的時候會開 Git 附的 `sh.exe` 拿登入資料，它偶爾一打開就當掉〔查過〕2026-12-29 發布 1.3.1 停在這裡，同一個指令再跑一次就過了。
-- 要維護者回答的都在編譯之前問完，最後一個是金鑰的密碼，之後不用守著〔使用者定 12/30〕。
-  - 先做幾秒內查得出來的檢查：版本號、git、`gh` 登入、目前發布的版本、工具的版本。有問題就停，不用打密碼〔Claude 定：打完密碼就離開的話，回來才看到一開始就停了〕。
-  - 問 Release check 過了要不要改成正式版，寫明版本和有沒有 macOS。預設是不要，打 `y` 才會改。
-  - 問金鑰的密碼，當場讀金鑰。打錯可以再打，最多 3 次〔Claude 定〕。
-- Release check 過了之後，照一開始的回答改成正式。回答不要的話草稿和標籤留著，印出改成正式和刪掉的指令，不算失敗。
+- Release check 過了之後，照一開始的回答設為正式版。回答不要的話草稿和標籤留著，印出設為正式版的指令，不算失敗。
 - 改成正式後的 `check-published` 失敗時，每 30 秒再試一次，最多等 5 分鐘。GitHub 的「最新版」網址要過一會才換成新的 Release：2026-12-26 發布插件時，過了 20 秒還是舊的，約 3 分鐘後已經換好。〔使用者定 12/26〕等待時間拉長。〔Claude 定〕30 秒和 5 分鐘，比實際遇到的多留一點。
-- 推標籤之後任何一步失敗，都印出第 19.2 節的處理方法和要跑的指令。
 - 標籤用 annotated tag，訊息寫 `deskkit` 的 commit。Actions 讀這一行，checkout 同一個 `deskkit` commit 來編譯和測試，和維護者打包的是同一份程式。【提案】
 - `--verify-tag`：標籤不存在時失敗，不會讓 `gh` 自己從預設分支建一個（PasswordKeeperExtension `release.yml` 的註解）。
 - `--draft`：草稿不會出現在 `latest/download/`，同事在改成正式之前看不到新版。
@@ -841,12 +836,8 @@ dotnet run --project src/DeskNotifier.Release -- check-published --host --expect
 
 1. 在分支上改程式，改 `<Version>`，在 `CHANGELOG.md` 加這一版。
 2. 合併到 `main`，推上去。
-3. 在 `main` 上跑 `host-release`。
-4. 照印出來的指令打標籤、推標籤、建草稿。
-5. 等 Actions 兩台都過。
-6. 把草稿改成正式。
-7. 跑 `check-published --host --expect v0.5.1`。
-8. 在自己的安裝版按「檢查更新」，看到新版。
+3. 在 `main` 上雙擊 `release.bat`，選主程式。打標籤、建草稿、等 Actions、設為正式版、確認下載都由發布工具做完。
+4. 在自己的安裝版按「檢查更新」，看到新版。
 
 `desk-notifier/CONTRIBUTING.md`（新加）寫「版本號」「發布新版」兩節，內容照上面，格式照 PasswordKeeperExtension 的同名兩節。
 
@@ -886,14 +877,13 @@ dotnet run --project src/DeskNotifier.Release -- check-published --host --expect
 
 | 中斷的時間點 | 留下什麼 | 怎麼處理 |
 |---|---|---|
-| `host-release` 任何一步失敗 | 暫時資料夾 | 刪掉，修好再跑。什麼都還沒公開 |
-| 標籤推了 4 次還是推不上去 | 本機的標籤、簽好的檔案 | 照印出來的刪掉，再重跑。檔案都簽好了，所以也可以照第 18.3 節的指令接著推標籤、建草稿、等檢查、改成正式，不用重新打包，也不用再輸入密碼〔查過〕2026-12-29 發布 1.3.1 這樣做過 |
-| 標籤推上去、還沒建草稿 | 遠端的標籤 | 照印出來的指令建草稿。要重來就刪標籤：`git push origin :refs/tags/v0.5.1` 和 `git tag -d v0.5.1` |
-| 草稿建好、上傳到一半 | 檔案不齊的草稿 | `gh release upload v0.5.1 <缺的檔案>`。草稿看不到，不影響同事 |
-| Actions 沒過 | 草稿和標籤 | `gh release delete v0.5.1 --cleanup-tag`，修好、重跑 `host-release`。`serial` 照目前正式的那一份算，所以和上一次一樣 |
-| GitHub 沒有電腦可以跑，重跑 3 次還是一樣 | 草稿和標籤 | 不用刪，也不用重新打包。晚一點照印出來的兩行做：重跑那一項，過了再改成正式 |
-| 維護者一開始回答不要改成正式 | 草稿和標籤 | 要發布就跑 `gh release edit v0.5.1 --draft=false --latest`。不發布就照上一列刪掉 |
-| 改成正式後 `check-published` 等了 5 分鐘還是失敗 | 正式的 Release | 過幾分鐘照印出來的指令再確認一次，多半是 GitHub 的「最新版」網址還沒換過去。檔案真的有問題時，同事會遇到下載失敗，照 3 次規則停下來。這時不能補檔案：repo 開了 immutable releases，正式版的檔案不能換〔查過〕[gh release create](https://cli.github.com/manual/gh_release_create)。修好後發 0.5.2，和下一列一樣〔Claude 定〕 |
+| 標籤推上去之前任何一步失敗 | 打包的中間檔、進度紀錄，可能有本機的標籤 | 什麼都還沒公開。重試、接著做或重新開始都可以 |
+| 標籤推上去、還沒建草稿 | 遠端的標籤 | 接著做，會從上傳檔案開始 |
+| 草稿建好、上傳到一半 | 檔案不齊的草稿 | 接著做，只補缺的和大小不對的檔案。草稿看不到，不影響同事 |
+| Actions 沒過 | 草稿和標籤 | 不是程式的問題就重試，只重跑沒過的項目。要改程式的話，commit、推上去之後再執行，草稿和標籤由發布工具刪掉，從第一步重來。`serial` 照目前正式的那一份算，所以和上一次一樣 |
+| GitHub 沒有電腦可以跑，重跑 3 次還是一樣 | 草稿和標籤 | 不用刪，也不用重新打包。晚一點接著做 |
+| 維護者一開始回答不要設為正式版 | 草稿和標籤 | 要發布就跑 `gh release edit v0.5.1 --draft=false --latest`。不發布就跑 `gh release delete v0.5.1 --cleanup-tag` 和 `git tag -d v0.5.1` |
+| 設為正式版後等了 5 分鐘還是確認不到 | 正式的 Release | 過幾分鐘接著做，會再確認一次，多半是 GitHub 的「最新版」網址還沒換過去。檔案真的有問題時，同事會遇到下載失敗，照 3 次規則停下來。這時不能補檔案：repo 開了 immutable releases，正式版的檔案不能換〔查過〕[gh release create](https://cli.github.com/manual/gh_release_create)。修好後發 0.5.2，和下一列一樣〔Claude 定〕 |
 | 正式版有嚴重問題 | 已經有人換上 | 不刪 Release，也不退版。修好後發 0.5.2 |
 
 ## 20. 效能

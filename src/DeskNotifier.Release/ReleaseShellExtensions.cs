@@ -9,8 +9,12 @@ internal static class ReleaseShellExtensions
     public static string Git(this IReleaseShell shell, string folder, params string[] arguments)
     {
         var (exitCode, printed) = shell.Run("git", arguments, folder);
-        if (exitCode != 0) throw new InvalidOperationException($"git {string.Join(' ', arguments)} 失敗（{folder}）：{printed.Trim()}");
-        return printed.Trim();
+        var text = printed.Trim();
+        if (exitCode == 0) return text;
+
+        // 這兩個要連到 GitHub，斷線時再試一次就好
+        throw new ReleaseProblem(
+            $"git {string.Join(' ', arguments)} 失敗（{Path.GetFileName(folder)}）：{text.Split('\n')[^1].Trim()}", details: text, isTemporary: arguments[0] is "fetch" or "ls-remote");
     }
 
     /// <summary>確認 <paramref name="folder"/> 在 main、沒有沒 commit 的改動、和 origin/main 一樣。</summary>
@@ -22,11 +26,11 @@ internal static class ReleaseShellExtensions
     public static string PushedMain(this IReleaseShell shell, string folder, string name)
     {
         var branch = shell.Git(folder, "rev-parse", "--abbrev-ref", "HEAD");
-        if (branch != "main") throw new InvalidOperationException($"{name} 目前在 {branch}，要在 main 上發布。");
-        if (shell.Git(folder, "status", "--porcelain").Length > 0) throw new InvalidOperationException($"{name} 有沒 commit 的改動，先 commit 或收起來。");
+        if (branch != "main") throw new ReleaseProblem($"{name} 目前在 {branch}，必須在 main 發布", $"在 {name} 切換到 main。");
+        if (shell.Git(folder, "status", "--porcelain").Length > 0) throw new ReleaseProblem($"{name} 有未 commit 的改動", "commit 或還原這些改動。");
         shell.Git(folder, "fetch", "origin", "main");
         var head = shell.Git(folder, "rev-parse", "HEAD");
-        if (head != shell.Git(folder, "rev-parse", "origin/main")) throw new InvalidOperationException($"{name} 的 main 和 origin/main 不一樣，先推上去或拉下來。");
+        if (head != shell.Git(folder, "rev-parse", "origin/main")) throw new ReleaseProblem($"{name} 的 main 和 origin/main 不同", "推送或拉取後再重試。");
         return head;
     }
 }

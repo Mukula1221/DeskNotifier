@@ -81,54 +81,54 @@ dotnet list package --outdated
    ```
 
 3. 合併到 `main`，推上 GitHub。旁邊的 `deskkit` 目前的 commit 也要已經推上 `deskkit` 的 `main`。等 CI 跑完，從 Artifacts 下載安裝檔，在另一台電腦照這一版的驗收清單（`docs/` 底下的 `*-acceptance.md`）驗過，才做第 4 步。發布當天和 `CHANGELOG.md` 寫的日期不一樣的話，先改日期、commit、推上去。
-4. 在 `main` 上，雙擊 `desk-notifier` 根目錄的 `release.bat`，打 1 選主程式。接著問要不要一起發布 macOS 試用版，打 `y` 就一起，直接按 Enter 只發布 Windows 版。在終端機跑也可以，macOS 用這個方式，要一起發布 macOS 版就加 `--macos`：
+4. 在 `main` 上，雙擊 `desk-notifier` 根目錄的 `release.bat`，選「主程式」。插件也要發布的話選「主程式和插件」，主程式發布完會接著發布插件。
+
+   接著回答要不要包含 macOS 版、檢查通過後要不要設為正式版、失敗的步驟要不要自動重試一次，最後打金鑰的密碼。問題都在最前面，打完密碼就不用守著，大約 20 分鐘發布完成。
+
+   第一次執行會多問金鑰檔和第 2 步的清單的路徑，記在 `%APPDATA%\DeskNotifier.Release\settings.json`（macOS 是 `~/.config/DeskNotifier.Release/settings.json`），之後不用再打。
+
+   在終端機執行也可以，macOS 用這個方式。有加參數時，只問要不要設為正式版和密碼：
 
    ```powershell
-   ./release.ps1 host --macos
+   ./release.ps1 host --macos --retry
    ```
 
    第一次發布、GitHub 上還沒有任何主程式的 Release 時，加 `--first`：`./release.ps1 host --first`。
 
-   第一次執行會問金鑰檔和第 2 步的清單放在哪裡，記在 `%APPDATA%\DeskNotifier.Release\settings.json`（macOS 是 `~/.config/DeskNotifier.Release/settings.json`），之後不用再打。
+   依序做這些事，畫面上一步一行：
+   1. **檢查環境。**
+      - `desk-notifier` 在 `main`、沒有未 commit 的改動、和 GitHub 上的 `main` 一樣，標籤 `v0.5.1` 還不存在。沒加進 git 的檔案和資料夾也算改動，先刪掉或寫進 `.gitignore`。
+      - 旁邊的 `deskkit` 沒有未 commit 的改動，目前的 commit 已經在 GitHub 的 `main` 上。
+      - `gh` 登入了。
+      - 新的版本號比目前發布的大。發布工具會抓目前的主程式索引來比。主程式索引是一份簽過章的清單，主程式靠它知道最新版是哪一版、每個檔案的 SHA-256。
+      - 查微軟最新的 .NET 10 是哪一版。
+   2. **取得 macOS 版**（有選才做）。抓 GitHub 從這個 commit 打包好的 macOS 版，還在打包就等它做完。驗過來源證明，再檢查 .NET 版本和不能出現的字。沒有打包好的話，到 [Package macOS](https://github.com/Mukula1221/DeskNotifier/actions/workflows/package-macos.yml) 按「Run workflow」。
+   3. **執行測試。** 全部的測試，用的是這台電腦裝的 .NET。
+   4. **編譯。** 安裝檔裡帶著最新的 .NET 10，這台電腦的 SDK 比較舊也一樣。編譯完檢查檔案裡寫的 .NET 版本。
+   5. **掃描檔案內容。** 找編譯結果裡有沒有這台電腦的 Windows 帳號名稱、電腦名稱、家目錄路徑和第 2 步清單裡的字。
+   6. **打包和簽章。** 產生主程式索引並簽章，寫出 Release 說明。macOS 版有自己的主程式索引 `host-index-macos.json`，放在同一個 Release。做完的檔案在 `artifacts\releases\v0.5.1`。
+   7. **建立標籤** `v0.5.1`，推上 GitHub。推不上去會自己再推，最多 4 次。標籤訊息記著 `deskkit` 的 commit，GitHub Actions 照這個 commit 編譯 `deskkit`。
+   8. **上傳檔案**成 Release 草稿。草稿不會出現在「最新版」的下載網址，同事的主程式還看不到新版。
+   9. **GitHub 檢查。** 等 Release check 在 Windows 和 macOS 都通過，大約 10 分鐘。GitHub 沒有電腦可以跑、還沒開始就取消的話，會自己重跑，最多 3 次。
+   10. **設為正式版**，標成最新版，同事的主程式下次檢查就會下載。一開始選不要的話，做到草稿為止，列出之後設為正式版的指令。
+   11. **確認下載。** 用主程式抓的網址重新下載一次，確認簽章和每個檔案的 SHA-256。GitHub 換成新版要一點時間，最多等 5 分鐘。
 
-   要回答的都在最前面，打完金鑰的密碼就不用守著，大約 20 分鐘發布完成。依序做這些事，任何一步不對就停下來，印出做到哪裡、要跑哪幾行才能重來：
-   - 檢查 `desk-notifier` 在 `main`、沒有沒 commit 的改動、和 GitHub 上的 `main` 一樣，標籤 `v0.5.1` 還不存在。沒加進 git 的檔案和資料夾也算改動，先刪掉或寫進 `.gitignore`。
-   - 檢查旁邊的 `deskkit` 沒有沒 commit 的改動，目前的 commit 已經在 GitHub 的 `main` 上。
-   - 確認 `gh` 登入了。
-   - 抓目前發布的主程式索引，確認新的版本號比較大。主程式索引是一份簽過章的清單，主程式靠它知道最新版是哪一版、每個檔案的 SHA-256。
-   - 查微軟最新的 .NET 10 是哪一版。
-   - 問檢查都過了要不要改成正式版，寫明是哪一版、有沒有 macOS。打 `y` 才會改，直接按 Enter 或打其他字，最後只留草稿。
-   - 問金鑰的密碼，當場確認對不對，打錯可以再打，最多 3 次。這是最後一個要回答的。
-   - 有選 macOS 版的話，抓 GitHub 從這個 commit 打包好的 macOS 版，還在打包就等它做完。驗過來源證明，再檢查 .NET 版本和不能出現的字。沒有打包好的話，到 [Package macOS](https://github.com/Mukula1221/DeskNotifier/actions/workflows/package-macos.yml) 按「Run workflow」。
-   - 跑全部的測試，要幾分鐘。測試用的是這台電腦裝的 .NET。
-   - 編譯，安裝檔裡帶著最新的 .NET 10，這台電腦的 SDK 比較舊也一樣。編譯完檢查檔案裡寫的 .NET 版本，不對就停下來。
-   - 掃描編譯結果裡有沒有這台電腦的 Windows 帳號名稱、電腦名稱、家目錄路徑和第 2 步清單裡的字。
-   - 打包，產生主程式索引並簽章，寫出 Release 說明。macOS 版有自己的主程式索引 `host-index-macos.json`，放在同一個 Release。做完的檔案在 `artifacts\releases\v0.5.1`。
-   - 打標籤 `v0.5.1`，推上 GitHub。推不上去會自己再推，最多 4 次。標籤訊息記著 `deskkit` 的 commit，GitHub Actions 照這個 commit 編譯 `deskkit`。
-   - 建 Release 草稿，上傳主程式索引、安裝檔、portable 版和更新套件。草稿不會出現在「最新版」的下載網址，同事的主程式還看不到新版。
-   - 等 GitHub Actions 的 Release check 在 Windows 和 macOS 都跑完，大約 10 分鐘。沒過就停下來，不會改成正式。GitHub 沒有電腦可以跑、還沒開始就取消的話，會自己重跑，最多 3 次。
-   - 改成正式、標成最新版，同事的主程式下次檢查就會下載。一開始回答不要的話，做到草稿為止，印出改成正式和刪掉的指令。
-   - 用主程式抓的網址重新下載一次，確認簽章和每個檔案的 SHA-256 都對。GitHub 換成新版要一點時間，最多等 5 分鐘。印出「v0.5.1 發布好了：…」才算完成。5 分鐘還沒過的話，會印出之後再確認一次的指令。
-
-   不用 `gh` 的話，直接執行發布指令、不加 `--publish`：`dotnet run --project src/DeskNotifier.Release -- host-release --key <金鑰檔> --forbidden <清單> --output artifacts\releases`。指令做到寫出檔案為止，最後印出要自己跑的指令。
+   不用 `gh` 的話，直接執行發布指令、不加 `--publish`：`dotnet run --project src/DeskNotifier.Release -- host-release --key <金鑰檔> --forbidden <清單> --output artifacts\releases`。指令做到寫出檔案為止，最後列出要自己執行的指令。
 5. 在自己的安裝版打開「設定」的「版本」區塊，按「檢查更新」，看得到新版。
 
-### 測試沒過時
+### 某一步失敗時
 
-`release.ps1` 停下來時，會印出要跑哪幾行。重跑 3 次還是沒有電腦的話，草稿和標籤都還能用，照印出來的兩行接著做。真的有測試沒過、還沒改成正式之前，刪掉草稿和標籤、修好、從第 3 步重來。刪的指令（以 `v0.5.1` 為例，說找不到的可以略過）：
+畫面會寫原因和處理方式，接著問要不要再重試。打 `y` 從失敗的那一步接著做，前面做好的不重來。要先處理的（例如執行 `gh auth login`），在別的視窗處理完再回來打 `y`。
 
-```powershell
-gh release delete v0.5.1 --repo Mukula1221/DeskNotifier --cleanup-tag --yes
-```
+不再重試，或中途關掉視窗，之後再雙擊 `release.bat`，會先問：
 
-```powershell
-git push origin :refs/tags/v0.5.1
-```
+- **接著做**：再打一次密碼，從停下來的那一步繼續。
+- **重新開始**：刪掉上次的草稿、標籤和打包好的檔案，從第一步開始。
 
-```powershell
-git tag -d v0.5.1
-```
+改了程式（例如修好沒過的測試）要 commit、推上 `main`。有新的 commit 時，不管選哪一個都會從第一步重來，發布的一定是測試過的那一份。
 
-重跑發布指令之前，刪掉 `artifacts\releases\v0.5.1`。資料夾已經存在時，發布指令會拒絕，不會蓋掉。
+自動重試後才通過的測試，發布完成時會列出名稱。這種測試有時候會失敗，要找時間修。
 
-已經改成正式的版本不要刪，也不要用同一個版本號重發。同事的主程式可能已經下載了，修好之後發下一個版本，例如 `v0.5.2`。
+每個指令印出來的內容都在 `artifacts\releases\logs`，失敗時畫面上會寫是哪一個檔案。
+
+已經設為正式版的不要刪，也不要用同一個版本號重發。同事的主程式可能已經下載了，修好之後發下一個版本，例如 `v0.5.2`。

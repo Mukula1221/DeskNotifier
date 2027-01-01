@@ -11,21 +11,10 @@ internal sealed class FakeMaintainer(string password, List<string>? log = null) 
 
     public List<string> Calls { get; } = log ?? [];
 
-    public List<string> Questions { get; } = [];
-
-    public bool Answer { get; set; } = true;
-
     /// <summary>先打這些，用完才打平常的密碼。</summary>
     public Queue<string> Typed { get; } = [];
 
     public int PasswordsAsked { get; private set; }
-
-    public bool Confirm(string question)
-    {
-        Calls.Add($"{Prefix}Confirm");
-        Questions.Add(question);
-        return Answer;
-    }
 
     public string Password()
     {

@@ -12,7 +12,7 @@ internal static class ReleaseFolder
     /// <exception cref="InvalidOperationException"><paramref name="folder"/> 已經存在。</exception>
     public static void RefuseExisting(string folder)
     {
-        if (Directory.Exists(folder) || File.Exists(folder)) throw new InvalidOperationException($"{folder} 已經存在，沒有蓋掉。要重新產生的話先自己刪掉。");
+        if (Directory.Exists(folder) || File.Exists(folder)) throw new ReleaseProblem($"{folder} 已經存在", "刪除這個資料夾後再重試。");
     }
 
     /// <summary>先寫在旁邊再改名，寫到一半失敗不會留下少了檔案的資料夾。</summary>

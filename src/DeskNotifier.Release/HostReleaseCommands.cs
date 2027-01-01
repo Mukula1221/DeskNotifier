@@ -18,26 +18,44 @@ namespace DeskNotifier.Release;
 /// <param name="Output">放 <c>v{版本}</c> 資料夾的地方。</param>
 /// <param name="Source">Releases 的網址，主程式索引的 <c>source</c>。</param>
 /// <param name="First">第一次發布，還沒有任何 Release。</param>
-/// <param name="Publish">做完接著打標籤、上傳、等 Release check，過了就改成正式。沒有的話只印出接下來要跑的指令。</param>
+/// <param name="Publish">做完接著建立標籤、上傳、等 Release check。沒有的話只打包，印出接下來要執行的指令。</param>
 /// <param name="Mac">一起發布 GitHub 打包好的 macOS 版。</param>
 internal sealed record HostReleaseOptions(
-    string Repo, string KeyPath, string ForbiddenPath, string Output, Uri Source, bool First, bool Publish = false, bool Mac = false);
+    string Repo, string KeyPath, string ForbiddenPath, string Output, Uri Source, bool First, bool Publish = false, bool Mac = false)
+{
+    /// <summary>檢查通過後設為正式版。沒有的話留著草稿。</summary>
+    public bool GoLive { get; init; }
+
+    /// <summary>失敗的步驟自動重試一次。</summary>
+    public bool AutoRetry { get; init; }
+
+    /// <summary>主程式發布完，release.ps1 接著發布插件。只記在進度紀錄裡。</summary>
+    public bool WithPlugins { get; init; }
+
+    /// <summary>從哪裡開始。接著做的時候，上面的回答用上次的。</summary>
+    public ReleaseStart Start { get; init; }
+
+    /// <summary>紀錄檔，發布未完成時告訴維護者去哪裡看。</summary>
+    public string? Log { get; init; }
+}
 
 /// <summary>
 /// 維護者發布主程式的指令（設計第 17、18 節）：<c>check</c> 檢查版本號和版本紀錄，<c>host-release</c> 編譯、測試、打包、簽章，
 /// <c>check-published --host</c> 確認發布成功，<c>check-runtime</c> 看發布出去的 .NET 有沒有少安全更新。
-/// 任何一步有問題就丟 <see cref="InvalidOperationException"/>，訊息可以直接給維護者看，什麼檔案都不留。
+/// 任何一步有問題就丟 <see cref="InvalidOperationException"/>，訊息可以直接給維護者看。
 /// </summary>
 /// <param name="downloader">抓目前發布的主程式索引和套件，還有微軟的 .NET 版本資料。</param>
-/// <param name="output">印給維護者看的訊息。</param>
+/// <param name="output">印給維護者看的訊息。發布時是紀錄檔，畫面上只有 <paramref name="board"/>。</param>
+/// <param name="board">發布時的畫面。</param>
 /// <param name="trustedKeys">主程式內建的公鑰清單，平常是 <see cref="SigningKeys.Trusted"/>。</param>
 /// <param name="shell">執行 git、dotnet 和 vpk。</param>
 /// <param name="publisher">加 <c>--publish</c> 時上傳到 GitHub。</param>
 /// <param name="thisComputer">這台電腦的帳號名稱、電腦名稱和家目錄，不能出現在打包結果。</param>
 /// <param name="time">主程式索引的 <c>published</c>。</param>
-internal sealed class HostReleaseCommands(
+internal sealed partial class HostReleaseCommands(
     Downloader downloader,
     TextWriter output,
+    StepBoard board,
     IReadOnlyList<ReadOnlyMemory<byte>> trustedKeys,
     IReleaseShell shell,
     IReleasePublisher publisher,
@@ -68,121 +86,7 @@ internal sealed class HostReleaseCommands(
     public void Check(string repo, string? tag)
     {
         var (version, _, deskKit) = Checked(repo, tag);
-        output.WriteLine($"{Changelog.FileName} 和版本號 {version} 對得上，旁邊是 deskkit {deskKit}。");
-    }
-
-    /// <summary>
-    /// <c>host-release</c>：照設計第 18.3 節的順序檢查 git 和版本、編譯並跑全部測試、掃描、打包、簽章，
-    /// 寫到 <c>{Output}/v{版本}</c>。全部做完才寫檔。接著加了 <c>--publish</c> 就上傳，沒加就印出接下來要跑的指令。
-    /// 幾秒內查得出來的先查，再把要問的一次問完，最後才做要等很久的。
-    /// </summary>
-    /// <param name="options">指令的參數。</param>
-    /// <param name="maintainer">問要不要改成正式版，和金鑰的密碼。</param>
-    public async Task HostReleaseAsync(HostReleaseOptions options, IMaintainer maintainer)
-    {
-        var repo = Path.GetFullPath(options.Repo);
-        var deskKit = Path.GetFullPath(Path.Combine(repo, "..", "deskkit"));
-
-        output.WriteLine("檢查版本號和版本紀錄");
-        var (version, entry, _) = Checked(repo, tag: null);
-        var tag = $"v{version}";
-        var folder = Path.Combine(Path.GetFullPath(options.Output), tag);
-        ReleaseFolder.RefuseExisting(folder);
-
-        output.WriteLine("檢查 git");
-        var (head, deskKitCommit) = CheckGit(repo, deskKit, tag);
-        if (options.Publish) publisher.CheckSignedIn();
-
-        output.WriteLine("抓目前發布的主程式索引");
-        HostIndex? previous = null;
-        if (options.First) await IndexFile.RefusePublishedAsync(downloader, HostReleases.IndexAddress(options.Source, HostSystem.Windows), HostIndex.MaxBytes, "主程式索引");
-        else previous = await PublishedAsync(options.Source, HostSystem.Windows, "第一次發布要加 --first。");
-        if (previous is not null && version <= previous.Version)
-            throw new InvalidOperationException($"這次的版本 {version} 沒有比目前發布的 {previous.Version} 新。先改 Directory.Build.props 的 <Version> 和 {Changelog.FileName}。");
-
-        // macOS 的主程式從最新的 Release 抓自己的索引。這次不發布 macOS 版的話，要把上一份帶過去，不然檢查更新會說找不到
-        var oldMac = options.Mac || previous is null ? null : await FindPublishedAsync(options.Source, HostSystem.MacOS);
-        if (oldMac is not null) output.WriteLine($"macOS 版維持 {oldMac.Index.Tag}");
-
-        var words = ForbiddenWords(options.ForbiddenPath);
-        CheckTools(repo);
-        var runtime = (await DotNetReleases.GetAsync(downloader)).Latest;
-
-        var goLive = options.Publish && maintainer.Confirm(
-            $"這次發布 {tag}，{(options.Mac ? "Windows 和 macOS" : "只有 Windows")}。GitHub 的檢查都過了就改成正式版嗎？改了之後，同事的主程式下次檢查就會下載。不要的話只留草稿。");
-        using var key = ReleaseKey.Ask(options.KeyPath, maintainer, output, trustedKeys);
-        if (options.Publish) output.WriteLine("密碼對了。接下來不用再回答問題，大約要 20 分鐘。中途停下來的話，最後會寫原因和怎麼接著做。");
-
-        string[] upload;
-        var work = Directory.CreateTempSubdirectory("desk-notifier-host-release-");
-        try
-        {
-            // 先抓：GitHub 沒有打包的話，不用等測試跑完才知道
-            var mac = options.Mac ? await MacAsync(options.Source, repo, head, version, runtime, words, work.FullName) : null;
-            Run(repo, "dotnet tool restore 失敗", "dotnet", "tool", "restore");
-            output.WriteLine("跑全部的測試，要幾分鐘");
-            Run(repo, "測試沒有全過，沒有打包", "dotnet", "test", "--solution", Solution, "-c", "Release");
-            output.WriteLine($"編譯要發布的檔案，裡面帶著 .NET {runtime}");
-            var publish = Path.Combine(work.FullName, "publish");
-
-            // 沒指定的話，帶的是這台電腦的 SDK 那一版，SDK 沒更新就會少了安全更新
-            Run(
-                repo, "dotnet publish 失敗", "dotnet", "publish", AppProject, "-c", "Release", "-r", "win-x64", "--self-contained", "-o", publish, "--nologo",
-                $"-p:RuntimeFrameworkVersion={runtime}");
-            CheckIncludedRuntime(publish, runtime);
-
-            output.WriteLine("掃描要打包的檔案");
-            PublicFiles.Scan(publish, words);
-
-            var packed = Directory.CreateDirectory(Path.Combine(work.FullName, "vpk")).FullName;
-            if (previous is not null) await PutPreviousAsync(options.Source, previous, Path.Combine(work.FullName, "previous"), packed);
-
-            output.WriteLine("打包");
-            var notes = Path.Combine(work.FullName, "notes.md");
-            File.WriteAllText(notes, Bullets(entry.Items), Utf8);
-            Run(
-                repo, "vpk pack 失敗", "dotnet", "vpk", "pack", "--packId", PackId, "--packVersion", version.ToString(), "--packDir", publish,
-                "--runtime", "win-x64", "--packTitle", "Desk Notifier", "--mainExe", "DeskNotifier.exe", "--shortcuts", "StartMenuRoot",
-                "--outputDir", packed, "--releaseNotes", notes);
-            var files = Collect(packed, version, previous);
-
-            output.WriteLine("簽章");
-            List<Signed> signed = [];
-            foreach (var (system, packages, from) in new[] { (HostSystem.Windows, files, previous?.Version), (HostSystem.MacOS, mac, null) })
-            {
-                if (packages is null) continue;
-
-                // 兩個系統用同一個流水號。每次發布都加一，所以 macOS 隔幾版才發一次也不會倒退
-                var json = IndexJson(options.Source, (previous?.Serial ?? 0) + 1, tag, version, entry, system, packages, from);
-                var signature = IndexFile.Sign(key, json);
-                Verify(json, signature, options.Source, system, packages);
-                signed.Add(new Signed(system, json, signature, packages));
-            }
-
-            (string Name, byte[] Content)[] carried = oldMac is null ? [] :
-            [
-                (HostReleases.IndexFileName(HostSystem.MacOS), oldMac.Json),
-                (HostReleases.SignatureFileName(HostSystem.MacOS), oldMac.Signature),
-            ];
-            Write(folder, signed, carried, ReleaseNotes(version, entry, files, mac, oldMac?.Index.Tag, options.Source));
-            upload = [.. signed.SelectMany(s => s.FileNames), .. carried.Select(file => file.Name)];
-        }
-        finally
-        {
-            work.Delete(recursive: true);
-        }
-
-        // 等 Actions 要十幾分鐘，暫存資料夾先刪掉，中途按 Ctrl+C 才不會留在暫存區
-        if (options.Publish)
-        {
-            await publisher.PublishHostAsync(new HostUpload(
-                GitHubReleases.OwnerAndName(options.Source), repo, tag, head, deskKitCommit, folder, Path.Combine(folder, ReleaseFolder.NotesFileName), upload,
-                goLive, () => CheckPublishedAsync(options.Source, tag, options.Mac), CheckCommand(options.Source, tag, options.Mac)));
-        }
-        else
-        {
-            PrintNext(options.Source, tag, deskKitCommit, folder, upload, options.Mac);
-        }
+        output.WriteLine($"{Changelog.FileName} 和版本號 {version} 一致，deskkit {deskKit}。");
     }
 
     /// <summary><c>check-published --host</c>：抓目前發布的主程式索引，確認是 <paramref name="expectTag"/>，每個檔案都下載得到、SHA-256 也對。</summary>
@@ -194,9 +98,9 @@ internal sealed class HostReleaseCommands(
         var count = 0;
         foreach (var system in mac ? new[] { HostSystem.Windows, HostSystem.MacOS } : [HostSystem.Windows])
         {
-            var index = await PublishedAsync(source, system, "Release 可能還是草稿。");
+            var index = await PublishedAsync(source, system, "確認 Release 不是草稿。");
             if (index.Tag != expectTag)
-                throw new InvalidOperationException($"目前發布的是 {index.Tag}，不是 {expectTag}。可能 Release 還是草稿，或沒有標成最新版。");
+                throw new ReleaseProblem($"目前發布的是 {index.Tag}，不是 {expectTag}", "確認 Release 不是草稿，而且標為最新版。");
 
             var listed = FilesOf(index);
             var work = Directory.CreateTempSubdirectory("desk-notifier-check-");
@@ -212,7 +116,7 @@ internal sealed class HostReleaseCommands(
             count += listed.Count;
         }
 
-        output.WriteLine($"{expectTag} 發布好了：{count} 個檔案都下載得到，SHA-256 也對。");
+        output.WriteLine($"{expectTag} 已發布：{count} 個檔案可以下載，SHA-256 正確。");
     }
 
     /// <summary>
@@ -221,7 +125,7 @@ internal sealed class HostReleaseCommands(
     public async Task CheckRuntimeAsync(Uri source)
     {
         var releases = await DotNetReleases.GetAsync(downloader);
-        var windows = await PublishedAsync(source, HostSystem.Windows, "Release 可能還是草稿。");
+        var windows = await PublishedAsync(source, HostSystem.Windows, "確認 Release 不是草稿。");
         // 只發布 Windows 版的時候，macOS 版留在更早的那一份，帶的 .NET 可能比較舊
         var mac = (await FindPublishedAsync(source, HostSystem.MacOS))?.Index;
 
@@ -233,16 +137,16 @@ internal sealed class HostReleaseCommands(
         [
             .. problems,
             .. macProblems,
-            "照 CONTRIBUTING.md 的「發布新版」再發一版，打包時會用最新的 .NET。" + (macProblems.Count > 0 ? "要一起發布 macOS 版。" : ""),
+            "依照 CONTRIBUTING.md 的「發布新版」發布下一版，打包時會使用最新的 .NET。" + (macProblems.Count > 0 ? "需要包含 macOS 版。" : ""),
         ]));
 
         async Task<IReadOnlyList<string>> MissingUpdatesAsync(string name, HostIndex index)
         {
             var included = await IncludedRuntimeAsync(source, index);
             var missing = releases.SecurityUpdatesAfter(included);
-            if (missing.Count > 0) return [$"目前發布的 {name} {index.Tag} 帶的是 .NET {included}，少了 {string.Join('、', missing)} 的安全更新。"];
+            if (missing.Count > 0) return [$"目前發布的 {name} {index.Tag} 包含 .NET {included}，缺少 {string.Join('、', missing)} 的安全更新。"];
 
-            output.WriteLine($"目前發布的 {name} {index.Tag} 帶的是 .NET {included}，沒有少安全更新。");
+            output.WriteLine($"目前發布的 {name} {index.Tag} 包含 .NET {included}，沒有缺少安全更新。");
             return [];
         }
     }
@@ -261,15 +165,13 @@ internal sealed class HostReleaseCommands(
     }
 
     // GitHub 打包好的 macOS 版：確認來源，再和 Windows 版做一樣的檢查
-    private async Task<Packed> MacAsync(
+    private async Task MacAsync(
         Uri source, string repo, string commit, Version version, Version runtime, List<(string Word, string What)> words, string work)
     {
         var folder = Path.Combine(work, "macos");
-        var (full, setup, portable) = (MacPackages.Full(version), MacPackages.Setup, MacPackages.Portable);
-        await publisher.DownloadMacAsync(new MacDownload(GitHubReleases.OwnerAndName(source), repo, commit, folder, [full, setup, portable]));
-
-        const string tool = "打包 macOS 版";
-        var packed = new Packed(Required(folder, full, tool), null, Required(folder, setup, tool), Required(folder, portable, tool));
+        await publisher.DownloadMacAsync(new MacDownload(
+            GitHubReleases.OwnerAndName(source), repo, commit, folder, [MacPackages.Full(version), MacPackages.Setup, MacPackages.Portable]));
+        var packed = MacPacked(folder, version);
         CheckFull(packed.Full);
 
         // zip 裡壓縮過的內容找不到字，要先解開
@@ -279,17 +181,22 @@ internal sealed class HostReleaseCommands(
         foreach (var file in new[] { RuntimeConfigFile, PluginHostRuntimeConfigFile })
         {
             var path = Directory.EnumerateFiles(opened, file, SearchOption.AllDirectories).FirstOrDefault()
-                ?? throw new InvalidOperationException($"macOS 版裡沒有 {file}，看不出帶著哪一版 .NET，沒有發布。");
+                ?? throw new ReleaseProblem($"macOS 版缺少 {file}，無法確認包含哪一版 .NET", "重新打包 macOS 版。");
             using var content = File.OpenRead(path);
             var included = DotNetReleases.Included(content, file);
             if (included != runtime)
             {
-                throw new InvalidOperationException(
-                    $"macOS 版帶的是 .NET {included}，不是最新的 {runtime}，沒有發布。到 https://github.com/{GitHubReleases.OwnerAndName(source)}/actions/workflows/{MacPackages.Workflow} 按「Run workflow」重新打包，再發布一次。");
+                throw new ReleaseProblem(
+                    $"macOS 版包含 .NET {included}，不是最新的 {runtime}",
+                    $"到 https://github.com/{GitHubReleases.OwnerAndName(source)}/actions/workflows/{MacPackages.Workflow} 按「Run workflow」，完成後再重試。");
             }
         }
+    }
 
-        return packed;
+    private static Packed MacPacked(string folder, Version version)
+    {
+        const string tool = "macOS 版的打包";
+        return new Packed(Required(folder, MacPackages.Full(version), tool), null, Required(folder, MacPackages.Setup, tool), Required(folder, MacPackages.Portable, tool));
     }
 
     private static Version IncludedRuntime(string package)
@@ -299,13 +206,13 @@ internal sealed class HostReleaseCommands(
             using var zip = ZipFile.OpenRead(package);
             // 兩個系統的套件把程式放在不同的資料夾，所以只看檔名
             var entry = zip.Entries.FirstOrDefault(entry => entry.Name == RuntimeConfigFile)
-                ?? throw new InvalidOperationException($"{Path.GetFileName(package)} 裡沒有 {RuntimeConfigFile}，看不出帶著哪一版 .NET。");
+                ?? throw new ReleaseProblem($"{Path.GetFileName(package)} 缺少 {RuntimeConfigFile}，無法確認包含哪一版 .NET");
             using var content = entry.Open();
             return DotNetReleases.Included(content, RuntimeConfigFile);
         }
         catch (InvalidDataException ex)
         {
-            throw new InvalidOperationException($"{Path.GetFileName(package)} 打不開：{ex.Message}", ex);
+            throw new ReleaseProblem($"{Path.GetFileName(package)} 無法開啟：{ex.Message}", inner: ex);
         }
     }
 
@@ -314,9 +221,9 @@ internal sealed class HostReleaseCommands(
     {
         foreach (var file in new[] { RuntimeConfigFile, PluginHostRuntimeConfigFile })
         {
-            using var content = File.OpenRead(Required(publish, file, "dotnet publish"));
+            using var content = File.OpenRead(Required(publish, file, "dotnet publish "));
             var included = DotNetReleases.Included(content, file);
-            if (included != runtime) throw new InvalidOperationException($"{file} 寫的是 .NET {included}，不是這次要用的 {runtime}，沒有打包。");
+            if (included != runtime) throw new ReleaseProblem($"{file} 的 .NET 是 {included}，不是 {runtime}");
         }
     }
 
@@ -325,12 +232,12 @@ internal sealed class HostReleaseCommands(
         var props = Path.Combine(repo, "Directory.Build.props");
         var changelog = Path.Combine(repo, Changelog.FileName);
         if (!File.Exists(props) || !File.Exists(changelog))
-            throw new InvalidOperationException($"找不到 Directory.Build.props 或 {Changelog.FileName}，要在 desk-notifier 的資料夾執行：{repo}");
+            throw new ReleaseProblem($"找不到 Directory.Build.props 或 {Changelog.FileName}：{repo}", "在 desk-notifier 的資料夾執行。");
 
         var text = File.ReadAllText(changelog);
         var problems = Changelog.Problems(text, Property(props, "Version"), tag);
         if (problems.Count > 0)
-            throw new InvalidOperationException(string.Join(Environment.NewLine, ["版本號和版本紀錄對不上：", .. problems.Select(problem => $"- {problem}")]));
+            throw new ReleaseProblem($"版本號和 {Changelog.FileName} 不一致", string.Join(Environment.NewLine, problems));
 
         var deskKit = CheckDeskKit(repo, props);
         var entry = Changelog.Parse(text)[0];
@@ -343,11 +250,11 @@ internal sealed class HostReleaseCommands(
         var wanted = Property(props, "DeskKitVersion");
         var deskKitProps = Path.GetFullPath(Path.Combine(repo, "..", "deskkit", "src", "Directory.Build.props"));
         if (!File.Exists(deskKitProps))
-            throw new InvalidOperationException($"找不到旁邊的 deskkit：{deskKitProps}。把 deskkit 放在 desk-notifier 旁邊，checkout v{wanted}。");
+            throw new ReleaseProblem($"找不到 deskkit：{deskKitProps}", $"把 deskkit 放在 desk-notifier 旁邊，checkout v{wanted}。");
 
         var found = Property(deskKitProps, "Version");
         if (found != wanted)
-            throw new InvalidOperationException($"旁邊的 deskkit 是 {found}，Directory.Build.props 的 DeskKitVersion 是 {wanted}。deskkit 要 checkout v{wanted}，或改 DeskKitVersion。");
+            throw new ReleaseProblem($"deskkit 是 {found}，Directory.Build.props 的 DeskKitVersion 是 {wanted}", $"在 deskkit checkout v{wanted}，或修改 DeskKitVersion。");
         return found;
     }
 
@@ -356,38 +263,22 @@ internal sealed class HostReleaseCommands(
         try
         {
             return XDocument.Load(props).Descendants(name).FirstOrDefault()?.Value.Trim()
-                ?? throw new InvalidOperationException($"{props} 裡沒有 <{name}>。");
+                ?? throw new ReleaseProblem($"{props} 缺少 <{name}>");
         }
         catch (XmlException ex)
         {
-            throw new InvalidOperationException($"{props} 讀不懂：{ex.Message}", ex);
+            throw new ReleaseProblem($"{props} 無法讀取：{ex.Message}", inner: ex);
         }
-    }
-
-    // 設計第 18.3 節第 1 步。Actions 照標籤訊息裡的 deskkit commit 編譯，所以 deskkit 目前的 commit 也要已經推上去
-    private (string Head, string DeskKitCommit) CheckGit(string repo, string deskKit, string tag)
-    {
-        var head = shell.PushedMain(repo, "desk-notifier");
-        if (shell.Git(repo, "tag", "-l", tag).Length > 0) throw new InvalidOperationException($"本機已經有標籤 {tag}，這一版發布過了嗎？要發新的一版先加版本號。");
-        if (shell.Git(repo, "ls-remote", "--tags", "origin", $"refs/tags/{tag}").Length > 0)
-            throw new InvalidOperationException($"遠端已經有標籤 {tag}，這一版發布過了嗎？要發新的一版先加版本號。");
-
-        if (!Directory.Exists(deskKit)) throw new InvalidOperationException($"找不到旁邊的 deskkit：{deskKit}");
-        if (shell.Git(deskKit, "status", "--porcelain").Length > 0) throw new InvalidOperationException("deskkit 有沒 commit 的改動，先 commit 或收起來。");
-        shell.Git(deskKit, "fetch", "origin", "main");
-        var (exitCode, printed) = shell.Run("git", ["merge-base", "--is-ancestor", "HEAD", "origin/main"], deskKit);
-        if (exitCode != 0) throw new InvalidOperationException($"deskkit 目前的 commit 還不在 origin/main 上，先推上去。{printed.Trim()}");
-        return (head, shell.Git(deskKit, "rev-parse", "HEAD"));
     }
 
     private void Run(string folder, string failure, string file, params string[] arguments)
     {
         var (exitCode, printed) = shell.Run(file, arguments, folder);
-        if (exitCode != 0) throw new InvalidOperationException($"{failure}：{Environment.NewLine}{printed.Trim()}");
+        if (exitCode != 0) throw new ReleaseProblem(failure, details: printed.Trim());
     }
 
     private async Task<HostIndex> PublishedAsync(Uri source, HostSystem system, string whenMissing) =>
-        (await FindPublishedAsync(source, system))?.Index ?? throw new InvalidOperationException($"找不到目前發布的主程式索引。{whenMissing}");
+        (await FindPublishedAsync(source, system))?.Index ?? throw new ReleaseProblem("找不到目前發布的主程式索引", whenMissing);
 
     // 和主程式一樣：先從主程式索引拿 tag，再抓那一個 Release 的簽章，用內建的公鑰清單驗。最新的 Release 沒有主程式索引的話是 null
     private async Task<Published?> FindPublishedAsync(Uri source, HostSystem system)
@@ -403,7 +294,7 @@ internal sealed class HostReleaseCommands(
         }
         catch (DownloadException ex)
         {
-            throw new InvalidOperationException($"抓不到目前發布的主程式索引：{UpdateErrors.Reason(ex)}", ex);
+            throw new ReleaseProblem($"目前發布的主程式索引下載失敗：{UpdateErrors.Reason(ex)}", inner: ex);
         }
 
         try
@@ -414,11 +305,11 @@ internal sealed class HostReleaseCommands(
         }
         catch (DownloadException ex)
         {
-            throw new InvalidOperationException($"抓不到目前發布的主程式索引的簽章：{UpdateErrors.Reason(ex)}", ex);
+            throw new ReleaseProblem($"目前發布的主程式索引簽章下載失敗：{UpdateErrors.Reason(ex)}", inner: ex);
         }
         catch (HostIndexException ex)
         {
-            throw new InvalidOperationException($"目前發布的主程式索引驗不過：{ex.Message}", ex);
+            throw new ReleaseProblem($"目前發布的主程式索引驗證失敗：{ex.Message}", inner: ex);
         }
     }
 
@@ -426,7 +317,7 @@ internal sealed class HostReleaseCommands(
     private List<(string Word, string What)> ForbiddenWords(string path)
     {
         if (ReleaseKey.IsInsideRepository(path))
-            throw new InvalidOperationException($"--forbidden 的檔案在 git repo 裡面，不小心 commit 就外流了。請放到 repo 外面：{path}");
+            throw new ReleaseProblem($"禁用字清單在 git repo 裡：{path}", "移到 repo 外面，避免 commit 後外流。");
 
         string[] lines;
         try
@@ -435,14 +326,14 @@ internal sealed class HostReleaseCommands(
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
-            throw new InvalidOperationException($"找不到 --forbidden 的檔案：{path}", ex);
+            throw new ReleaseProblem($"找不到禁用字清單：{path}", inner: ex);
         }
 
         var words = PublicFiles.ThisComputerWords(thisComputer).ToList();
         for (var i = 0; i < lines.Length; i++)
         {
             var line = lines[i].Trim();
-            if (line.Length > 0 && !line.StartsWith('#')) words.Add((line, $"「--forbidden 第 {i + 1} 行」的字"));
+            if (line.Length > 0 && !line.StartsWith('#')) words.Add((line, $"禁用字清單第 {i + 1} 行的字"));
         }
 
         return words;
@@ -463,13 +354,13 @@ internal sealed class HostReleaseCommands(
         }
         catch (Exception ex) when (ex is JsonException or XmlException or InvalidOperationException or FileNotFoundException or DirectoryNotFoundException)
         {
-            throw new InvalidOperationException($"讀不懂 .config/dotnet-tools.json 或 Directory.Packages.props：{ex.Message}", ex);
+            throw new ReleaseProblem($".config/dotnet-tools.json 或 Directory.Packages.props 無法讀取：{ex.Message}", inner: ex);
         }
 
-        if (vpk is null) throw new InvalidOperationException(".config/dotnet-tools.json 裡沒有 vpk。");
-        if (velopack is null) throw new InvalidOperationException("Directory.Packages.props 裡沒有 Velopack。");
+        if (vpk is null) throw new ReleaseProblem(".config/dotnet-tools.json 缺少 vpk");
+        if (velopack is null) throw new ReleaseProblem("Directory.Packages.props 缺少 Velopack");
         if (vpk != velopack)
-            throw new InvalidOperationException($".config/dotnet-tools.json 的 vpk 是 {vpk}，Directory.Packages.props 的 Velopack 是 {velopack}，要改成同一版。");
+            throw new ReleaseProblem($".config/dotnet-tools.json 的 vpk 是 {vpk}，Directory.Packages.props 的 Velopack 是 {velopack}", "改成同一版。");
     }
 
     // E9：vpk 只要輸出資料夾裡有上一版的 full 套件就算得出 delta。先下載到別的資料夾，下載用的暫存檔才不會混進 vpk 的輸出
@@ -489,7 +380,7 @@ internal sealed class HostReleaseCommands(
         }
         catch (DownloadException ex)
         {
-            throw new InvalidOperationException($"{tag} 的 {file} 下載不了或內容不對：{UpdateErrors.Reason(ex)}", ex);
+            throw new ReleaseProblem($"{tag} 的 {file} 下載失敗：{UpdateErrors.Reason(ex)}", inner: ex);
         }
 
         return path;
@@ -509,24 +400,24 @@ internal sealed class HostReleaseCommands(
     {
         var size = new FileInfo(full).Length;
         if (size > MaxFullBytes)
-            throw new InvalidOperationException($"full 套件有 {size / 1024.0 / 1024:0.0} MB，超過 60 MB。確認是不是多打包了東西。");
+            throw new ReleaseProblem($"full 套件有 {size / 1024.0 / 1024:0.0} MB，超過 60 MB", "確認是否打包了多餘的檔案。");
 
         try
         {
             using var zip = ZipFile.OpenRead(full);
             var pdb = zip.Entries.FirstOrDefault(e => e.FullName.EndsWith(".pdb", StringComparison.OrdinalIgnoreCase));
-            if (pdb is not null) throw new InvalidOperationException($"full 套件裡有除錯檔 {pdb.FullName}，不能發布。");
+            if (pdb is not null) throw new ReleaseProblem($"full 套件包含除錯檔 {pdb.FullName}", "調整專案設定，不要輸出除錯檔。");
         }
         catch (InvalidDataException ex)
         {
-            throw new InvalidOperationException($"full 套件打不開：{ex.Message}", ex);
+            throw new ReleaseProblem($"full 套件無法開啟：{ex.Message}", inner: ex);
         }
     }
 
-    private static string Required(string folder, string file, string tool = "vpk pack")
+    private static string Required(string folder, string file, string tool = "vpk pack ")
     {
         var path = Path.Combine(folder, file);
-        return File.Exists(path) ? path : throw new InvalidOperationException($"{tool} 沒有產生 {file}，沒有發布。");
+        return File.Exists(path) ? path : throw new ReleaseProblem($"{tool}沒有產生 {file}");
     }
 
     private byte[] IndexJson(Uri source, long serial, string tag, Version version, ChangelogEntry entry, HostSystem system, Packed files, Version? from)
@@ -573,7 +464,7 @@ internal sealed class HostReleaseCommands(
         }
         catch (HostIndexException ex)
         {
-            throw new InvalidOperationException($"簽好的主程式索引主程式不會接受：{ex.Message}", ex);
+            throw new ReleaseProblem($"簽章後的主程式索引驗證失敗：{ex.Message}", inner: ex);
         }
 
         var listed = FilesOf(index);
@@ -581,7 +472,7 @@ internal sealed class HostReleaseCommands(
         {
             var (_, size, sha256) = listed.Single(l => l.File == Path.GetFileName(path));
             if (size != new FileInfo(path).Length || sha256 != Sha256(path))
-                throw new InvalidOperationException($"{Path.GetFileName(path)} 和主程式索引寫的大小或 SHA-256 對不上。");
+                throw new ReleaseProblem($"{Path.GetFileName(path)} 的大小或 SHA-256 和主程式索引不同");
         }
     }
 
@@ -643,15 +534,16 @@ internal sealed class HostReleaseCommands(
     private void PrintNext(Uri source, string tag, string deskKitCommit, string folder, IReadOnlyList<string> upload, bool mac)
     {
         var repo = GitHubReleases.OwnerAndName(source);
-        output.WriteLine($"{tag} 準備好了：{folder}");
-        output.WriteLine("接下來在 desk-notifier 的資料夾照順序跑，發布指令不會幫你跑：");
-        output.WriteLine($"git tag -a {tag} -m \"deskkit {deskKitCommit}\"");
-        output.WriteLine($"git push origin {tag}");
-        output.WriteLine($"gh release create {tag} --repo {repo} --verify-tag --draft --title \"{tag}\" {GitHubReleases.UploadArguments(folder, upload)}");
-        output.WriteLine($"gh run watch --repo {repo}");
-        output.WriteLine("Actions 在 Windows 和 macOS 都過了，再改成正式：");
-        output.WriteLine($"gh release edit {tag} --repo {repo} --draft=false --latest");
-        output.WriteLine(CheckCommand(source, tag, mac));
+        board.WriteLine();
+        board.WriteLine($"{tag} 已打包：{folder}");
+        board.WriteLine("在 desk-notifier 的資料夾依序執行：");
+        board.WriteLine($"git tag -a {tag} -m \"deskkit {deskKitCommit}\"");
+        board.WriteLine($"git push origin {tag}");
+        board.WriteLine($"gh release create {tag} --repo {repo} --verify-tag --draft --title \"{tag}\" {GitHubReleases.UploadArguments(folder, upload)}");
+        board.WriteLine($"gh run watch --repo {repo}");
+        board.WriteLine("Release check 在 Windows 和 macOS 都通過後，設為正式版：");
+        board.WriteLine(GitHubReleases.GoLiveCommand(repo, tag));
+        board.WriteLine(CheckCommand(source, tag, mac));
     }
 
     private static string CheckCommand(Uri source, string tag, bool mac)

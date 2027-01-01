@@ -20,7 +20,7 @@ internal static class ReleaseKey
     public static byte[] Create(string path, string password)
     {
         RefuseInsideRepository(path);
-        if (File.Exists(path) || Directory.Exists(path)) throw new InvalidOperationException($"{path} 已經有東西了，沒有蓋掉。");
+        if (File.Exists(path) || Directory.Exists(path)) throw new ReleaseProblem($"{path} 已經存在");
 
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         var pem = key.ExportEncryptedPkcs8PrivateKeyPem(password, new PbeParameters(PbeEncryptionAlgorithm.Aes256Cbc, HashAlgorithmName.SHA256, Iterations));
@@ -43,7 +43,7 @@ internal static class ReleaseKey
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
-            throw new InvalidOperationException($"找不到金鑰檔：{path}", ex);
+            throw new ReleaseProblem($"找不到金鑰檔：{path}", inner: ex);
         }
 
         var key = ECDsa.Create();
@@ -55,7 +55,7 @@ internal static class ReleaseKey
         catch (Exception ex) when (ex is CryptographicException or ArgumentException)
         {
             key.Dispose();
-            throw new InvalidOperationException("讀不了金鑰檔：密碼不對，或檔案不是 keygen 產生的。", ex);
+            throw new ReleaseProblem("金鑰檔無法讀取：密碼錯誤，或檔案不是 keygen 產生的", inner: ex);
         }
     }
 
@@ -71,16 +71,16 @@ internal static class ReleaseKey
         if (trustedKeys.Any(trusted => trusted.Span.SequenceEqual(publicKey))) return key;
 
         key.Dispose();
-        throw new InvalidOperationException("這把金鑰的公鑰不在主程式的公鑰清單裡，簽出去主程式不會接受");
+        throw new ReleaseProblem("金鑰不在主程式的公鑰清單裡", "使用正確的金鑰檔，或把公鑰加到 SigningKeys.cs 後先發布一版主程式。");
     }
 
     /// <summary>問密碼，然後和 <see cref="LoadTrusted"/> 一樣。打錯了可以再打，最多 3 次。</summary>
     /// <param name="path">金鑰檔。</param>
     /// <param name="maintainer">問密碼。</param>
-    /// <param name="output">告訴維護者打錯了。</param>
+    /// <param name="board">告訴維護者打錯了。</param>
     /// <param name="trustedKeys">主程式內建的公鑰清單。</param>
     /// <exception cref="InvalidOperationException">密碼打錯 3 次、讀不了金鑰檔，或公鑰不在清單裡。</exception>
-    public static ECDsa Ask(string path, IMaintainer maintainer, TextWriter output, IReadOnlyList<ReadOnlyMemory<byte>> trustedKeys)
+    public static ECDsa Ask(string path, IMaintainer maintainer, StepBoard board, IReadOnlyList<ReadOnlyMemory<byte>> trustedKeys)
     {
         for (var time = 1; ; time++)
         {
@@ -90,7 +90,7 @@ internal static class ReleaseKey
             }
             catch (InvalidOperationException ex) when (ex.InnerException is CryptographicException && time < PasswordTimes)
             {
-                output.WriteLine($"{ex.Message}再打一次。");
+                board.WriteLine($"密碼錯誤，剩餘 {PasswordTimes - time} 次。");
             }
         }
     }
@@ -110,6 +110,6 @@ internal static class ReleaseKey
     private static void RefuseInsideRepository(string path)
     {
         if (IsInsideRepository(path))
-            throw new InvalidOperationException($"金鑰檔在 git repo 裡面，不小心 commit 就外流了。請放到 repo 外面，例如另一顆磁碟：{path}");
+            throw new ReleaseProblem($"金鑰檔在 git repo 裡：{path}", "移到 repo 外面，避免 commit 後外流。");
     }
 }

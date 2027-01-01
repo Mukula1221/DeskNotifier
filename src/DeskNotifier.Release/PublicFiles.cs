@@ -25,7 +25,7 @@ internal static class PublicFiles
             foreach (var (bytes, what) in patterns)
             {
                 if (content.AsSpan().IndexOf(bytes) >= 0)
-                    throw new InvalidOperationException($"{Path.GetRelativePath(folder, file)} 裡找到{what}，沒有打包。這個字不該出現在公開的程式裡。");
+                    throw new ReleaseProblem($"{Path.GetRelativePath(folder, file)} 包含{what}");
             }
         }
     }

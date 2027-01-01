@@ -49,9 +49,9 @@ internal static class IndexFile
         }
         catch (DownloadException ex)
         {
-            throw new InvalidOperationException($"確認不了是不是第一次發布：{UpdateErrors.Reason(ex)}", ex);
+            throw new ReleaseProblem($"無法確認是否為第一次發布：{UpdateErrors.Reason(ex)}", inner: ex);
         }
 
-        throw new InvalidOperationException($"已經有發布過的{name}，不是第一次發布，拿掉 --first 再跑一次。");
+        throw new ReleaseProblem($"已經有發布過的{name}，不是第一次發布", "移除 --first 後重新執行。");
     }
 }

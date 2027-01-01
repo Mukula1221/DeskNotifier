@@ -54,12 +54,12 @@ internal static partial class Changelog
         }
 
         if (current is not null && entries[0].Version != current)
-            problems.Add($"{FileName} 最上面一版是 {entries[0].Version}，和版本號 {version} 不一樣。");
+            problems.Add($"{FileName} 最上面是 {entries[0].Version}，和版本號 {version} 不同。");
         if (entries[0].Items.Sum(DialogLines) is var lines and > MaxDialogLines)
         {
             problems.Add(
-                $"「## {entries[0].Version}」的說明在更新的視窗裡大約 {lines} 行，最多 {MaxDialogLines} 行（一行算 {DialogLineLength} 個字）。" +
-                "1.3.0 以前的視窗不能捲，太長會看不到「下載並更新」。寫短一點，或把幾件事併成一件。");
+                $"「## {entries[0].Version}」的說明在更新的視窗裡大約 {lines} 行，最多 {MaxDialogLines} 行（一行 {DialogLineLength} 個字）。" +
+                "1.3.0 以前的視窗不能捲動，太長會看不到「下載並更新」。縮短說明或合併項目。");
         }
 
         for (var i = 1; i < entries.Count; i++)
@@ -130,7 +130,7 @@ internal static partial class Changelog
 
             if (line.StartsWith("### ", StringComparison.Ordinal))
             {
-                if (line != Notice) problems.Add($"「## {current.Version}」底下的「{line}」看不懂，只認得「{Notice}」。");
+                if (line != Notice) problems.Add($"「## {current.Version}」底下的「{line}」無法辨識，只能用「{Notice}」。");
                 inNotices = true;
                 continue;
             }
