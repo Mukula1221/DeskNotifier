@@ -94,7 +94,10 @@ internal sealed partial class RemotePlugin
                 ? Task.CompletedTask
                 : Task.WhenAll(
                     ForwardAsync(context.ReadChanges, changes => new ReadChangesRequest(id, changes), stopForwarding.Token),
-                    ForwardAsync(context.TrashChanges, changes => new TrashChangesRequest(id, changes), stopForwarding.Token));
+                    ForwardAsync(context.TrashChanges, changes => new TrashChangesRequest(id, changes), stopForwarding.Token),
+                    context is PluginContext { Secrets: { } secrets }
+                        ? ForwardAsync(secrets.Replaced, renewed => new SecretsRequest(id, renewed[^1]), stopForwarding.Token)
+                        : Task.CompletedTask);
             try
             {
                 return await pending.Answer.Task.WaitAsync(ct).ConfigureAwait(false);
@@ -110,7 +113,7 @@ internal sealed partial class RemotePlugin
             }
         }
 
-        // 執行期間把使用者標的已讀、移到回收桶的轉給插件執行程式，一次送通道裡現有的全部
+        // 執行期間把使用者標的已讀、移到回收桶的，以及換新的密碼轉給插件執行程式，一次送通道裡現有的全部
         private async Task ForwardAsync<T>(ChannelReader<T> reader, Func<IReadOnlyList<T>, MainMessage> toMessage, CancellationToken ct)
         {
             try

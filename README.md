@@ -71,7 +71,7 @@ Windows 11 是正式版，從 [Releases](https://github.com/Mukula1221/DeskNotif
 | Jira | 有單指派給你、有人提到你，或你的單有新留言、改狀態 | 帳號密碼或 Token |
 | Mail2000 | 收件夾和你自己建的資料夾有新信 | 帳號密碼 |
 | Mattermost | 有人私訊你、提到你、回覆你追蹤的討論串，或在你的頻道發新訊息 | 帳號密碼 |
-| 電子郵件 | Gmail、iCloud、Yahoo 和其他支援 IMAP 的信箱有新信 | 應用程式密碼或帳號密碼 |
+| 電子郵件 | Gmail、Outlook、iCloud、Yahoo 和其他支援 IMAP 的信箱有新信 | 應用程式密碼、帳號密碼，Outlook 用瀏覽器登入 |
 
 插件的原始碼在 [DeskNotifierPlugins](https://github.com/Mukula1221/DeskNotifierPlugins)。想接別的服務，可以自己寫一個插件，看 [docs/writing-plugins.md](docs/writing-plugins.md)。
 

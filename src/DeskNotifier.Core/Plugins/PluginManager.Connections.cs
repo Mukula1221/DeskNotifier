@@ -124,16 +124,16 @@ public sealed partial class PluginManager
     public async Task<string?> TestAsync(
         string connectionId, IReadOnlyDictionary<string, string> values, IReadOnlyDictionary<string, string> secrets, CancellationToken ct)
     {
-        var (entry, fieldValues, problem) = PrepareCall(connectionId, values, secrets, skip: _ => false);
-        if (problem is not null) return problem;
+        var call = PrepareCall(connectionId, values, secrets, skip: _ => false);
+        if (call.Problem is not null) return call.Problem;
 
         var (_, failure) = await PluginCall.RunAsync<bool>(
             async cancelled =>
             {
-                await entry.Plugin.TestConnectionAsync(fieldValues!, cancelled).ConfigureAwait(false);
+                await call.Entry.Plugin.TestConnectionAsync(await ReadyAsync(call, cancelled).ConfigureAwait(false), cancelled).ConfigureAwait(false);
                 return true;
             },
-            _time, _log, entry.LogSource, ct).ConfigureAwait(false);
+            _time, _log, call.Entry.LogSource, ct).ConfigureAwait(false);
         return failure;
     }
 
@@ -162,11 +162,12 @@ public sealed partial class PluginManager
         if (field is null) throw new ArgumentException($"欄位 {fieldKey} 沒有選項可以載入。", nameof(fieldKey));
 
         // 要載入選項的欄位還沒選是正常的
-        var (entry, fieldValues, problem) = PrepareCall(connectionId, values, secrets, skip: f => f.LoadsChoices);
-        if (problem is not null) throw new InvalidOperationException(problem);
+        var call = PrepareCall(connectionId, values, secrets, skip: f => f.LoadsChoices);
+        if (call.Problem is not null) throw new InvalidOperationException(call.Problem);
 
+        var entry = call.Entry;
         var (loaded, failure) = await PluginCall.RunAsync(
-            cancelled => entry.Plugin.LoadChoicesAsync(fieldKey, fieldValues!, cancelled), _time, _log, entry.LogSource, ct).ConfigureAwait(false);
+            async cancelled => await entry.Plugin.LoadChoicesAsync(fieldKey, await ReadyAsync(call, cancelled).ConfigureAwait(false), cancelled).ConfigureAwait(false), _time, _log, entry.LogSource, ct).ConfigureAwait(false);
         if (failure is not null) throw new InvalidOperationException(failure);
 
         if (loaded is null || loaded.Any(c => c?.Value is null || c.Label is null))
@@ -178,6 +179,48 @@ public sealed partial class PluginManager
         IReadOnlyList<FieldChoice> cleaned = [.. loaded.Select(c => c with { Label = DisplayText.Clean(c.Label, PluginEntry.MaxChoiceLength) })];
         _choiceNames.Remember(entry.ConnectionId, fieldKey, cleaned);
         return cleaned;
+    }
+
+    /// <summary>
+    /// 在這些內容下，這個密碼欄位有沒有可以用的密碼。和 <see cref="PluginEntry.HasSecret"/> 一樣，但是登入的網站說已經失效的登入資料不算，
+    /// 畫面才不會一邊說要重新登入，一邊說已登入。很快返回，不會丟例外。
+    /// </summary>
+    /// <param name="connectionId">哪一組連線。沒有這組連線是 false。</param>
+    /// <param name="fieldKey">密碼欄位的 key。</param>
+    /// <param name="values">畫面上的值，不含密碼。</param>
+    /// <exception cref="ArgumentNullException">任何參數是 null。</exception>
+    public bool HasSecret(string connectionId, string fieldKey, IReadOnlyDictionary<string, string> values)
+    {
+        ArgumentNullException.ThrowIfNull(connectionId);
+        ArgumentNullException.ThrowIfNull(fieldKey);
+        ArgumentNullException.ThrowIfNull(values);
+        return _plugins.FirstOrDefault(e => e.ConnectionId == connectionId)?.ReadSecret(fieldKey, values) is { } secret && !_signIns.IsExpired(secret);
+    }
+
+    /// <summary>
+    /// 請使用者在瀏覽器登入 <see cref="SettingField.SignIn"/> 欄位的服務，什麼都不存。程式編號和帳號用畫面上還沒存的值。
+    /// </summary>
+    /// <param name="connectionId">哪一組連線。</param>
+    /// <param name="fieldKey">哪一個欄位。</param>
+    /// <param name="values">畫面上的值，不含密碼。</param>
+    /// <param name="openBrowser">用使用者的瀏覽器打開登入的網頁。</param>
+    /// <param name="ct">使用者按取消或離開畫面時取消。</param>
+    /// <returns>長期的登入資料，當成那個欄位的密碼交給 <see cref="SaveAsync"/>、<see cref="TestAsync"/>。插件拿不到它，只拿得到短期的通行碼。</returns>
+    /// <exception cref="ArgumentNullException">任何參數是 null。</exception>
+    /// <exception cref="ArgumentException">沒有這組連線，或 <paramref name="fieldKey"/> 不是要用瀏覽器登入的欄位。</exception>
+    /// <exception cref="InvalidOperationException">沒有登入成功，或插件已經排定移除。<see cref="Exception.Message"/> 是給使用者看的原因，可以直接顯示。</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="ct"/> 取消了。</exception>
+    /// <exception cref="ObjectDisposedException">已經呼叫過 <see cref="DisposeAsync"/>。</exception>
+    public Task<string> SignInAsync(
+        string connectionId, string fieldKey, IReadOnlyDictionary<string, string> values, Action<Uri> openBrowser, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(fieldKey);
+        ArgumentNullException.ThrowIfNull(values);
+        ArgumentNullException.ThrowIfNull(openBrowser);
+        var entry = Find(connectionId);
+        var field = entry.PluginFields.FirstOrDefault(f => f.Key == fieldKey && f is { Kind: FieldKind.Secret, SignIn: not null })
+            ?? throw new ArgumentException($"欄位 {fieldKey} 不是用瀏覽器登入的。", nameof(fieldKey));
+        return _signIns.SignInAsync(entry, field, entry.Complete(values), openBrowser, ct);
     }
 
     /// <summary>

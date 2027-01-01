@@ -8,6 +8,7 @@ using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.VisualTree;
 using DeskKit.Core.Look;
+using DeskKit.Forms;
 using DeskKit.UI;
 using DeskNotifier.App.ViewModels;
 using DeskNotifier.App.Views;
@@ -1018,6 +1019,42 @@ public sealed partial class NotificationsViewTests
             ListOf(desk).Show(place);
             await HeadlessApp.Until(() => !WebsiteButton(window).IsVisible, $"{place.Title}出現了「打開網頁」");
         }
+    });
+
+    // 電子郵件插件的 Gmail、iCloud 沒有網址欄位，網址跟著選的服務
+    [Fact]
+    public Task PluginPage_OpenWebsite_FollowsTheChosenOption() => HeadlessApp.RunAsync(async () =>
+    {
+        var folder = new PluginFolder();
+        folder.Add("Mail", () => new FakePlugin
+        {
+            Info = Mail,
+            Fields =
+            [
+                new("service", "信箱服務", FieldKind.Choice)
+                {
+                    IsRequired = true, Default = "a",
+                    Choices = [new("a", "A") { Website = new Uri("https://a.example.com/mail") }, new("b", "B"), new("c", "C") { Website = new Uri("file:///c:/evil") }],
+                },
+                new("web", "網頁版網址", FieldKind.Url) { VisibleWhen = new("service", "b") },
+            ],
+        });
+        await using var desk = Open(folder);
+        ListOf(desk).Show(ListPlace.Plugin("mail", "信箱"));
+        await HeadlessApp.Until(() => ListOf(desk).Website?.AbsoluteUri == "https://a.example.com/mail", "沒有用選項的網址");
+
+        await ChooseAsync("b", "https://b.example.com/");
+        await HeadlessApp.Until(() => ListOf(desk).Website?.AbsoluteUri == "https://b.example.com/", "沒有用網址欄位");
+
+        // 換回 A 之後，看不到的欄位裡還留著 B 的網址
+        await ChooseAsync("a", "https://b.example.com/");
+        await HeadlessApp.Until(() => ListOf(desk).Website?.AbsoluteUri == "https://a.example.com/mail", "用了看不到的欄位");
+
+        await ChooseAsync("c", "https://b.example.com/");
+        await HeadlessApp.Until(() => ListOf(desk).Website is null, "不是網頁的網址也能打開");
+
+        async Task ChooseAsync(string service, string web) =>
+            Assert.Empty(await desk.Services.Plugins.SaveAsync("mail", new Dictionary<string, string> { ["service"] = service, ["web"] = web }, new Dictionary<string, string>()));
     });
 
     [Fact]

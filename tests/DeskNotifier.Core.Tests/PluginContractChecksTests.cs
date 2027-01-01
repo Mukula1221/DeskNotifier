@@ -438,6 +438,10 @@ public sealed class PluginContractChecksTests : IDisposable
         PluginContractChecks.CheckDescription(new FakePlugin { Fields = fields });
     }
 
+    private static readonly SettingField Client = new("client", "程式編號", FieldKind.Text) { IsIdentity = true };
+
+    private static FieldSignIn Login() => new(new Uri("https://login.example.com/authorize"), new Uri("https://login.example.com/token"), ["mail.read"], "client");
+
     private static readonly Dictionary<string, (Func<PluginContractChecksTests, Task> Check, string Rule)> Violations = new()
     {
         ["Id 有大寫"] = (Description(i => i with { Id = "Demo" }), "Info.Id"),
@@ -465,6 +469,11 @@ public sealed class PluginContractChecksTests : IDisposable
         ["顯示條件是密碼欄位沒有值"] = (Fields(
             new SettingField("password", "密碼", FieldKind.Secret),
             new SettingField("hint", "提示", FieldKind.Text) { VisibleWhen = new("password", "") }), "密碼欄位「password」"),
+        ["瀏覽器登入不是密碼欄位"] = (Fields(Client, new SettingField("signIn", "登入", FieldKind.Text) { SignIn = Login() }), "「signIn」"),
+        ["瀏覽器登入的網址不是 https"] = (Fields(Client, new SettingField("signIn", "登入", FieldKind.Secret) { SignIn = Login() with { TokenAddress = new("http://login.example.com/token") } }), "https"),
+        ["瀏覽器登入沒有程式編號的欄位"] = (Fields(new SettingField("signIn", "登入", FieldKind.Secret) { SignIn = Login() }), "「client」"),
+        ["瀏覽器登入的帳號欄位不存在"] = (Fields(Client, new SettingField("signIn", "登入", FieldKind.Secret) { SignIn = Login() with { AccountKey = "who" } }), "「who」"),
+        ["瀏覽器登入的程式編號不是身分"] = (Fields(Client with { IsIdentity = false }, new SettingField("signIn", "登入", FieldKind.Secret) { SignIn = Login() }), "IsIdentity"),
         ["建構式一定要參數"] = (_ =>
         {
             PluginContractChecks.CheckDescription(new PluginWithAnOptionalArgument());

@@ -117,15 +117,22 @@ internal static class PluginInspection
         var keys = new HashSet<string>(StringComparer.Ordinal);
         foreach (var field in fields)
         {
-            if (field is null || string.IsNullOrEmpty(field.Key) || field.Label is null || field.Default is null || field.Choices is null)
+            if (field is null || string.IsNullOrEmpty(field.Key) || field.Label is null || field.Default is null || field.Choices is null || field.Steps is null)
                 return "有欄位缺少內容";
             if (!keys.Add(field.Key)) return "有兩個欄位的 key 一樣";
             if (field.Choices.Any(c => c?.Value is null || c.Label is null)) return "有選項缺少內容";
             if (field.VisibleWhen is { Key: null } or { Value: null }) return "顯示條件缺少內容";
+            if (field.SignIn is { } signIn && !IsUsable(signIn)) return "用瀏覽器登入的欄位設定不對";
         }
 
         return null;
     }
+
+    // 登入的網頁會在使用者的瀏覽器打開，登入資料會送到換通行碼的網址，所以都要是 https
+    private static bool IsUsable(FieldSignIn signIn) =>
+        IsHttps(signIn.AuthorizeAddress) && IsHttps(signIn.TokenAddress) && signIn.Scopes?.All(s => s is not null) == true && !string.IsNullOrEmpty(signIn.ClientIdKey);
+
+    private static bool IsHttps(Uri? address) => address is { IsAbsoluteUri: true } && address.Scheme == Uri.UriSchemeHttps;
 
     /// <summary>
     /// 插件用到這一版主程式沒有的型別或成員。插件在建構式、<see cref="INotifierPlugin.Info"/> 或 <see cref="INotifierPlugin.Fields"/>

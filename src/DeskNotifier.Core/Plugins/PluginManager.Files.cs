@@ -17,10 +17,12 @@ public sealed partial class PluginManager
     public async Task<(LoadedImage? Image, string? Problem)> LoadImageAsync(string connectionId, string reference, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(reference);
-        var (entry, values, problem) = PrepareStored(connectionId);
-        if (problem is not null || entry!.Plugin is not IImageLoader loader) return (null, problem ?? Gone);
+        var (call, problem) = PrepareStored(connectionId);
+        if (call?.Entry.Plugin is not IImageLoader loader) return (null, problem ?? Gone);
 
-        var (image, failure) = await PluginCall.RunAsync(cancelled => loader.LoadImageAsync(reference, values!, cancelled), _time, _log, entry.LogSource, ct).ConfigureAwait(false);
+        var (image, failure) = await PluginCall.RunAsync(
+            async cancelled => await loader.LoadImageAsync(reference, await ReadyAsync(call, cancelled).ConfigureAwait(false), cancelled).ConfigureAwait(false),
+            _time, _log, call.Entry.LogSource, ct).ConfigureAwait(false);
         return (image, failure ?? (image is null ? "檔案不見了，或不能顯示" : null));
     }
 
@@ -37,23 +39,25 @@ public sealed partial class PluginManager
     {
         ArgumentNullException.ThrowIfNull(reference);
         ArgumentNullException.ThrowIfNull(destination);
-        var (entry, values, problem) = PrepareStored(connectionId);
-        if (problem is not null) return problem;
+        var (call, problem) = PrepareStored(connectionId);
+        if (call is null) return problem;
 
         using var stalled = new CancellationTokenSource(MediaLimits.StallTimeout, _time);
         await using var watched = new WatchedStream(destination, () => stalled.CancelAfter(MediaLimits.StallTimeout));
         var (found, failure) = await PluginCall.RunAsync(
-            cancelled => entry!.Plugin.LoadFileAsync(reference, values!, watched, cancelled), stalled.Token, _log, entry!.LogSource, ct).ConfigureAwait(false);
+            async cancelled => await call.Entry.Plugin.LoadFileAsync(reference, await ReadyAsync(call, cancelled).ConfigureAwait(false), watched, cancelled).ConfigureAwait(false),
+            stalled.Token, _log, call.Entry.LogSource, ct).ConfigureAwait(false);
         if (watched.Problem is { } cannotWrite) throw cannotWrite;
         return failure ?? (found ? null : "檔案不見了，或沒有權限下載");
     }
 
     // 用存好的設定和密碼，畫面上正在改的不算
-    private (PluginEntry? Entry, FieldValues? Values, string? Problem) PrepareStored(string connectionId)
+    private (CallToPlugin? Call, string? Problem) PrepareStored(string connectionId)
     {
         ArgumentNullException.ThrowIfNull(connectionId);
-        if (_isDisposed || _plugins.FirstOrDefault(p => p.ConnectionId == connectionId) is not { } found || IsRemoving(found)) return (null, null, Gone);
-        return PrepareCall(connectionId, found.Values, new Dictionary<string, string>(), skip: f => f.LoadsChoices);
+        if (_isDisposed || _plugins.FirstOrDefault(p => p.ConnectionId == connectionId) is not { } found || IsRemoving(found)) return (null, Gone);
+        var call = PrepareCall(connectionId, found.Values, new Dictionary<string, string>(), skip: f => f.LoadsChoices);
+        return call.Problem is null ? (call, null) : (null, call.Problem);
     }
 
     /// <summary>每寫一次就通知一次，並記住寫入失敗的原因。</summary>

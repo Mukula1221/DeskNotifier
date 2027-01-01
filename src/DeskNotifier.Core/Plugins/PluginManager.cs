@@ -1,11 +1,13 @@
 using System.Runtime.ExceptionServices;
 using DeskKit.Core.Secrets;
+using DeskKit.Core.SignIn;
 using DeskKit.Core.Storage;
 using DeskKit.Core.Work;
 using DeskKit.Forms;
 using DeskNotifier.Core.Notifications;
 using DeskNotifier.Core.Plugins.Packages;
 using DeskNotifier.Core.Plugins.Remote;
+using DeskNotifier.PluginProtocol;
 using DeskNotifier.PluginSdk;
 
 namespace DeskNotifier.Core.Plugins;
@@ -39,6 +41,7 @@ public sealed partial class PluginManager : IAsyncDisposable
 {
     private const string LogSource = "插件管理";
     private const string NoPassword = "還沒輸入密碼";
+    private const string NotSignedIn = "還沒登入";
     private const string RemovingMessage = "重新啟動後就會移除";
 
     /// <summary>現在的主程式版本。插件的 <c>MinimumHostVersion</c> 和插件檔的說明檔都和它比較。</summary>
@@ -47,6 +50,7 @@ public sealed partial class PluginManager : IAsyncDisposable
     private readonly JsonStore<AppSettings> _settings;
     private readonly ISecretStore _secrets;
     private readonly ConnectionSecrets _connectionSecrets;
+    private readonly SignIns _signIns;
     private readonly NotificationCenter _center;
     private readonly FileLog _log;
     private readonly string _folder;
@@ -76,11 +80,12 @@ public sealed partial class PluginManager : IAsyncDisposable
     /// <param name="dataFolder">程式的資料夾，checkpoint 放在裡面。</param>
     /// <param name="time">重試、停止和測試連線的時限都用這個時間。</param>
     /// <param name="launcher">開插件執行程式。每個插件在自己的插件執行程式裡載入和執行。</param>
-    /// <exception cref="ArgumentNullException">任何參數是 null。</exception>
+    /// <param name="signIn">建立登入某個服務的元件，測試時換成假的。null 就是用使用者的瀏覽器和網路。</param>
+    /// <exception cref="ArgumentNullException"><paramref name="signIn"/> 以外的參數是 null。</exception>
     /// <exception cref="ArgumentException"><paramref name="dataFolder"/> 是空字串。</exception>
     public PluginManager(
         JsonStore<AppSettings> settings, ISecretStore secrets, NotificationCenter center, FileLog log, string dataFolder, TimeProvider time,
-        IPluginProcessLauncher launcher)
+        IPluginProcessLauncher launcher, Func<SignInService, BrowserSignIn>? signIn = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(secrets);
@@ -91,8 +96,9 @@ public sealed partial class PluginManager : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(launcher);
 
         _settings = settings;
-        _secrets = secrets;
-        _connectionSecrets = new ConnectionSecrets(secrets, log);
+        _secrets = new LongSecretStore(secrets);
+        _connectionSecrets = new ConnectionSecrets(_secrets, log);
+        _signIns = new SignIns(_connectionSecrets, log, time, signIn ?? (service => new BrowserSignIn(service, "Desk Notifier", time)));
         _center = center;
         _center.ReadChangedHere += OnReadChangedHere;
         _center.TrashChangedHere += OnTrashChangedHere;
@@ -420,7 +426,7 @@ public sealed partial class PluginManager : IAsyncDisposable
         }
     }
 
-    private (PluginEntry Entry, FieldValues? Values, string? Problem) PrepareCall(
+    private CallToPlugin PrepareCall(
         string connectionId, IReadOnlyDictionary<string, string> values, IReadOnlyDictionary<string, string> secrets, Func<SettingField, bool> skip)
     {
         ArgumentNullException.ThrowIfNull(values);
@@ -436,10 +442,23 @@ public sealed partial class PluginManager : IAsyncDisposable
         if (problem is not null)
         {
             var label = entry.Fields.First(f => f.Key == problem.FieldKey).Label;
-            return (entry, null, $"{label}：{problem.Message}");
+            return new(entry, complete, found, $"{label}：{problem.Message}");
         }
 
-        return (entry, new FieldValues(complete, key => found.GetValueOrDefault(key)), null);
+        return new(entry, complete, found, null);
+    }
+
+    /// <summary>準備好的設定和密碼，要呼叫時才把登入資料換成通行碼，換不到的原因和插件丟的一樣處理。</summary>
+    private sealed record CallToPlugin(PluginEntry Entry, IReadOnlyDictionary<string, string> Values, IReadOnlyDictionary<string, string> Secrets, string? Problem)
+    {
+        // record 會把密碼印出來
+        public override string ToString() => $"CallToPlugin（{Entry.ConnectionId}）";
+    }
+
+    private async Task<FieldValues> ReadyAsync(CallToPlugin call, CancellationToken ct)
+    {
+        var secrets = await _signIns.ExchangeAsync(call.Entry, call.Values, call.Secrets, ct).ConfigureAwait(false);
+        return new FieldValues(call.Values, key => secrets.GetValueOrDefault(key));
     }
 
     private async Task<IReadOnlyList<FieldProblem>> SaveLockedAsync(
@@ -563,7 +582,8 @@ public sealed partial class PluginManager : IAsyncDisposable
             }
 
             var values = entry.Values;
-            var runner = new PluginRunner(entry.Plugin, signal => CreateContext(entry, values, signal), _log, _time);
+            var runner = new PluginRunner(
+                entry.Plugin, signal => CreateContext(entry, values, signal), _log, _time, (context, stopping) => _signIns.RunAsync(entry, values, context, stopping));
             runner.StateChanged += changed => OnStateChanged(entry, changed);
             entry.Runner = runner;
             starting.Add((entry, runner));
@@ -580,9 +600,9 @@ public sealed partial class PluginManager : IAsyncDisposable
         var problems = FormRules.Check(entry.PluginFields, values, key => entry.HasSecret(key, values));
         if (problems.Count == 0) return null;
 
-        var secretKeys = entry.PluginFields.Where(f => f.Kind == FieldKind.Secret).Select(f => f.Key).ToHashSet();
-        return problems.All(p => secretKeys.Contains(p.FieldKey))
-            ? new PluginState(PluginCondition.SignInNeeded, NoPassword)
+        var secretFields = entry.PluginFields.Where(f => f.Kind == FieldKind.Secret).ToDictionary(f => f.Key);
+        return problems.All(p => secretFields.ContainsKey(p.FieldKey))
+            ? new PluginState(PluginCondition.SignInNeeded, problems.All(p => secretFields[p.FieldKey].SignIn is not null) ? NotSignedIn : NoPassword)
             : new PluginState(PluginCondition.Stopped, "設定還沒填好");
     }
 
@@ -593,9 +613,9 @@ public sealed partial class PluginManager : IAsyncDisposable
         if (FormRules.Check(entry.PluginFields, values, secrets.ContainsKey).Any(p => entry.PluginFields.Any(f => f.Key == p.FieldKey && f.Kind == FieldKind.Secret)))
             throw new PluginSignInException(NoPassword);
 
+        var latest = new LatestSecrets(secrets);
         return new PluginContext(
-            entry.ConnectionId, () => entry.DisplayName, new FieldValues(values, key => secrets.GetValueOrDefault(key)), _folder, _center, _log, signal,
-            entry.Sync);
+            entry.ConnectionId, () => entry.DisplayName, new FieldValues(values, latest.Read), _folder, _center, _log, signal, entry.Sync) { Secrets = latest };
     }
 
     // 使用者在通知清單標的已讀、未讀，交給那一組連線，插件自己看設定決定要不要同步回來源

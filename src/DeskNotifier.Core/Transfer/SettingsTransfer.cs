@@ -45,7 +45,7 @@ public sealed class SettingsTransfer
         _settings = settings;
         _changeLock = changeLock ?? new PluginChangeLock();
         _plugins = plugins;
-        _secrets = secrets;
+        _secrets = new LongSecretStore(secrets);
     }
 
     /// <summary>

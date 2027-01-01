@@ -13,6 +13,7 @@ using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using DeskKit.Core.Look;
+using DeskKit.Core.SignIn;
 using DeskKit.Forms;
 using DeskKit.UI;
 using DeskKit.UI.Look;
@@ -53,6 +54,8 @@ public sealed partial class PluginsViewTests : IDisposable
     private readonly FakeToastService _toasts = new();
     private readonly TestSecretStore _secrets = new();
     private readonly FakeReleases _releases = new();
+    private Action<Uri> _openBrowser = _ => { };
+    private Func<SignInService, BrowserSignIn>? _signIn;
 
     // 有的話是安裝版，畫面會有主程式更新的按鈕
     private FakeHostInstaller? _host;
@@ -2994,7 +2997,7 @@ public sealed partial class PluginsViewTests : IDisposable
     /// </summary>
     private async Task<Desk> OpenAsync(PluginFolder? plugins = null, Func<AppServices, Task>? before = null, bool seenWelcome = false, bool allowPluginFiles = true)
     {
-        var platform = new PlatformServices(_secrets, _toasts, new FakeStartup(), new FakeWakeMonitor(), new InProcessPluginLauncher()) { OpenBrowser = _ => { }, Network = _releases, HostInstaller = _host };
+        var platform = new PlatformServices(_secrets, _toasts, new FakeStartup(), new FakeWakeMonitor(), new InProcessPluginLauncher()) { OpenBrowser = address => _openBrowser(address), Network = _releases, HostInstaller = _host, SignIn = _signIn };
         var services = new AppServices(
             new AppFolders(Data, plugins?.Path ?? PluginFolder.WithDemoPlugin) { PluginReleases = FakeReleases.Source }, platform, _time, _releases.Keys);
         services.Start();

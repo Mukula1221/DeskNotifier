@@ -37,7 +37,7 @@ public static class PluginContractChecks
     }
 
     /// <summary>
-    /// 檢查插件的介紹和欄位：主程式建立得了、Id 的格式、代表色和圖示讀得懂、欄位的 Key 不重複、顯示條件可能成立。
+    /// 檢查插件的介紹和欄位：主程式建立得了、Id 的格式、代表色和圖示讀得懂、欄位的 Key 不重複、顯示條件可能成立、用瀏覽器登入的欄位設定得對。
     /// </summary>
     /// <param name="plugin">要檢查的插件，不會執行它。</param>
     /// <exception cref="PluginContractException">違反約定。所有問題一次列出來，一個一行。</exception>
@@ -62,6 +62,8 @@ public static class PluginContractChecks
         {
             if (field.VisibleWhen is { } condition && FindConditionProblem(condition, fields) is { } reason)
                 problems.Add($"欄位「{OneLine(field.Key)}」的 VisibleWhen {OneLine(reason)}。");
+            if (field.SignIn is { } signIn)
+                problems.AddRange(FindSignInProblems(field, signIn, fields).Select(problem => $"欄位「{OneLine(field.Key)}」的 SignIn {OneLine(problem)}。"));
         }
 
         ThrowIfAny(problems);
@@ -264,6 +266,19 @@ public static class PluginContractChecks
     {
         if (await context.WaitForAsync(calls => calls.Contains(nameof(IPluginContext.CatchUpFinished)), giveUp: Task.Delay(patience)).ConfigureAwait(false))
             await Task.Delay(SettlingTime).ConfigureAwait(false);
+    }
+
+    private static IEnumerable<string> FindSignInProblems(SettingField field, FieldSignIn signIn, IReadOnlyList<SettingField> fields)
+    {
+        if (field.Kind != FieldKind.Secret) yield return "只有密碼欄位有用，把 Kind 改成 FieldKind.Secret";
+        if (signIn.AuthorizeAddress.Scheme != Uri.UriSchemeHttps || signIn.TokenAddress.Scheme != Uri.UriSchemeHttps) yield return "的兩個網址都要是 https，不然主程式不會登入";
+
+        // 換了程式編號或帳號，登入資料就是別人的。不標身分的話，主程式會繼續用舊的
+        foreach (var key in new[] { signIn.ClientIdKey, signIn.AccountKey }.OfType<string>())
+        {
+            if (fields.FirstOrDefault(f => f.Key == key) is not { } other || other.Kind == FieldKind.Secret) yield return $"指到「{key}」，但是沒有這個欄位，或它是密碼欄位";
+            else if (!other.IsIdentity) yield return $"指到「{key}」，那個欄位要設 IsIdentity，換了之後主程式才會請使用者重新登入";
+        }
     }
 
     // 只說一定不會成立的條件。文字和載入的選項，要執行時才知道有哪些值

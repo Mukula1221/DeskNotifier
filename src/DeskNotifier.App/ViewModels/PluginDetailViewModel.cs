@@ -460,6 +460,9 @@ public sealed class PluginDetailViewModel : PluginMenuViewModel, IDisposable
         var state = _entry.State;
         Name = _entry.DisplayName;
         Status = StatusKinds.TextOf(_entry);
+
+        // 登入可能在執行中失效
+        if (state.Condition == PluginCondition.SignInNeeded) _form.RefreshSavedSecrets();
         MutesToasts = _entry.MutesToasts;
         IsInUse = _settings.Current.Connections.Any(c => c.ConnectionId == _entry.ConnectionId && c.PluginId == _entry.Info.Id && c.IsEnabled);
         if (_isRemoving != (state.Condition == PluginCondition.Removing))
@@ -542,8 +545,9 @@ public sealed class PluginDetailViewModel : PluginMenuViewModel, IDisposable
     {
         FormModel? form = null;
         form = new FormModel(
-            _entry.Fields, _entry.Values, _entry.HasSecret,
-            (key, cancelled) => _plugins.LoadChoicesAsync(_entry.ConnectionId, key, form!.Values, form.TypedSecrets, cancelled));
+            _entry.Fields, _entry.Values, (key, values) => _plugins.HasSecret(_entry.ConnectionId, key, values),
+            (key, cancelled) => _plugins.LoadChoicesAsync(_entry.ConnectionId, key, form!.Values, form.TypedSecrets, cancelled),
+            (key, cancelled) => _plugins.SignInAsync(_entry.ConnectionId, key, form!.Values, _page.OpenInBrowser, cancelled));
         return form;
     }
 

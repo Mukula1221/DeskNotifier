@@ -9,7 +9,8 @@ namespace DeskNotifier.PluginHost;
 /// 一次執行給插件的 <see cref="IPluginContext"/>。每個呼叫都排進佇列就返回，不等主程式。
 /// 執行結束後 <see cref="Close"/>，之後的呼叫什麼都不做。
 /// </summary>
-internal sealed class HostContext(long runId, FieldValues values, string? checkpoint, ChannelWriter<HostMessage> outbox) : IPluginContext
+internal sealed class HostContext(
+    long runId, IReadOnlyDictionary<string, string> values, LatestSecrets secrets, string? checkpoint, ChannelWriter<HostMessage> outbox) : IPluginContext
 {
     private readonly object _gate = new();
     private readonly Channel<ReadChange> _readChanges = ChangeChannel.Create<ReadChange>();
@@ -17,7 +18,7 @@ internal sealed class HostContext(long runId, FieldValues values, string? checkp
     private string? _checkpoint = checkpoint;
     private bool _isClosed;
 
-    public FieldValues Values { get; } = values;
+    public FieldValues Values { get; } = new(values, secrets.Read);
 
     // 一次執行中只有插件自己會改「看到哪裡」，所以手上這份一定是最新的，不用問主程式
     public string? LoadCheckpoint()
@@ -47,6 +48,12 @@ internal sealed class HostContext(long runId, FieldValues values, string? checkp
     public ChannelReader<ReadChange> ReadChanges => _readChanges.Reader;
 
     public ChannelReader<TrashChange> TrashChanges => _trashChanges.Reader;
+
+    /// <summary>主程式送來新的密碼，之後讀 <see cref="Values"/> 就是新的。</summary>
+    public void Replace(IReadOnlyDictionary<string, string>? renewed)
+    {
+        if (renewed is not null) secrets.Replace(renewed);
+    }
 
     /// <summary>主程式送來使用者標的已讀、未讀。結束之後送來的不理會。</summary>
     public void Deliver(IReadOnlyList<ReadChange>? changes)

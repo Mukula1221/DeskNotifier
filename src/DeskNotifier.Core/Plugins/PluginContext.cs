@@ -79,6 +79,9 @@ public sealed class PluginContext : IPluginContext
     /// <inheritdoc />
     public FieldValues Values { get; }
 
+    /// <summary><see cref="Values"/> 的密碼從這裡讀，執行中可以換新的。null 代表不會換。</summary>
+    internal LatestSecrets? Secrets { get; init; }
+
     internal string ConnectionId => _connectionId;
 
     internal bool IsClosed

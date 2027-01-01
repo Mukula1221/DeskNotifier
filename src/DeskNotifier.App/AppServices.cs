@@ -109,7 +109,7 @@ public sealed class AppServices : IAsyncDisposable
         ApplyNotificationSettings();
         Settings.Changed += ApplyNotificationSettings;
 
-        Plugins = new PluginManager(Settings, platform.Secrets, Notifications, Log, folders.Data, time, platform.PluginLauncher);
+        Plugins = new PluginManager(Settings, platform.Secrets, Notifications, Log, folders.Data, time, platform.PluginLauncher, platform.SignIn);
         Downloader = new Downloader(time, UserAgent, platform.Network);
         Updates = OpenFile("插件更新的紀錄", PluginUpdates.StateFileName, _ => new PluginUpdates(
             folders.Data, folders.PluginReleases, signingKeys, PluginManager.HostVersion, Downloader, Installer, ChangeLock, Log, time));

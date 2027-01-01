@@ -14,6 +14,7 @@ namespace DeskNotifier.PluginProtocol;
 [JsonDerivedType(typeof(CancelRequest), "cancel")]
 [JsonDerivedType(typeof(ReadChangesRequest), "read-changes")]
 [JsonDerivedType(typeof(TrashChangesRequest), "trash-changes")]
+[JsonDerivedType(typeof(SecretsRequest), "secrets")]
 public abstract record MainMessage;
 
 /// <summary>呼叫 <see cref="INotifierPlugin.TestConnectionAsync"/>。<see cref="Done"/> 帶回結果。</summary>
@@ -48,6 +49,9 @@ public sealed record ReadChangesRequest(long RunId, IReadOnlyList<ReadChange> Ch
 
 /// <summary>交給編號 <paramref name="RunId"/> 的執行，插件從 <see cref="IPluginContext.TrashChanges"/> 讀到。那一次已經結束的話什麼都不做。</summary>
 public sealed record TrashChangesRequest(long RunId, IReadOnlyList<TrashChange> Changes) : MainMessage;
+
+/// <summary>編號 <paramref name="RunId"/> 的執行之後讀到的密碼換成這一份，用瀏覽器登入的通行碼快失效時會送。那一次已經結束的話什麼都不做。</summary>
+public sealed record SecretsRequest(long RunId, IReadOnlyDictionary<string, string> Secrets) : MainMessage;
 
 /// <summary>插件執行程式送給主程式的訊息。</summary>
 /// <remarks>

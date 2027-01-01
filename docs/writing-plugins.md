@@ -543,11 +543,27 @@ public abstract class ChatWithFiles : PollingNotifierPlugin
 - `IsRequired`：必填。`Choice` 沒有設的話，使用者可以選空的。
 - `Default`：預設值。勾選框要寫 `"true"`。
 - `Help`：欄位下面的說明，例如去哪裡產生 token。
+- `Steps`：填之前要先做的事，例如要先到網站打開什麼，一項一步。最多 10 步，一步最多 200 字。
+- `SignIn`：這個密碼要在瀏覽器登入才拿得到，寫法在[用瀏覽器登入](#用瀏覽器登入)。
 - `VisibleWhen`：別的欄位等於某個值才顯示。例如登入方式選「個人 token」，才顯示 token 欄位。要寫選項的 `Value`，不是畫面上的名稱。勾選框是 `"true"` 或 `"false"`。不能指到密碼欄位，因為密碼不放在欄位的值裡。
 - `IsIdentity`：帳號一定要設。換了帳號，主程式才會忘掉舊密碼。匯出設定時，使用者也才能選擇不包含帳號。
 - `LoadsChoices`：選項要從服務取得，例如頻道。另外要寫 `LoadChoicesAsync`。
+- `FieldChoice.Website`：選了這個選項時，清單上方的「打開網頁」打開哪裡。沒有的話，用第一個看得到的 `Url` 欄位。
 
 `Key` 會存進設定檔，發布之後就不要改名。
+
+### 用瀏覽器登入
+
+有些服務不收密碼，要使用者在它的網頁登入，同意之後發一個通行碼（OAuth 2.0）。插件在沙箱裡開不了瀏覽器，所以由主程式做，插件只要說明要登入哪裡：
+
+- `Secret` 欄位加上 `SignIn`：登入網頁的網址、換通行碼的網址、要哪些權限、哪一個欄位填程式編號、哪一個欄位填帳號。電子郵件插件的 `OutlookService.cs` 是例子。
+- 服務要能用公開的桌面程式登入（PKCE，不用密鑰），轉址的網址註冊 `http://localhost`，而且不比對 port。
+- 權限通常要加上 `offline_access`，主程式才換得到新的通行碼，不然每小時都要重新登入。
+- 程式編號和帳號的欄位要設 `IsIdentity`，換了之後主程式才會請使用者重新登入。已經有註冊好的編號，就放在那個欄位的 `Default`。
+- `values.Secret("key")` 拿到的是通行碼，不是使用者的密碼。執行中快失效時，主程式會換成新的。**不要自己留一份**，每次要登入時再讀一次。
+- 服務說通行碼不對時，照樣丟 `PluginSignInException`。
+
+這些從主程式 1.11.0 才有，用到的插件要把 `MinimumHostVersion` 設成 1.11.0。
 
 ## 出錯的時候
 
@@ -728,7 +744,7 @@ dotnet run --project src/DeskNotifier.Release -- keygen --out D:\keys\desk-notif
 - `PluginInfo`、`NotificationItem`、`NotificationKind` 和 `PollResult` 只會加上有預設值的屬性。
 - `PollRequest` 只會加上成員。
 
-主程式 0.2.0 加了 `MarkDeleted` 和 `DeletedElsewhere`。0.3.0 加了 `NotificationItem.Content`。0.16.0 加了 `IPluginContext.ReadChanges` 和 `PollingNotifierPlugin.SyncReadAsync`。1.8.0 加了 `IPluginContext.TrashChanges`、`PollingNotifierPlugin.SyncTrashAsync` 和 `PollRequest.SaveCheckpoint`。1.9.0 加了 `MessageContent.Media`、`ContentAttachment.Reference`、`ContentAttachment.Checksum` 和 `LoadFileAsync`。
+主程式 0.2.0 加了 `MarkDeleted` 和 `DeletedElsewhere`。0.3.0 加了 `NotificationItem.Content`。0.16.0 加了 `IPluginContext.ReadChanges` 和 `PollingNotifierPlugin.SyncReadAsync`。1.8.0 加了 `IPluginContext.TrashChanges`、`PollingNotifierPlugin.SyncTrashAsync` 和 `PollRequest.SaveCheckpoint`。1.9.0 加了 `MessageContent.Media`、`ContentAttachment.Reference`、`ContentAttachment.Checksum` 和 `LoadFileAsync`。1.11.0 加了 `SettingField.SignIn`、`SettingField.Steps` 和 `FieldChoice.Website`。
 
 用到新版才有的功能，就調高 `MinimumHostVersion`。使用者的主程式太舊時：
 

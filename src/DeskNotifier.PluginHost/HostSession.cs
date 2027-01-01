@@ -118,6 +118,12 @@ public static class HostSession
                 continue;
             }
 
+            if (message is SecretsRequest renewed)
+            {
+                if (runs.TryGetValue(renewed.RunId, out var run)) run.Replace(renewed.Secrets);
+                continue;
+            }
+
             var (id, call) = Describe(message, plugin, outbox, files, runs);
             var source = new CancellationTokenSource();
             if (!requests.TryAdd(id, source))
@@ -151,7 +157,7 @@ public static class HostSession
         }),
         RunRequest run => (run.Id, async token =>
         {
-            var context = new HostContext(run.Id, Values(run.Values, run.Secrets), run.Checkpoint, outbox);
+            var context = new HostContext(run.Id, run.Values, new LatestSecrets(run.Secrets), run.Checkpoint, outbox);
             runs[run.Id] = context;
             try
             {

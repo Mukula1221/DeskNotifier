@@ -25,7 +25,7 @@ public sealed class PluginRunner : IAsyncDisposable
 {
     private static readonly SupervisorOptions Defaults = new();
 
-    private readonly INotifierPlugin _plugin;
+    private readonly Func<PluginContext, CancellationToken, Task> _run;
     private readonly Func<IWorkSignal, PluginContext> _createContext;
     private readonly FileLog _log;
     private readonly Supervisor _supervisor;
@@ -46,15 +46,18 @@ public sealed class PluginRunner : IAsyncDisposable
     /// <param name="createContext">每次執行開始時呼叫，參數是那一次的 <see cref="IWorkSignal"/>。</param>
     /// <param name="log">記錄插件丟的例外。</param>
     /// <param name="time">重試和停止的時限都用這個時間。</param>
-    /// <exception cref="ArgumentNullException">任何參數是 null。</exception>
-    public PluginRunner(INotifierPlugin plugin, Func<IWorkSignal, PluginContext> createContext, FileLog log, TimeProvider time)
+    /// <param name="run">怎麼執行，規則和 <see cref="INotifierPlugin.RunAsync"/> 一樣。null 就是直接呼叫 <paramref name="plugin"/>。</param>
+    /// <exception cref="ArgumentNullException"><paramref name="run"/> 以外的參數是 null。</exception>
+    public PluginRunner(
+        INotifierPlugin plugin, Func<IWorkSignal, PluginContext> createContext, FileLog log, TimeProvider time,
+        Func<PluginContext, CancellationToken, Task>? run = null)
     {
         ArgumentNullException.ThrowIfNull(plugin);
         ArgumentNullException.ThrowIfNull(createContext);
         ArgumentNullException.ThrowIfNull(log);
         ArgumentNullException.ThrowIfNull(time);
 
-        _plugin = plugin;
+        _run = run ?? plugin.RunAsync;
         _createContext = createContext;
         _log = log;
         _supervisor = new Supervisor(RunOnceAsync, Defaults with { Classify = Classify, HandlerFailed = error => _log.Write(Source, error) }, time);
@@ -233,7 +236,7 @@ public sealed class PluginRunner : IAsyncDisposable
         try
         {
             context.StartCatchUp();
-            await _plugin.RunAsync(context, stopping).ConfigureAwait(false);
+            await _run(context, stopping).ConfigureAwait(false);
             if (!stopping.IsCancellationRequested) _log.Write(source, "沒有人要求停止，插件卻自己結束了");
         }
         catch (OperationCanceledException) when (stopping.IsCancellationRequested)

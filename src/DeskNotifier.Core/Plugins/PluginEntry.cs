@@ -20,6 +20,8 @@ public sealed class PluginEntry
 
     private const int MaxLabelLength = 100;
     private const int MaxHelpLength = 500;
+    private const int MaxSteps = 10;
+    private const int MaxStepLength = 200;
 
     private readonly InspectedPlugin _inspected;
     private readonly ISecretStore _secrets;
@@ -197,6 +199,7 @@ public sealed class PluginEntry
         {
             Label = CleanText.Or(field.Label, MaxLabelLength, field.Key),
             Help = field.Help is null ? null : DisplayText.Clean(field.Help, MaxHelpLength),
+            Steps = [.. field.Steps.Select(s => DisplayText.Clean(s ?? "", MaxStepLength)).Where(s => s.Length > 0).Take(MaxSteps)],
             Choices = [.. choices],
         };
     }

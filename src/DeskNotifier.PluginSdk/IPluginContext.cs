@@ -21,6 +21,7 @@ public interface IPluginContext
 {
     /// <summary>
     /// 使用者存好的設定，已經通過欄位的檢查。這一次執行中不會變，使用者改了設定，主程式會停掉這一次再重新執行。
+    /// 只有 <see cref="SettingField.SignIn"/> 欄位的通行碼會換：快失效時主程式換成新的，所以每次要登入時再讀一次，不要自己留著。
     /// </summary>
     FieldValues Values { get; }
 

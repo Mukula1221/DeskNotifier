@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Net.NetworkInformation;
 using System.Runtime.Versioning;
 using DeskKit.Core.Secrets;
+using DeskKit.Core.SignIn;
 using DeskKit.Core.Storage;
 using DeskKit.Core.Toasts;
 using DeskKit.Platform;
@@ -31,6 +32,9 @@ public sealed record PlatformServices(
 
     /// <summary>下載插件更新送出請求的 handler，測試時換掉網路用。null 的話用系統的 proxy 設定連網路。交給 <see cref="AppServices"/> 後由它 Dispose。</summary>
     public HttpMessageHandler? Network { get; init; }
+
+    /// <summary>建立用瀏覽器登入某個服務的元件，測試時換掉換通行碼的網站用。null 就是用系統的網路。</summary>
+    internal Func<SignInService, BrowserSignIn>? SignIn { get; init; }
 
     /// <summary>建立播影片的元件，參數是元件放自己檔案的資料夾。</summary>
     internal Func<string, IVideoPlayer> CreateVideoPlayer { get; init; } = folder => new WebVideoPlayer(folder);

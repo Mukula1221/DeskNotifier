@@ -298,6 +298,9 @@ public sealed partial class PluginsViewModel : ObservableObject, IDisposable
     /// <summary><c>plugins.json</c> 讀得到，「移除…」才知道要刪哪個資料夾。</summary>
     internal bool IsListReady => _services.Installer.IsListReady;
 
+    /// <summary>用瀏覽器打開插件要使用者登入的網頁，只開 https。打不開時主視窗下面會說。</summary>
+    internal void OpenInBrowser(Uri address) => _services.OpenInBrowser(address);
+
     /// <summary>這個沒有載入的插件已經排定移除。</summary>
     internal bool IsMarkedRemoved(BrokenPlugin broken) =>
         broken.Folder is { } folder && (_removedFolders.Contains(folder) || _removals.Any(r => IsSame(r, broken)));

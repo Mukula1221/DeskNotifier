@@ -140,7 +140,7 @@ public sealed partial class NotificationsViewModel : ObservableObject, IDisposab
     public string Heading => _place.Title;
 
     /// <summary>
-    /// 清單上方「打開網頁」打開的網址：這組連線設定裡第一個網址欄位，例如 Mail2000 的「信箱網址」、Mattermost 的「伺服器網址」。
+    /// 清單上方「打開網頁」打開的網址：選的選項帶的網址，例如 Gmail，或這組連線設定裡看得到的第一個網址欄位，例如 Mail2000 的「信箱網址」、Mattermost 的「伺服器網址」。
     /// 不是單一插件的地方、沒有網址欄位或還沒填的是 null。
     /// </summary>
     public Uri? Website
@@ -676,12 +676,16 @@ public sealed partial class NotificationsViewModel : ObservableObject, IDisposab
         if (!Known(_plugins.Plugins).SequenceEqual(_knownPlugins)) Refresh();
     });
 
-    // 插件沒有說哪個欄位是網站，所以用第一個網址欄位。Mail2000 和 Mattermost 都只有一個，就是伺服器的網址
+    // 選的選項有網址就用它，例如 Gmail。沒有的話用看得到的第一個網址欄位，Mail2000 和 Mattermost 都只有一個，就是伺服器的網址
     private Uri? WebsiteOf(ListPlace place)
     {
         if (place.Kind != ListKind.Plugin || _plugins.Plugins.FirstOrDefault(p => p.ConnectionId == place.ConnectionId) is not { } entry) return null;
-        if (entry.Fields.FirstOrDefault(f => f.Kind == FieldKind.Url) is not { } field) return null;
-        return entry.Values.TryGetValue(field.Key, out var value) && RichLinks.TryCreate(value, out var link) ? link : null;
+        var values = entry.Values;
+        var shown = entry.Fields.Where(f => f.IsVisible(values)).ToList();
+        var chosen = shown.Where(f => f.Kind == FieldKind.Choice)
+            .Select(f => f.Choices.FirstOrDefault(c => c.Value == values.GetValueOrDefault(f.Key))).FirstOrDefault(c => c is { Website: not null });
+        var address = chosen?.Website?.OriginalString ?? (shown.FirstOrDefault(f => f.Kind == FieldKind.Url) is { } field ? values.GetValueOrDefault(field.Key) : null);
+        return address is not null && RichLinks.TryCreate(address, out var link) ? link : null;
     }
 
     private void OnSettingsChanged() => Dispatcher.UIThread.Post(() =>
