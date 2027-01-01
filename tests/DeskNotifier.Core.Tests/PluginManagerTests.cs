@@ -868,6 +868,57 @@ public sealed class PluginManagerTests : IAsyncDisposable
         Assert.Empty(await manager.RefreshAsync(["沒有這一組"]));
     }
 
+    // 剛才連不上，改好網址儲存之後馬上再按，要真的去檢查
+    [Fact]
+    public async Task Refresh_AfterSavingNewSettings_ChecksAgain()
+    {
+        var plugin = new FakePlugin { Info = Info("note"), Fields = NoteFields };
+        var folder = new PluginFolder();
+        folder.Add("Note", () => plugin);
+        var manager = Create();
+        manager.LoadAll(PluginFolder.Candidates(folder.Path));
+        Assert.Empty(await manager.SaveAsync("note", new Dictionary<string, string> { ["note"] = "a" }, new Dictionary<string, string>()));
+        await manager.SetEnabledAsync("note", true);
+        await CheckAsync();
+
+        Assert.Empty(await manager.SaveAsync("note", new Dictionary<string, string> { ["note"] = "b" }, new Dictionary<string, string>()));
+        await CheckAsync();
+
+        // 每一次執行都要收到要求
+        async Task CheckAsync()
+        {
+            var run = await plugin.NextRunAsync();
+            var refreshes = run.Context.RefreshRequests;
+            run.Context.ReportConnected();
+            run.Context.CatchUpFinished();
+            await Eventually.Until(() => manager.Plugins[0].State.Condition == PluginCondition.Ok);
+            var refreshing = manager.RefreshAsync();
+            await refreshes.ReadAsync(TestToken).AsTask().WaitAsync(Patience, TestToken);
+            run.Context.RefreshFinished();
+            Assert.Null(Assert.Single(await refreshing.WaitAsync(Patience, TestToken)).Problem);
+        }
+    }
+
+    // 移除的連線再加回來是新的，不能跑進以前的群組
+    [Fact]
+    public async Task RemovedConnection_IsAlsoTakenOutOfTheSidebar()
+    {
+        var folder = new PluginFolder();
+        folder.Add("Note", () => new FakePlugin { Info = Info("note"), Fields = NoteFields });
+        folder.Add("Chat", () => new FakePlugin { Info = Info("chat") });
+        var manager = Create();
+        manager.LoadAll(PluginFolder.Candidates(folder.Path));
+        var second = await manager.AddConnectionAsync("note");
+        _settings.Update(s => s with { NavGroups = [new("group:a", "工作", ["chat", second]), new("group:b", "只有一個", ["note"])], NavOrder = ["group:b", "group:a"] });
+
+        await manager.ForgetConnectionAsync(second);
+        Assert.Equal(["chat"], Assert.Single(_settings.Current.NavGroups, g => g.Id == "group:a").Connections);
+
+        await manager.ForgetPluginAsync("note");
+        Assert.Equal("group:a", Assert.Single(_settings.Current.NavGroups).Id);
+        Assert.Equal(["group:a"], _settings.Current.NavOrder);
+    }
+
     [Fact]
     public async Task EnabledPluginWithoutItsPassword_AsksToSignIn_WithoutRunning()
     {

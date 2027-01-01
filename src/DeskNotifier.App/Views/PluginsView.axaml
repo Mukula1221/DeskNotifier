@@ -58,7 +58,6 @@
   <UserControl.Resources>
     <!-- 「…」選單的圖示 -->
     <StreamGeometry x:Key="PowerIcon">M12 3.5v8 M7.6 6.6a7.5 7.5 0 1 0 8.8 0</StreamGeometry>
-    <StreamGeometry x:Key="AddIcon">M12 5v14 M5 12h14</StreamGeometry>
     <StreamGeometry x:Key="RemoveIcon">M5 12h14</StreamGeometry>
     <!-- 有沒有插件都要看得到，兩個地方用同一份 -->
     <DataTemplate x:Key="Install" x:DataType="vm:PluginsViewModel">

@@ -293,7 +293,7 @@ public sealed partial class PluginManager
             {
                 try
                 {
-                    _settings.Update(s => s with { Connections = [.. s.Connections.Where(c => c.ConnectionId != connectionId)] });
+                    _settings.Update(s => NavLayout.Forget(s, [connectionId]) with { Connections = [.. s.Connections.Where(c => c.ConnectionId != connectionId)] });
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {

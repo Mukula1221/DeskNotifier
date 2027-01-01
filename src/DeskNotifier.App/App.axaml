@@ -14,6 +14,7 @@
     <!-- 「重新整理」，和插件「…」選單的「重新啟動」 -->
     <StreamGeometry x:Key="RefreshIcon">M19.5 12a7.5 7.5 0 1 1-2.2-5.3l2.2 2.1 M19.5 4.3v4.5H15</StreamGeometry>
     <StreamGeometry x:Key="RenameIcon">M4.5 19.5l1-4.5L16 4.5l3.5 3.5L9 18.5z M13.5 7l3.5 3.5</StreamGeometry>
+    <StreamGeometry x:Key="AddIcon">M12 5v14 M5 12h14</StreamGeometry>
     <StreamGeometry x:Key="FolderIcon">M3.5 6h6l2 2.5h9V19h-17z</StreamGeometry>
     <StreamGeometry x:Key="DownloadIcon">M12 4v11 M7.5 10.5L12 15l4.5-4.5 M4.5 19.5h15</StreamGeometry>
     <StreamGeometry x:Key="StopIcon">M7 7h10v10h-10z</StreamGeometry>

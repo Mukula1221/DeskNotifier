@@ -110,6 +110,17 @@ public sealed class NavLayout
         return settings with { NavGroups = groups, NavOrder = [.. _entries.Select(e => e.Id), .. hiddenOrder] };
     }
 
+    /// <summary>移除了這幾組連線，從群組和順序拿掉。不拿掉的話，之後用一樣的識別碼加回來時，會跑進以前的群組。</summary>
+    /// <param name="settings">現在的設定。</param>
+    /// <param name="connectionIds">移除的連線。</param>
+    internal static AppSettings Forget(AppSettings settings, IReadOnlyCollection<string> connectionIds)
+    {
+        List<NavGroup> groups = [.. settings.NavGroups.Where(g => g is not null)
+            .Select(g => g with { Connections = [.. (g.Connections ?? []).Where(c => !connectionIds.Contains(c))] }).Where(g => g.Connections.Count > 0)];
+        var gone = settings.NavGroups.Where(g => g is not null).Select(g => g.Id).Except(groups.Select(g => g.Id)).Concat(connectionIds).ToHashSet();
+        return settings with { NavGroups = groups, NavOrder = [.. settings.NavOrder.Where(id => !gone.Contains(id))] };
+    }
+
     /// <summary>連線在哪個群組，不在群組裡是 null。</summary>
     public NavGroup? GroupOf(string connectionId) => _entries.Select(e => e.Group).FirstOrDefault(g => g?.Connections.Contains(connectionId) == true);
 

@@ -14,7 +14,6 @@
   <Window.Resources>
     <StreamGeometry x:Key="PlugIcon">M9 3v4 M15 3v4 M7 7h10v4a5 5 0 0 1-10 0z M12 16v5</StreamGeometry>
     <StreamGeometry x:Key="GearIcon">M12 8.5a3.5 3.5 0 1 0 0 7a3.5 3.5 0 1 0 0-7z M12 2.5v2.5 M12 19v2.5 M2.5 12h2.5 M19 12h2.5 M5.3 5.3l1.8 1.8 M16.9 16.9l1.8 1.8 M5.3 18.7l1.8-1.8 M16.9 7.1l1.8-1.8</StreamGeometry>
-    <StreamGeometry x:Key="AddIcon">M12 5v14 M5 12h14</StreamGeometry>
     <StreamGeometry x:Key="MoveUpIcon">M12 19V5 M6 11l6-6l6 6</StreamGeometry>
     <StreamGeometry x:Key="MoveDownIcon">M12 5v14 M6 13l6 6l6-6</StreamGeometry>
   </Window.Resources>

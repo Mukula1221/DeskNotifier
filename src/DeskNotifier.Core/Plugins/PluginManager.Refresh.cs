@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace DeskNotifier.Core.Plugins;
 
 /// <summary>「重新整理」一組連線的結果。</summary>
@@ -13,7 +15,8 @@ public sealed partial class PluginManager
     // 連按好幾次時，不會一直打別人的伺服器
     private static readonly TimeSpan RefreshGap = TimeSpan.FromSeconds(5);
 
-    private readonly Dictionary<string, Task<(string? Problem, DateTimeOffset At)>> _refreshes = [];
+    // 用執行的那一份來記：存了新的設定會換一份，舊的結果就不算數了
+    private readonly ConditionalWeakTable<PluginRunner, Task<(string? Problem, DateTimeOffset At)>> _refreshes = [];
 
     /// <summary>
     /// 請插件現在就檢查有沒有新的，不用斷線重連。完成時新的通知已經放進收件夾了。連不上、正在等重試的馬上重試。
@@ -37,14 +40,15 @@ public sealed partial class PluginManager
         Task<(string? Problem, DateTimeOffset At)> check;
         lock (_refreshes)
         {
-            var hasLast = _refreshes.TryGetValue(entry.ConnectionId, out var last) && (!last.IsCompleted || (last.IsCompletedSuccessfully && _time.GetUtcNow() - last.Result.At < RefreshGap));
-            check = hasLast ? last! : _refreshes[entry.ConnectionId] = CheckNowAsync(runner);
+            var hasLast = _refreshes.TryGetValue(runner, out var last) && (!last.IsCompleted || (last.IsCompletedSuccessfully && _time.GetUtcNow() - last.Result.At < RefreshGap));
+            check = hasLast ? last! : CheckNowAsync(runner, entry.LogSource);
+            _refreshes.AddOrUpdate(runner, check);
         }
 
         return (await check.ConfigureAwait(false)).Problem;
     }
 
-    private async Task<(string? Problem, DateTimeOffset At)> CheckNowAsync(PluginRunner runner)
+    private async Task<(string? Problem, DateTimeOffset At)> CheckNowAsync(PluginRunner runner, string logSource)
     {
         string? problem;
         try
@@ -53,6 +57,7 @@ public sealed partial class PluginManager
         }
         catch (TimeoutException)
         {
+            _log.Write(logSource, $"重新整理等了 {RefreshPatience.TotalSeconds:0} 秒沒有回應");
             problem = "還沒有回應";
         }
 

@@ -302,11 +302,12 @@ public sealed partial class PluginManager : IAsyncDisposable
                 .Distinct(StringComparer.Ordinal)
                 .ToList();
             ExceptionDispatchInfo? notSaved = null;
-            if (_settings.Current.Connections.Any(c => c.PluginId == pluginId))
+            var current = _settings.Current;
+            if (current.Connections.Any(c => c.PluginId == pluginId) || current.NavOrder.Concat(current.NavGroups.SelectMany(g => g?.Connections ?? [])).Any(connectionIds.Contains))
             {
                 try
                 {
-                    _settings.Update(s => s with { Connections = [.. s.Connections.Where(c => c.PluginId != pluginId)] });
+                    _settings.Update(s => NavLayout.Forget(s, connectionIds) with { Connections = [.. s.Connections.Where(c => c.PluginId != pluginId)] });
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {

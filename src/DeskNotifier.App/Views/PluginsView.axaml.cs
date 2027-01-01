@@ -58,8 +58,11 @@ internal sealed partial class PluginsView : UserControl
         FocusButton(NavigationMethod.Tab, "RenameButton");
     }
 
-    // 按了別的地方就是打好了，和檔案總管一樣
-    private void OnNameLostFocus(object? sender, RoutedEventArgs e) => ((sender as Control)?.DataContext as PluginDetailViewModel)?.EndRename();
+    // 按了別的地方就是打好了，和檔案總管一樣。打開輸入框的右鍵選單也會失去焦點，那是要貼上
+    private void OnNameLostFocus(object? sender, RoutedEventArgs e)
+    {
+        if (sender is TextBox { ContextFlyout: not { IsOpen: true }, DataContext: PluginDetailViewModel detail }) detail.EndRename();
+    }
 
     private void OnDetailScrolled(object? sender, ScrollChangedEventArgs e) =>
         Find<Border>("DetailHeader")?.Classes.Set("scrolled", sender is ScrollViewer { Offset.Y: > 0 });

@@ -76,6 +76,27 @@ public sealed partial class PluginsViewTests
         Button RenameButton() => Assert.Single(page.GetVisualDescendants().OfType<Button>(), b => b.Name == "RenameButton" && b.IsEffectivelyVisible);
     });
 
+    // 在輸入框按右鍵是要貼上，不是打好了
+    [Fact]
+    public Task Rename_StaysOpen_WhileItsMenuIsOpen() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync(Named(("alpha", "Alpha")));
+        var window = desk.Window;
+        var page = ShowPage(window);
+        Click(window, page.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "RenameButton" && b.IsEffectivelyVisible));
+        var box = Input<TextBox>(page, "名稱");
+        var at = Area(box, window).Center;
+        window.MouseDown(at, MouseButton.Right);
+        window.MouseUp(at, MouseButton.Right);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.True(box.ContextFlyout is { IsOpen: true }, "右鍵選單沒有打開");
+        Assert.True(HasInput(page, "名稱"), "選單一打開，輸入框就不見了");
+        box.ContextFlyout!.Hide();
+        Dispatcher.UIThread.RunJobs();
+        Assert.Same(box, Focused(window));
+    });
+
     [Fact]
     public Task Fields_AreInTwoCards_WithTheTestButtonInTheFirst() => HeadlessApp.RunAsync(async () =>
     {
