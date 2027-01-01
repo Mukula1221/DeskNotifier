@@ -6,7 +6,6 @@ using DeskKit.Platform;
 using DeskKit.UI;
 using DeskKit.UI.Look;
 using DeskNotifier.App.ViewModels;
-using DeskNotifier.Core;
 using DeskNotifier.Core.Plugins.Packages;
 
 namespace DeskNotifier.App.Views;
@@ -114,14 +113,9 @@ internal sealed partial class MainWindow : Window
 
     private void OnNavInvoked(object? sender, SideNavItem item) => ViewModel.OnNavInvoked(item);
 
-    private void OnNavDropped(object? sender, SideNavDrop drop) => NameNewGroup(ViewModel.Drop(drop));
+    private void OnNavDropped(object? sender, SideNavDrop drop) => ViewModel.Drop(drop);
 
     private void OnNavRenamed(object? sender, SideNavRename rename) => ViewModel.Rename(rename);
-
-    private void NameNewGroup(SideNavItem? group)
-    {
-        if (group is not null) Nav.Rename(group, NavLayout.MaxNameLength);
-    }
 
     private Geometry NavIcon(string key) =>
         this.TryFindResource(key, out var icon) && icon is Geometry geometry ? geometry : throw new InvalidOperationException($"找不到圖示 {key}。");

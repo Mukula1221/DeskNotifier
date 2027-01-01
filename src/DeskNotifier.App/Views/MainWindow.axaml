@@ -9,10 +9,14 @@
         x:DataType="vm:MainViewModel"
         Title="Desk Notifier" Width="860" Height="560" MinWidth="736" MinHeight="420">
 
-  <!-- 左側選單的圖示。所有通知和常駐圖示用同一個鈴鐺。稍後提醒的 ClockIcon、已加星號的 StarIcon 和回收桶的 TrashIcon 和清單、閱讀畫面的按鈕共用，放在 App.axaml -->
+  <!-- 左側選單的圖示。所有通知和常駐圖示用同一個鈴鐺。稍後提醒的 ClockIcon、已加星號的 StarIcon 和回收桶的 TrashIcon 和清單、閱讀畫面的按鈕共用，放在 App.axaml。右鍵選單的圖示也放在這裡 -->
   <Window.Resources>
     <StreamGeometry x:Key="PlugIcon">M9 3v4 M15 3v4 M7 7h10v4a5 5 0 0 1-10 0z M12 16v5</StreamGeometry>
     <StreamGeometry x:Key="GearIcon">M12 8.5a3.5 3.5 0 1 0 0 7a3.5 3.5 0 1 0 0-7z M12 2.5v2.5 M12 19v2.5 M2.5 12h2.5 M19 12h2.5 M5.3 5.3l1.8 1.8 M16.9 16.9l1.8 1.8 M5.3 18.7l1.8-1.8 M16.9 7.1l1.8-1.8</StreamGeometry>
+    <StreamGeometry x:Key="AddIcon">M12 5v14 M5 12h14</StreamGeometry>
+    <StreamGeometry x:Key="RenameIcon">M4.5 19.5l1-4.5L16 4.5l3.5 3.5L9 18.5z M13.5 7l3.5 3.5</StreamGeometry>
+    <StreamGeometry x:Key="MoveUpIcon">M12 19V5 M6 11l6-6l6 6</StreamGeometry>
+    <StreamGeometry x:Key="MoveDownIcon">M12 5v14 M6 13l6 6l6-6</StreamGeometry>
   </Window.Resources>
 
   <Window.Styles>
@@ -52,7 +56,7 @@
         <!-- 選單加寬時視窗的 MinWidth 要跟著加，右邊留 512，標題列和勾選列才排得下，看 Header_ 和 SelectionBar_FitsAtTheMinimumWindowWidth -->
         <Border x:Name="NavPane" DockPanel.Dock="Left" Padding="0,10,0,12">
           <ui:SideNav x:Name="Nav" Items="{Binding Nav}" SelectedItem="{Binding SelectedNav}" CanCollapse="True" IsCollapsed="{Binding IsSideNavCollapsed}"
-                      PaneWidth="{Binding SideNavWidth}" ItemInvoked="OnNavInvoked" Dropped="OnNavDropped" Renamed="OnNavRenamed" />
+                      PaneWidth="{Binding SideNavWidth}" ItemInvoked="OnNavInvoked" Dropped="OnNavDropped" Renamed="OnNavRenamed" MenuRequested="OnNavMenuRequested" />
         </Border>
 
         <Border x:Name="ContentArea">

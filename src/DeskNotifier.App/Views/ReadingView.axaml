@@ -10,8 +10,6 @@
 
   <UserControl.Resources>
     <StreamGeometry x:Key="BackIcon">M19 12H5 M11 6l-6 6l6 6</StreamGeometry>
-    <StreamGeometry x:Key="UpIcon">M5.5 14.5L12 8l6.5 6.5</StreamGeometry>
-    <StreamGeometry x:Key="DownIcon">M5.5 9.5L12 16l6.5-6.5</StreamGeometry>
   </UserControl.Resources>
 
   <UserControl.Styles>

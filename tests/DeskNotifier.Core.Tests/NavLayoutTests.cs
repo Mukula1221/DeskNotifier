@@ -28,19 +28,50 @@ public sealed class NavLayoutTests
         Assert.Equal(expected, Text(Parse(before).Move(IdOf(before, id), IdOf(before, target), isAfter)));
 
     [Theory]
-    [InlineData("a b c", "c", "a", "[新群組: a c] b")]
-    [InlineData("a b c", "b", "b", "a [新群組: b] c")]
-    [InlineData("a [工作: b c] d", "a", "c", "[工作: b] [新群組: c a] d")]
-    [InlineData("a [工作: b] d", "b", "b", "a [新群組: b] d")]
-    [InlineData("a [工作: b] d", "b", "a", "[新群組: a b] d")]
-    public void NewGroup(string before, string connection, string target, string expected)
+    [InlineData("a b c", "a c", "[新群組: a c] b")]
+    [InlineData("a b c", "b", "a [新群組: b] c")]
+    [InlineData("a b c", "a b c", "[新群組: a b c]")]
+    [InlineData("a [工作: b c] d", "c a", "[工作: b] [新群組: c a] d")]
+    [InlineData("a [工作: b c] d", "b d", "a [工作: c] [新群組: b d]")]
+    [InlineData("a [工作: b c] d", "b c", "a [新群組: b c] d")]
+    [InlineData("a [工作: b] d", "b", "a [新群組: b] d")]
+    [InlineData("a [工作: b] d", "a b", "[新群組: a b] d")]
+    public void NewGroup(string before, string connections, string expected)
     {
-        var (layout, id) = Parse(before).NewGroup(connection, target);
+        var (layout, id) = Parse(before).NewGroup(connections.Split(' '));
 
         Assert.Equal(expected, Text(layout));
         Assert.Equal("新群組", layout.FindGroup(id!)!.Name);
         Assert.True(NavLayout.IsGroupId(id!));
     }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("a x")]
+    public void NewGroup_WithSomethingItDoesNotKnow_ChangesNothing(string connections)
+    {
+        var before = Parse("a b");
+        var (layout, id) = before.NewGroup(connections.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+
+        Assert.Same(before, layout);
+        Assert.Null(id);
+    }
+
+    // 選起來的一起拖
+    [Theory]
+    [InlineData("a b c d", "a c", "d", true, "b d a c")]
+    [InlineData("a b c d", "b d", "a", false, "b d a c")]
+    [InlineData("a [工作: b c] d", "a d", "c", false, "[工作: b a d c]")]
+    [InlineData("a [工作: b c] d", "b c", "a", false, "b c a d")]
+    [InlineData("a [工作: b c] d", "b d", "工作", false, "a b d [工作: c]")]
+    public void Move_Several_KeepsThemTogether(string before, string ids, string target, bool isAfter, string expected) =>
+        Assert.Equal(expected, Text(Parse(before).Move(ids.Split(' '), IdOf(before, target), isAfter)));
+
+    [Theory]
+    [InlineData("a [工作: b c] d", "a d", "[工作: b c a d]")]
+    [InlineData("a [工作: b] d", "b d", "a [工作: b d]")]
+    [InlineData("a [工作: b c] d", "b c d", "a [工作: b c d]")]
+    public void AddTo_Several(string before, string ids, string expected) => Assert.Equal(expected, Text(Parse(before).AddTo(ids.Split(' '), IdOf(before, "工作"))));
 
     [Theory]
     [InlineData("a [工作: b c]", "a", "[工作: b c a]")]

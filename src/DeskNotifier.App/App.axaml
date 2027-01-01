@@ -16,6 +16,8 @@
     <StreamGeometry x:Key="StopIcon">M7 7h10v10h-10z</StreamGeometry>
     <StreamGeometry x:Key="PreviousIcon">M14.5 5.5L8 12l6.5 6.5</StreamGeometry>
     <StreamGeometry x:Key="NextIcon">M9.5 5.5L16 12l-6.5 6.5</StreamGeometry>
+    <StreamGeometry x:Key="UpIcon">M5.5 14.5L12 8l6.5 6.5</StreamGeometry>
+    <StreamGeometry x:Key="DownIcon">M5.5 9.5L12 16l6.5-6.5</StreamGeometry>
     <StreamGeometry x:Key="FileIcon">M6.5 3.5h7l4.5 4.5v12.5h-11.5z M13.5 3.5V8H18</StreamGeometry>
     <StreamGeometry x:Key="ImageIcon">M4 5h16v14H4z M4 16l4.5-4.5l4 4l3-3L20 17 M14.5 9a1 1 0 1 0 2 0a1 1 0 1 0-2 0</StreamGeometry>
     <StreamGeometry x:Key="VideoIcon">M4 5.5h16v13H4z M10 9l5 3l-5 3z</StreamGeometry>

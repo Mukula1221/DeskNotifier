@@ -28,16 +28,14 @@ public sealed partial class NotificationsViewTests
 
     private static RadioButton FlyoutRow(MainWindow window, string text) => Assert.Single(FlyoutRows(window), r => ((SideNavItem)r.DataContext!).Text == text);
 
-    private static async Task DragAsync(MainWindow window, Control row, Point to)
+    private static void Drag(MainWindow window, Control row, Point to)
     {
         var from = CenterOf(window, row);
         window.MouseMove(from);
         window.MouseDown(from, MouseButton.Left);
 
-        // 按住 0.3 秒之後才是拖
-        await Task.Delay(400, TestContext.Current.CancellationToken);
-        window.MouseMove(new Point(from.X, (from.Y + to.Y) / 2));
-        window.MouseMove(to);
+        window.MouseMove(new Point(from.X, (from.Y + to.Y) / 2), RawInputModifiers.LeftMouseButton);
+        window.MouseMove(to, RawInputModifiers.LeftMouseButton);
         window.MouseUp(to, MouseButton.Left);
         Dispatcher.UIThread.RunJobs();
         window.UpdateLayout();
@@ -50,7 +48,7 @@ public sealed partial class NotificationsViewTests
     private static SideNavItem GroupBoth(MainWindow window)
     {
         var (demo, mail) = (NavItem(window, "示範插件"), NavItem(window, "信箱"));
-        var group = window.ViewModel.Drop(new SideNavDrop(mail, demo, SideNavPlace.Into))!;
+        var group = window.ViewModel.NewGroup([demo, mail])!;
         window.ViewModel.Rename(new SideNavRename(group, "工作"));
         window.UpdateLayout();
         Assert.Equal(["工作", "示範插件", "信箱"], Middle(window));
@@ -58,13 +56,22 @@ public sealed partial class NotificationsViewTests
     }
 
     [Fact]
-    public Task Nav_DragOntoAnotherPlugin_MakesAGroup_AndAsksForItsName() => HeadlessApp.RunAsync(async () =>
+    public Task Nav_PickTwoPlugins_MakeAGroup_ThenDragOneOut() => HeadlessApp.RunAsync(async () =>
     {
         var plugins = TwoPlugins();
         await using (var desk = Open(plugins, seenWelcome: true))
         {
             var window = desk.Window;
-            await DragAsync(window, NavRow(window, "信箱"), CenterOf(window, NavRow(window, "示範插件")));
+            // 疊在一起只會換順序，不會變成群組
+            Drag(window, NavRow(window, "信箱"), CenterOf(window, NavRow(window, "示範插件")));
+            Assert.Equal(["信箱", "示範插件"], Middle(window));
+            Drag(window, NavRow(window, "信箱"), CenterOf(window, NavRow(window, "示範插件")));
+            Assert.Equal(["示範插件", "信箱"], Middle(window));
+
+            PickNav(window, "示範插件", "信箱");
+            ChooseNav(window, "信箱", "組成群組");
+            window.UpdateLayout();
+            Assert.Empty(NavOf(window).PickedItems);
 
             Assert.Equal(["新群組", "示範插件", "信箱"], Middle(window));
             Assert.Equal("所有通知", window.ViewModel.SelectedNav?.Text);
@@ -76,8 +83,7 @@ public sealed partial class NotificationsViewTests
             Assert.Equal(["工作", "示範插件", "信箱"], Middle(window));
 
             // 拖到群組前面，離開群組
-            var group = NavRow(window, "工作");
-            await DragAsync(window, NavRow(window, "信箱"), group.TranslatePoint(new Point(60, 1), window)!.Value);
+            Drag(window, NavRow(window, "信箱"), CenterOf(window, NavRow(window, "工作")) - new Point(0, 12));
             Assert.Equal(["信箱", "工作", "示範插件"], Middle(window));
         }
 
@@ -98,7 +104,7 @@ public sealed partial class NotificationsViewTests
         Publish(desk, Mail, "2", "同事 B", "明天會議改到下午三點", TimeSpan.FromMinutes(2));
         Publish(desk, Mail with { Id = "chat", Name = "聊天" }, "3", "同事 C", "午餐吃什麼", TimeSpan.FromMinutes(1));
         await HeadlessApp.Until(() => Titles(window).Count == 3, "清單沒有三則");
-        var group = window.ViewModel.Drop(new SideNavDrop(NavItem(window, "信箱"), NavItem(window, "示範插件"), SideNavPlace.Into))!;
+        var group = window.ViewModel.NewGroup([NavItem(window, "示範插件"), NavItem(window, "信箱")])!;
         window.ViewModel.Rename(new SideNavRename(group, "工作"));
 
         Click(window, NavRow(window, "工作"));
@@ -110,7 +116,7 @@ public sealed partial class NotificationsViewTests
 
         // 放進另一個插件，清單跟著多一則，搜尋還在
         SearchBox(window).Text = "同事";
-        window.ViewModel.AddToGroup(NavItem(window, "聊天"), group);
+        window.ViewModel.AddToGroup([NavItem(window, "聊天")], group);
         await HeadlessApp.Until(() => Titles(window).Count == 3, "放進群組的插件，通知沒有出現");
         Assert.Equal("同事", SearchBox(window).Text);
 
@@ -257,6 +263,201 @@ public sealed partial class NotificationsViewTests
         Assert.Equal(["工作", "信箱", "示範插件"], Middle(window));
         Assert.Equal(["mail", "demo"], Assert.Single(desk.Services.Settings.Current.NavGroups).Connections);
     });
+
+    [Fact]
+    public Task Nav_Menu_OfAPlugin() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open(TwoPlugins(), seenWelcome: true);
+        await EnableDemoAsync(desk.Services);
+        var window = desk.Window;
+        Publish(desk, Demo, "1", "同事 A", "測試環境好了，可以看了", TimeSpan.FromMinutes(3));
+        Publish(desk, Mail, "2", "同事 B", "明天會議改到下午三點", TimeSpan.FromMinutes(2));
+        await HeadlessApp.Until(() => NavItem(window, "示範插件").Count == 1, "示範插件沒有未讀");
+
+        Assert.Equal(["打開網頁", "全部標成已讀", "不跳通知", "—", "移到群組", "上移", "下移", "—", "插件設定"], NavMenuOf(window, "示範插件"));
+        Assert.Equal(["全部標成已讀", "不跳通知", "—", "移到群組", "上移", "下移", "—", "插件設定"], NavMenuOf(window, "信箱"));
+        Assert.Null(OpenNavMenu(window, "所有通知"));
+
+        // 選了那一項的選單才打開，選單不會改選到的地方
+        Assert.False(NavMenuItem(window, "示範插件", "上移").IsEnabled);
+        Press(window, PhysicalKey.Escape);
+        ChooseNav(window, "示範插件", "下移");
+        Assert.Equal(["信箱", "示範插件"], Middle(window));
+        Assert.Equal(ListPlace.All, ListOf(desk).Place);
+
+        ChooseNav(window, "示範插件", "打開網頁");
+        Assert.Equal(new Uri("https://demo.example.com"), Assert.Single(_opened));
+
+        ChooseNav(window, "示範插件", "全部標成已讀");
+        await HeadlessApp.Until(() => NavItem(window, "示範插件").Count == 0, "沒有標成已讀");
+        Assert.False(IsRead(window, "同事 B"));
+        Assert.False(NavMenuItem(window, "示範插件", "全部標成已讀").IsEnabled);
+        Press(window, PhysicalKey.Escape);
+
+        ChooseNav(window, "信箱", "不跳通知");
+        await HeadlessApp.Until(() => desk.Services.Plugins.Plugins.Single(p => p.ConnectionId == "mail").MutesToasts, "沒有改成不跳通知");
+        Assert.Contains("恢復跳通知", NavMenuOf(window, "信箱"));
+
+        ChooseNav(window, "信箱", "插件設定");
+        Assert.True(window.ViewModel.ShowsPlugins);
+        Assert.Equal("信箱", window.ViewModel.Plugins.Selected?.Name);
+    });
+
+    [Fact]
+    public Task Nav_Menu_MakesAndEditsGroups() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open(TwoPlugins(), seenWelcome: true);
+        var window = desk.Window;
+
+        Click(window, GroupChoice(window, "信箱", "新群組…"));
+        Assert.Equal(["示範插件", "新群組", "信箱"], Middle(window));
+        Assert.IsType<TextBox>(Focused(window));
+        window.KeyTextInput("工作_1");
+        Press(window, PhysicalKey.Enter);
+        Assert.Equal(["示範插件", "工作_1", "信箱"], Middle(window));
+
+        Click(window, GroupChoice(window, "示範插件", "工作_1"));
+        Assert.Equal(["工作_1", "信箱", "示範插件"], Middle(window));
+        Assert.Equal(["全部標成已讀", "不跳通知", "—", "移到群組", "移出群組", "上移", "下移", "—", "插件設定"], NavMenuOf(window, "信箱"));
+
+        Assert.Equal(["全部標成已讀", "—", "收合", "改名", "上移", "下移", "—", "解散群組"], NavMenuOf(window, "工作_1"));
+        ChooseNav(window, "工作_1", "改名");
+        Assert.Equal("工作_1", Assert.IsType<TextBox>(Focused(window)).SelectedText);
+        window.KeyTextInput("專案");
+        Press(window, PhysicalKey.Enter);
+
+        ChooseNav(window, "專案", "收合");
+        Assert.Equal(["專案"], Middle(window));
+        ChooseNav(window, "專案", "展開");
+        ChooseNav(window, "信箱", "移出群組");
+        Assert.Equal(["專案", "示範插件", "信箱"], Middle(window));
+        ChooseNav(window, "專案", "解散群組");
+        Assert.Equal(["示範插件", "信箱"], Middle(window));
+    });
+
+    // 收成只剩圖示時，群組裡的插件在小視窗裡按右鍵
+    [Fact]
+    public Task Nav_Menu_WorksInTheGroupWindow() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open(TwoPlugins(), seenWelcome: true);
+        var window = desk.Window;
+        GroupBoth(window);
+        Click(window, CollapseButton(window));
+
+        Assert.Equal(["全部標成已讀", "—", "改名", "上移", "下移", "—", "解散群組"], NavMenuOf(window, "工作"));
+        ChooseNav(window, "工作", "改名");
+        Assert.Equal("工作", Assert.IsType<TextBox>(Focused(window)).SelectedText);
+        window.KeyTextInput("專案");
+        Press(window, PhysicalKey.Enter);
+        Assert.Equal("專案", NavItem(window, "專案").Text);
+        Assert.Equal(["專案", "示範插件", "信箱"], FlyoutRows(window).Select(r => ((SideNavItem)r.DataContext!).Text));
+
+        ChooseIn(window, FlyoutRow(window, "信箱"), "上移");
+        Assert.Equal(["專案", "信箱", "示範插件"], FlyoutRows(window).Select(r => ((SideNavItem)r.DataContext!).Text));
+        ChooseIn(window, FlyoutRow(window, "信箱"), "移出群組");
+        Assert.Equal(["專案", "信箱"], Middle(window));
+        Assert.Equal(["專案", "示範插件"], FlyoutRows(window).Select(r => ((SideNavItem)r.DataContext!).Text));
+
+        // 最後一個也移出去，小視窗和群組都不見了
+        ChooseIn(window, FlyoutRow(window, "示範插件"), "移出群組");
+        Assert.Empty(FlyoutRows(window));
+        Assert.Equal(["示範插件", "信箱"], Middle(window));
+    });
+
+    [Fact]
+    public Task Nav_Menu_OpensWithTheKeyboard() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = Open(TwoPlugins(), seenWelcome: true);
+        var window = desk.Window;
+        NavRow(window, "示範插件").Focus(NavigationMethod.Tab);
+
+        Press(window, PhysicalKey.ContextMenu);
+        Assert.NotNull(OpenedMenu(window));
+        Press(window, PhysicalKey.Escape);
+        Assert.Same(NavRow(window, "示範插件"), Focused(window));
+    });
+
+    [Fact]
+    public Task Nav_PickedPlugins_HaveTheirOwnMenu() => HeadlessApp.RunAsync(async () =>
+    {
+        var plugins = TwoPlugins();
+        plugins.Add("Chat", () => new FakePlugin { Info = Mail with { Id = "chat", Name = "聊天" } });
+        await using var desk = Open(plugins, seenWelcome: true);
+        var window = desk.Window;
+        PickNav(window, "示範插件", "信箱");
+        Assert.Equal(["組成群組"], NavMenuOf(window, "信箱"));
+
+        // 名稱清空，再點畫面上空白的地方：用預設的名稱
+        ChooseNav(window, "信箱", "組成群組");
+        window.UpdateLayout();
+        Assert.IsType<TextBox>(Focused(window)).Text = "";
+        var content = window.FindControl<Control>("ContentArea")!;
+        ClickAt(window, content.TranslatePoint(new Point(8, content.Bounds.Height - 8), window)!.Value);
+        window.UpdateLayout();
+        Assert.Empty(NavOf(window).GetVisualDescendants().OfType<TextBox>());
+        Assert.Equal(["新群組", "示範插件", "信箱"], Middle(window).Take(3));
+
+        // 一個在群組裡、一個不在，兩個都放進那個群組
+        PickNav(window, "信箱", "聊天");
+        Assert.Equal(["組成群組", "移到群組"], NavMenuOf(window, "聊天"));
+        Click(window, GroupChoice(window, "聊天", "新群組"));
+        RunJobs(window);
+        Assert.Equal(["新群組", "示範插件", "信箱", "聊天"], Middle(window));
+        Assert.Empty(NavOf(window).PickedItems);
+
+        // 已經全部在那個群組裡的，不用再移
+        PickNav(window, "信箱", "聊天");
+        Assert.Equal(["組成群組"], NavMenuOf(window, "聊天"));
+    });
+
+    // 按住 Ctrl 一個一個選
+    private static void PickNav(MainWindow window, params string[] rows)
+    {
+        foreach (var row in rows)
+        {
+            var at = CenterOf(window, NavRow(window, row));
+            window.MouseDown(at, MouseButton.Left, RawInputModifiers.Control);
+            window.MouseUp(at, MouseButton.Left, RawInputModifiers.Control);
+        }
+
+        Assert.Equal(rows, NavOf(window).PickedItems.Select(i => i.Text));
+    }
+
+    private static List<MenuItem>? OpenMenu(MainWindow window, Control row)
+    {
+        RightClick(window, CenterOf(window, row));
+        return OpenedMenu(window)?.Items.OfType<MenuItem>().ToList();
+    }
+
+    private static List<MenuItem>? OpenNavMenu(MainWindow window, string row) => OpenMenu(window, NavRow(window, row));
+
+    private static List<string?> NavMenuOf(MainWindow window, string row)
+    {
+        OpenNavMenu(window, row);
+        List<string?> texts = [.. OpenedMenu(window)!.Items.Select(i => i is Separator ? "—" : ((MenuItem)i!).Header as string)];
+        Press(window, PhysicalKey.Escape);
+        Assert.Null(OpenedMenu(window));
+        return texts;
+    }
+
+    private static MenuItem NavMenuItem(MainWindow window, string row, string text) => OpenNavMenu(window, row)!.Single(i => i.Header as string == text);
+
+    private static void ChooseNav(MainWindow window, string row, string text) => ChooseIn(window, NavRow(window, row), text);
+
+    private static void ChooseIn(MainWindow window, Control row, string text)
+    {
+        Click(window, OpenMenu(window, row)!.Single(i => i.Header as string == text));
+        RunJobs(window);
+    }
+
+    // 「移到群組」的下一層
+    private static MenuItem GroupChoice(MainWindow window, string row, string text)
+    {
+        var groups = NavMenuItem(window, row, "移到群組");
+        groups.IsSubMenuOpen = true;
+        RunJobs(window);
+        return groups.Items.OfType<MenuItem>().Single(i => (i.Header as string ?? (i.Header as TextBlock)?.Text) == text);
+    }
 
     // 例如匯入設定
     [Fact]

@@ -160,11 +160,14 @@ public sealed class PluginDetailViewModel : PluginMenuViewModel, IDisposable
     /// <summary>插件識別碼。</summary>
     internal string PluginId => _entry.Info.Id;
 
+    /// <summary>顯示的是這組連線。</summary>
+    internal bool IsOf(PluginEntry entry) => _entry == entry;
+
     /// <summary>啟用、停用、重新啟動或移除失敗的原因，或移除時密碼刪不掉這類要讓使用者知道的事。沒有的話是 null。</summary>
     public string? Problem
     {
         get => _problem;
-        private set => SetProperty(ref _problem, value);
+        internal set => SetProperty(ref _problem, value);
     }
 
     /// <summary>測試連線和儲存的結果，例如「連線成功」「帳號或密碼錯誤」「已儲存」。</summary>

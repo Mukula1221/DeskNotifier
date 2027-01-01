@@ -62,26 +62,30 @@ public sealed partial class MainViewModel
     /// <summary>這一列在哪個群組，不在群組裡是 null。</summary>
     public SideNavItem? GroupOf(SideNavItem item) => NavGroups.FirstOrDefault(group => group.Children.Contains(item));
 
-    /// <summary>使用者把左側選單的一列拖到別的地方放開。</summary>
-    /// <param name="drop">拖了哪一列，放在哪裡。</param>
-    /// <returns>兩個插件組成新的群組時是那個群組，接著要讓使用者取名稱。其他是 null。</returns>
-    public SideNavItem? Drop(SideNavDrop drop)
+    /// <summary>使用者把左側選單的列拖到別的地方放開。</summary>
+    /// <param name="drop">拖了哪些列，放在哪裡。</param>
+    public void Drop(SideNavDrop drop)
     {
         ArgumentNullException.ThrowIfNull(drop);
-        if (IdOf(drop.Item) is not { } id || IdOf(drop.Target) is not { } target) return null;
-        if (drop.Place == SideNavPlace.Into && !drop.Target.IsGroup) return NewGroup(id, target);
-        MoveTo(drop.Place == SideNavPlace.Into ? _layout.AddTo(id, target) : _layout.Move(id, target, drop.Place == SideNavPlace.After));
-        return null;
+        if (IdOf(drop.Target) is not { } target) return;
+        var ids = IdsOf(drop.Items);
+        MoveTo(drop.Place == SideNavPlace.Into ? _layout.AddTo(ids, target) : _layout.Move(ids, target, drop.Place == SideNavPlace.After));
     }
 
-    /// <summary>只有這個插件的新群組。</summary>
+    /// <summary>這幾個插件組成新的群組。</summary>
+    /// <param name="items">插件，由上到下。</param>
     /// <returns>新的群組，接著要讓使用者取名稱。不能放進群組的是 null。</returns>
-    public SideNavItem? NewGroup(SideNavItem item) => IdOf(item) is { } id ? NewGroup(id, id) : null;
+    public SideNavItem? NewGroup(IReadOnlyList<SideNavItem> items)
+    {
+        var (layout, groupId) = _layout.NewGroup(IdsOf(items));
+        MoveTo(layout);
+        return NavGroups.FirstOrDefault(group => group.Key == groupId);
+    }
 
     /// <summary>把插件放進群組的最後面。</summary>
-    public void AddToGroup(SideNavItem item, SideNavItem group)
+    public void AddToGroup(IReadOnlyList<SideNavItem> items, SideNavItem group)
     {
-        if (IdOf(item) is { } id && IdOf(group) is { } groupId) MoveTo(_layout.AddTo(id, groupId));
+        if (IdOf(group) is { } groupId) MoveTo(_layout.AddTo(IdsOf(items), groupId));
     }
 
     /// <summary>把插件移出群組，放在群組的後面。</summary>
@@ -116,6 +120,44 @@ public sealed partial class MainViewModel
         if (IdOf(item) is { } id) MoveTo(_layout.Shift(id, step));
     }
 
+    /// <summary>這一列是「插件」畫面的哪一個，不是插件的是 null。</summary>
+    public PluginItemViewModel? PluginOf(SideNavItem item) => _pluginRows.GetValueOrDefault(item);
+
+    /// <summary>「打開網頁」打開的網址，和清單上方的一樣，看 <see cref="NotificationsViewModel.Website"/>。沒有是 null。</summary>
+    public Uri? WebsiteOf(SideNavItem item) => Notifications.WebsiteOf(PlaceOf(item));
+
+    /// <summary>「打開網頁」。</summary>
+    public void OpenWebsite(SideNavItem item)
+    {
+        if (WebsiteOf(item) is { } website) _services.OpenLink(website);
+    }
+
+    /// <summary>這個插件或群組的未讀全部標成已讀。</summary>
+    public void MarkAllRead(SideNavItem item) => Notifications.MarkAllRead(ConnectionsOf(item));
+
+    /// <summary>「不跳通知」或「恢復跳通知」。存不進去的話換到「插件」畫面，原因寫在那裡。</summary>
+    public async Task ToggleMuteAsync(SideNavItem item)
+    {
+        if (PluginOf(item) is not { Entry: { } entry, MuteState.IsEnabled: true } plugin) return;
+        try
+        {
+            await _services.Plugins.SetToastsMutedAsync(entry.ConnectionId, !entry.MutesToasts);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _services.Log.Write("畫面", ex);
+            ShowPlugin(plugin);
+            if (Plugins.Detail is { } detail && detail.IsOf(entry)) detail.Problem = SettingsMessages.NotSaved;
+        }
+    }
+
+    /// <summary>「插件設定」：換到「插件」畫面並選到這一個。正在改別的插件還沒存的話，先問要不要放棄修改。</summary>
+    public void ShowPlugin(PluginItemViewModel plugin)
+    {
+        CurrentPage = Page.Plugins;
+        Plugins.Select(plugin);
+    }
+
     // 先放好再拿掉。同一列從群組搬到外面時，中間不會消失，畫面上才會滑過去，不是重新出現
     private static void Place(ObservableCollection<SideNavItem> rows, List<SideNavItem> wanted)
     {
@@ -132,19 +174,17 @@ public sealed partial class MainViewModel
         while (rows.Count > count) rows.RemoveAt(rows.Count - 1);
     }
 
-    private SideNavItem? NewGroup(string id, string target)
-    {
-        var (layout, groupId) = _layout.NewGroup(id, target);
-        MoveTo(layout);
-        return NavGroups.FirstOrDefault(group => group.Key == groupId);
-    }
-
     private void MoveTo(NavLayout layout)
     {
         if (ReferenceEquals(layout, _layout)) return;
         _unsavedLayout = Save(layout.SaveTo) ? null : layout;
         ShowPluginRows();
     }
+
+    // 插件自己的，或群組裡全部的連線
+    private List<string> ConnectionsOf(SideNavItem item) => IdsOf(item.IsGroup ? item.Children : [item]);
+
+    private List<string> IdsOf(IEnumerable<SideNavItem> items) => [.. items.Select(IdOf).OfType<string>()];
 
     // 排法用的識別碼：群組的，或連線的。還不知道連線的插件是 null，不能搬
     private string? IdOf(SideNavItem item) => item.IsGroup ? item.Key : _pluginRows.GetValueOrDefault(item)?.ConnectionId;
@@ -153,7 +193,7 @@ public sealed partial class MainViewModel
         item == TrashNav ? ListPlace.Trash
         : item == SnoozedNav ? ListPlace.Snoozed
         : item == StarredNav ? ListPlace.Starred
-        : item.IsGroup ? ListPlace.Group(item.Key, item.Text, [.. item.Children.Select(IdOf).OfType<string>()])
+        : item.IsGroup ? ListPlace.Group(item.Key, item.Text, ConnectionsOf(item))
         : _pluginRows.TryGetValue(item, out var plugin) ? ListPlace.Plugin(plugin.ConnectionId, plugin.Name)
         : ListPlace.All;
 

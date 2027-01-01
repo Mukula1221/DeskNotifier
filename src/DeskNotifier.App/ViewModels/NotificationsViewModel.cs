@@ -619,9 +619,16 @@ public sealed partial class NotificationsViewModel : ObservableObject, IDisposab
             // 清單上內文的換行顯示成空白，照畫面上看到的文字找
             || item.Item.Body.Replace('\n', ' ').Contains(_searching, StringComparison.OrdinalIgnoreCase));
 
+    /// <summary>這幾組連線收件夾裡的未讀全部標成已讀，不管清單上現在看得到哪些。</summary>
+    internal void MarkAllRead(IReadOnlyCollection<string> connections) => MarkRead([.. _center.Inbox.Where(i => !i.IsRead && connections.Contains(i.ConnectionId))]);
+
     private void MarkAllRead()
     {
-        List<StoredItem> unread = [.. _shown.Where(i => !i.IsRead)];
+        MarkRead([.. _shown.Where(i => !i.IsRead)]);
+    }
+
+    private void MarkRead(List<StoredItem> unread)
+    {
         foreach (var item in unread) Keep(item.ConnectionId, item.Item.Id);
         _center.MarkAllRead(unread);
     }
@@ -686,7 +693,7 @@ public sealed partial class NotificationsViewModel : ObservableObject, IDisposab
     });
 
     // 選的選項有網址就用它，例如 Gmail。沒有的話用看得到的第一個網址欄位，Mail2000 和 Mattermost 都只有一個，就是伺服器的網址
-    private Uri? WebsiteOf(ListPlace place)
+    internal Uri? WebsiteOf(ListPlace place)
     {
         if (place.Kind != ListKind.Plugin || _plugins.Plugins.FirstOrDefault(p => p.ConnectionId == place.ConnectionId) is not { } entry) return null;
         var values = entry.Values;

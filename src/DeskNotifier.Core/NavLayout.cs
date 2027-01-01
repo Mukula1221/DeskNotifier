@@ -148,27 +148,51 @@ public sealed class NavLayout
         return new NavLayout(rest._entries.Insert(index + (isAfter ? 1 : 0), entry));
     }
 
-    /// <summary>兩組連線組成新的群組，放在 <paramref name="targetId"/> 原本的地方。</summary>
-    /// <param name="connectionId">放進去的那一組，排在後面。</param>
-    /// <param name="targetId">另一組。和 <paramref name="connectionId"/> 一樣的話，群組裡只有這一組。</param>
-    /// <returns>新的排法，和新群組的識別碼。不能組的話不變，識別碼是 null。</returns>
-    public (NavLayout Layout, string? GroupId) NewGroup(string connectionId, string targetId)
+    /// <summary>把好幾組連線搬到另一個的前面或後面，照給的順序排在一起。其他和 <see cref="Move(string, string, bool)"/> 一樣。</summary>
+    public NavLayout Move(IReadOnlyList<string> ids, string targetId, bool isAfter)
     {
-        if (IsGroupId(connectionId) || IsGroupId(targetId) || !Has(connectionId) || !Has(targetId)) return (this, null);
-
-        var isAlone = connectionId == targetId;
-        var group = new NavGroup($"{GroupPrefix}{Guid.NewGuid():N}", NewGroupName, isAlone ? [targetId] : [targetId, connectionId]);
-
-        // 原本就在群組裡的，新群組放在那個群組後面
-        var layout = isAlone ? this : Without(connectionId);
-        if (layout.GroupOf(targetId) is { } home)
+        ArgumentNullException.ThrowIfNull(ids);
+        var layout = this;
+        foreach (var id in ids)
         {
-            var at = layout._entries.FindIndex(e => e.Group == home);
-            var rest = layout.Without(targetId);
-            return (new NavLayout(rest._entries.Insert(rest.FindGroup(home.Id) is null ? at : at + 1, new NavEntry(null, group))), group.Id);
+            layout = layout.Move(id, targetId, isAfter);
+            (targetId, isAfter) = (id, true);
         }
 
-        return (new NavLayout(layout._entries.SetItem(layout._entries.FindIndex(e => e.Id == targetId), new NavEntry(null, group))), group.Id);
+        return layout;
+    }
+
+    /// <summary>幾組連線組成新的群組，放在第一組原本的地方。第一組本來就在群組裡的話，放在那個群組後面。</summary>
+    /// <param name="connectionIds">放進去的連線，由上到下。</param>
+    /// <returns>新的排法，和新群組的識別碼。有找不到的連線，或一組都沒有的話不變，識別碼是 null。</returns>
+    public (NavLayout Layout, string? GroupId) NewGroup(IReadOnlyList<string> connectionIds)
+    {
+        ArgumentNullException.ThrowIfNull(connectionIds);
+        if (connectionIds.Count == 0 || connectionIds.Any(id => IsGroupId(id) || !Has(id))) return (this, null);
+
+        var first = connectionIds[0];
+        var group = new NavGroup($"{GroupPrefix}{Guid.NewGuid():N}", NewGroupName, [first]);
+        var entry = new NavEntry(null, group);
+        NavLayout layout;
+        if (GroupOf(first) is { } home)
+        {
+            var at = _entries.FindIndex(e => e.Group == home);
+            var rest = Without(first);
+            layout = new NavLayout(rest._entries.Insert(rest.FindGroup(home.Id) is null ? at : at + 1, entry));
+        }
+        else
+        {
+            layout = new NavLayout(_entries.SetItem(_entries.FindIndex(e => e.Id == first), entry));
+        }
+
+        return (layout.AddTo([.. connectionIds.Skip(1)], group.Id), group.Id);
+    }
+
+    /// <summary>把好幾組連線放進群組的最後面，照給的順序。</summary>
+    public NavLayout AddTo(IReadOnlyList<string> connectionIds, string groupId)
+    {
+        ArgumentNullException.ThrowIfNull(connectionIds);
+        return connectionIds.Aggregate(this, (layout, id) => layout.AddTo(id, groupId));
     }
 
     /// <summary>把連線放進群組的最後面。已經在裡面的搬到最後面。群組會展開。</summary>
