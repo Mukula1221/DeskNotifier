@@ -218,7 +218,9 @@ public sealed class SignInsTests : IAsyncDisposable
 
         run.Fail(new PluginSignInException("主機不收"));
         await Eventually.Until(() => Entry.State.Condition == PluginCondition.Unreachable);
-        await AdvanceUntilAsync(() => _plugin.Runs == 2);
+
+        // 一次走一分鐘的話，慢的電腦會多走一步，剛換的就被當成舊的
+        await AdvanceUntilAsync(() => _plugin.Runs == 2, TimeSpan.FromSeconds(1));
 
         var second = await _plugin.NextRunAsync();
         Assert.Equal("access-2", second.Context.Values.Secret(Key));
@@ -344,11 +346,11 @@ public sealed class SignInsTests : IAsyncDisposable
     }
 
     // 時間一小步一小步走，計時器在背景重新設定時才跟得上
-    private async Task AdvanceUntilAsync(Func<bool> condition)
+    private async Task AdvanceUntilAsync(Func<bool> condition, TimeSpan? step = null)
     {
         for (var i = 0; i < 500 && !condition(); i++)
         {
-            _time.Advance(TimeSpan.FromMinutes(1));
+            _time.Advance(step ?? TimeSpan.FromMinutes(1));
             await Task.Delay(2, Ct);
         }
 
