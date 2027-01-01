@@ -34,6 +34,9 @@ public sealed record ListPlace(ListKind Kind, string? ConnectionId, string Title
     /// <summary>群組裡有哪些連線，只有 <see cref="ListKind.Group"/> 有，其他是空的。</summary>
     public IReadOnlyList<string> Connections { get; private init; } = [];
 
+    /// <summary>同一個地方，只是標題或群組裡的插件可能不一樣。</summary>
+    public bool IsSameAs(ListPlace? other) => other is not null && Kind == other.Kind && ConnectionId == other.ConnectionId && GroupId == other.GroupId;
+
     /// <summary>所有插件的收件夾。</summary>
     public static ListPlace All { get; } = new(ListKind.All, null, "所有通知");
 

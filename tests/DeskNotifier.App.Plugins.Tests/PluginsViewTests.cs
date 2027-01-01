@@ -2125,7 +2125,9 @@ public sealed partial class PluginsViewTests : IDisposable
 
         Assert.Equal(["聊天", "Broken", "示範插件", "信箱"], window.ViewModel.Plugins.Items.Select(i => i.Name));
         Assert.Equal("已停用", window.ViewModel.Plugins.Items[0].StatusText);
-        Assert.Equal(["所有通知", "稍後提醒", "已加星號", "回收桶", "聊天", "Broken", "示範插件", "插件", "設定"], NavTexts(window));
+
+        // 「Broken」不知道是哪一組連線，記不住順序，固定排在最後面
+        Assert.Equal(["所有通知", "稍後提醒", "已加星號", "回收桶", "聊天", "示範插件", "Broken", "插件", "設定"], NavTexts(window));
         Assert.Equal("plugin:chat", ((SideNavItem)NavRow(window, "聊天").DataContext!).Key);
         Assert.Equal("plugin:demo", ((SideNavItem)NavRow(window, "示範插件").DataContext!).Key);
 

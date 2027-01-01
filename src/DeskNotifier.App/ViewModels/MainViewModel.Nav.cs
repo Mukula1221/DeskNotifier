@@ -123,6 +123,14 @@ public sealed partial class MainViewModel
     /// <summary>這一列是「插件」畫面的哪一個，不是插件的是 null。</summary>
     public PluginItemViewModel? PluginOf(SideNavItem item) => _pluginRows.GetValueOrDefault(item);
 
+    /// <summary>「重新整理」這個插件或群組。換到那裡的清單，才看得到正在檢查和結果。</summary>
+    public void Refresh(SideNavItem item)
+    {
+        SelectedNav = item;
+        Notifications.CloseReading();
+        Notifications.RefreshCommand.Execute(null);
+    }
+
     /// <summary>「打開網頁」打開的網址，和清單上方的一樣，看 <see cref="NotificationsViewModel.Website"/>。沒有是 null。</summary>
     public Uri? WebsiteOf(SideNavItem item) => Notifications.WebsiteOf(PlaceOf(item));
 

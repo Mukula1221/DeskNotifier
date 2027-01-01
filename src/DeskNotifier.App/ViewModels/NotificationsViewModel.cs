@@ -99,6 +99,12 @@ public sealed partial class NotificationsViewModel : ObservableObject, IDisposab
             if (_website is { } website) _openLink(website);
         });
 
+        RefreshCommand = new AsyncRelayCommand(RefreshHereAsync, AsyncRelayCommandOptions.AllowConcurrentExecutions);
+        ShowRefreshProblemCommand = new RelayCommand(() =>
+        {
+            if (_notRefreshed is [var first, ..]) SettingsRequested?.Invoke(first.Plugin.ConnectionId);
+        });
+
         _refresh = new QueuedUpdate(Refresh);
         center.Changed += _refresh.Request;
         plugins.Changed += OnPluginsChanged;
@@ -322,7 +328,7 @@ public sealed partial class NotificationsViewModel : ObservableObject, IDisposab
     {
         ArgumentNullException.ThrowIfNull(place);
 
-        var isMoving = place.Kind != _place.Kind || place.ConnectionId != _place.ConnectionId || place.GroupId != _place.GroupId;
+        var isMoving = !place.IsSameAs(_place);
         var hasOtherPlugins = !place.Connections.SequenceEqual(_place.Connections);
         if (!SetProperty(ref _place, place, nameof(Place))) return;
         OnPropertyChanged(nameof(Heading));
@@ -330,6 +336,7 @@ public sealed partial class NotificationsViewModel : ObservableObject, IDisposab
         OnPropertyChanged(nameof(IsSnoozed));
         OnPropertyChanged(nameof(IsInbox));
         OnPropertyChanged(nameof(ShowsFilters));
+        OnPropertyChanged(nameof(CanRefresh));
         Website = WebsiteOf(place);
         if (!isMoving)
         {
@@ -340,6 +347,7 @@ public sealed partial class NotificationsViewModel : ObservableObject, IDisposab
         _kept.Clear();
         _selected.Clear();
         _anchor = null;
+        EndRefresh();
         ClearSearch();
     }
 
@@ -471,6 +479,7 @@ public sealed partial class NotificationsViewModel : ObservableObject, IDisposab
         _ticker?.Dispose();
         _ticker = null;
         StopSearchTimer();
+        _refreshTextTimer?.Dispose();
         _reading?.Dispose();
         CancelDownloads();
     }
@@ -687,6 +696,7 @@ public sealed partial class NotificationsViewModel : ObservableObject, IDisposab
 
         // 使用者可能改了連線設定裡的網址
         Website = WebsiteOf(_place);
+        HideSolvedProblems();
 
         // 插件的狀態常常變，不用每次都重排。換了一批插件或改了顯示名稱時，分段的標題和圖示才會變
         if (!Known(_plugins.Plugins).SequenceEqual(_knownPlugins)) Refresh();

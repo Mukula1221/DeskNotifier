@@ -32,6 +32,7 @@ internal sealed partial class MainWindow
 
     private void AddPluginItems(MenuFlyout menu, SideNavItem item, PluginItemViewModel plugin)
     {
+        if (plugin.Entry is not null) AddRefresh(menu, item);
         if (ViewModel.WebsiteOf(item) is not null) Add(menu.Items, "打開網頁", "OpenIcon", () => ViewModel.OpenWebsite(item));
         AddMarkAllRead(menu, item);
         if (plugin.Entry is { } entry)
@@ -59,6 +60,7 @@ internal sealed partial class MainWindow
 
     private void AddGroupItems(MenuFlyout menu, SideNavItem group)
     {
+        AddRefresh(menu, group);
         AddMarkAllRead(menu, group);
         menu.Items.Add(new Separator());
         if (!ViewModel.IsSideNavCollapsed)
@@ -82,6 +84,8 @@ internal sealed partial class MainWindow
             }).Header = new TextBlock { Text = group.Text };
         }
     }
+
+    private void AddRefresh(MenuFlyout menu, SideNavItem item) => Add(menu.Items, "重新整理", "RefreshIcon", () => ViewModel.Refresh(item));
 
     private void AddMarkAllRead(MenuFlyout menu, SideNavItem item) =>
         Add(menu.Items, "全部標成已讀", "MarkAllIcon", () => ViewModel.MarkAllRead(item)).IsEnabled = item.Count > 0;

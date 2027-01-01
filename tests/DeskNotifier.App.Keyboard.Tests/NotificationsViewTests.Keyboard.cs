@@ -143,7 +143,9 @@ public sealed partial class NotificationsViewTests
         await HeadlessApp.Until(() => Titles(window).Count == 2, "清單沒有兩則");
         var selectAll = window.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Name == "ListSelectAll");
 
-        SearchBox(window).Focus(NavigationMethod.Tab);
+        window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "RefreshButton").Focus(NavigationMethod.Tab);
+        Press(window, PhysicalKey.Tab);
+        Assert.Same(SearchBox(window), Focused(window));
         Press(window, PhysicalKey.Tab);
         Assert.Same(selectAll, Focused(window));
         foreach (var filter in Enum.GetValues<ReadFilter>())

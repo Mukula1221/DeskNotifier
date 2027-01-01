@@ -274,8 +274,8 @@ public sealed partial class NotificationsViewTests
         Publish(desk, Mail, "2", "同事 B", "明天會議改到下午三點", TimeSpan.FromMinutes(2));
         await HeadlessApp.Until(() => NavItem(window, "示範插件").Count == 1, "示範插件沒有未讀");
 
-        Assert.Equal(["打開網頁", "全部標成已讀", "不跳通知", "—", "移到群組", "上移", "下移", "—", "插件設定"], NavMenuOf(window, "示範插件"));
-        Assert.Equal(["全部標成已讀", "不跳通知", "—", "移到群組", "上移", "下移", "—", "插件設定"], NavMenuOf(window, "信箱"));
+        Assert.Equal(["重新整理", "打開網頁", "全部標成已讀", "不跳通知", "—", "移到群組", "上移", "下移", "—", "插件設定"], NavMenuOf(window, "示範插件"));
+        Assert.Equal(["重新整理", "全部標成已讀", "不跳通知", "—", "移到群組", "上移", "下移", "—", "插件設定"], NavMenuOf(window, "信箱"));
         Assert.Null(OpenNavMenu(window, "所有通知"));
 
         // 選了那一項的選單才打開，選單不會改選到的地方
@@ -318,9 +318,9 @@ public sealed partial class NotificationsViewTests
 
         Click(window, GroupChoice(window, "示範插件", "工作_1"));
         Assert.Equal(["工作_1", "信箱", "示範插件"], Middle(window));
-        Assert.Equal(["全部標成已讀", "不跳通知", "—", "移到群組", "移出群組", "上移", "下移", "—", "插件設定"], NavMenuOf(window, "信箱"));
+        Assert.Equal(["重新整理", "全部標成已讀", "不跳通知", "—", "移到群組", "移出群組", "上移", "下移", "—", "插件設定"], NavMenuOf(window, "信箱"));
 
-        Assert.Equal(["全部標成已讀", "—", "收合", "改名", "上移", "下移", "—", "解散群組"], NavMenuOf(window, "工作_1"));
+        Assert.Equal(["重新整理", "全部標成已讀", "—", "收合", "改名", "上移", "下移", "—", "解散群組"], NavMenuOf(window, "工作_1"));
         ChooseNav(window, "工作_1", "改名");
         Assert.Equal("工作_1", Assert.IsType<TextBox>(Focused(window)).SelectedText);
         window.KeyTextInput("專案");
@@ -344,7 +344,7 @@ public sealed partial class NotificationsViewTests
         GroupBoth(window);
         Click(window, CollapseButton(window));
 
-        Assert.Equal(["全部標成已讀", "—", "改名", "上移", "下移", "—", "解散群組"], NavMenuOf(window, "工作"));
+        Assert.Equal(["重新整理", "全部標成已讀", "—", "改名", "上移", "下移", "—", "解散群組"], NavMenuOf(window, "工作"));
         ChooseNav(window, "工作", "改名");
         Assert.Equal("工作", Assert.IsType<TextBox>(Focused(window)).SelectedText);
         window.KeyTextInput("專案");

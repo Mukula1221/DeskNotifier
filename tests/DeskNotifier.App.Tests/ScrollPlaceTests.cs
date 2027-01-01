@@ -75,6 +75,9 @@ public sealed class ScrollPlaceTests : IDisposable
     public Task PluginList_ScrollsBetweenTheColumns() => OnWindow(async (window, _) =>
     {
         window.Height = window.MinHeight;
+
+        // 「插件」固定在最下面，視窗變矮之後才知道在哪裡
+        await HeadlessApp.Until(() => window.ClientSize.Height == window.MinHeight, "視窗沒有變矮");
         Click(window, NavRow(window, "插件"));
         await HeadlessApp.Until(() => window.GetVisualDescendants().OfType<RadioButton>().Any(r => r.Classes.Contains("plugin") && r.IsEffectivelyVisible), "插件畫面沒有插件");
         window.UpdateLayout();

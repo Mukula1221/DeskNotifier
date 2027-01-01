@@ -349,10 +349,26 @@
   <!-- 由上到下照順序放，用 Tab 走的順序才會和看到的一樣。訊息列疊在清單上面，但宣告在清單後面，Tab 才會先走清單 -->
   <Grid>
     <!-- 閱讀畫面開著時清單只藏起來，不拿掉，捲動位置和每一列的畫面物件都留著 -->
-    <Grid x:Name="ListArea" RowDefinitions="Auto,Auto,*" IsVisible="{Binding !IsReading}">
+    <Grid x:Name="ListArea" RowDefinitions="Auto,Auto,Auto,*" IsVisible="{Binding !IsReading}">
       <!-- 有勾選時不能搜尋，不然清單換了，會刪到看不到的那幾則 -->
-      <DockPanel x:Name="Header" Margin="0,0,0,8">
-        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+      <!-- 照看到的順序寫，用 Tab 走的順序才會一樣 -->
+      <Grid x:Name="Header" ColumnDefinitions="*,Auto" Margin="0,0,0,8">
+        <!-- 按鈕跟在標題後面。標題太長時截掉，按鈕還在 -->
+        <Grid ColumnDefinitions="*,Auto,Auto" HorizontalAlignment="Left" VerticalAlignment="Center">
+          <Border x:Name="HeadingFrame" Focusable="{Binding !HasItems}" VerticalAlignment="Center">
+            <ui:EvenTextBlock Classes="heading" Text="{Binding Heading}" />
+          </Border>
+          <!-- 正在檢查時按鈕留著，只把圖示換成轉圈的。停用的話鍵盤的焦點會跳走 -->
+          <Button x:Name="RefreshButton" Grid.Column="1" Classes="flat" Width="32" Height="32" Padding="0" Margin="4,0,8,0" HorizontalContentAlignment="Center"
+                  AutomationProperties.Name="重新整理" Command="{Binding RefreshCommand}" IsVisible="{Binding CanRefresh}">
+            <Panel>
+              <views:LineIcon Data="{StaticResource RefreshIcon}" IsVisible="{Binding !IsRefreshing}" />
+              <views:Spinner Classes.spinning="{Binding IsRefreshing}" Width="16" Height="16" IsVisible="{Binding IsRefreshing}" />
+            </Panel>
+          </Button>
+          <TextBlock x:Name="RefreshText" Grid.Column="2" Classes="caption" Text="{Binding RefreshText}" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+        </Grid>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
           <Button x:Name="OpenWebsite" Classes="flat accent" Content="打開網頁" VerticalAlignment="Center"
                   Command="{Binding OpenWebsiteCommand}" IsVisible="{Binding HasWebsite}" />
           <TextBox x:Name="Search" Classes="clearButton" Width="200" VerticalAlignment="Center"
@@ -363,13 +379,15 @@
             </TextBox.InnerLeftContent>
           </TextBox>
         </StackPanel>
-        <Border x:Name="HeadingFrame" Focusable="{Binding !HasItems}" HorizontalAlignment="Left" VerticalAlignment="Center">
-          <ui:EvenTextBlock Classes="heading" Text="{Binding Heading}" />
-        </Border>
-      </DockPanel>
+      </Grid>
+
+      <Button x:Name="RefreshProblem" Grid.Row="1" Classes="flat" Margin="0,0,0,6" HorizontalAlignment="Left" Command="{Binding ShowRefreshProblemCommand}"
+              IsVisible="{Binding RefreshProblem, Converter={x:Static ObjectConverters.IsNotNull}}" ToolTip.Tip="{Binding RefreshProblemTip}">
+        <TextBlock Classes="problem" Text="{Binding RefreshProblem}" TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite" />
+      </Button>
 
       <!-- 有勾選時只剩「全選」能按：篩選會換掉清單，「全部標成已讀」「清空回收桶」容易和選取列上的弄混 -->
-      <Border x:Name="Toolbar" Grid.Row="1" Classes="bar" Margin="0,0,0,6" IsVisible="{Binding ShowsToolbar}">
+      <Border x:Name="Toolbar" Grid.Row="2" Classes="bar" Margin="0,0,0,6" IsVisible="{Binding ShowsToolbar}">
         <!-- 照看到的順序寫，用 Tab 走的順序才會一樣 -->
         <Grid ColumnDefinitions="*,Auto">
           <StackPanel Orientation="Horizontal" Spacing="12">
@@ -392,7 +410,7 @@
       </Border>
 
       <!-- 看起來在清單下面，但宣告在清單前面：清單可能有上千則，排在後面的話用 Tab 走不到。ZIndex 讓它疊在清單上面 -->
-      <Border x:Name="SelectionBar" Grid.Row="2" ZIndex="1" Classes="floating" IsVisible="False" look:Entrance.IsOpen="{Binding HasSelection}" KeyDown="OnListKeyDown" PointerWheelChanged="OnFloatingBarWheel">
+      <Border x:Name="SelectionBar" Grid.Row="3" ZIndex="1" Classes="floating" IsVisible="False" look:Entrance.IsOpen="{Binding HasSelection}" KeyDown="OnListKeyDown" PointerWheelChanged="OnFloatingBarWheel">
         <StackPanel Orientation="Horizontal">
           <TextBlock Text="{Binding SelectionText}" VerticalAlignment="Center" />
           <Border Classes="divider" />
@@ -413,12 +431,12 @@
         </StackPanel>
       </Border>
 
-      <TextBlock x:Name="Empty" Grid.Row="2" Text="{Binding EmptyText}"
+      <TextBlock x:Name="Empty" Grid.Row="3" Text="{Binding EmptyText}"
                  IsVisible="{Binding EmptyText, Converter={x:Static ObjectConverters.IsNotNull}}" />
 
       <!-- 焦點移動時預設會捲過去。用滑鼠按的時候清單不能自己捲，不然滑鼠底下會換成別的，所以關掉，用鍵盤移動時由程式捲 -->
       <!-- 往右伸到視窗邊，捲軸才不會貼著卡片，內容離右邊照舊 24 -->
-      <ScrollViewer x:Name="ListScroll" Grid.Row="2" Margin="0,0,-24,0" BringIntoViewOnFocusChange="False">
+      <ScrollViewer x:Name="ListScroll" Grid.Row="3" Margin="0,0,-24,0" BringIntoViewOnFocusChange="False">
         <!-- 下面多留訊息列和選取列的高度，最後一則才捲得到上面 -->
         <views:RowsControl x:Name="List" ItemsSource="{Binding Rows}" Margin="{x:Static views:NotificationsView.AroundTheList}" Classes.selecting="{Binding HasSelection}" KeyDown="OnListKeyDown">
           <!-- 只建看得到的列。收件夾平常就有上千則，全部建出來換一次地方要好幾秒 -->

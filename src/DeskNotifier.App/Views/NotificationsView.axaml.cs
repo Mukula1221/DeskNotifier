@@ -75,6 +75,7 @@ internal sealed partial class NotificationsView : UserControl
     {
         InitializeComponent();
         UndoBar.ActionTip = SystemText.Current.UndoKeys;
+        ToolTip.SetTip(RefreshButton, $"重新整理 ({SystemText.Current.RefreshKeys})");
         SnoozeMenu.Fill((MenuFlyout)SnoozeSelectedButton.Flyout!, () => _list?.SnoozeChoices(), choice => SnoozeSelected(choice.At), CustomSnoozeSelected);
         BuildMenu();
 
@@ -97,6 +98,7 @@ internal sealed partial class NotificationsView : UserControl
         _window?.AddHandler(KeyDownEvent, OnTabKeyDown, RoutingStrategies.Tunnel);
         _window?.AddHandler(KeyDownEvent, OnUndoKeyDown);
         _window?.AddHandler(KeyDownEvent, OnFindKeyDown);
+        _window?.AddHandler(KeyDownEvent, OnRefreshKeyDown);
 
         // 換頁時 MainWindow 藏起來、放出來的是外面那一層
         _page = this.GetVisualParent();
@@ -108,6 +110,7 @@ internal sealed partial class NotificationsView : UserControl
         _window?.RemoveHandler(KeyDownEvent, OnTabKeyDown);
         _window?.RemoveHandler(KeyDownEvent, OnUndoKeyDown);
         _window?.RemoveHandler(KeyDownEvent, OnFindKeyDown);
+        _window?.RemoveHandler(KeyDownEvent, OnRefreshKeyDown);
         _window = null;
         if (_page is not null) _page.PropertyChanged -= OnPagePropertyChanged;
         _page = null;
@@ -239,7 +242,7 @@ internal sealed partial class NotificationsView : UserControl
     // 左側選單換了地方：標題、篩選和清單一起從下面移上來，和換到「插件」「設定」一樣。兩邊的內容一樣或都是空的，也看得出換了
     private void MoveInPlace(ListPlace place)
     {
-        var isMoving = place.Kind != _place?.Kind || place.ConnectionId != _place?.ConnectionId;
+        var isMoving = !place.IsSameAs(_place);
         _place = place;
 
         // 換地方會清掉勾選，選取列上的按鈕也馬上換成新地方的，不能讓它慢慢收起來

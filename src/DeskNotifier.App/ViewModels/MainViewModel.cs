@@ -86,6 +86,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         services.ToastProblemChanged += OnToastProblemChanged;
         services.Updates.Changed += OnUpdatesChanged;
         Plugins.HostUpdateRequested += ShowHostUpdate;
+        Notifications.SettingsRequested += ShowConnection;
     }
 
     /// <summary>「通知」畫面。</summary>
@@ -275,6 +276,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _services.ToastProblemChanged -= OnToastProblemChanged;
         _services.Updates.Changed -= OnUpdatesChanged;
         Plugins.HostUpdateRequested -= ShowHostUpdate;
+        Notifications.SettingsRequested -= ShowConnection;
         Notifications.Dispose();
         Plugins.Dispose();
         Settings.Dispose();

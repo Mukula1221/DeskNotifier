@@ -7,7 +7,7 @@ namespace DeskNotifier.App.Views;
 /// <summary>讀取中的圖示：一圈淡色的底，上面一段主題色的弧。會不會轉由 <c>App.axaml</c> 的樣式決定，系統關掉動畫時不轉。</summary>
 internal sealed class Spinner : Control
 {
-    private const double Thickness = 3.5;
+    private const double MostThickness = 3.5;
 
     public static readonly StyledProperty<IBrush?> TrackProperty = AvaloniaProperty.Register<Spinner, IBrush?>(nameof(Track));
 
@@ -32,10 +32,14 @@ internal sealed class Spinner : Control
     public override void Render(DrawingContext context)
     {
         var center = new Rect(Bounds.Size).Center;
-        var radius = (Math.Min(Bounds.Width, Bounds.Height) - Thickness) / 2;
+        var size = Math.Min(Bounds.Width, Bounds.Height);
+
+        // 放在按鈕裡的只有 16，線要跟著細，和旁邊的線條圖示一樣粗
+        var thickness = Math.Min(MostThickness, size / 8);
+        var radius = (size - thickness) / 2;
         if (radius <= 0) return;
 
-        context.DrawEllipse(null, new Pen(Track, Thickness), center, radius, radius);
+        context.DrawEllipse(null, new Pen(Track, thickness), center, radius, radius);
         var arc = new StreamGeometry();
         using (var draw = arc.Open())
         {
@@ -43,6 +47,6 @@ internal sealed class Spinner : Control
             draw.ArcTo(center + new Point(radius, 0), new Size(radius, radius), 0, isLargeArc: false, SweepDirection.Clockwise);
         }
 
-        context.DrawGeometry(null, new Pen(Foreground, Thickness, lineCap: PenLineCap.Round), arc);
+        context.DrawGeometry(null, new Pen(Foreground, thickness, lineCap: PenLineCap.Round), arc);
     }
 }

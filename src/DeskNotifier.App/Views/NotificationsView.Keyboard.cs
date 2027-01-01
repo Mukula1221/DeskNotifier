@@ -88,6 +88,14 @@ internal sealed partial class NotificationsView
         e.Handled = true;
     }
 
+    // 焦點在哪裡都能用。正在看一則時也可以，新的會出現在後面的清單
+    private void OnRefreshKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (!Shortcuts.IsRefresh(e) || _list is null || !IsEffectivelyVisible) return;
+        _list.RefreshCommand.Execute(null);
+        e.Handled = true;
+    }
+
     // 清單只建看得到的列，新建和重複使用的列不一定照順序排在畫面物件裡，Avalonia 的 Tab 卻照畫面物件的順序走
     // 所以清單裡的 Tab 自己照清單的順序找
     private void OnTabKeyDown(object? sender, KeyEventArgs e)
