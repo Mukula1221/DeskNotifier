@@ -183,7 +183,7 @@ Desk Notifier 剛裝好時沒有任何插件，要先裝一個。
 
 ![可安裝插件的小視窗：左邊是插件的清單，右邊是 GitHub 的說明、通知的樣子和要準備的東西](docs/images/plugin-store.png)
 
-![插件畫面：左邊是已安裝的插件，右邊是 Mattermost 的設定](docs/images/plugins.png)
+![插件畫面：左邊是已安裝的插件，右邊是 Mail2000 的設定，分成「連線」和「通知」兩張卡片](docs/images/plugins.png)
 
 同一個服務有兩個帳號時，在右上角的「…」選「新增一組連線」。
 

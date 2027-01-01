@@ -50,7 +50,7 @@ dotnet vpk pack --packId DeskNotifierApp --packVersion 0.9.0 --packDir artifacts
    - 結果：
 
 3. **改名**
-   - 做：在「Mail2000 2」的右欄把「顯示名稱」改成「部門信箱」，按「儲存」。
+   - 做：在「Mail2000 2」的右欄按名稱旁邊的鉛筆，改成「部門信箱」，按「儲存」。
    - 預期：左欄、左側選單的來源和之後跳的通知標題都換成「部門信箱」。
    - 結果：
 

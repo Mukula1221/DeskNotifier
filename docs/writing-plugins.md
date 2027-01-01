@@ -534,7 +534,7 @@ public abstract class ChatWithFiles : PollingNotifierPlugin
 
 ## 欄位怎麼定義
 
-`Fields` 的每一個 `SettingField` 會變成設定畫面的一列：
+`Fields` 的每一個 `SettingField` 會變成「插件」畫面的一列：
 
 | `FieldKind` | 畫面 | 怎麼讀 |
 |---|---|---|
@@ -542,8 +542,10 @@ public abstract class ChatWithFiles : PollingNotifierPlugin
 | `Url` | 輸入框，只接受 `https` | `values.Url("key")` |
 | `Secret` | 密碼輸入框 | `values.Secret("key")` |
 | `Choice` | 下拉選單 | `values.Text("key")` |
-| `Toggle` | 勾選框 | `values.Toggle("key")` |
-| `MultiChoice` | 勾選清單 | `values.List("key")` |
+| `Toggle` | 開關 | `values.Toggle("key")` |
+| `MultiChoice` | 兩欄開關。有 `LoadsChoices` 或上下層的是清單，一行一個開關 | `values.List("key")` |
+
+欄位照順序分成兩張卡片：最後一個 `Url`、`Secret` 或設了 `IsIdentity` 的欄位，和在它前面的每一項放「連線」，後面的放「通知」。所以網址、帳號、密碼要排在最前面。
 
 **收到密碼或 token 的每一台伺服器，都要是 `Url` 欄位，不能用 `Text`。** 主程式把密碼綁在 `Url` 欄位（主機和 port）和帳號上，其中一個變了，就不會拿出舊密碼。用 `Text` 填主機的話，主程式不知道那是伺服器。別人給你的設定檔把主機換成他的，你匯入之後，存過的密碼就會送到他那裡。
 
@@ -551,14 +553,14 @@ public abstract class ChatWithFiles : PollingNotifierPlugin
 
 可以加的設定：
 
-- `IsRequired`：必填。`Choice` 沒有設的話，使用者可以選空的。
-- `Default`：預設值。勾選框要寫 `"true"`。
-- `Help`：欄位下面的說明，例如去哪裡產生 token。
+- `IsRequired`：必填。沒有設的文字、網址和密碼，名稱後面會寫「（選填）」。`Choice` 沒有設的話，使用者可以選空的。
+- `Default`：預設值。開關要寫 `"true"`。
+- `Help`：名稱下面的說明，例如去哪裡產生 token。
 - `Steps`：填之前要先做的事，例如要先到網站打開什麼，一項一步。最多 10 步，一步最多 200 字。
 - `SignIn`：這個密碼要在瀏覽器登入才拿得到，寫法在[用瀏覽器登入](#用瀏覽器登入)。
-- `VisibleWhen`：別的欄位等於某個值才顯示。例如登入方式選「個人 token」，才顯示 token 欄位。要寫選項的 `Value`，不是畫面上的名稱。勾選框是 `"true"` 或 `"false"`。不能指到密碼欄位，因為密碼不放在欄位的值裡。
+- `VisibleWhen`：別的欄位等於某個值才顯示。例如登入方式選「個人 token」，才顯示 token 欄位。要寫選項的 `Value`，不是畫面上的名稱。開關是 `"true"` 或 `"false"`。不能指到密碼欄位，因為密碼不放在欄位的值裡。
 - `IsIdentity`：帳號一定要設。換了帳號，主程式才會忘掉舊密碼。匯出設定時，使用者也才能選擇不包含帳號。
-- `LoadsChoices`：選項要從服務取得，例如頻道。另外要寫 `LoadChoicesAsync`。
+- `LoadsChoices`：選項要從服務取得，例如頻道。另外要寫 `LoadChoicesAsync`，使用者按「載入清單」時會呼叫。
 - `FieldChoice.Website`：選了這個選項時，清單上方的「打開網頁」打開哪裡。沒有的話，用第一個看得到的 `Url` 欄位。
 
 `Key` 會存進設定檔，發布之後就不要改名。
