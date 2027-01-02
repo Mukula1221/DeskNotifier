@@ -42,7 +42,7 @@ public sealed class ProgramRemovalTests : IDisposable
     public void Dispose()
     {
         if (OperatingSystem.IsWindows()) Registry.CurrentUser.DeleteSubKeyTree(_testKey, throwOnMissingSubKey: false);
-        _root.Delete(recursive: true);
+        FileRetry.WhenNobodyHoldsTheFile(() => _root.Delete(recursive: true));
     }
 
     // 設計「兩個選項各刪什麼」那張表
@@ -180,7 +180,7 @@ public sealed class ProgramRemovalTests : IDisposable
     {
         var place = Install(RemovalKind.Portable);
         var moved = Path.Combine(_root.FullName, "搬走的資料");
-        Directory.Move(DataFolder, moved);
+        FileRetry.WhenNobodyHoldsTheFile(() => Directory.Move(DataFolder, moved));
         Junction(DataFolder, moved);
         using var removal = Create(place);
 
@@ -225,7 +225,7 @@ public sealed class ProgramRemovalTests : IDisposable
     {
         var place = Install(RemovalKind.Portable);
         var inside = Path.Combine(place.Root, "data");
-        Directory.Move(DataFolder, inside);
+        FileRetry.WhenNobodyHoldsTheFile(() => Directory.Move(DataFolder, inside));
         using var removal = new ProgramRemoval(place, new AppFolders(inside, Path.Combine(inside, "plugins")), Targets, _secrets, TimeProvider.System) { AnotherIsOpen = _ => false, CloseAll = (_, _) => true };
 
         var result = await removal.RunAsync(keepData: true);
