@@ -25,6 +25,9 @@ public static class DataFiles
     /// <summary>插件的檔案。啟動參數可以換到別的位置。</summary>
     public const string Plugins = "plugins";
 
+    /// <summary>裝好缺的插件、重新啟動之後才要匯入的設定檔，讀到就刪。看 <see cref="Transfer.PendingImportFile"/>。</summary>
+    public const string PendingImport = "pending-import.json";
+
     /// <summary>程式的 log。</summary>
     public const string Logs = "logs";
 }
