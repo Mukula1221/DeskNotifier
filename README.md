@@ -10,7 +10,7 @@ Desk Notifier 是常駐在桌面右下角（macOS 是畫面上方的選單列）
 
 Windows 11 是正式版，從 [Releases](https://github.com/Mukula1221/DeskNotifier/releases/latest) 下載。macOS 是試用版，還沒有在真的 Mac 上測過，看 [macOS 試用版](#macos-試用版)。
 
-[功能](#功能)　·　[支援的服務](#支援的服務)　·　[安裝](#安裝)　·　[第一次使用](#第一次使用)　·　[更新](#更新)　·　[解除安裝](#解除安裝)　·　[編譯和測試](#編譯和測試)
+[功能](#功能)　·　[支援的服務](#支援的服務)　·　[安裝](#安裝)　·　[第一次使用](#第一次使用)　·　[換電腦](#換到另一台電腦)　·　[更新](#更新)　·　[移除](#移除)　·　[編譯和測試](#編譯和測試)
 
 ## 功能
 
@@ -151,16 +151,7 @@ macOS 版還沒有在真的 Mac 上測過，只在 GitHub 的 Mac 上自動裝�
 - 設定、通知和插件放在 `~/Library/Application Support/DeskNotifier`，密碼存在鑰匙圈。
 - 也可以下載 portable 版，說明的表格裡寫著「macOS 試用版，解壓縮就能用」。解開後把「Desk Notifier」拖到「應用程式」再打開。留在「下載」資料夾的話，程式會請你先移過去。
 
-移除：
-
-1. 到「設定」畫面關掉「開機時自動啟動」，再按選單列的圖示，選「結束」。
-2. 把「應用程式」裡的「Desk Notifier」丟到垃圾桶。
-3. 要連設定、通知和密碼一起刪掉，在「終端機」執行下面兩行。刪了就救不回來：
-
-   ```bash
-   rm -rf ~/Library/"Application Support"/DeskNotifier ~/Library/Caches/velopack/DeskNotifierApp
-   while security delete-generic-password -s DeskNotifier >/dev/null 2>&1; do :; done
-   ```
+移除的方法看[移除](#移除)。
 
 ## macOS 擋下來的時候
 
@@ -187,6 +178,18 @@ Desk Notifier 剛裝好時沒有任何插件，要先裝一個。
 
 同一個服務有兩個帳號時，在右上角的「…」選「新增一組連線」。
 
+## 換到另一台電腦
+
+1. 在舊電腦的「設定」畫面按「匯出設定」，存成一個檔案。檔案裡有公司網址和帳號，沒有密碼和通知。要給同事用的話，先取消「包含我的帳號」。
+2. 在新電腦裝好 Desk Notifier，到「設定」畫面按「匯入設定」，選那個檔案。
+3. 視窗列出每組連線會連到哪裡，以及還沒安裝的插件。不想裝的關掉開關，按「安裝並匯入」。
+
+   ![匯入設定的視窗：已經安裝的寫會怎麼改，還沒安裝的有「安裝」的開關](docs/images/import.png)
+
+4. Desk Notifier 裝好插件、重新啟動一次，再接著匯入。匯入完點「還要輸入密碼」後面的名稱，到那個插件輸入密碼。
+
+自己寫的、或從檔案安裝的插件不在官方清單裡，匯入時會略過。先在新電腦裝好再匯入，就會用檔案裡的設定。
+
 ## 更新
 
 主程式每天檢查一次有沒有新版，有新版就在背景下載，下次啟動時換上。換的時候不跳出任何視窗。
@@ -208,65 +211,84 @@ Desk Notifier 剛裝好時沒有任何插件，要先裝一個。
 
 忘了第 1 步的話，會看到「另一份 Desk Notifier 還開著。請在右下角的圖示按右鍵選「結束」，再打開一次 Desk Notifier。」照著做就好。
 
-## 解除安裝
+## 移除
 
-到 Windows 的「設定 > 應用程式 > 安裝的應用程式」，找到「Desk Notifier」，按「解除安裝」。
+打開移除視窗，選一個：
 
-會刪掉的：
+![移除視窗：移除並保留設定、完整移除](docs/images/uninstall.png)
 
-- 程式本身，也就是整個 `%LOCALAPPDATA%\DeskNotifierApp`。
-- 開始功能表的捷徑。
-- 開機啟動，以及點通知時叫起程式的登記。
+- **移除並保留設定**：設定、帳號、密碼和通知都留著，重新安裝後直接能用。
+- **完整移除**：設定、帳號、密碼、通知和插件全部刪除，刪除後救不回來。會先列出要刪掉哪幾組連線，再問一次。
 
-會留著的，重新安裝時直接沿用：
+從哪裡打開：
 
-- 設定、通知、插件和 log，也就是整個 `%LOCALAPPDATA%\DeskNotifier`。
-- Windows 認證管理員裡的密碼。
-- Windows「通知」設定裡 Desk Notifier 的開關。
+| 版本 | 從哪裡打開 |
+|---|---|
+| Windows 安裝版 | Windows 的「設定 > 應用程式 > 安裝的應用程式」，找到「Desk Notifier」按「解除安裝」 |
+| Windows portable 版 | portable 資料夾裡的 `Uninstall.exe` |
+| macOS | Desk Notifier 的「設定」畫面最下面，「移除 Desk Notifier」旁邊的「移除…」 |
 
-同一台電腦還有 portable 版的話，portable 版的開機啟動和通知登記會留著，portable 版照常能用。
+- 前兩種也可以從「設定」畫面最下面打開。Desk Notifier 開著沒關係，移除時會先存檔再結束。
+- `Uninstall.exe` 在第一次打開 1.13.0 之後才會出現在 portable 資料夾。資料夾裡有你自己放的檔案時，只刪程式的檔案，資料夾會留著。
+- 剛裝好或剛更新完、還沒打開過 Desk Notifier 就按「解除安裝」的話，不會出現移除視窗，程式直接移除，設定和密碼留著。
+- 同一台電腦的安裝版和 portable 版共用同一份設定。只移除一份時選「移除並保留設定」，另一份才能繼續用。
+- 用瀏覽器登入過的服務，例如 Outlook，可以到那個服務的帳號設定收回 Desk Notifier 的權限。
 
-要連資料一起刪掉，看[全部刪乾淨](#全部刪乾淨)。
+### 手動移除
 
-## 移除 portable 版
+移除視窗打不開，或選了「移除並保留設定」之後想把留下來的也刪掉，照這裡做。先刪程式，再決定要不要刪設定和密碼。
 
-portable 版沒有解除安裝。照這幾步移除：
+**刪程式：Windows 安裝版**
+
+1. 在右下角的常駐圖示按右鍵，選「結束」。
+2. 在 PowerShell 執行：
+
+   ```powershell
+   & "$env:LOCALAPPDATA\DeskNotifierApp\Update.exe" --uninstall
+   ```
+
+**刪程式：Windows portable 版**
 
 1. 打開 Desk Notifier，到「設定」畫面關掉「開機時自動啟動」。
 2. 在右下角的常駐圖示按右鍵，選「結束」。
 3. 刪掉整個 portable 資料夾。
 4. 在 PowerShell 執行下面這段，清掉開機啟動和點通知時叫起程式的登記：
 
+   ```powershell
+   Remove-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'DeskNotifier' -ErrorAction SilentlyContinue
+   Remove-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run' -Name 'DeskNotifier' -ErrorAction SilentlyContinue
+   $clsid = (Get-ItemProperty -Path 'HKCU:\Software\Classes\AppUserModelId\DeskNotifier' -ErrorAction SilentlyContinue).CustomActivator; if ($clsid) { Remove-Item -Path "HKCU:\Software\Classes\CLSID\$clsid" -Recurse -ErrorAction SilentlyContinue }
+   Remove-Item -Path 'HKCU:\Software\Classes\AppUserModelId\DeskNotifier' -Recurse -ErrorAction SilentlyContinue
+   ```
+
+   第 3 行要在第 4 行前面跑，因為登記的位置寫在第 4 行要刪的地方。同一台電腦還裝著安裝版的話，跳過第 1 步和第 4 步，刪掉資料夾之後打開安裝版一次。
+
+**刪程式：macOS**
+
+1. 到「設定」畫面關掉「開機時自動啟動」，再按選單列的圖示，選「結束」。
+2. 把「應用程式」裡的「Desk Notifier」丟到垃圾桶。
+
+**刪設定、通知、插件和密碼**
+
+刪了就救不回來，帳號和密碼要重新設定。還想留著設定的話，到這裡就好。
+
+Windows 在 PowerShell 執行：
+
 ```powershell
-Remove-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'DeskNotifier' -ErrorAction SilentlyContinue
-Remove-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run' -Name 'DeskNotifier' -ErrorAction SilentlyContinue
-$clsid = (Get-ItemProperty -Path 'HKCU:\Software\Classes\AppUserModelId\DeskNotifier' -ErrorAction SilentlyContinue).CustomActivator; if ($clsid) { Remove-Item -Path "HKCU:\Software\Classes\CLSID\$clsid" -Recurse -ErrorAction SilentlyContinue }
-Remove-Item -Path 'HKCU:\Software\Classes\AppUserModelId\DeskNotifier' -Recurse -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath "$env:LOCALAPPDATA\DeskNotifier" -Recurse -Force
+cmdkey /list | Select-String 'target=(DeskNotifier/.*)$' | ForEach-Object { cmdkey "/delete:$($_.Matches[0].Groups[1].Value)" }
+Remove-Item -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\DeskNotifier' -Recurse -ErrorAction SilentlyContinue
+Remove-Item -Path "$env:LOCALAPPDATA\velopack\velopack_DeskNotifierApp.log" -ErrorAction SilentlyContinue
 ```
 
-第 3 行要在第 4 行前面跑，因為登記的位置寫在第 4 行要刪的地方。
+第 1 行刪設定、通知、插件和 log，第 2 行刪認證管理員裡的密碼，第 3 行刪 Windows「通知」設定裡的開關，第 4 行刪安裝程式的 log。
 
-同一台電腦還裝著安裝版的話，跳過第 1 步和第 4 步，刪掉資料夾之後打開安裝版一次。通知登記會改成指向安裝版，開機啟動有開的話也會。
+macOS 在「終端機」執行：
 
-設定、通知和密碼還留著。要一起刪掉，看下一節。
-
-## 全部刪乾淨
-
-先解除安裝，或照上一節移除 portable 版，再做這兩步。刪了就救不回來，帳號和密碼要重新設定。
-
-1. 刪掉設定、通知、插件和 log：
-
-   ```powershell
-   Remove-Item -Path "$env:LOCALAPPDATA\DeskNotifier" -Recurse -Force -ErrorAction SilentlyContinue
-   ```
-
-2. 刪掉 Windows 認證管理員裡的密碼，名稱都是 `DeskNotifier/` 開頭。也可以到「控制台 > 認證管理員 > Windows 認證」一筆一筆移除：
-
-   ```powershell
-   cmdkey /list | Select-String 'target=(DeskNotifier/.*)$' | ForEach-Object { cmdkey "/delete:$($_.Matches[0].Groups[1].Value)" }
-   ```
-
-安裝程式自己的 log 會留在 `%LOCALAPPDATA%\velopack\velopack_DeskNotifierApp.log`，要的話一起刪掉。
+```bash
+rm -rf ~/Library/"Application Support"/DeskNotifier ~/Library/Caches/velopack/DeskNotifierApp
+while security delete-generic-password -s DeskNotifier >/dev/null 2>&1; do :; done
+```
 
 ## 更新之後資料不見或打不開
 
@@ -333,6 +355,7 @@ dotnet test --project tests/DeskNotifier.App.Plugins.Tests
 | `src/DeskNotifier.PluginSdk.Testing` | 檢查插件有沒有遵守約定的工具 |
 | `src/DeskNotifier.Release` | 發布指令：打包插件、產生金鑰、發布主程式和插件 |
 | `packaging/macos` | 打包 macOS 版的腳本，和在 Mac 上自動試用的腳本 |
+| `packaging/windows` | 在 Windows 上裝起來再移除的試用腳本 |
 | `samples/DemoPlugin` | 示範插件，送假的通知，不連到任何主機 |
 | `tests` | 測試。`Architecture.Tests` 檢查專案之間的依賴和安全相關的編譯設定 |
 | `docs` | 文件 |
@@ -346,9 +369,12 @@ dotnet test --project tests/DeskNotifier.App.Plugins.Tests
 - [CHANGELOG.md](CHANGELOG.md)：每一版改了什麼。
 - [設計文件](docs/superpowers/specs/2026-12-03-desk-notifier-design.md)：要解決什麼問題、畫面長什麼樣子、為什麼這樣設計。
 - [安裝檔和自動更新的設計](docs/superpowers/specs/2026-12-07-installer-design.md)：安裝、更新、解除安裝怎麼運作。
+- [移除視窗的設計](docs/superpowers/specs/2027-01-02-uninstall-design.md)：兩個選項各刪什麼，照什麼順序刪。
+- [匯入設定時安裝插件的設計](docs/superpowers/specs/2027-01-02-import-plugins-design.md)：匯入前要確認什麼，為什麼網址要再看一次。
 - [主程式的計畫](docs/superpowers/plans/2026-12-03-stage2-main-app.md)：接下來要做什麼，分成哪些步驟。
 - [開工前的試驗結果](docs/stage1-results.md)。
 - [第二階段驗收項目](docs/stage2-acceptance.md)：怎麼打包、啟動，以及要一項一項確認的操作。
 - [安裝檔驗收項目](docs/stage6-installer-acceptance.md)：安裝、更新、解除安裝要一項一項確認的操作。
+- [匯入和移除的驗收項目](docs/import-and-uninstall-acceptance.md)：換電腦匯入設定，和兩種移除。
 
 授權是 [MIT](LICENSE)。

@@ -26,8 +26,8 @@
 
 1. 照 `Directory.Build.props` 的 `DeskKitVersion` 抓 `deskkit` 同一版的標籤，例如 `v0.5.1`。標籤還沒推上 `deskkit` 的話，這一步就失敗。
 2. 編譯，檢查版本號和 `CHANGELOG.md` 對得上，跑全部測試。
-3. 只有 Windows：查套件的作者有沒有公布新的漏洞，打包安裝檔和 portable 版。
-4. 只有 macOS：打包，裝起來照使用者會做的事走一遍，例如打開、關掉視窗、跳通知、點通知。再讓它從假的下載網站更新自己。每一步檢查結果並截圖，截圖在 Artifacts 的 `macos-screens`。步驟寫在 `packaging/macos/try.sh` 和 `try-update.sh`。讀主視窗、按按鈕用的是 `ui.swift`，選單列和通知中心用的是 `ui.applescript`。改了 macOS 的畫面要打開截圖來看。
+3. 只有 Windows：查套件的作者有沒有公布新的漏洞，打包安裝檔和 portable 版，再裝起來照使用者會做的事移除一遍。截圖在 Artifacts 的 `windows-screens`，步驟寫在 `packaging/windows/try-uninstall.ps1`。自己的電腦上不加 `-Install` 也能跑，只試 portable 版，不會動到平常用的那一份。
+4. 只有 macOS：打包，裝起來照使用者會做的事走一遍，例如打開、關掉視窗、跳通知、點通知。再讓它從假的下載網站更新自己，最後移除。每一步檢查結果並截圖，截圖在 Artifacts 的 `macos-screens`。步驟寫在 `packaging/macos/try.sh`、`try-update.sh` 和 `try-uninstall.sh`。讀主視窗、按按鈕用的是 `ui.swift`，選單列和通知中心用的是 `ui.applescript`。改了 macOS 的畫面要打開截圖來看。
 
 同一個 commit 不會重跑：
 

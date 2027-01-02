@@ -331,7 +331,7 @@
     - 結果：
 
 20. **解除安裝（正式環境）**
-    - 做：先在「插件」畫面裝一個插件、填好帳號密碼。跑「看登記」那段，記下登記的編號。到「設定 > 應用程式 > 安裝的應用程式」解除安裝「Desk Notifier」，程式開著也沒關係。再跑一次「看登記」，用 `Test-Path` 看那個編號。登出 Windows 再登入。
+    - 做：先在「插件」畫面裝一個插件、填好帳號密碼。跑「看登記」那段，記下登記的編號。到「設定 > 應用程式 > 安裝的應用程式」解除安裝「Desk Notifier」，在移除視窗選「移除並保留設定」，程式開著也沒關係。再跑一次「看登記」，用 `Test-Path` 看那個編號。登出 Windows 再登入。
     - 預期：`%LOCALAPPDATA%\DeskNotifierApp` 不見了，`%LOCALAPPDATA%\DeskNotifier` 整個還在。「控制台 > 認證管理員 > Windows 認證」還有 `DeskNotifier/` 開頭的項目。「看登記」四行都是空的、`False` 或「沒有」，`Test-Path` 印出 `False`。登入後沒有任何錯誤視窗。
     - 結果：
 
@@ -525,8 +525,8 @@
     - 預期：第 1 步安裝版裝好後自己打開時，出現第 4 項那句「另一份 Desk Notifier 還開著…」。第 2 步安裝版的版本沒變。第 3 步 portable 版照樣打得開，「開機啟動」指到 portable 資料夾裡的程式。
     - 結果：
 
-35. **照 README 移除 portable 版**
-    - 做：跑「看登記」那段，記下登記的編號。照 README「移除 portable 版」的 4 步做。再跑一次「看登記」，用 `Test-Path` 看那個編號。
+35. **照 README 手動移除 portable 版**
+    - 做：跑「看登記」那段，記下登記的編號。照 README「手動移除」裡 portable 版的 4 步做。再跑一次「看登記」，用 `Test-Path` 看那個編號。
     - 預期：「看登記」四行都是空的、`False` 或「沒有」，`Test-Path` 印出 `False`。`%LOCALAPPDATA%\DeskNotifier` 和認證管理員的密碼還在。
     - 結果：
 
@@ -555,11 +555,9 @@
 - 程式碼簽章。第一次打開下載的檔案時，SmartScreen 會擋。
 - 插件檔本身的簽章。
 - 換回舊版。主程式只往新的版本換，換版本前備份資料。
-- 解除安裝時問要不要一起刪資料。
-- portable 版的「清除登記」按鈕，改用 README 的 PowerShell 指令。
 
 ## 驗收完要清掉的東西
 
-- 驗收的電腦：解除安裝 Desk Notifier，照 README「全部刪乾淨」刪掉資料和密碼。刪掉 `%LOCALAPPDATA%\DeskNotifierPortable`、`dn-unzipped`、`dn-accept`，以及第 19 項的兩個檔案（如果還在）。
+- 驗收的電腦：解除安裝 Desk Notifier，選「完整移除」。刪掉 `%LOCALAPPDATA%\DeskNotifierPortable`、`dn-unzipped`、`dn-accept`，以及第 19 項的兩個檔案（如果還在）。
 - 維護者的電腦：刪掉測試複本 `..\desk-notifier-test` 整個資料夾，`tampered`、`format2`、`plugin-index` 都在裡面。刪掉第 28 項的 `D:\keys\other.pem` 和另外建的 `forbidden` 檔。把 `desk-notifier` 的 `Directory.Build.props` 確認改回原本的版本號。
 - GitHub 上的 `desk-notifier-test` 可以刪掉，或改成私人的。
