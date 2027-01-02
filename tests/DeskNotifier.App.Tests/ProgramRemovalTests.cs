@@ -145,7 +145,7 @@ public sealed class ProgramRemovalTests : IDisposable
     public async Task Run_InstalledThatTheInstallerCannotRemove_IsListed()
     {
         var place = Install(RemovalKind.Installed);
-        using var removal = new ProgramRemoval(place, Folders, Targets, _secrets, TimeProvider.System) { CloseAll = (_, _) => true, Uninstall = (_, _) => { } };
+        using var removal = new ProgramRemoval(place, Folders, Targets, _secrets, TimeProvider.System) { AnotherIsOpen = _ => false, CloseAll = (_, _) => true, Uninstall = (_, _) => { } };
 
         var result = await removal.RunAsync(keepData: true);
 
@@ -222,13 +222,25 @@ public sealed class ProgramRemovalTests : IDisposable
         var place = Install(RemovalKind.Portable);
         var inside = Path.Combine(place.Root, "data");
         Directory.Move(DataFolder, inside);
-        using var removal = new ProgramRemoval(place, new AppFolders(inside, Path.Combine(inside, "plugins")), Targets, _secrets, TimeProvider.System) { CloseAll = (_, _) => true };
+        using var removal = new ProgramRemoval(place, new AppFolders(inside, Path.Combine(inside, "plugins")), Targets, _secrets, TimeProvider.System) { AnotherIsOpen = _ => false, CloseAll = (_, _) => true };
 
         var result = await removal.RunAsync(keepData: true);
 
         Assert.Equal([place.Root], result.Failures.Select(f => f.Where));
         Assert.True(File.Exists(Path.Combine(inside, "settings.json")));
         Assert.True(Directory.Exists(Path.Combine(place.Root, "current")));
+    }
+
+    // 兩份共用安裝工具的 log，開著的那一份會一直拿著，那不是沒刪乾淨
+    [Fact]
+    public async Task Run_WhileAnotherCopyIsOpen_LeavesTheSharedLog()
+    {
+        var place = Install(RemovalKind.Portable);
+        using var held = new FileStream(InstallerLog, FileMode.Open, FileAccess.Read, FileShare.None);
+        using var removal = Create(place, anotherIsOpen: true);
+
+        Assert.Empty((await removal.RunAsync(keepData: true)).Failures);
+        Assert.True(File.Exists(InstallerLog));
     }
 
     [Fact]
@@ -242,9 +254,9 @@ public sealed class ProgramRemovalTests : IDisposable
         Assert.Equal((true, true, true, true), (Has("Run", Folders.InstanceName), Has("Approved", Folders.InstanceName), HasKey($@"Classes\AppUserModelId\{Folders.InstanceName}"), HasKey($@"Classes\CLSID\{Clsid}")));
     }
 
-    private ProgramRemoval Create(RemovalPlace place, bool closes = true) => new(place, Folders, Targets, _secrets, TimeProvider.System)
+    private ProgramRemoval Create(RemovalPlace place, bool closes = true, bool anotherIsOpen = false) => new(place, Folders, Targets, _secrets, TimeProvider.System)
     {
-        CloseAll = (_, _) => closes,
+        CloseAll = (_, _) => closes, AnotherIsOpen = _ => anotherIsOpen,
 
         // 安裝工具做的事：刪掉整個安裝資料夾
         Uninstall = (root, _) => Directory.Delete(root, recursive: true),

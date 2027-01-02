@@ -49,6 +49,9 @@ internal sealed class ProgramRemoval(RemovalPlace place, AppFolders folders, Rem
     /// <summary>關掉這個資料夾裡的程式，看 <see cref="QuitRequest.CloseAll"/>。</summary>
     internal Func<string, TimeSpan, bool> CloseAll { get; init; } = QuitRequest.CloseAll;
 
+    /// <summary>還有別的資料夾的 Desk Notifier 開著，參數是這一份的資料夾。</summary>
+    internal Func<string, bool> AnotherIsOpen { get; init; } = root => OtherCopy.AnyOutside(root, "DeskNotifier");
+
     /// <summary>叫安裝工具刪掉安裝資料夾，參數是安裝資料夾和最久等多久。</summary>
     internal Action<string, TimeSpan> Uninstall { get; init; } = RunInstaller;
 
@@ -67,7 +70,8 @@ internal sealed class ProgramRemoval(RemovalPlace place, AppFolders folders, Rem
         RemoveRegistration(failures);
         var keptFolder = RemoveProgram(failures);
         if (!keepData) RemoveData(failures);
-        if (targets.InstallerLog is { } log && !DeleteFile(log)) failures.Add(new("安裝工具的紀錄", log));
+        // 兩份共用同一個 log，開著的那一份會一直拿著
+        if (targets.InstallerLog is { } log && !AnotherIsOpen(place.Root) && !DeleteFile(log)) failures.Add(new("安裝工具的紀錄", log));
         if (targets.InstallerCache is { } cache && !DeleteFolder(cache)) failures.Add(new("下載的更新", cache));
         return new(true, failures, keptFolder);
     }

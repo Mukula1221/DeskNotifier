@@ -45,6 +45,9 @@ public sealed record PlatformServices(
     /// <summary>準備主程式新版的元件。null 代表這一份不更新主程式，例如從 <c>bin</c> 執行的開發版或帶 <c>--data-folder</c> 的那一份。</summary>
     public IHostInstaller? HostInstaller { get; init; }
 
+    /// <summary>打開移除視窗。null 代表這一份不能移除，例如從 <c>bin</c> 執行的開發版。</summary>
+    public Action? OpenRemoval { get; init; }
+
     /// <summary>程式的 log。null 的話 <see cref="AppServices"/> 自己建一份。同一個資料夾有兩個 <see cref="FileLog"/> 同時寫的話，其中一筆會寫不進去，所以系統功能要寫 log 時共用這一份。</summary>
     public FileLog? Log { get; init; }
 

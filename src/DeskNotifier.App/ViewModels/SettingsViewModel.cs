@@ -75,6 +75,7 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
     private bool _includesMyAccount = true;
     private string? _message;
     private string? _transferMessage;
+    private string? _removalProblem;
     private IReadOnlyList<SignInLink> _signIns = [];
     private bool _transferMessageIsProblem;
     private bool _isTransferring;
@@ -195,7 +196,17 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
     /// <summary>匯出時包含帳號，預設勾選。要發給同事時取消。不存檔。</summary>
     public SettingOption IncludeMyAccount { get; }
 
-    /// <summary>最下面的「版本」區塊。</summary>
+    /// <summary>這一份可以移除，顯示「移除 Desk Notifier」。</summary>
+    public bool CanRemoveProgram => _services.CanRemoveProgram;
+
+    /// <summary>移除視窗打不開的說明。沒有問題是 null。</summary>
+    public string? RemovalProblem
+    {
+        get => _removalProblem;
+        private set => SetProperty(ref _removalProblem, value);
+    }
+
+    /// <summary>「版本」區塊。</summary>
     public HostUpdateViewModel HostUpdate { get; }
 
     /// <summary>最下面「開發者」區塊的「允許從檔案安裝沒有簽章的插件」。打開要用 <see cref="SetAllowPluginFilesAsync"/>。</summary>
@@ -330,6 +341,12 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
             TransferShowRequested?.Invoke();
         }
     }
+
+    /// <summary>「移除…」。</summary>
+    internal void OpenRemoval() => RemovalProblem = _services.OpenRemoval() ? null : "移除程式打不開，詳細內容在 log";
+
+    /// <summary>「手動移除的步驟」。</summary>
+    internal void OpenManualSteps() => _services.OpenManualSteps();
 
     /// <summary>重新讀開機啟動的狀態。使用者可能在工作管理員改過，所以打開這一頁時都要讀。和設定檔不一樣的話寫回設定。</summary>
     internal void ReadStartup()

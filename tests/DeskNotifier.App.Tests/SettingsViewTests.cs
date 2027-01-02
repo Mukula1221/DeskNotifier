@@ -13,6 +13,7 @@ using DeskKit.Core.Secrets;
 using DeskKit.Core.Storage;
 using DeskKit.Forms;
 using DeskKit.UI;
+using DeskNotifier.App.Removal;
 using DeskNotifier.App.ViewModels;
 using DeskNotifier.App.Views;
 using DeskNotifier.Core;
@@ -856,6 +857,45 @@ public sealed partial class SettingsViewTests : IDisposable
         }
     });
 
+    [Fact]
+    public Task Removal_OpensTheWindow_AndTheManual() => HeadlessApp.RunAsync(async () =>
+    {
+        var opened = 0;
+        var addresses = new List<Uri>();
+        await using var desk = await OpenAsync(openRemoval: () => opened++, openBrowser: addresses.Add);
+        var page = ShowPage(desk.Window);
+        Assert.Contains("移除 Desk Notifier", Texts(page));
+
+        Click(desk.Window, ButtonWith(page, "移除…"));
+        Assert.Equal(1, opened);
+
+        Click(desk.Window, ButtonWith(page, "打開"));
+        Assert.Equal([ManualSteps.Manual], addresses);
+    });
+
+    [Fact]
+    public Task Removal_ThatCannotOpen_SaysSo() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync(openRemoval: () => throw new System.ComponentModel.Win32Exception(5));
+        var page = ShowPage(desk.Window);
+
+        Click(desk.Window, ButtonWith(page, "移除…"));
+
+        Assert.Contains("移除程式打不開，詳細內容在 log", Texts(page));
+    });
+
+    // 從 bin 執行的開發版沒有東西可以移除，手冊還是看得到
+    [Fact]
+    public Task Removal_InADevelopmentBuild_OnlyHasTheManual() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync();
+        var page = ShowPage(desk.Window);
+
+        Assert.DoesNotContain("移除 Desk Notifier", Texts(page));
+        Assert.False(HasButton(page, "移除…"));
+        Assert.Contains("手動移除的步驟", Texts(page));
+    });
+
     private static PluginEntry DemoOf(Desk desk) => desk.Services.Plugins.Plugins.Single(p => p.ConnectionId == "demo");
 
     private static SettingsView ShowPage(MainWindow window)
@@ -921,11 +961,11 @@ public sealed partial class SettingsViewTests : IDisposable
     /// 啟動主程式的零件，打開主視窗。和重新啟動一樣，每次都從資料夾讀設定。
     /// <paramref name="before"/> 在打開視窗之前執行，畫面打開時讀到的才是準備好的設定。
     /// </summary>
-    private async Task<Desk> OpenAsync(PluginFolder? plugins = null, Func<AppServices, Task>? before = null, FakeStartup? startup = null)
+    private async Task<Desk> OpenAsync(PluginFolder? plugins = null, Func<AppServices, Task>? before = null, FakeStartup? startup = null, Action? openRemoval = null, Action<Uri>? openBrowser = null)
     {
         startup ??= new FakeStartup();
         var files = new FakeFilePicker();
-        var platform = new PlatformServices(_secrets, _toasts, startup, new FakeWakeMonitor(), new InProcessPluginLauncher()) { OpenBrowser = _ => { }, Network = new FakeReleases() };
+        var platform = new PlatformServices(_secrets, _toasts, startup, new FakeWakeMonitor(), new InProcessPluginLauncher()) { OpenBrowser = openBrowser ?? (_ => { }), Network = new FakeReleases(), OpenRemoval = openRemoval };
         var services = new AppServices(new AppFolders(Data, plugins?.Path ?? PluginFolder.WithDemoPlugin), platform, _time);
         services.Start();
         if (!services.Settings.Current.HasSeenWelcome) services.Settings.Update(s => s with { HasSeenWelcome = true });

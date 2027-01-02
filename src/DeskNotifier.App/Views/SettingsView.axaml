@@ -272,6 +272,28 @@
           </Border>
         </StackPanel>
       </Border>
+
+      <ui:EvenTextBlock Classes="subheading" Text="移除" />
+      <Border Classes="settings">
+        <StackPanel>
+          <Border Classes="setting" IsVisible="{Binding CanRemoveProgram}">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+              <StackPanel Classes="label">
+                <TextBlock Text="移除 Desk Notifier" />
+                <TextBlock Classes="caption" Text="可以保留設定，或全部刪掉" />
+                <TextBlock Classes="problem" Text="{Binding RemovalProblem}" TextWrapping="Wrap" IsVisible="{Binding RemovalProblem, Converter={x:Static ObjectConverters.IsNotNull}}" />
+              </StackPanel>
+              <Button Grid.Column="1" VerticalAlignment="Center" Content="移除…" Click="OnRemoveClick" />
+            </Grid>
+          </Border>
+          <Border Classes="setting">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+              <TextBlock Text="手動移除的步驟" VerticalAlignment="Center" />
+              <Button Grid.Column="1" VerticalAlignment="Center" Content="打開" AutomationProperties.Name="打開手動移除的步驟" Click="OnManualStepsClick" />
+            </Grid>
+          </Border>
+        </StackPanel>
+      </Border>
     </StackPanel>
   </ScrollViewer>
 </UserControl>

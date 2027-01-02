@@ -8,6 +8,7 @@ using DeskKit.Platform;
 using DeskKit.Updates;
 using DeskNotifier.App.Updates;
 using DeskNotifier.App.Views;
+using DeskNotifier.App.Removal;
 using DeskNotifier.Core;
 using DeskNotifier.Core.Notifications;
 using DeskNotifier.Core.Plugins;
@@ -220,6 +221,28 @@ public sealed class AppServices : IAsyncDisposable
 
     /// <summary>觸發 <see cref="HostUpdateRequested"/>。只負責通知，關掉程式、備份和換版本由畫面那一層和 <c>Program</c> 做。</summary>
     public void RequestHostUpdate() => HostUpdateRequested?.Invoke();
+
+    /// <summary>這一份可以移除。從 <c>bin</c> 執行的開發版不行。</summary>
+    public bool CanRemoveProgram => _platform.OpenRemoval is not null;
+
+    /// <summary>「移除…」：打開移除視窗。那是另一個程式，真的要移除時會請這一份結束。</summary>
+    /// <returns>打開了。打不開的原因記到 log。</returns>
+    public bool OpenRemoval()
+    {
+        try
+        {
+            _platform.OpenRemoval?.Invoke();
+            return true;
+        }
+        catch (Exception ex) when (ex is Win32Exception or IOException)
+        {
+            Log.Write(LogSource, ex);
+            return false;
+        }
+    }
+
+    /// <summary>用瀏覽器打開手冊的「手動移除」。</summary>
+    public void OpenManualSteps() => OpenInBrowser(ManualSteps.Manual);
 
     /// <summary>「打開下載頁」：用瀏覽器打開主程式最新版的 GitHub Releases 頁面。</summary>
     public void OpenHostDownloadPage() => OpenInBrowser(HostReleases.DownloadPage(_folders.HostReleases));

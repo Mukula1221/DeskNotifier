@@ -23,12 +23,13 @@ internal static class OtherCopy
 
     /// <summary>有和這一份同名、但不在 <paramref name="root"/> 裡面的程式在跑。</summary>
     /// <param name="root">這一份的安裝資料夾或 portable 資料夾。</param>
-    internal static bool AnyOutside(string root)
+    /// <param name="processName">程式的名稱，沒有副檔名。沒給的話是這一支程式的。</param>
+    internal static bool AnyOutside(string root, string? processName = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(root);
 
         using var self = Process.GetCurrentProcess();
-        var others = Process.GetProcessesByName(self.ProcessName);
+        var others = Process.GetProcessesByName(processName ?? self.ProcessName);
         try
         {
             return others.Any(other => other.Id != self.Id && IsOutside(PathOf(other), root));

@@ -145,12 +145,15 @@ internal sealed partial class App : Application
         var toasts = new ToastService();
         var watch = new ToastWatch(toasts, toasts.IsAvailable, action => Dispatcher.UIThread.Post(action), (call, error) => services?.ReportToast(call, error));
         toasts.Failed += watch.OnFailed;
-        var platform = PlatformServices.ForThisSystem(folders, watch, Environment.ProcessPath!, out var wakeProblem) with { HostInstaller = Host };
+        // 從 bin 執行的開發版是 null，不能移除
+        var place = RemovalPlace.Find(AppContext.BaseDirectory);
+        var platform = PlatformServices.ForThisSystem(folders, watch, Environment.ProcessPath!, out var wakeProblem) with
+        {
+            HostInstaller = Host, OpenRemoval = place is null ? null : () => RemovalProgram.Open(place, folders),
+        };
 
-        // 移除程式會請這一份存檔並結束，走跟「結束」一樣的流程。從 bin 執行的開發版不能移除，不用聽
-        var quitRequest = RemovalPlace.Find(AppContext.BaseDirectory) is { } place
-            ? QuitRequest.Listen(folders.InstanceName, place.Root, () => Dispatcher.UIThread.Post(() => desktop.Shutdown()))
-            : null;
+        // 移除程式會請這一份存檔並結束，走跟「結束」一樣的流程
+        var quitRequest = place is null ? null : QuitRequest.Listen(folders.InstanceName, place.Root, () => Dispatcher.UIThread.Post(() => desktop.Shutdown()));
 
         // 選了「結束」或說明視窗關掉之後才會到這裡。插件和通知中心不會等畫面執行緒，所以在這裡同步等不會卡死，最久 10 秒左右
         desktop.Exit += (_, _) =>
@@ -171,6 +174,7 @@ internal sealed partial class App : Application
         }
 
         _services = services;
+        if (OperatingSystem.IsWindows() && place is not null) UninstallEntry.Ensure(place, UninstallHook.Places.Windows, services.Log);
 
         // 同一個資料夾有兩個 FileLog 同時寫的話，其中一筆會寫不進去
         UpdateLog?.Share(services.Log);
