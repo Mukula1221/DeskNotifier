@@ -168,19 +168,28 @@ internal static class RemovalProgram
             Delete(copy.FullName, _writtenOnExit);
     }
 
-    // 程式結束之後才刪得掉自己，所以交給系統的 shell，每秒試一次，最多 30 次。路徑用環境變數或參數傳，不用擔心裡面有特殊的字
-    private static void Delete(string copy, IReadOnlyList<string> files)
+    // 程式結束之後才刪得掉自己，所以交給系統的 shell，每秒試一次，最多 30 次。路徑用環境變數或參數傳，不用擔心裡面有特殊的字。
+    // cmd 和 ping 要寫完整路徑：Windows 會先找目前的資料夾，也就是誰都能放檔案的暫存資料夾
+    internal static ProcessStartInfo DeleteLater(string copy, IReadOnlyList<string> files)
     {
         var delete = OperatingSystem.IsWindows()
-            ? new ProcessStartInfo("cmd.exe") { Arguments = "/d /c for /l %i in (1,1,30) do @(rmdir /s /q \"%DESKNOTIFIER_COPY%\" 2>nul & if not exist \"%DESKNOTIFIER_COPY%\" (exit) else (ping -n 2 127.0.0.1 >nul))" }
+            ? new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe"))
+            {
+                Arguments = $"/d /c for /l %i in (1,1,30) do @(rmdir /s /q \"%DESKNOTIFIER_COPY%\" 2>nul & if not exist \"%DESKNOTIFIER_COPY%\" (exit) else (\"{Path.Combine(Environment.SystemDirectory, "PING.EXE")}\" -n 2 127.0.0.1 >nul))",
+            }
             : new ProcessStartInfo("/bin/sh", ["-c", "for i in $(seq 30); do sleep 1; rm -rf \"$@\" && exit; done", "sh", copy, .. files]);
         delete.UseShellExecute = false;
         delete.CreateNoWindow = true;
         delete.WorkingDirectory = Path.GetTempPath();
         delete.Environment["DESKNOTIFIER_COPY"] = copy;
+        return delete;
+    }
+
+    private static void Delete(string copy, IReadOnlyList<string> files)
+    {
         try
         {
-            using var started = Process.Start(delete);
+            using var started = Process.Start(DeleteLater(copy, files));
         }
         catch (Win32Exception)
         {
