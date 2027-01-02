@@ -32,12 +32,14 @@ internal sealed class SandboxedPluginLauncher(string instanceName, string appFol
         $"{instanceName}.Plugin.{PluginHostConnection.ShortName(pluginKey)}";
 
     /// <summary>刪掉記錄裡的每個 AppContainer。解除安裝時用，刪不掉的寫進 log。</summary>
-    internal static void DeleteAll(string dataFolder, FileLog? log)
+    /// <returns>都刪掉了。</returns>
+    internal static bool DeleteAll(string dataFolder, FileLog? log)
     {
         ArgumentException.ThrowIfNullOrEmpty(dataFolder);
-        if (!File.Exists(Path.Combine(dataFolder, SandboxRecords.FileName))) return;
+        if (!File.Exists(Path.Combine(dataFolder, SandboxRecords.FileName))) return true;
         var records = new SandboxRecords(dataFolder);
         foreach (var name in records.Containers.Keys) Forget(records, name, log);
+        return records.Containers.Count == 0;
     }
 
     public async Task<IPluginProcess> StartAsync(PluginHostRequest request, CancellationToken ct)

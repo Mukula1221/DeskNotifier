@@ -92,5 +92,5 @@ internal sealed class ConnectionSecrets(ISecretStore secrets, FileLog log)
     }
 
     // 和 SecretNames.ForConnection 的格式一樣。結尾的「/」不能少，不然 demo 會刪到 demo2 的密碼
-    private static string Prefix(string connectionId) => $"connection/{connectionId}/";
+    private static string Prefix(string connectionId) => $"{SecretNames.ConnectionPrefix}{connectionId}/";
 }

@@ -15,6 +15,8 @@ namespace DeskNotifier.App.Updates;
 internal static class UninstallHook
 {
     private const string LogSource = "解除安裝";
+    private const string Startup = "開機啟動";
+    private const string Sandboxes = "插件沙箱的登記";
 
     /// <summary>開機啟動和通知登記在 HKCU 底下的位置。測試換成自己的，才不會動到這台電腦真的登記。</summary>
     /// <param name="RunKey">開機啟動。</param>
@@ -47,7 +49,8 @@ internal static class UninstallHook
     /// <param name="dataFolder">資料資料夾，log 寫在裡面的 <c>logs</c>。不存在的話不寫 log，也不建立。</param>
     /// <param name="places">registry 的位置。</param>
     /// <param name="time">log 的時間。</param>
-    internal static void Run(string installRoot, string name, string dataFolder, Places places, TimeProvider time)
+    /// <returns>沒有清掉的是哪幾樣，可以直接顯示。都清掉了是空的。</returns>
+    internal static IReadOnlyList<string> Run(string installRoot, string name, string dataFolder, Places places, TimeProvider time)
     {
         ArgumentException.ThrowIfNullOrEmpty(installRoot);
         ArgumentException.ThrowIfNullOrEmpty(name);
@@ -58,19 +61,26 @@ internal static class UninstallHook
         // FileLog 會建立資料夾。使用者可能已經自己刪掉資料，不能幫他建一個空的回來
         var log = Directory.Exists(dataFolder) ? new FileLog(Path.Combine(dataFolder, DataFiles.Logs), time) : null;
 
-        if (Try(log, () => IsOurs(StartupProgram(places.RunKey, name), installRoot, log, "開機啟動")))
+        var left = new List<string>();
+        var startupIsOurs = false;
+        Try(log, left, Startup, () => startupIsOurs = IsOurs(StartupProgram(places.RunKey, name), installRoot, log, Startup));
+        if (startupIsOurs)
         {
-            Try(log, () => DeleteValue(places.RunKey, name));
-            Try(log, () => DeleteValue(places.ApprovedKey, name));
+            Try(log, left, Startup, () => DeleteValue(places.RunKey, name));
+            Try(log, left, "工作管理員的啟動開關", () => DeleteValue(places.ApprovedKey, name));
         }
 
-        Try(log, () => ToastRegistration.Remove(
+        Try(log, left, "通知的登記", () => ToastRegistration.Remove(
             name,
             program => program is not null && IsOurs(program, installRoot, log, "點通知要啟動的程式"),
             places.ClassesKey));
 
         // 插件的 AppContainer 是這個使用者的設定，留著也沒有程式會用
-        Try(log, () => Plugins.SandboxedPluginLauncher.DeleteAll(dataFolder, log));
+        Try(log, left, Sandboxes, () =>
+        {
+            if (!Plugins.SandboxedPluginLauncher.DeleteAll(dataFolder, log)) left.Add(Sandboxes);
+        });
+        return left;
     }
 
     // 沒有開機啟動時也算：工作管理員的開關少了開機啟動就沒有用，留著只會在清單上多一列
@@ -82,7 +92,8 @@ internal static class UninstallHook
         return false;
     }
 
-    private static string? StartupProgram(string runKey, string name)
+    /// <summary>開機啟動登記的是哪一支程式，沒有登記是 null。</summary>
+    internal static string? StartupProgram(string runKey, string name)
     {
         using var run = Registry.CurrentUser.OpenSubKey(runKey);
         if (run?.GetValue(name) is not string command) return null;
@@ -105,23 +116,17 @@ internal static class UninstallHook
         key?.DeleteValue(name, throwOnMissingValue: false);
     }
 
-    private static void Try(FileLog? log, Action step) => Try(log, () =>
-    {
-        step();
-        return true;
-    });
-
     // Velopack 只給 30 秒，而且解除安裝不能因為少一個值或一處刪不掉就停下來，所以每一步的任何例外都記下來接著做
-    private static bool Try(FileLog? log, Func<bool> step)
+    private static void Try(FileLog? log, List<string> left, string what, Action step)
     {
         try
         {
-            return step();
+            step();
         }
         catch (Exception error)
         {
             log?.Write(LogSource, error);
-            return false;
+            left.Add(what);
         }
     }
 }

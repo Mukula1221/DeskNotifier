@@ -27,6 +27,9 @@ public sealed record PlatformServices(
     /// </summary>
     internal const string MacBundleId = "io.github.mukula1221.DeskNotifier";
 
+    /// <summary>macOS 開機啟動的名稱，也是設定檔的檔名。</summary>
+    internal static string MacStartupLabel(string instanceName) => $"io.github.mukula1221.{instanceName}";
+
     /// <summary>用預設的瀏覽器打開網址。丟例外的話，<see cref="AppServices"/> 記到 log 並讓使用者看得到。</summary>
     public Action<Uri> OpenBrowser { get; init; } = OpenInDefaultBrowser;
 
@@ -79,7 +82,7 @@ public sealed record PlatformServices(
     [SupportedOSPlatform("macos")]
     internal static PlatformServices ForMac(AppFolders folders, IToastService toasts, string executablePath, out Exception? wakeProblem)
     {
-        var startup = new MacStartup($"io.github.mukula1221.{folders.InstanceName}", executablePath, folders.StartupArgumentList, MacBundleId);
+        var startup = new MacStartup(MacStartupLabel(folders.InstanceName), executablePath, folders.StartupArgumentList, MacBundleId);
         var secrets = new MacSecretStore(folders.InstanceName);
         var wake = StartListening(out wakeProblem);
         var log = folders.OpenLog(TimeProvider.System);

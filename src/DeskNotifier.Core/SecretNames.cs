@@ -1,13 +1,42 @@
+using System.ComponentModel;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using DeskKit.Core.Secrets;
 using DeskKit.Forms;
+using DeskNotifier.Core.Notifications;
 
 namespace DeskNotifier.Core;
 
 /// <summary>決定密碼在 <c>ISecretStore</c> 裡的名稱。可以從多個執行緒呼叫。</summary>
 public static class SecretNames
 {
+    /// <summary>每組連線的密碼都是這個開頭。</summary>
+    internal const string ConnectionPrefix = "connection/";
+
+    /// <summary>刪掉這個程式存的全部密碼、瀏覽器登入的資料和通知的加密金鑰。完整移除程式時用，之後以前的通知就打不開了。</summary>
+    /// <param name="secrets">密碼庫。</param>
+    /// <returns>都刪掉了。有一種刪不掉時，還是會刪另一種。</returns>
+    public static bool DeleteAll(ISecretStore secrets)
+    {
+        ArgumentNullException.ThrowIfNull(secrets);
+        return Try(() => secrets.DeleteStartingWith(ConnectionPrefix)) & Try(() => secrets.Delete(NotificationStore.KeyName));
+
+        static bool Try(Action delete)
+        {
+            try
+            {
+                delete();
+                return true;
+            }
+            // 呼叫的人會告訴使用者還有沒刪掉的、在哪裡
+            catch (Exception ex) when (ex is Win32Exception or IOException or UnauthorizedAccessException)
+            {
+                return false;
+            }
+        }
+    }
+
     /// <summary>
     /// 某一組連線的某個密碼欄位，在這些設定下的名稱，格式是 <c>connection/{connectionId}/{fieldKey}@{綁定}</c>。
     /// </summary>
@@ -61,7 +90,7 @@ public static class SecretNames
         // 每一段前面寫長度，不然「x」「yz」和「xy」「z」接起來一樣
         var text = string.Concat(bound.Select(part => $"{part.Length}:{part}"));
         var hash = Convert.ToHexStringLower(SHA256.HashData(MemoryMarshal.AsBytes(text.AsSpan())));
-        return $"connection/{connectionId}/{fieldKey}@{hash[..32]}";
+        return $"{ConnectionPrefix}{connectionId}/{fieldKey}@{hash[..32]}";
     }
 
     // rest 是主機後面的部分。結尾有沒有斜線是同一個地方
