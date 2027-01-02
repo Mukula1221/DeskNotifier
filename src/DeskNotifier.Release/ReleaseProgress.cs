@@ -1,6 +1,7 @@
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using DeskKit.Core.Storage;
 
 namespace DeskNotifier.Release;
 
@@ -135,11 +136,7 @@ internal sealed class ReleaseProgress
     public void Save(string folder)
     {
         Directory.CreateDirectory(folder);
-        var path = Path.Combine(folder, FileName);
-
-        // 先寫在旁邊再換掉，寫到一半關掉視窗才不會留下讀不懂的檔案
-        File.WriteAllText(path + ".tmp", JsonSerializer.Serialize(this, Options));
-        File.Move(path + ".tmp", path, overwrite: true);
+        AtomicFile.Write(Path.Combine(folder, FileName), JsonSerializer.SerializeToUtf8Bytes(this, Options));
     }
 
     public static void Delete(string folder) => File.Delete(Path.Combine(folder, FileName));

@@ -23,6 +23,31 @@ public sealed class StepRunnerTests : IDisposable
         _root.Delete(recursive: true);
     }
 
+    // 防毒和索引會短暫開著剛寫好的檔案。發布做到一半不能因為這樣停下來
+    [Fact]
+    public void Progress_IsSaved_EvenWhenTheFileIsBrieflyInUse()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "只有 Windows 會因為檔案開著而換不掉");
+        _progress.Save(_root.FullName);
+        _progress.Tag = "v9.9.9";
+
+        using (var held = new FileStream(Path.Combine(_root.FullName, ReleaseProgress.FileName), FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            // 新的內容寫在旁邊的檔案，接著要換掉開著的那一個。這時候才放開
+            var release = new Thread(() =>
+            {
+                while (Directory.GetFiles(_root.FullName).Length < 2) Thread.Yield();
+                held.Dispose();
+            });
+            release.Start();
+            _progress.Save(_root.FullName);
+            release.Join();
+        }
+
+        Assert.Equal("v9.9.9", ReleaseProgress.Read(_root.FullName)!.Tag);
+        Assert.Equal([ReleaseProgress.FileName], Directory.GetFiles(_root.FullName).Select(Path.GetFileName));
+    }
+
     [Fact]
     public async Task EveryStep_IsOneLine_WithItsTime()
     {
