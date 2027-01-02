@@ -10,6 +10,7 @@ using DeskKit.Platform;
 using DeskKit.UI;
 using DeskKit.UI.Look;
 using DeskKit.Updates;
+using DeskNotifier.App.Removal;
 using DeskNotifier.App.Updates;
 using DeskNotifier.App.ViewModels;
 using DeskNotifier.App.Views;
@@ -141,9 +142,15 @@ internal sealed partial class App : Application
         toasts.Failed += watch.OnFailed;
         var platform = PlatformServices.ForThisSystem(folders, watch, Environment.ProcessPath!, out var wakeProblem) with { HostInstaller = Host };
 
+        // 移除程式會請這一份存檔並結束，走跟「結束」一樣的流程。從 bin 執行的開發版不能移除，不用聽
+        var quitRequest = RemovalPlace.Find(AppContext.BaseDirectory) is { } place
+            ? QuitRequest.Listen(folders.InstanceName, place.Root, () => Dispatcher.UIThread.Post(() => desktop.Shutdown()))
+            : null;
+
         // 選了「結束」或說明視窗關掉之後才會到這裡。插件和通知中心不會等畫面執行緒，所以在這裡同步等不會卡死，最久 10 秒左右
         desktop.Exit += (_, _) =>
         {
+            quitRequest?.Dispose();
             Choice.MarkExiting();
             Close(platform.Wake);
         };

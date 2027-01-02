@@ -26,4 +26,25 @@
     <InternalsVisibleTo Include="DeskNotifier.App.Plugins.Tests" />
     <InternalsVisibleTo Include="DeskNotifier.App.Tests" />
   </ItemGroup>
+  <!--
+    移除程式 Uninstall.exe 是主程式的啟動檔換個名稱，看到檔名就知道要打開移除視窗（RemovalProgram）。
+    免安裝版的放在 portable 資料夾，啟動時複製到外層：那一份裡面寫的是 current\DeskNotifier.dll，在外層才找得到程式。
+  -->
+  <PropertyGroup>
+    <MakesUninstaller Condition="$(RuntimeIdentifier.StartsWith('win')) or ('$(RuntimeIdentifier)' == '' and '$(OS)' == 'Windows_NT')">true</MakesUninstaller>
+  </PropertyGroup>
+  <Target Name="CreateUninstaller" AfterTargets="_CreateAppHost" Condition="'$(MakesUninstaller)' == 'true'"
+          Inputs="@(IntermediateAssembly);$(AppHostSourcePath);$(MSBuildProjectFile)" Outputs="$(IntermediateOutputPath)portable/Uninstall.exe">
+    <MakeDir Directories="$(IntermediateOutputPath)portable" />
+    <CreateAppHost AppHostSourcePath="$(AppHostSourcePath)" AppHostDestinationPath="$(IntermediateOutputPath)portable/Uninstall.exe" AppBinaryName="current\$(AssemblyName).dll"
+                   IntermediateAssembly="@(IntermediateAssembly->'%(FullPath)')" WindowsGraphicalUserInterface="true" Retries="2" RetryDelayMilliseconds="1000" />
+  </Target>
+  <Target Name="CopyUninstaller" AfterTargets="Build" Condition="'$(MakesUninstaller)' == 'true'">
+    <Copy SourceFiles="$(AppHostIntermediatePath)" DestinationFiles="$(OutDir)Uninstall.exe" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(IntermediateOutputPath)portable/Uninstall.exe" DestinationFolder="$(OutDir)portable" SkipUnchangedFiles="true" />
+  </Target>
+  <Target Name="PublishUninstaller" AfterTargets="Publish" Condition="'$(MakesUninstaller)' == 'true'">
+    <Copy SourceFiles="$(AppHostIntermediatePath)" DestinationFiles="$(PublishDir)Uninstall.exe" />
+    <Copy SourceFiles="$(IntermediateOutputPath)portable/Uninstall.exe" DestinationFolder="$(PublishDir)portable" />
+  </Target>
 </Project>

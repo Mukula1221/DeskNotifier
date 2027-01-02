@@ -39,7 +39,8 @@ internal static class OtherCopy
         }
     }
 
-    private static string? PathOf(Process process)
+    /// <summary>程式的執行檔在哪裡。讀不到時是 null，例如別的帳號的程式。</summary>
+    internal static string? PathOf(Process process)
     {
         try
         {
