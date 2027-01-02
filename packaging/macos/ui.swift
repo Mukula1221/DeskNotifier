@@ -1,4 +1,4 @@
-// 用 macOS 的輔助使用功能操作 Desk Notifier 的視窗，給 try.sh、try-update.sh 和 try-open.sh 用。選單列和通知中心在 ui.applescript。
+// 用 macOS 的輔助使用功能操作 Desk Notifier 的視窗，給 try.sh、try-update.sh、try-uninstall.sh 和 try-open.sh 用。選單列和通知中心在 ui.applescript。
 // 不用 AppleScript：它一個元件要分好幾次問，讀一次「插件」畫面要一分多鐘。這裡一個元件只問一次。
 // windows：主視窗的標題。close：按視窗左上角的關閉。dump：列出每個視窗裡的東西。press <名稱>：按下那個名稱的按鈕或選項，小視窗開著時先找最前面的視窗。
 // press-last <名稱>：左側選單也有同樣名稱時，按頁面上的那一個。
@@ -97,7 +97,10 @@ func press(_ element: AXUIElement, _ name: String) -> String {
 let arguments = Array(CommandLine.arguments.dropFirst())
 let mode = arguments.first ?? ""
 guard AXIsProcessTrusted() else { stop("macOS 沒有允許這個工具讀畫面") }
-guard let running = NSRunningApplication.runningApplications(withBundleIdentifier: "io.github.mukula1221.DeskNotifier").first else {
+// 移除程式是複製到暫存資料夾的同一支程式，識別名稱一樣，用位置分。設了 TRY_REMOVAL 就操作移除程式
+let wantsRemoval = ProcessInfo.processInfo.environment["TRY_REMOVAL"] != nil
+let copies = NSRunningApplication.runningApplications(withBundleIdentifier: "io.github.mukula1221.DeskNotifier")
+guard let running = copies.first(where: { ($0.executableURL?.path.contains("/DeskNotifier-remove-") ?? false) == wantsRemoval }) else {
     print("沒有在執行")
     exit(mode == "windows" ? 0 : 1)
 }

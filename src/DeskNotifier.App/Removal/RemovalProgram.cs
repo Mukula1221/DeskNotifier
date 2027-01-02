@@ -134,7 +134,8 @@ internal static class RemovalProgram
         var temporary = Path.TrimEndingDirectorySeparator(Path.GetTempPath());
         var copy = new DirectoryInfo(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory));
         while (copy is not null && !copy.Name.StartsWith(TemporaryPrefix, StringComparison.Ordinal)) copy = copy.Parent;
-        if (copy is null || !InstallPlace.IsInsideOrSame(copy.FullName, temporary)) return;
+        // macOS 的 /var 是連到 /private/var 的連結，執行檔的路徑會是後者
+        if (copy?.Parent is not { } parent || !(InstallPlace.IsInsideOrSame(parent.FullName, temporary) || InstallPlace.IsInsideOrSame(parent.FullName, "/private" + temporary))) return;
 
         var delete = OperatingSystem.IsWindows()
             ? new ProcessStartInfo("cmd.exe") { Arguments = "/d /c for /l %i in (1,1,30) do @(rmdir /s /q \"%DESKNOTIFIER_COPY%\" 2>nul & if not exist \"%DESKNOTIFIER_COPY%\" (exit) else (ping -n 2 127.0.0.1 >nul))" }
