@@ -35,12 +35,19 @@
 - 給管理軟體用的安靜解除安裝不換，維持不問。理由：那時候沒有人在看畫面。
 - 「用瀏覽器登入過的服務可以到網站收回權限」只寫在手冊。理由：移除程式不載入插件，分不出哪一組連線用瀏覽器登入。
 
-〔沒查〕，實作時第一步就試：
+- 移除前記住「開機時自動啟動」有沒有開，裝回來第一次打開時恢復。理由：移除會刪掉登記，不記住的話裝回來會變成關的，下次開機就收不到通知〔查過：在 GitHub 的 Mac 上看到的〕。
 
-- 在系統的「安裝的應用程式」按解除安裝，真的會打開換過的程式。
-- 防毒軟體會不會擋從暫存資料夾執行的移除程式。
-- macOS 會不會擋一支程式刪掉「應用程式」資料夾裡的另一支程式。
-- macOS 系統設定裡這個程式的通知開關，程式能不能清掉。
+實際試過的〔查過〕：
+
+- 系統登記的解除安裝指令換掉之後，執行會打開移除視窗。更新會改回原本的，再啟動一次又換過來。在 GitHub 的 Windows 用真的安裝檔試的。
+- 防毒軟體沒有擋從暫存資料夾執行的移除程式。在開發的電腦和 GitHub 的 Windows 試的，別的防毒軟體沒有試過。
+- macOS 沒有擋移除程式刪掉「應用程式」資料夾裡的 Desk Notifier。在 GitHub 的 Mac（macOS 26）試的，裝在自己的「應用程式」資料夾。
+- 用系統管理員身分執行過的話，通知套件只登記得到名稱，沒有「點通知要啟動哪個程式」。這台電腦沒有另一份時，移除會一起刪掉。
+
+〔沒查〕：
+
+- 在 Windows 的「安裝的應用程式」畫面上真的按下「解除安裝」。試用腳本執行的是同一個登記的指令。
+- macOS 系統設定裡這個程式的通知開關會留著，程式能不能清掉。
 
 ## 使用者會看到什麼
 
@@ -110,11 +117,12 @@ GitLab、Jira、公司信箱
 | 點通知叫起程式的登記 | 登錄檔 `AppUserModelId`、`CLSID` | 刪 | 刪 |
 | 插件沙箱的登記 | AppContainer | 刪 | 刪 |
 | 安裝工具的 log | `%LOCALAPPDATA%\velopack\velopack_DeskNotifierApp.log` | 刪 | 刪 |
+| 開機啟動原本有沒有開 | `%LOCALAPPDATA%\DeskNotifier\restore-startup`，裝回來用過就刪 | 留 | 刪 |
 | 設定、通知、內文、插件、備份、log | `%LOCALAPPDATA%\DeskNotifier` | 留 | 刪 |
 | 密碼、登入資料、通知的加密金鑰 | 認證管理員 `DeskNotifier/` 開頭的 | 留 | 刪 |
 | 系統「通知」設定裡的開關 | 登錄檔 `Notifications\Settings\DeskNotifier` | 留 | 刪 |
 
-macOS 對應的位置：程式是 `/Applications/Desk Notifier.app`，資料是 `~/Library/Application Support/DeskNotifier`，密碼在鑰匙圈，開機啟動在 `~/Library/LaunchAgents`，安裝工具的檔案在 `~/Library/Caches/velopack/DeskNotifierApp`。
+macOS 對應的位置：程式是 `/Applications/Desk Notifier.app`，資料是 `~/Library/Application Support/DeskNotifier`，密碼在鑰匙圈，開機啟動在 `~/Library/LaunchAgents`，安裝工具的檔案在 `~/Library/Caches/velopack/DeskNotifierApp`、`~/Library/Logs/velopack_DeskNotifierApp.log` 和 `~/Library/Receipts`。系統替程式記的偏好設定在 `~/Library/Preferences/io.github.mukula1221.DeskNotifier.plist`，完整移除才刪。
 
 密碼庫裡這個程式只有兩種名稱：`connection/` 開頭的是每組連線的密碼，`store-key` 是通知的加密金鑰〔查過：`SecretNames.cs`、`NotificationStore.cs`〕。
 

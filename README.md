@@ -217,7 +217,7 @@ Desk Notifier 剛裝好時沒有任何插件，要先裝一個。
 
 ![移除視窗：移除並保留設定、完整移除](docs/images/uninstall.png)
 
-- **移除並保留設定**：設定、帳號、密碼和通知都留著，重新安裝後直接能用。
+- **移除並保留設定**：設定、帳號、密碼和通知都留著，重新安裝後直接能用。原本有開「開機時自動啟動」的話也會恢復。
 - **完整移除**：設定、帳號、密碼、通知和插件全部刪除，刪除後救不回來。會先列出要刪掉哪幾組連線，再問一次。
 
 從哪裡打開：
@@ -286,7 +286,8 @@ Remove-Item -Path "$env:LOCALAPPDATA\velopack\velopack_DeskNotifierApp.log" -Err
 macOS 在「終端機」執行：
 
 ```bash
-rm -rf ~/Library/"Application Support"/DeskNotifier ~/Library/Caches/velopack/DeskNotifierApp
+rm -rf ~/Library/"Application Support"/DeskNotifier ~/Library/Caches/velopack/DeskNotifierApp ~/Library/Logs/velopack_DeskNotifierApp.log
+rm -f ~/Library/Receipts/io.github.mukula1221.DeskNotifier.* ~/Library/Preferences/io.github.mukula1221.DeskNotifier.plist
 while security delete-generic-password -s DeskNotifier >/dev/null 2>&1; do :; done
 ```
 

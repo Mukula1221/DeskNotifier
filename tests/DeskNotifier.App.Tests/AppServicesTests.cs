@@ -8,6 +8,7 @@ using System.Xml.Linq;
 using DeskKit.Core.Secrets;
 using DeskKit.Core.Storage;
 using DeskKit.Updates;
+using DeskNotifier.App.Removal;
 using DeskNotifier.App.Updates;
 using DeskNotifier.Core.Notifications;
 using DeskNotifier.Core.Plugins;
@@ -1124,6 +1125,34 @@ public sealed class AppServicesTests : IAsyncDisposable
     }
 
     // 規格寫「開機時自動啟動，預設開啟」。只有第一次執行時打開，之後使用者在工作管理員停用就不能再打開
+    // 「移除並保留設定」之後裝回來：開機啟動的登記移除時刪掉了，原本有開的要恢復，而且只恢復一次
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AfterReinstalling_StartsWithTheSystem_OnlyIfItDidBefore(bool didBefore)
+    {
+        var first = Create();
+        first.Start();
+        await first.DisposeAsync();
+        _startup.IsEnabled = false;
+        var steps = Path.Combine(Data, ManualSteps.FileName);
+        await File.WriteAllTextAsync(steps, "已經移除", TestContext.Current.CancellationToken);
+        if (didBefore) await File.WriteAllTextAsync(Path.Combine(Data, "restore-startup"), "", TestContext.Current.CancellationToken);
+
+        var reinstalled = Create();
+        reinstalled.Start();
+        await reinstalled.DisposeAsync();
+
+        Assert.Equal(didBefore, _startup.IsEnabled);
+        Assert.False(File.Exists(steps), "裝回來了，還留著「已經移除」的說明");
+
+        _startup.IsEnabled = false;
+        var next = Create();
+        next.Start();
+        await next.DisposeAsync();
+        Assert.False(_startup.IsEnabled);
+    }
+
     [Fact]
     public async Task FirstStart_StartsWithWindows_UntilTheUserTurnsItOff()
     {

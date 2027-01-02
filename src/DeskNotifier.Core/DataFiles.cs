@@ -28,6 +28,9 @@ public static class DataFiles
     /// <summary>裝好缺的插件、重新啟動之後才要匯入的設定檔，讀到就刪。看 <see cref="Transfer.PendingImportFile"/>。</summary>
     public const string PendingImport = "pending-import.json";
 
+    /// <summary>移除時保留設定，而且原本有開機啟動。裝回來第一次打開時恢復開機啟動，再刪掉這個空的檔案。</summary>
+    public const string RestoreStartup = "restore-startup";
+
     /// <summary>程式的 log。</summary>
     public const string Logs = "logs";
 }

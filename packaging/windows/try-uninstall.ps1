@@ -183,6 +183,8 @@ try {
     Expand-Archive (Join-Path $Packed 'DeskNotifierApp-win-Portable.zip') $root
     Set-Content (Join-Path $root '我的筆記.txt') '不是程式的檔案'
     $window = Start-App $root $arguments
+    Wait-For '裝回來之後開機啟動沒有恢復' { (Get-ItemProperty $Run).$name } 30 | Out-Null
+    Assert-That '「已經移除」的說明刪掉了' (-not (Test-Path (Join-Path $data '手動移除的步驟.txt')))
     Click-On $window '設定'
     Press $window '移除…'
     Remove-Everything (Wait-Removal)

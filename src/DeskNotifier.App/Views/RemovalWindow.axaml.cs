@@ -28,6 +28,19 @@ internal sealed partial class RemovalWindow : Window
         new LookManager(this).Apply(look);
     }
 
+    // 做完之後視窗會變高。螢幕小的時候往上移，還是放不下就變矮，內容可以捲，下面的按鈕才看得到
+    protected override void OnSizeChanged(SizeChangedEventArgs e)
+    {
+        base.OnSizeChanged(e);
+        if (Screens.ScreenFromWindow(this) is not { } screen) return;
+
+        var area = screen.WorkingArea;
+        var frame = (int)Math.Ceiling((FrameSize?.Height ?? Bounds.Height) * screen.Scaling);
+        var title = (FrameSize?.Height ?? Bounds.Height) - ClientSize.Height;
+        MaxHeight = Math.Min(MaxHeight, (area.Height / screen.Scaling) - title);
+        if (Position.Y + frame > area.Bottom) Position = Position.WithY(Math.Max(area.Y, area.Bottom - frame));
+    }
+
     protected override void OnClosing(WindowClosingEventArgs e)
     {
         // 刪到一半關掉的話，使用者不知道刪了哪些

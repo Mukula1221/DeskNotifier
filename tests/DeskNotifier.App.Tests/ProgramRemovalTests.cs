@@ -28,10 +28,13 @@ public sealed class ProgramRemovalTests : IDisposable
 
     private string InstallerLog => Path.Combine(_root.FullName, "velopack", "velopack_DeskNotifierApp.log");
 
+    // 系統替這個程式記的東西，例如 macOS 的偏好設定
+    private string SystemFile => Path.Combine(_root.FullName, "Preferences", "app.plist");
+
     private AppFolders Folders => new(DataFolder, Path.Combine(DataFolder, "plugins"));
 
     private RemovalTargets Targets => new(
-        new UninstallHook.Places($@"{_testKey}\Run", $@"{_testKey}\Approved", $@"{_testKey}\Classes"), $@"{_testKey}\ToastSettings", InstallerLog, null, null)
+        new UninstallHook.Places($@"{_testKey}\Run", $@"{_testKey}\Approved", $@"{_testKey}\Classes"), $@"{_testKey}\ToastSettings", [InstallerLog], [SystemFile], null)
     {
         LongestClose = TimeSpan.FromMilliseconds(300), LongestRetry = TimeSpan.FromMilliseconds(300), LongestUninstall = TimeSpan.FromMilliseconds(500),
     };
@@ -64,6 +67,7 @@ public sealed class ProgramRemovalTests : IDisposable
 
         Assert.Equal(keepData, File.Exists(Path.Combine(DataFolder, "settings.json")));
         Assert.Equal(keepData, Directory.Exists(DataFolder));
+        Assert.Equal(keepData, File.Exists(SystemFile));
         Assert.Equal(keepData, HasKey($@"ToastSettings\{Folders.InstanceName}"));
         Assert.Equal(keepData ? ["connection/demo/password@abc", "connection/mail/login@def", "connection/mail/login@def#1/0", "store-key"] : [], _secrets.Names.Order(StringComparer.Ordinal));
     }
@@ -252,6 +256,20 @@ public sealed class ProgramRemovalTests : IDisposable
         Assert.Equal(stays, HasKey($@"Classes\AppUserModelId\{Folders.InstanceName}"));
     }
 
+    // 移除會刪掉開機啟動的登記。不記住的話，裝回來之後會變成關的，下次開機就收不到通知
+    [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    public async Task Run_KeepingData_RemembersWhetherItStartedWithTheSystem(bool keepData, bool startedWithSystem, bool remembers)
+    {
+        var place = Install(RemovalKind.Portable);
+        using var removal = Create(place, startsWithSystem: startedWithSystem);
+
+        Assert.Empty((await removal.RunAsync(keepData)).Failures);
+        Assert.Equal(remembers, File.Exists(Path.Combine(DataFolder, "restore-startup")));
+    }
+
     // 兩份共用安裝工具的 log，開著的那一份會一直拿著，那不是沒刪乾淨
     [Fact]
     public async Task Run_WhileAnotherCopyIsOpen_LeavesTheSharedLog()
@@ -275,9 +293,9 @@ public sealed class ProgramRemovalTests : IDisposable
         Assert.Equal((true, true, true, true), (Has("Run", Folders.InstanceName), Has("Approved", Folders.InstanceName), HasKey($@"Classes\AppUserModelId\{Folders.InstanceName}"), HasKey($@"Classes\CLSID\{Clsid}")));
     }
 
-    private ProgramRemoval Create(RemovalPlace place, bool closes = true, bool anotherIsOpen = false) => new(place, Folders, Targets, _secrets, TimeProvider.System)
+    private ProgramRemoval Create(RemovalPlace place, bool closes = true, bool anotherIsOpen = false, bool startsWithSystem = false) => new(place, Folders, Targets, _secrets, TimeProvider.System)
     {
-        CloseAll = (_, _) => closes, AnotherIsOpen = _ => anotherIsOpen,
+        CloseAll = (_, _) => closes, AnotherIsOpen = _ => anotherIsOpen, StartsWithSystem = () => startsWithSystem,
 
         // 安裝工具做的事：刪掉整個安裝資料夾
         Uninstall = (root, _) => Directory.Delete(root, recursive: true),
@@ -289,6 +307,7 @@ public sealed class ProgramRemovalTests : IDisposable
         if (kind == RemovalKind.Portable) Create(ProgramFolder, ".portable");
         foreach (var file in new[] { "settings.json", "plugins.json", "notifications.dat", "contents/a.dat", "plugins/x/y.dll", "backups/before-1.0.0/settings.json", "logs/2027-01-02.log" }) Create(DataFolder, file);
         Create(_root.FullName, "velopack/velopack_DeskNotifierApp.log");
+        Create(_root.FullName, "Preferences/app.plist");
         foreach (var name in new[] { "connection/demo/password@abc", "connection/mail/login@def", "connection/mail/login@def#1/0", "store-key" }) _secrets.Write(name, "x");
 
         var program = registeredProgram ?? Path.Combine(ProgramFolder, "current", "DeskNotifier.exe");

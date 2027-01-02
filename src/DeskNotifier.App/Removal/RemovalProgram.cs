@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Security;
 using DeskKit.Core.Secrets;
 using DeskKit.Platform;
 using DeskNotifier.App.Updates;
@@ -111,7 +112,7 @@ internal static class RemovalProgram
 
         var targets = RemovalTargets.ForThisSystem(folders.InstanceName);
         ISecretStore secrets = OperatingSystem.IsWindows() ? new WindowsSecretStore(folders.InstanceName) : new MacSecretStore(folders.InstanceName);
-        using var removal = new ProgramRemoval(place, folders, targets, secrets, TimeProvider.System);
+        using var removal = new ProgramRemoval(place, folders, targets, secrets, TimeProvider.System) { StartsWithSystem = () => StartsWithSystem(place, folders) };
         removal.StartedAgain += App.ShowWindowFromAnotherStart;
 
         var info = RemovalInfo.Read(folders);
@@ -119,6 +120,20 @@ internal static class RemovalProgram
         App.Removal = () => new RemovalWindow(
             new RemovalViewModel(removal.RunAsync, info.Connections, other, ManualSteps.For(folders, targets.ToastSettingsKey), Path.Combine(folders.Data, ManualSteps.FileName)), info.Appearance);
         return showWindow();
+    }
+
+    private static bool StartsWithSystem(RemovalPlace place, AppFolders folders)
+    {
+        try
+        {
+            if (OperatingSystem.IsWindows()) return new WindowsStartup(folders.InstanceName, Path.Combine(place.Root, "current", "DeskNotifier.exe"), folders.StartupArguments).IsEnabled;
+            return OperatingSystem.IsMacOS() && new MacStartup(PlatformServices.MacStartupLabel(folders.InstanceName), Path.Combine(place.Root, "Contents", "MacOS", "DeskNotifier"), folders.StartupArgumentList).IsEnabled;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException)
+        {
+            // 讀不到就當成沒有開，裝回來之後可以自己打開
+            return false;
+        }
     }
 
     private static string CopyWindows(string programFolder, string copy)

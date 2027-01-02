@@ -15,6 +15,7 @@ removal_says() { removal dump | grep -F "$1"; }
 gone() { [ ! -e "$1" ]; }
 has_key() { security find-generic-password -s DeskNotifier; }
 no_key() { ! has_key; }
+no_receipts() { ! ls ~/Library/Receipts/io.github.mukula1221.DeskNotifier.* 2>/dev/null; }
 no_copies() { ! ls -d "$(getconf DARWIN_USER_TEMP_DIR)"DeskNotifier-remove-* 2>/dev/null; }
 open_removal() {
   check "打得開「設定」" within 30 pressed press 設定
@@ -34,6 +35,8 @@ sleep 1; shot 2-kept; removal dump > "$out/2-kept.txt"
 check "程式刪掉了" gone "$app"
 check "登入時自動啟動的設定刪掉了" gone "$agent"
 check "安裝工具的檔案刪掉了" gone ~/Library/Caches/velopack/DeskNotifierApp
+check "安裝工具的 log 刪掉了" gone ~/Library/Logs/velopack_DeskNotifierApp.log
+check "安裝紀錄刪掉了" no_receipts
 check "設定還在" test -f "$data/settings.json"
 check "金鑰還在" has_key
 check "有手動移除的步驟" test -f "$data/手動移除的步驟.txt"
@@ -43,7 +46,9 @@ check "暫存資料夾裡的移除程式也刪掉了" within 60 no_copies
 
 echo "== 裝回來，完整移除 =="
 install_app
-check "設定還是原來的" test -f "$data/手動移除的步驟.txt"
+check "設定還在" test -f "$data/settings.json"
+check "登入時自動啟動恢復了" within 30 grep -qF "$program" "$agent"
+check "「已經移除」的說明刪掉了" within 30 gone "$data/手動移除的步驟.txt"
 open_removal
 check "選「完整移除」" removal_pressed 完整移除
 check "按「移除」" removal_pressed 移除
@@ -56,6 +61,7 @@ check "程式刪掉了" gone "$app"
 check "設定刪掉了" gone "$data"
 check "登入時自動啟動的設定刪掉了" gone "$agent"
 check "鑰匙圈裡都刪掉了" no_key
+check "系統記的偏好設定刪掉了" gone ~/Library/Preferences/io.github.mukula1221.DeskNotifier.plist
 check "按「關閉」" removal_pressed 關閉
 check "暫存資料夾裡的移除程式也刪掉了" within 60 no_copies
 

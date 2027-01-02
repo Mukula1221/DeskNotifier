@@ -128,6 +128,21 @@ public sealed class RemovalViewTests : IDisposable
         Assert.Equal([false, false], _runs);
     });
 
+    // 做完之後視窗會變高。螢幕小的時候，下面的「關閉」不能跑到螢幕外面
+    [Fact]
+    public Task Done_StaysOnTheScreen() => HeadlessApp.RunAsync(async () =>
+    {
+        var window = Open();
+        var screen = window.Screens.ScreenFromWindow(window)!.WorkingArea;
+        window.Position = new(100, screen.Bottom - (int)window.Bounds.Height - 10);
+
+        Click(window, ButtonWith(window, "移除"));
+        await HeadlessApp.Until(() => Texts(window).Contains("已移除 Desk Notifier"), "沒有說移除好了");
+
+        await HeadlessApp.Until(() => window.Position.Y + window.Bounds.Height <= screen.Bottom, $"視窗超出螢幕：{window.Position.Y} + {window.Bounds.Height} > {screen.Bottom}");
+        Assert.True(window.Position.Y >= screen.Y);
+    });
+
     [Fact]
     public Task EveryLook_IsWhole() => HeadlessApp.RunAsync(async () =>
     {

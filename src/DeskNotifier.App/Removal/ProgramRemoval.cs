@@ -53,6 +53,9 @@ internal sealed class ProgramRemoval(RemovalPlace place, AppFolders folders, Rem
     /// <summary>還有別的資料夾的 Desk Notifier 開著，參數是這一份的資料夾。</summary>
     internal Func<string, bool> AnotherIsOpen { get; init; } = root => OtherCopy.AnyOutside(root, "DeskNotifier");
 
+    /// <summary>這一份現在開機會自動啟動。移除會刪掉登記，所以先看。</summary>
+    internal Func<bool> StartsWithSystem { get; init; } = () => false;
+
     /// <summary>叫安裝工具刪掉安裝資料夾，參數是安裝資料夾和最久等多久。</summary>
     internal Action<string, TimeSpan> Uninstall { get; init; } = RunInstaller;
 
@@ -68,12 +71,14 @@ internal sealed class ProgramRemoval(RemovalPlace place, AppFolders folders, Rem
         if (!CloseAll(place.Root, targets.LongestClose) || !TakeInstance(mustHave: !keepData)) return new(false, [], null);
 
         var failures = new List<RemovalFailure>();
+        var startsWithSystem = keepData && StartsWithSystem();
         RemoveRegistration(failures);
         var keptFolder = RemoveProgram(failures);
         if (!keepData) RemoveData(failures);
-        // 兩份共用同一個 log，開著的那一份會一直拿著
-        if (targets.InstallerLog is { } log && !AnotherIsOpen(place.Root) && !DeleteFile(log)) failures.Add(new("安裝工具的紀錄", log));
-        if (targets.InstallerCache is { } cache && !DeleteFolder(cache)) failures.Add(new("下載的更新", cache));
+        if (startsWithSystem) RememberStartup();
+
+        // 兩份共用，開著的那一份會一直拿著 log
+        if (!AnotherIsOpen(place.Root)) DeleteAll("安裝工具的紀錄", targets.InstallerFiles, failures);
         return new(true, failures, keptFolder);
     }
 
@@ -123,6 +128,27 @@ internal sealed class ProgramRemoval(RemovalPlace place, AppFolders folders, Rem
         }
     }
 
+    // 裝回來第一次打開時恢復，看 AppServices.TakeReinstalled
+    private void RememberStartup()
+    {
+        try
+        {
+            if (Directory.Exists(folders.Data)) File.WriteAllText(Path.Combine(folders.Data, DataFiles.RestoreStartup), "");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // 記不住的話，裝回來之後要自己到「設定」打開。不影響移除
+        }
+    }
+
+    private void DeleteAll(string what, IReadOnlyList<string> paths, List<RemovalFailure> failures)
+    {
+        foreach (var path in paths)
+        {
+            if (!(Directory.Exists(path) ? DeleteFolder(path) : DeleteFile(path))) failures.Add(new(what, path));
+        }
+    }
+
     private string? RemoveProgram(List<RemovalFailure> failures)
     {
         if (!Directory.Exists(place.Root)) return null;
@@ -169,6 +195,7 @@ internal sealed class ProgramRemoval(RemovalPlace place, AppFolders folders, Rem
             else if (target is not null) failures.Add(new(what, target));
         }
 
+        DeleteAll("系統的偏好設定", targets.SystemFiles, failures);
         if (!SecretNames.DeleteAll(secrets)) failures.Add(new("密碼", SystemText.Current.SecretPlace));
         if (OperatingSystem.IsWindows() && !DeleteToastSwitch()) failures.Add(new("系統「通知」設定裡的開關", RegistryPlace));
     }

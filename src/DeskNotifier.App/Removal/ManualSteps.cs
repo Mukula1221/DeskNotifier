@@ -16,8 +16,6 @@ internal static class ManualSteps
     /// <summary>手冊的「手動移除」。</summary>
     internal static Uri Manual { get; } = new("https://github.com/Mukula1221/DeskNotifier#手動移除");
 
-    private static string Shell => OperatingSystem.IsWindows() ? "PowerShell" : "「終端機」";
-
     /// <summary>這個系統的步驟。</summary>
     /// <param name="folders">那一份程式的資料夾。</param>
     /// <param name="toastSettingsKey">看 <see cref="RemovalTargets.ToastSettingsKey"/>。</param>
@@ -43,7 +41,7 @@ internal static class ManualSteps
     }
 
     /// <summary>給使用者看的說明，接著是步驟。</summary>
-    internal static string Intro => $"在 {Shell} 執行：";
+    internal static string Intro => OperatingSystem.IsWindows() ? "在 PowerShell 執行：" : "在「終端機」執行：";
 
     /// <summary>寫成文字檔的內容。</summary>
     /// <param name="steps"><see cref="For"/> 給的步驟。</param>

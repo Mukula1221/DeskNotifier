@@ -542,6 +542,18 @@ public sealed class AppServices : IAsyncDisposable
         ToastProblemChanged?.Invoke();
     }
 
+    // 移除時保留設定，現在又裝回來了。開機啟動的登記移除時刪掉了，原本有開的話回傳 true，只有一次
+    private bool TakeReinstalled()
+    {
+        // 這份說明寫著程式已經移除
+        File.Delete(Path.Combine(_folders.Data, ManualSteps.FileName));
+
+        var marker = Path.Combine(_folders.Data, DataFiles.RestoreStartup);
+        if (!File.Exists(marker)) return false;
+        File.Delete(marker);
+        return true;
+    }
+
     private void StartWithWindows()
     {
         try
@@ -552,7 +564,7 @@ public sealed class AppServices : IAsyncDisposable
                 Settings.Update(s => s);
                 if (Settings.Current.StartWithSystem) _platform.Startup.Set(true);
             }
-            else if (_platform.Startup.IsEnabled)
+            else if (TakeReinstalled() || _platform.Startup.IsEnabled)
             {
                 // 程式換了位置或換了資料夾參數，登記的就是舊的。只在開著時更新，Set(true) 會解除使用者在工作管理員的停用
                 _platform.Startup.Set(true);
