@@ -444,6 +444,47 @@ public sealed partial class SettingsTransferTests : IAsyncDisposable
         Assert.Equal(["https://xn--vil-qdd.example.com/a"], Assert.Single(preview.Plugins).Addresses);
     }
 
+    // 還沒裝的插件看不出哪個欄位是網址，所以每個欄位都看。被改成假主機的網址，安裝前就要看得到
+    [Fact]
+    public void Preview_MissingPlugin_ShowsEveryAddressInItsValues()
+    {
+        var pc = Open();
+        var file = FileWith(Connection("mail", "mail", new()
+        {
+            ["server"] = " https://еvil.example.com/a ", ["name"] = "公司信箱", ["proxy"] = "https://proxy.example.com:8443", ["empty"] = "", ["note"] = "看 https://a.example", ["same"] = "https://proxy.example.com:8443/",
+        }));
+
+        var missing = Assert.Single(pc.Transfer.Preview(file).Plugins);
+
+        Assert.Equal(("mail", "mail", false), (missing.ConnectionId, missing.PluginId, missing.IsInstalled));
+        Assert.Equal(["https://xn--vil-qdd.example.com/a", "https://proxy.example.com:8443/"], missing.Addresses);
+    }
+
+    [Fact]
+    public async Task Preview_TwoConnectionsOfAPlugin_KeepTheirOwnIds()
+    {
+        var pc = await OpenWithDemoAsync();
+        var second = Connection("demo-2", "demo", DemoValues("https://second.example.com"));
+
+        var preview = pc.Transfer.Preview(FileWith(Demo(), second, Connection("mail", "mail", []), Connection("mail-2", "mail", [])));
+
+        Assert.Equal([("demo", true, true), ("demo-2", true, false), ("mail", false, false), ("mail-2", false, false)],
+            preview.Plugins.Select(p => (p.ConnectionId, p.IsInstalled, p.ReplacesSettings)));
+    }
+
+    [Fact]
+    public void AddressesNotIn_FindsWhatTheUserHasNotSeen()
+    {
+        var pc = Open(WithChatPlugin());
+        var preview = pc.Transfer.Preview(FileWith(Demo("https://demo.example.com"), Connection("chat", "chat", new() { ["server"] = "https://chat.example.com" })));
+
+        Assert.Empty(preview.AddressesNotIn(new Dictionary<string, IReadOnlyList<string>> { ["demo"] = ["https://demo.example.com/", "https://other.example.com/"], ["chat"] = ["https://chat.example.com/"] }));
+
+        // 別組連線的網址看過也不算
+        Assert.Equal(["https://chat.example.com/"], preview.AddressesNotIn(new Dictionary<string, IReadOnlyList<string>> { ["demo"] = ["https://demo.example.com/", "https://chat.example.com/"] }));
+        Assert.Equal(["https://demo.example.com/"], preview.AddressesNotIn(new Dictionary<string, IReadOnlyList<string>> { ["demo"] = [], ["chat"] = ["https://chat.example.com/"] }));
+    }
+
     [Fact]
     public async Task Preview_MarksConnectionsWhoseAddressChanges()
     {
@@ -923,7 +964,7 @@ public sealed partial class SettingsTransferTests : IAsyncDisposable
         Assert.Equal(["mail", "demo"], preview.Plugins.Select(p => p.PluginId));
         var skipped = preview.Plugins[0];
         Assert.Equal(("信箱 插件", false, false, false), (skipped.Name, skipped.IsInstalled, skipped.ReplacesSettings, skipped.NeedsSignIn));
-        Assert.Empty(skipped.Addresses);
+        Assert.Equal(["https://mail.example.com/"], skipped.Addresses);
         Assert.Equal(["demo"], pc.Settings.Current.Connections.Select(c => c.ConnectionId));
         Assert.Equal("burst", pc.Demo.Values["scenario"]);
     }

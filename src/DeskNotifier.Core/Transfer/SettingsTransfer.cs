@@ -185,6 +185,26 @@ public sealed class SettingsTransfer
         return addresses;
     }
 
+    // 沒有插件，不知道哪些欄位是網址。能匯入的網址都要過得了 FieldValues.Url，所以每個值都用它試，過得了的全部列出來
+    private static List<string> PossibleAddresses(IReadOnlyDictionary<string, string> values)
+    {
+        var fields = new FieldValues(values, _ => null);
+        var addresses = new List<string>();
+        foreach (var key in values.Keys)
+        {
+            try
+            {
+                addresses.Add(Shown(fields.Url(key)));
+            }
+            catch (FormatException)
+            {
+                // 不是網址
+            }
+        }
+
+        return [.. addresses.Distinct()];
+    }
+
     // 現在存的網址不一定檢查過，設定檔可能被改過，所以不能丟例外。看不懂的照原樣比
     private static List<string> CurrentAddresses(PluginEntry plugin, IReadOnlyDictionary<string, string> values) =>
     [
@@ -241,7 +261,9 @@ public sealed class SettingsTransfer
                     : installed.FirstOrDefault(e => e.Info.Id == connection.PluginId));
             if (plugin is null)
             {
-                plugins.Add(new(connection.PluginId, connection.Name ?? connection.PluginId, false, false, false, false, []));
+                // 插件裝著卻不能用這個識別碼的話，永遠不會匯入，不用列網址
+                IReadOnlyList<string> possible = installed.Any(e => e.Info.Id == connection.PluginId) ? [] : PossibleAddresses(connection.Values);
+                plugins.Add(new(connection.Id, connection.PluginId, connection.Name ?? connection.PluginId, false, false, false, false, possible));
                 continue;
             }
 
@@ -269,7 +291,7 @@ public sealed class SettingsTransfer
             var changesAddress = stored is not null
                 && (!isSamePlugin || !CurrentAddresses(plugin, plugin.Complete(stored.Values)).SequenceEqual(addresses));
             // 讓使用者確認的是匯入之後會看到的名稱
-            plugins.Add(new(connection.PluginId, plugin.StoredName(displayName) ?? plugin.Info.Name, true, stored is not null, needsSignIn, changesAddress, addresses));
+            plugins.Add(new(connection.Id, connection.PluginId, plugin.StoredName(displayName) ?? plugin.Info.Name, true, stored is not null, needsSignIn, changesAddress, addresses));
         }
 
         // 插件多了新的一組連線時，那個插件還沒存過的連線也一起存，和「新增一組連線」一樣。
