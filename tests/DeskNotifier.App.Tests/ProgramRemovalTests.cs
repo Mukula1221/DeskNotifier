@@ -62,6 +62,7 @@ public sealed class ProgramRemovalTests : IDisposable
         Assert.Empty(result.Failures);
         Assert.Null(result.KeptFolder);
         Assert.False(Directory.Exists(place.Root), "程式還在");
+        Assert.Equal(!keepData, removal.RemovedEverything);
         Assert.False(File.Exists(InstallerLog), "安裝工具的 log 還在");
         Assert.Equal((false, false, false, false), (Has("Run", Folders.InstanceName), Has("Approved", Folders.InstanceName), HasKey($@"Classes\AppUserModelId\{Folders.InstanceName}"), HasKey($@"Classes\CLSID\{Clsid}")));
 

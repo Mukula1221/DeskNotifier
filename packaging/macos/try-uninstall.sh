@@ -61,9 +61,10 @@ check "程式刪掉了" gone "$app"
 check "設定刪掉了" gone "$data"
 check "登入時自動啟動的設定刪掉了" gone "$agent"
 check "鑰匙圈裡都刪掉了" no_key
-check "系統記的偏好設定刪掉了" gone ~/Library/Preferences/io.github.mukula1221.DeskNotifier.plist
 check "按「關閉」" removal_pressed 關閉
 check "暫存資料夾裡的移除程式也刪掉了" within 60 no_copies
+# 系統會在程式關掉時再寫一次，所以等移除程式也結束才看
+check "系統記的偏好設定刪掉了" gone ~/Library/Preferences/io.github.mukula1221.DeskNotifier.plist
 
 echo "還留在這台電腦的（只列出來看）："
 find ~/Library -iname '*desknotifier*' -not -path '*/DiagnosticReports/*' 2>/dev/null | head -20

@@ -23,6 +23,9 @@ internal static class RemovalProgram
 
     private const string TemporaryPrefix = "DeskNotifier-remove-";
 
+    // 這一份關掉之後還要再刪一次的檔案。macOS 會在程式關掉時寫偏好設定，移除程式和主程式用的是同一個檔案
+    private static IReadOnlyList<string> _writtenOnExit = [];
+
     /// <summary>要打開移除視窗，不是主程式。</summary>
     /// <param name="processPath">執行檔的路徑。</param>
     /// <param name="args">啟動參數。</param>
@@ -90,7 +93,7 @@ internal static class RemovalProgram
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or Win32Exception)
         {
-            if (copy is not null) Delete(copy);
+            if (copy is not null) Delete(copy, []);
             App.StartProblem = $"移除程式打不開，什麼都沒有刪除。\n\n{error.Message}";
             return showWindow();
         }
@@ -119,7 +122,9 @@ internal static class RemovalProgram
         var other = OperatingSystem.IsWindows() ? RemovalInfo.FindOtherCopy(place, folders.InstanceName, UninstallHook.Places.Windows) : null;
         App.Removal = () => new RemovalWindow(
             new RemovalViewModel(removal.RunAsync, info.Connections, other, ManualSteps.For(folders, targets.ToastSettingsKey), Path.Combine(folders.Data, ManualSteps.FileName)), info.Appearance);
-        return showWindow();
+        var exitCode = showWindow();
+        if (removal.RemovedEverything) _writtenOnExit = targets.SystemFiles;
+        return exitCode;
     }
 
     private static bool StartsWithSystem(RemovalPlace place, AppFolders folders)
@@ -160,15 +165,15 @@ internal static class RemovalProgram
 
         // macOS 的 /var 是連到 /private/var 的連結，執行檔的路徑會是後者
         if (copy?.Parent is { } parent && (InstallPlace.IsInsideOrSame(parent.FullName, temporary) || InstallPlace.IsInsideOrSame(parent.FullName, "/private" + temporary)))
-            Delete(copy.FullName);
+            Delete(copy.FullName, _writtenOnExit);
     }
 
-    // 程式結束之後才刪得掉自己，所以交給系統的 shell，每秒試一次，最多 30 次。路徑用環境變數傳，不用擔心裡面有特殊的字
-    private static void Delete(string copy)
+    // 程式結束之後才刪得掉自己，所以交給系統的 shell，每秒試一次，最多 30 次。路徑用環境變數或參數傳，不用擔心裡面有特殊的字
+    private static void Delete(string copy, IReadOnlyList<string> files)
     {
         var delete = OperatingSystem.IsWindows()
             ? new ProcessStartInfo("cmd.exe") { Arguments = "/d /c for /l %i in (1,1,30) do @(rmdir /s /q \"%DESKNOTIFIER_COPY%\" 2>nul & if not exist \"%DESKNOTIFIER_COPY%\" (exit) else (ping -n 2 127.0.0.1 >nul))" }
-            : new ProcessStartInfo("/bin/sh", ["-c", "for i in $(seq 30); do sleep 1; rm -rf \"$DESKNOTIFIER_COPY\" && exit; done"]);
+            : new ProcessStartInfo("/bin/sh", ["-c", "for i in $(seq 30); do sleep 1; rm -rf \"$@\" && exit; done", "sh", copy, .. files]);
         delete.UseShellExecute = false;
         delete.CreateNoWindow = true;
         delete.WorkingDirectory = Path.GetTempPath();

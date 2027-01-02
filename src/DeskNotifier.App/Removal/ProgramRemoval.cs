@@ -59,6 +59,9 @@ internal sealed class ProgramRemoval(RemovalPlace place, AppFolders folders, Rem
     /// <summary>叫安裝工具刪掉安裝資料夾，參數是安裝資料夾和最久等多久。</summary>
     internal Action<string, TimeSpan> Uninstall { get; init; } = RunInstaller;
 
+    /// <summary>做過完整移除。</summary>
+    internal bool RemovedEverything { get; private set; }
+
     /// <summary>移除。在背景執行，不會丟例外。</summary>
     /// <param name="keepData">留著設定、通知、插件和密碼。</param>
     internal Task<RemovalResult> RunAsync(bool keepData) => Task.Run(() => Run(keepData));
@@ -74,7 +77,12 @@ internal sealed class ProgramRemoval(RemovalPlace place, AppFolders folders, Rem
         var startsWithSystem = keepData && StartsWithSystem();
         RemoveRegistration(failures);
         var keptFolder = RemoveProgram(failures);
-        if (!keepData) RemoveData(failures);
+        if (!keepData)
+        {
+            RemoveData(failures);
+            RemovedEverything = true;
+        }
+
         if (startsWithSystem) RememberStartup();
 
         // 兩份共用，開著的那一份會一直拿著 log
