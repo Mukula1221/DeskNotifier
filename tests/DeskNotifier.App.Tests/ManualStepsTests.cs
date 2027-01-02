@@ -68,6 +68,16 @@ public sealed class ManualStepsTests : IDisposable
         Assert.Contains(ManualSteps.Manual.AbsoluteUri, text, StringComparison.Ordinal);
     }
 
+    // 自己選的資料夾可能還有別的檔案，指令會刪掉整個資料夾
+    [Fact]
+    public void DataFolderTheUserChose_RemindsToMoveOwnFilesFirst()
+    {
+        const string reminder = "先移走";
+
+        Assert.Contains(reminder, ManualSteps.For(Folders, "Toasts")[0].Text, StringComparison.Ordinal);
+        Assert.DoesNotContain(reminder, ManualSteps.For(AppFolders.FromArguments([]), "Toasts")[0].Text, StringComparison.Ordinal);
+    }
+
     private static async Task RunAsync(string command)
     {
         using var shell = Process.Start(new ProcessStartInfo("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", command]) { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true })!;

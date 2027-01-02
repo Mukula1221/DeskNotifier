@@ -2,6 +2,7 @@ using System.Runtime.Versioning;
 using DeskKit.Platform;
 using DeskNotifier.App.Removal;
 using DeskNotifier.App.Updates;
+using DeskNotifier.Core;
 using DeskNotifier.Core.Tests;
 using Microsoft.Win32;
 
@@ -60,7 +61,7 @@ public sealed class ProgramRemovalTests : IDisposable
 
         Assert.True(result.CouldClose);
         Assert.Empty(result.Failures);
-        Assert.Null(result.KeptFolder);
+        Assert.Empty(result.KeptFolders);
         Assert.False(Directory.Exists(place.Root), "程式還在");
         Assert.Equal(!keepData, removal.RemovedEverything);
         Assert.False(File.Exists(InstallerLog), "安裝工具的 log 還在");
@@ -203,9 +204,51 @@ public sealed class ProgramRemovalTests : IDisposable
         var result = await removal.RunAsync(keepData: false);
 
         Assert.Empty(result.Failures);
-        Assert.Equal(place.Root, result.KeptFolder);
+        Assert.Equal([place.Root], result.KeptFolders);
         Assert.Equal([mine], Directory.EnumerateFileSystemEntries(place.Root));
     }
+
+    // 啟動參數可以指到放了別的檔案的資料夾
+    [Fact]
+    public async Task Run_DataFolderTheUserChose_KeepsTheUsersOwnFiles()
+    {
+        var place = Install(RemovalKind.Portable);
+        string[] mine = ["settings.json.bak", "專案/報告.txt", "我的筆記.txt"];
+        foreach (var file in mine) Create(DataFolder, file);
+        using var removal = Create(place);
+
+        var result = await removal.RunAsync(keepData: false);
+
+        Assert.Empty(result.Failures);
+        Assert.Equal([DataFolder], result.KeptFolders);
+        Assert.Equal(mine.Order(StringComparer.Ordinal), Directory.EnumerateFiles(DataFolder, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(DataFolder, f).Replace('\\', '/')).Order(StringComparer.Ordinal));
+        Assert.Empty(_secrets.Names);
+    }
+
+    // 漏了一個的話，完整移除之後會留著，還會說成是使用者自己的檔案
+    [Fact]
+    public async Task Run_DataFolderTheUserChose_DeletesEverythingWeWrite()
+    {
+        var place = Install(RemovalKind.Portable);
+        foreach (var file in new[]
+        {
+            "settings.broken.json", ".settings.json.3f9a0c12d4e5b6a7.tmp", "notifications.broken.dat", "checkpoints/demo.json", "video-player/EBWebView/x", "pending-import.json", "restore-startup", "手動移除的步驟.txt",
+            "downloads/x.dnplugin", "plugin-index.json", "plugin-index.json.sig", "plugin-updates.json", "plugin-sandboxes.json", "plugin-sandboxes/a/x",
+            "host-downloads/x.nupkg", "host-index.json", "host-index.json.sig", "host-index-macos.json", "host-index-macos.json.sig", "host-update.json",
+        }) Create(DataFolder, file);
+        using var removal = Create(place);
+
+        var result = await removal.RunAsync(keepData: false);
+
+        Assert.Empty(result.Failures);
+        Assert.Empty(result.KeptFolders);
+        Assert.False(Directory.Exists(DataFolder), string.Join('、', Directory.Exists(DataFolder) ? Directory.GetFileSystemEntries(DataFolder) : []));
+    }
+
+    // 加了新的資料檔，移除時也要認得
+    [Fact]
+    public void OwnData_KnowsEveryDataFile() =>
+        Assert.All(typeof(DataFiles).GetFields().Select(f => (string)f.GetRawConstantValue()!), name => Assert.True(OwnData.Contains(name), name));
 
     // 啟動參數指到別的資料夾時，裡面不是這個程式的檔案就不能刪
     [Fact]

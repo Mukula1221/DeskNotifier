@@ -19,8 +19,8 @@ internal sealed record RemovalFailure(string What, string Where);
 /// <summary>移除的結果。</summary>
 /// <param name="CouldClose">Desk Notifier 關掉了。false 的話什麼都沒有刪。</param>
 /// <param name="Failures">沒有刪掉的，照順序。都刪掉了是空的。</param>
-/// <param name="KeptFolder">免安裝版的資料夾裡有使用者自己的檔案，所以資料夾留著。沒有留是 null。</param>
-internal sealed record RemovalResult(bool CouldClose, IReadOnlyList<RemovalFailure> Failures, string? KeptFolder);
+/// <param name="KeptFolders">裡面有使用者自己的檔案，所以留著的資料夾：免安裝版的，和使用者自己選的資料資料夾。沒有留是空的。</param>
+internal sealed record RemovalResult(bool CouldClose, IReadOnlyList<RemovalFailure> Failures, IReadOnlyList<string> KeptFolders);
 
 /// <summary>
 /// 移除程式，照設計文件「順序」那一節。要從別的資料夾執行，不然刪不掉自己。
@@ -68,15 +68,15 @@ internal sealed class ProgramRemoval(RemovalPlace place, AppFolders folders, Rem
 
     private RemovalResult Run(bool keepData)
     {
-        if (!CloseAll(place, targets.LongestClose) || !TakeInstance(mustHave: !keepData)) return new(false, [], null);
+        if (!CloseAll(place, targets.LongestClose) || !TakeInstance(mustHave: !keepData)) return new(false, [], []);
 
         var failures = new List<RemovalFailure>();
         var startsWithSystem = keepData && StartsWithSystem();
         RemoveRegistration(failures);
-        var keptFolder = RemoveProgram(failures);
+        var kept = new List<string?> { RemoveProgram(failures) };
         if (!keepData)
         {
-            RemoveData(failures);
+            kept.Add(RemoveData(failures));
             RemovedEverything = true;
         }
 
@@ -84,7 +84,7 @@ internal sealed class ProgramRemoval(RemovalPlace place, AppFolders folders, Rem
 
         // 兩份共用，開著的那一份會一直拿著 log
         if (!AnotherIsOpen(place.Root)) DeleteAll("安裝工具的紀錄", targets.InstallerFiles, failures);
-        return new(true, failures, keptFolder);
+        return new(true, failures, [.. kept.OfType<string>()]);
     }
 
     // 拿著之後 Desk Notifier 打不開，移除到一半才不會又寫檔。另一份開著時拿不到，要刪設定的話得先請它結束
@@ -150,7 +150,7 @@ internal sealed class ProgramRemoval(RemovalPlace place, AppFolders folders, Rem
     {
         foreach (var path in paths)
         {
-            if (!(Directory.Exists(path) ? DeleteFolder(path) : DeleteFile(path))) failures.Add(new(what, path));
+            if (!Delete(path)) failures.Add(new(what, path));
         }
     }
 
@@ -177,7 +177,7 @@ internal sealed class ProgramRemoval(RemovalPlace place, AppFolders folders, Rem
     {
         foreach (var path in PortableFiles.Select(name => Path.Combine(place.Root, name)))
         {
-            if (!(Directory.Exists(path) ? DeleteFolder(path) : DeleteFile(path))) failures.Add(new("程式", path));
+            if (!Delete(path)) failures.Add(new("程式", path));
         }
 
         if (failures.Exists(f => f.Where.StartsWith(place.Root, StringComparison.Ordinal))) return null;
@@ -186,9 +186,10 @@ internal sealed class ProgramRemoval(RemovalPlace place, AppFolders folders, Rem
         return null;
     }
 
-    private void RemoveData(List<RemovalFailure> failures)
+    private string? RemoveData(List<RemovalFailure> failures)
     {
         const string what = "設定和通知";
+        string? kept = null;
         if (Directory.Exists(folders.Data))
         {
             // 啟動參數可能指到別的資料夾。刪到一半再來一次時，認得出來的檔案可能已經刪掉了，所以只看第一次
@@ -196,13 +197,26 @@ internal sealed class ProgramRemoval(RemovalPlace place, AppFolders folders, Rem
 
             // 資料夾是連結的話只會刪掉連結，裡面的東西還在連到的地方
             var target = Directory.ResolveLinkTarget(folders.Data, returnFinalTarget: true)?.FullName;
-            if (_dataIsOurs == false || !DeleteFolder(folders.Data)) failures.Add(new(what, folders.Data));
+            if (_dataIsOurs == false) failures.Add(new(what, folders.Data));
+            else if (!folders.IsDefaultData && target is null) kept = RemoveOwnData(what, failures);
+            else if (!DeleteFolder(folders.Data)) failures.Add(new(what, folders.Data));
             else if (target is not null) failures.Add(new(what, target));
         }
 
         DeleteAll("系統的偏好設定", targets.SystemFiles, failures);
         if (!SecretNames.DeleteAll(secrets)) failures.Add(new("密碼", SystemText.Current.SecretPlace));
         if (OperatingSystem.IsWindows() && !DeleteToastSwitch()) failures.Add(new("系統「通知」設定裡的開關", RegistryPlace));
+        return kept;
+    }
+
+    // 使用者自己選的資料夾可能還有別的檔案，只刪這個程式寫的。有剩的話回傳資料夾，留著
+    private string? RemoveOwnData(string what, List<RemovalFailure> failures)
+    {
+        List<string> ours = [.. Directory.EnumerateFileSystemEntries(folders.Data).Where(path => OwnData.Contains(Path.GetFileName(path)))];
+        var couldDelete = ours.Count(Delete) == ours.Count;
+        if (couldDelete && Directory.EnumerateFileSystemEntries(folders.Data).Any()) return folders.Data;
+        if (!couldDelete || !DeleteFolder(folders.Data)) failures.Add(new(what, folders.Data));
+        return null;
     }
 
     [SupportedOSPlatform("windows")]
@@ -218,6 +232,8 @@ internal sealed class ProgramRemoval(RemovalPlace place, AppFolders folders, Rem
             return false;
         }
     }
+
+    private bool Delete(string path) => Directory.Exists(path) ? DeleteFolder(path) : DeleteFile(path);
 
     // Directory.Delete 遇到連結只刪連結本身
     private bool DeleteFolder(string path) => Retry(() =>

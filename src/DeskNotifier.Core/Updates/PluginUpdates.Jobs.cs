@@ -70,7 +70,7 @@ public sealed partial class PluginUpdates
         }
     }
 
-    private string DownloadsFolder => Path.Combine(Path.GetDirectoryName(_indexPath)!, "downloads");
+    private string DownloadsFolder => Path.Combine(Path.GetDirectoryName(_indexPath)!, DataFiles.PluginDownloads);
 
     /// <summary>可以更新和可以安裝的插件，順序照插件索引。沒有插件索引時是空的。</summary>
     /// <remarks>

@@ -57,7 +57,7 @@
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
-          <TextBlock Text="{Binding KeptFolder}" TextWrapping="Wrap" IsVisible="{Binding KeptFolder, Converter={x:Static ObjectConverters.IsNotNull}}" />
+          <TextBlock Text="{Binding KeptFolders}" TextWrapping="Wrap" IsVisible="{Binding KeptFolders, Converter={x:Static ObjectConverters.IsNotNull}}" />
           <StackPanel Spacing="12" IsVisible="{Binding ShowsSteps}">
             <TextBlock Text="設定和密碼還留在這台電腦。之後想全部刪掉，照下面的步驟做。" TextWrapping="Wrap" />
             <TextBlock Text="{Binding StepsIntro}" TextWrapping="Wrap" />

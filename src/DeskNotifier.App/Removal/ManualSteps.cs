@@ -23,18 +23,19 @@ internal static class ManualSteps
     {
         // 名稱只會是 DeskNotifier，或後面多 8 個十六進位字，不用跳脫
         var name = folders.InstanceName;
+        var data = folders.IsDefaultData ? "刪掉設定、通知和插件" : "刪掉設定、通知和插件。整個資料夾都會刪掉，裡面有你自己的檔案的話先移走";
         if (!OperatingSystem.IsWindows())
         {
             return
             [
-                new("刪掉設定、通知和插件", $"rm -rf '{folders.Data.Replace("'", @"'\''", StringComparison.Ordinal)}'"),
+                new(data, $"rm -rf '{folders.Data.Replace("'", @"'\''", StringComparison.Ordinal)}'"),
                 new("刪掉鑰匙圈裡的密碼", $"while security delete-generic-password -s {name} > /dev/null 2>&1; do :; done"),
             ];
         }
 
         return
         [
-            new("刪掉設定、通知和插件", $"Remove-Item -LiteralPath '{folders.Data.Replace("'", "''", StringComparison.Ordinal)}' -Recurse -Force"),
+            new(data, $"Remove-Item -LiteralPath '{folders.Data.Replace("'", "''", StringComparison.Ordinal)}' -Recurse -Force"),
             new("刪掉認證管理員裡的密碼", $$"""cmdkey /list | Select-String 'target=({{name}}/.*)$' | ForEach-Object { cmdkey "/delete:$($_.Matches[0].Groups[1].Value)" }"""),
             new("刪掉系統「通知」設定裡的開關", $@"Remove-Item -Path 'HKCU:\{toastSettingsKey}\{name}' -Recurse -ErrorAction SilentlyContinue"),
         ];

@@ -16,7 +16,7 @@ public sealed class RemovalViewTests : IDisposable
 {
     private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory("desk-notifier-");
     private readonly List<bool> _runs = [];
-    private RemovalResult _result = new(true, [], null);
+    private RemovalResult _result = new(true, [], []);
     private TaskCompletionSource? _hold;
 
     private AppFolders Folders => new(_root.FullName, Path.Combine(_root.FullName, "plugins"));
@@ -95,12 +95,12 @@ public sealed class RemovalViewTests : IDisposable
     [Fact]
     public Task CannotClose_SaysSo_AndCanTryAgain() => HeadlessApp.RunAsync(async () =>
     {
-        _result = new(false, [], null);
+        _result = new(false, [], []);
         var window = Open();
         Click(window, ButtonWith(window, "移除"));
         await HeadlessApp.Until(() => Texts(window).Contains($"Desk Notifier 關不掉，什麼都沒有刪除。請{SystemText.Current.QuitFromTray}，再試一次。"), "沒有說關不掉");
 
-        _result = new(true, [], null);
+        _result = new(true, [], []);
         Click(window, ButtonWith(window, "移除"));
         await HeadlessApp.Until(() => Texts(window).Contains("已移除 Desk Notifier"), "再試一次沒有移除");
     });
@@ -108,7 +108,7 @@ public sealed class RemovalViewTests : IDisposable
     [Fact]
     public Task Failures_AreListed_AndCanBeTriedAgain() => HeadlessApp.RunAsync(async () =>
     {
-        _result = new(true, [new("設定和通知", @"C:\data"), new("密碼", "Windows 認證管理員")], @"D:\Tools\DeskNotifier");
+        _result = new(true, [new("設定和通知", @"C:\data"), new("密碼", "Windows 認證管理員")], [@"D:\Tools\DeskNotifier", @"D:\data"]);
         var window = Open();
         Click(window, Options(window)[1]);
         Click(window, ButtonWith(window, "移除"));
@@ -119,10 +119,10 @@ public sealed class RemovalViewTests : IDisposable
 
         Assert.Contains(@"設定和通知：C:\data", Texts(window));
         Assert.Contains("密碼：Windows 認證管理員", Texts(window));
-        Assert.Contains("資料夾裡有你自己的檔案，所以留著：D:\\Tools\\DeskNotifier", Texts(window));
+        Assert.Contains("資料夾裡有你自己的檔案，所以留著：D:\\Tools\\DeskNotifier、D:\\data", Texts(window));
         HeadlessApp.SaveLook(window, "removal-failed.png");
 
-        _result = new(true, [], null);
+        _result = new(true, [], []);
         Click(window, ButtonWith(window, "再試一次"));
         await HeadlessApp.Until(() => Texts(window).Contains("已移除 Desk Notifier"), "再試一次沒有移除");
         Assert.Equal([false, false], _runs);

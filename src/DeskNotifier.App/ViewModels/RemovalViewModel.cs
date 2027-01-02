@@ -70,7 +70,7 @@ internal sealed class RemovalViewModel : ObservableObject
     public IReadOnlyList<string> Failures => IsDone ? [.. _result!.Failures.Select(f => $"{f.What}：{f.Where}")] : [];
 
     /// <summary>免安裝版的資料夾留著的原因。沒有留是 null。</summary>
-    public string? KeptFolder => IsDone && _result!.KeptFolder is { } folder ? $"資料夾裡有你自己的檔案，所以留著：{folder}" : null;
+    public string? KeptFolders => IsDone && _result!.KeptFolders.Count > 0 ? $"資料夾裡有你自己的檔案，所以留著：{string.Join('、', _result.KeptFolders)}" : null;
 
     /// <summary>顯示之後手動清掉的步驟。</summary>
     public bool ShowsSteps => IsDone && _keepsData;

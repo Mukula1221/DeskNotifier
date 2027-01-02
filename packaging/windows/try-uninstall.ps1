@@ -194,6 +194,12 @@ try {
     Write-Host '免安裝版：裝回來，從「設定」畫面完整移除'
     Expand-Archive (Join-Path $Packed 'DeskNotifierApp-win-Portable.zip') $root
     Set-Content (Join-Path $root '我的筆記.txt') '不是程式的檔案'
+    if (-not $Install) { Set-Content (Join-Path $data '我的檔案.txt') '不是程式的檔案' }
+
+    # 同一個資料夾裡別的工具，移除時不能關掉。ping 一直跑到被結束
+    $tool = Join-Path (New-Item (Join-Path $root '別的工具') -ItemType Directory) '別的工具.exe'
+    Copy-Item (Join-Path $env:SystemRoot 'System32\PING.EXE') $tool
+    $neighbour = Start-Process $tool '-t 127.0.0.1' -WindowStyle Hidden -PassThru
     $window = Start-App $root $arguments
     Wait-For '裝回來之後開機啟動沒有恢復' { (Get-ItemProperty $Run).$name } 30 | Out-Null
     Assert-That '「已經移除」的說明刪掉了' (-not (Test-Path (Join-Path $data '手動移除的步驟.txt')))
@@ -202,7 +208,9 @@ try {
     Remove-Everything (Wait-Removal)
     Assert-That '程式刪掉了' (-not (Test-Path (Join-Path $root 'current')))
     Assert-That '使用者自己的檔案還在' (Test-Path (Join-Path $root '我的筆記.txt'))
-    Assert-That '設定刪掉了' (-not (Test-Path $data))
+    Assert-That '同一個資料夾裡別的程式還開著' (-not $neighbour.HasExited)
+    if ($Install) { Assert-That '設定刪掉了' (-not (Test-Path $data)) }
+    else { Assert-That '自己選的資料資料夾只剩使用者的檔案' ((Get-ChildItem $data -Force).Name -join '、' -eq '我的檔案.txt') }
     Assert-That '密碼和金鑰刪掉了' ((Get-Secrets $name).Count -eq 0)
     Assert-That '開機啟動刪掉了' (-not (Get-ItemProperty $Run).$name)
     Assert-CopyGone
@@ -261,6 +269,7 @@ try {
 finally {
     # 失敗時也不留下試用的程式和登記
     Get-Process DeskNotifier, DeskNotifier.PluginHost, Uninstall -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$Work\*" -or $_.Path -like '*\DeskNotifier-remove-*' } | Stop-Process -Force
+    if ($neighbour -and -not $neighbour.HasExited) { $neighbour.Kill(); $neighbour.WaitForExit() }
     if ($name) {
         Remove-ItemProperty $Run -Name $name -ErrorAction SilentlyContinue
         Remove-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run' -Name $name -ErrorAction SilentlyContinue

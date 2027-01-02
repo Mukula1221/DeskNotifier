@@ -5,6 +5,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using DeskKit.Core.Storage;
 using DeskKit.Platform.Sandbox;
+using DeskNotifier.Core;
 using DeskNotifier.Core.Plugins.Remote;
 
 namespace DeskNotifier.App.Plugins;
@@ -20,13 +21,11 @@ namespace DeskNotifier.App.Plugins;
 [SupportedOSPlatform("macos")]
 internal sealed class MacPluginLauncher(string appFolder, string dataFolder, FileLog log, TimeProvider time) : IPluginProcessLauncher
 {
-    private const string Sandboxes = "plugin-sandboxes";
-
     private static readonly Dictionary<string, string> NoEnvironmentChanges = [];
 
     /// <summary>一個插件自己的資料夾。名稱是插件鍵的 SHA-256 前 16 個小寫十六進位字，插件鍵有什麼字都可以。</summary>
     internal static string FolderOf(string dataFolder, string pluginKey) =>
-        Path.Combine(dataFolder, Sandboxes, PluginHostConnection.ShortName(pluginKey));
+        Path.Combine(dataFolder, DataFiles.MacSandboxes, PluginHostConnection.ShortName(pluginKey));
 
     public async Task<IPluginProcess> StartAsync(PluginHostRequest request, CancellationToken ct)
     {
@@ -90,7 +89,7 @@ internal sealed class MacPluginLauncher(string appFolder, string dataFolder, Fil
         var keep = keepKeys.Select(key => FolderOf(dataFolder, key)).ToHashSet(StringComparer.Ordinal);
         try
         {
-            var all = Path.Combine(dataFolder, Sandboxes);
+            var all = Path.Combine(dataFolder, DataFiles.MacSandboxes);
             if (!Directory.Exists(all)) return;
             foreach (var folder in Directory.GetDirectories(all).Where(folder => !keep.Contains(folder))) Directory.Delete(folder, recursive: true);
         }
