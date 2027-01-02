@@ -231,6 +231,27 @@ public sealed class ProgramRemovalTests : IDisposable
         Assert.True(Directory.Exists(Path.Combine(place.Root, "current")));
     }
 
+    // 用系統管理員身分執行時，通知套件登記不了「點通知要啟動哪個程式」，只留下名稱，看不出是哪一份的
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task Run_NotificationNameWithoutAProgram_StaysOnlyForAnotherCopy(bool hasAnother, bool stays)
+    {
+        var place = Install(RemovalKind.Portable);
+        Registry.CurrentUser.DeleteSubKeyTree($@"{_testKey}\Classes\CLSID\{Clsid}");
+        if (hasAnother)
+        {
+            var other = Path.Combine(_root.FullName, "另一份");
+            foreach (var file in new[] { "current/DeskNotifier.exe", "Update.exe" }) Create(other, file);
+            Set("Run", Folders.InstanceName, $"\"{Path.Combine(other, "current", "DeskNotifier.exe")}\" --background");
+        }
+
+        using var removal = Create(place);
+        Assert.Empty((await removal.RunAsync(keepData: true)).Failures);
+
+        Assert.Equal(stays, HasKey($@"Classes\AppUserModelId\{Folders.InstanceName}"));
+    }
+
     // 兩份共用安裝工具的 log，開著的那一份會一直拿著，那不是沒刪乾淨
     [Fact]
     public async Task Run_WhileAnotherCopyIsOpen_LeavesTheSharedLog()

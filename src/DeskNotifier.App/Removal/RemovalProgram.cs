@@ -57,7 +57,16 @@ internal static class RemovalProgram
         }
 
         var at = Array.IndexOf(args, FromArgument);
-        return at < 0 ? StartCopy(args, showWindow) : ShowRemoval(at + 1 < args.Length ? args[at + 1] : "", folders, showWindow);
+        if (at < 0) return StartCopy(args, showWindow);
+        try
+        {
+            return ShowRemoval(at + 1 < args.Length ? args[at + 1] : "", folders, showWindow);
+        }
+        finally
+        {
+            // 取消、已經有別的移除視窗，或找不到要移除的，也都要刪掉暫存的這一份
+            DeleteThisCopy();
+        }
     }
 
     private static int StartCopy(string[] args, Func<int> showWindow)
@@ -68,9 +77,10 @@ internal static class RemovalProgram
             return showWindow();
         }
 
+        string? copy = null;
         try
         {
-            var copy = Directory.CreateTempSubdirectory(TemporaryPrefix).FullName;
+            copy = Directory.CreateTempSubdirectory(TemporaryPrefix).FullName;
             var program = place.Kind == RemovalKind.Mac ? CopyMac(place.Root, copy) : CopyWindows(Path.Combine(place.Root, "current"), copy);
 
             // 工作資料夾不能留在程式資料夾，不然刪不掉
@@ -79,6 +89,7 @@ internal static class RemovalProgram
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or Win32Exception)
         {
+            if (copy is not null) Delete(copy);
             App.StartProblem = $"移除程式打不開，什麼都沒有刪除。\n\n{error.Message}";
             return showWindow();
         }
@@ -107,9 +118,7 @@ internal static class RemovalProgram
         var other = OperatingSystem.IsWindows() ? RemovalInfo.FindOtherCopy(place, folders.InstanceName, UninstallHook.Places.Windows) : null;
         App.Removal = () => new RemovalWindow(
             new RemovalViewModel(removal.RunAsync, info.Connections, other, ManualSteps.For(folders, targets.ToastSettingsKey), Path.Combine(folders.Data, ManualSteps.FileName)), info.Appearance);
-        var exitCode = showWindow();
-        DeleteThisCopy();
-        return exitCode;
+        return showWindow();
     }
 
     private static string CopyWindows(string programFolder, string copy)
@@ -128,29 +137,34 @@ internal static class RemovalProgram
         return Path.Combine(copy, Path.GetFileName(app), "Contents", "MacOS", "DeskNotifier");
     }
 
-    // 程式結束之後才刪得掉自己，所以交給系統的 shell，每秒試一次，最多 30 次。路徑用環境變數傳，不用擔心裡面有特殊的字
     private static void DeleteThisCopy()
     {
         var temporary = Path.TrimEndingDirectorySeparator(Path.GetTempPath());
         var copy = new DirectoryInfo(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory));
         while (copy is not null && !copy.Name.StartsWith(TemporaryPrefix, StringComparison.Ordinal)) copy = copy.Parent;
-        // macOS 的 /var 是連到 /private/var 的連結，執行檔的路徑會是後者
-        if (copy?.Parent is not { } parent || !(InstallPlace.IsInsideOrSame(parent.FullName, temporary) || InstallPlace.IsInsideOrSame(parent.FullName, "/private" + temporary))) return;
 
+        // macOS 的 /var 是連到 /private/var 的連結，執行檔的路徑會是後者
+        if (copy?.Parent is { } parent && (InstallPlace.IsInsideOrSame(parent.FullName, temporary) || InstallPlace.IsInsideOrSame(parent.FullName, "/private" + temporary)))
+            Delete(copy.FullName);
+    }
+
+    // 程式結束之後才刪得掉自己，所以交給系統的 shell，每秒試一次，最多 30 次。路徑用環境變數傳，不用擔心裡面有特殊的字
+    private static void Delete(string copy)
+    {
         var delete = OperatingSystem.IsWindows()
             ? new ProcessStartInfo("cmd.exe") { Arguments = "/d /c for /l %i in (1,1,30) do @(rmdir /s /q \"%DESKNOTIFIER_COPY%\" 2>nul & if not exist \"%DESKNOTIFIER_COPY%\" (exit) else (ping -n 2 127.0.0.1 >nul))" }
             : new ProcessStartInfo("/bin/sh", ["-c", "for i in $(seq 30); do sleep 1; rm -rf \"$DESKNOTIFIER_COPY\" && exit; done"]);
         delete.UseShellExecute = false;
         delete.CreateNoWindow = true;
-        delete.WorkingDirectory = temporary;
-        delete.Environment["DESKNOTIFIER_COPY"] = copy.FullName;
+        delete.WorkingDirectory = Path.GetTempPath();
+        delete.Environment["DESKNOTIFIER_COPY"] = copy;
         try
         {
             using var started = Process.Start(delete);
         }
         catch (Win32Exception)
         {
-            // 留在暫存資料夾，系統清暫存檔時會清掉。程式已經移除好了，不用讓使用者看到錯誤
+            // 留在暫存資料夾，系統清暫存檔時會清掉。不影響移除的結果，不用讓使用者看到錯誤
         }
     }
 }

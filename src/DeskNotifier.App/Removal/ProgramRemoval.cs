@@ -4,6 +4,7 @@ using System.Runtime.Versioning;
 using System.Security;
 using DeskKit.Core.Secrets;
 using DeskKit.Platform;
+using DeskKit.UI;
 using DeskNotifier.App.Updates;
 using DeskNotifier.Core;
 using Microsoft.Win32;
@@ -97,10 +98,28 @@ internal sealed class ProgramRemoval(RemovalPlace place, AppFolders folders, Rem
         if (OperatingSystem.IsWindows() && targets.Registry is { } places)
         {
             failures.AddRange(UninstallHook.Run(place.Root, folders.InstanceName, folders.Data, places, time).Select(what => new RemovalFailure(what, RegistryPlace)));
+            if (!DeleteNamelessToast(places)) failures.Add(new("通知的登記", RegistryPlace));
         }
         else if (targets.StartupFile is { } file && !DeleteFile(file))
         {
             failures.Add(new("開機啟動", file));
+        }
+    }
+
+    // 通知套件登記不了「點通知要啟動哪個程式」時只留下名稱，例如用系統管理員身分執行。UninstallHook 看不出是哪一份的，所以留著。
+    // 這台電腦沒有另一份的話，就是這一份的
+    [SupportedOSPlatform("windows")]
+    private bool DeleteNamelessToast(UninstallHook.Places places)
+    {
+        try
+        {
+            if (RemovalInfo.FindOtherCopy(place, folders.InstanceName, places) is null && !AnotherIsOpen(place.Root))
+                ToastRegistration.Remove(folders.InstanceName, program => program is null, places.ClassesKey);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException)
+        {
+            return false;
         }
     }
 

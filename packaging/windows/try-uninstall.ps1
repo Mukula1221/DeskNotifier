@@ -162,8 +162,17 @@ try {
     Assert-That '有開機啟動' ([bool](Get-ItemProperty $Run).$name)
     Assert-That '認證管理員有金鑰' ((Get-Secrets $name).Count -gt 0)
     Start-Process (Join-Path $root 'Uninstall.exe') -ArgumentList $arguments
+    $removal = Wait-Removal
+    Start-Process (Join-Path $root 'Uninstall.exe') -ArgumentList $arguments
+    Wait-For '第二次沒有打開' { @(Get-ChildItem ([IO.Path]::GetTempPath()) -Filter 'DeskNotifier-remove-*' -Directory).Count -eq 2 } 30 | Out-Null
+    Wait-For '打開第二次，暫存的那一份沒有刪掉' { @(Get-ChildItem ([IO.Path]::GetTempPath()) -Filter 'DeskNotifier-remove-*' -Directory).Count -eq 1 } 60 | Out-Null
+    Press $removal '取消'
+    Assert-CopyGone
+    Assert-That '取消之後什麼都沒有刪' ((Test-Path (Join-Path $root 'current')) -and (Test-Path (Join-Path $data 'settings.json')) -and [bool](Get-ItemProperty $Run).$name)
+    Start-Process (Join-Path $root 'Uninstall.exe') -ArgumentList $arguments
     Remove-Keeping (Wait-Removal)
     Assert-That '程式資料夾刪掉了' (-not (Test-Path $root))
+    Assert-That '通知的登記刪掉了' (-not (Test-Path "HKCU:\Software\Classes\AppUserModelId\$name"))
     Assert-That '開機啟動刪掉了' (-not (Get-ItemProperty $Run).$name)
     Assert-That '設定還在' (Test-Path (Join-Path $data 'settings.json'))
     Assert-That '金鑰還在' ((Get-Secrets $name).Count -gt 0)
@@ -239,7 +248,7 @@ try {
 }
 finally {
     # 失敗時也不留下試用的程式和登記
-    Get-Process DeskNotifier, DeskNotifier.PluginHost, Uninstall -ErrorAction SilentlyContinue | Where-Object { $_.Path -and ($_.Path.StartsWith($Work) -or $_.Path -like '*\DeskNotifier-remove-*') } | Stop-Process -Force
+    Get-Process DeskNotifier, DeskNotifier.PluginHost, Uninstall -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$Work\*" -or $_.Path -like '*\DeskNotifier-remove-*' } | Stop-Process -Force
     if ($name) {
         Remove-ItemProperty $Run -Name $name -ErrorAction SilentlyContinue
         Remove-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run' -Name $name -ErrorAction SilentlyContinue
