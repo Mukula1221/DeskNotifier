@@ -18,6 +18,8 @@ public struct POINT { public int X; public int Y; }
 '@
 [void][Try.Native]::SetProcessDPIAware()
 
+if ($Install -and -not $env:GITHUB_ACTIONS) { throw '-Install 會刪掉真的設定，只能在 GitHub 的電腦上用' }
+
 $Automation = [System.Windows.Automation.AutomationElement]
 $Uninstalls = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\DeskNotifierApp'
 $Run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
@@ -115,6 +117,11 @@ function Start-App([string]$root, [string[]]$arguments) {
     Wait-For '主視窗沒有打開' { Get-Window 'Desk Notifier' $root }
 }
 
+function Start-Uninstaller {
+    $program = Join-Path $root 'Uninstall.exe'
+    if ($arguments) { Start-Process $program -ArgumentList $arguments } elseif ($Install) { Start-Process $program } else { throw '沒有帶資料資料夾，會動到平常那一份' }
+}
+
 # 移除程式在暫存資料夾裡打開視窗，只找自己啟動的那一個
 function Wait-Removal { Wait-For '移除視窗沒有打開' { Get-Window '移除 Desk Notifier' (Join-Path ([IO.Path]::GetTempPath()) 'DeskNotifier-remove-') } }
 
@@ -151,25 +158,30 @@ if (-not $env:GITHUB_ACTIONS -and (Test-Path $log)) { try { $keptLog = [IO.File]
 try {
     Write-Host '免安裝版：移除並保留設定'
     $root = Join-Path $Work '免安裝版'
-    $data = Join-Path $Work '資料'
+    $data = if ($Install) { Join-Path $env:LOCALAPPDATA 'DeskNotifier' } else { Join-Path $Work '資料' }
     $hash = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($data.ToUpperInvariant()))).Replace('-', '').ToLowerInvariant().Substring(0, 8)
-    $name = "DeskNotifier-$hash"
+    $name = if ($Install) { 'DeskNotifier' } else { "DeskNotifier-$hash" }
     Expand-Archive (Join-Path $Packed 'DeskNotifierApp-win-Portable.zip') $root
-    $arguments = '--data-folder', "`"$data`""
+    $arguments = if (-not $Install) { '--data-folder', "`"$data`"" }
     Start-App $root $arguments | Out-Null
     Save-Screen 'portable'
-    Assert-That 'Uninstall.exe 放到外層資料夾了' (Test-Path (Join-Path $root 'Uninstall.exe'))
+    if ($Install) { Assert-That 'Uninstall.exe 放到外層資料夾了' (Test-Path (Join-Path $root 'Uninstall.exe')) }
+    else {
+        # 直接點兩下會移除平常那一份的設定，所以用自己資料資料夾的那一份不能有。自己放一個來試，參數一定要帶
+        Assert-That '用自己的資料資料夾，外層沒有 Uninstall.exe' (-not (Test-Path (Join-Path $root 'Uninstall.exe')))
+        Copy-Item (Join-Path $root 'current\portable\Uninstall.exe') $root
+    }
     Assert-That '有開機啟動' ([bool](Get-ItemProperty $Run).$name)
     Assert-That '認證管理員有金鑰' ((Get-Secrets $name).Count -gt 0)
-    Start-Process (Join-Path $root 'Uninstall.exe') -ArgumentList $arguments
+    Start-Uninstaller
     $removal = Wait-Removal
-    Start-Process (Join-Path $root 'Uninstall.exe') -ArgumentList $arguments
+    Start-Uninstaller
     Wait-For '第二次沒有打開' { @(Get-ChildItem ([IO.Path]::GetTempPath()) -Filter 'DeskNotifier-remove-*' -Directory).Count -eq 2 } 30 | Out-Null
     Wait-For '打開第二次，暫存的那一份沒有刪掉' { @(Get-ChildItem ([IO.Path]::GetTempPath()) -Filter 'DeskNotifier-remove-*' -Directory).Count -eq 1 } 60 | Out-Null
     Press $removal '取消'
     Assert-CopyGone
     Assert-That '取消之後什麼都沒有刪' ((Test-Path (Join-Path $root 'current')) -and (Test-Path (Join-Path $data 'settings.json')) -and [bool](Get-ItemProperty $Run).$name)
-    Start-Process (Join-Path $root 'Uninstall.exe') -ArgumentList $arguments
+    Start-Uninstaller
     Remove-Keeping (Wait-Removal)
     Assert-That '程式資料夾刪掉了' (-not (Test-Path $root))
     Assert-That '通知的登記刪掉了' (-not (Test-Path "HKCU:\Software\Classes\AppUserModelId\$name"))
@@ -196,8 +208,6 @@ try {
     Assert-CopyGone
 
     if (-not $Install) { Write-Host '都對。'; return }
-    if (-not $env:GITHUB_ACTIONS) { throw '-Install 會刪掉真的設定，只能在 GitHub 的電腦上用' }
-
     $root = Join-Path $env:LOCALAPPDATA 'DeskNotifierApp'
     $data = Join-Path $env:LOCALAPPDATA 'DeskNotifier'
     $shortcut = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Desk Notifier.lnk'

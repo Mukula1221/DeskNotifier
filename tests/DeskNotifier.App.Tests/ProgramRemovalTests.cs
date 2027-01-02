@@ -236,11 +236,13 @@ public sealed class ProgramRemovalTests : IDisposable
         Assert.True(Directory.Exists(Path.Combine(place.Root, "current")));
     }
 
-    // 用系統管理員身分執行時，通知套件登記不了「點通知要啟動哪個程式」，只留下名稱，看不出是哪一份的
+    // 程式正常結束時，通知套件會自己刪掉「點通知要啟動哪個程式」，只留下名稱，看不出是哪一份的。
+    // 開著的另一份用的是別的名稱時（換過資料資料夾），不能因此留著這一份的
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, true)]
-    public async Task Run_NotificationNameWithoutAProgram_StaysOnlyForAnotherCopy(bool hasAnother, bool stays)
+    [InlineData(false, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, true)]
+    public async Task Run_NotificationNameWithoutAProgram_StaysOnlyForAnotherCopy(bool hasAnother, bool unrelatedIsOpen, bool stays)
     {
         var place = Install(RemovalKind.Portable);
         Registry.CurrentUser.DeleteSubKeyTree($@"{_testKey}\Classes\CLSID\{Clsid}");
@@ -251,7 +253,7 @@ public sealed class ProgramRemovalTests : IDisposable
             Set("Run", Folders.InstanceName, $"\"{Path.Combine(other, "current", "DeskNotifier.exe")}\" --background");
         }
 
-        using var removal = Create(place);
+        using var removal = Create(place, anotherIsOpen: unrelatedIsOpen);
         Assert.Empty((await removal.RunAsync(keepData: true)).Failures);
 
         Assert.Equal(stays, HasKey($@"Classes\AppUserModelId\{Folders.InstanceName}"));

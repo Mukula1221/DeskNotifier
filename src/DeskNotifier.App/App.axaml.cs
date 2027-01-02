@@ -174,7 +174,7 @@ internal sealed partial class App : Application
         }
 
         _services = services;
-        if (OperatingSystem.IsWindows() && place is not null) UninstallEntry.Ensure(place, UninstallHook.Places.Windows, services.Log);
+        if (OperatingSystem.IsWindows() && place is not null) UninstallEntry.Ensure(place, UninstallHook.Places.Windows, folders.IsDefaultData, services.Log);
 
         // 同一個資料夾有兩個 FileLog 同時寫的話，其中一筆會寫不進去
         UpdateLog?.Share(services.Log);

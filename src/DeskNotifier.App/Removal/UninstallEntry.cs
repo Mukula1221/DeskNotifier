@@ -20,14 +20,15 @@ internal static class UninstallEntry
     /// </summary>
     /// <param name="place">現在這一份。</param>
     /// <param name="places">登記的位置。</param>
+    /// <param name="usesDefaultData">用預設的資料資料夾。換過的話不放外層的移除程式：直接點兩下不會帶參數，刪到的會是平常那一份的設定。</param>
     /// <param name="log">寫 log。</param>
     [SupportedOSPlatform("windows")]
-    internal static void Ensure(RemovalPlace place, UninstallHook.Places places, FileLog log)
+    internal static void Ensure(RemovalPlace place, UninstallHook.Places places, bool usesDefaultData, FileLog log)
     {
         try
         {
             if (place.Kind == RemovalKind.Installed) ReplaceCommand(place, places);
-            else if (place.Kind == RemovalKind.Portable) PutOutside(place);
+            else if (place.Kind == RemovalKind.Portable && usesDefaultData) PutOutside(place);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException)
         {

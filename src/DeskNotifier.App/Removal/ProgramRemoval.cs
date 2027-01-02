@@ -119,14 +119,14 @@ internal sealed class ProgramRemoval(RemovalPlace place, AppFolders folders, Rem
         }
     }
 
-    // 通知套件登記不了「點通知要啟動哪個程式」時只留下名稱，例如用系統管理員身分執行。UninstallHook 看不出是哪一份的，所以留著。
-    // 這台電腦沒有另一份的話，就是這一份的
+    // 程式正常結束時，通知套件會刪掉「點通知要啟動哪個程式」，只留下名稱。UninstallHook 看不出是哪一份的，所以留著。
+    // 拿得到 SingleInstance 代表沒有別人正在用這個名稱，也沒有登記另一份的話，就是這一份的
     [SupportedOSPlatform("windows")]
     private bool DeleteNamelessToast(UninstallHook.Places places)
     {
         try
         {
-            if (RemovalInfo.FindOtherCopy(place, folders.InstanceName, places) is null && !AnotherIsOpen(place.Root))
+            if (RemovalInfo.FindOtherCopy(place, folders.InstanceName, places) is null && _instance is not null)
                 ToastRegistration.Remove(folders.InstanceName, program => program is null, places.ClassesKey);
             return true;
         }

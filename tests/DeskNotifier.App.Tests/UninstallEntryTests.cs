@@ -42,11 +42,11 @@ public sealed class UninstallEntryTests : IDisposable
         for (var update = 0; update < 2; update++)
         {
             Register(App);
-            UninstallEntry.Ensure(place, Places, _log);
+            UninstallEntry.Ensure(place, Places, usesDefaultData: true, _log);
             Assert.Equal((Ours, $"{Original} --silent"), Registered());
         }
 
-        UninstallEntry.Ensure(place, Places, _log);
+        UninstallEntry.Ensure(place, Places, usesDefaultData: true, _log);
         Assert.Equal(Ours, Registered().Command);
     }
 
@@ -56,7 +56,7 @@ public sealed class UninstallEntryTests : IDisposable
         var place = Install(isPortable: false);
         Register(Path.Combine(_root.FullName, "app2"));
 
-        UninstallEntry.Ensure(place, Places, _log);
+        UninstallEntry.Ensure(place, Places, usesDefaultData: true, _log);
 
         Assert.Equal(Original, Registered().Command);
     }
@@ -69,7 +69,7 @@ public sealed class UninstallEntryTests : IDisposable
         File.Delete(Path.Combine(App, "current", "Uninstall.exe"));
         Register(App);
 
-        UninstallEntry.Ensure(place, Places, _log);
+        UninstallEntry.Ensure(place, Places, usesDefaultData: true, _log);
 
         Assert.Equal(Original, Registered().Command);
     }
@@ -77,7 +77,7 @@ public sealed class UninstallEntryTests : IDisposable
     [Fact]
     public void Installed_WithoutAnEntry_DoesNotCreateOne()
     {
-        UninstallEntry.Ensure(Install(isPortable: false), Places, _log);
+        UninstallEntry.Ensure(Install(isPortable: false), Places, usesDefaultData: true, _log);
 
         Assert.Null(Registry.CurrentUser.OpenSubKey(_testKey));
     }
@@ -88,12 +88,23 @@ public sealed class UninstallEntryTests : IDisposable
         var place = Install(isPortable: true);
         var outside = Path.Combine(App, "Uninstall.exe");
 
-        UninstallEntry.Ensure(place, Places, _log);
+        UninstallEntry.Ensure(place, Places, usesDefaultData: true, _log);
         Assert.Equal("新的", File.ReadAllText(outside));
 
         File.WriteAllText(outside, "舊的");
-        UninstallEntry.Ensure(place, Places, _log);
+        UninstallEntry.Ensure(place, Places, usesDefaultData: true, _log);
         Assert.Equal("新的", File.ReadAllText(outside));
+    }
+
+    // 直接點兩下不會帶 --data-folder，移除的會是平常那一份的設定，例如從試用版刪到真的設定
+    [Fact]
+    public void Portable_WithItsOwnDataFolder_HasNoUninstallerOutside()
+    {
+        var place = Install(isPortable: true);
+
+        UninstallEntry.Ensure(place, Places, usesDefaultData: false, _log);
+
+        Assert.False(File.Exists(Path.Combine(App, "Uninstall.exe")));
     }
 
     // 放不進去只是少一個方便的入口，不能讓程式打不開
@@ -103,7 +114,7 @@ public sealed class UninstallEntryTests : IDisposable
         var place = Install(isPortable: true);
         Directory.CreateDirectory(Path.Combine(App, "Uninstall.exe"));
 
-        UninstallEntry.Ensure(place, Places, _log);
+        UninstallEntry.Ensure(place, Places, usesDefaultData: true, _log);
 
         Assert.NotEmpty(Directory.GetFiles(Path.Combine(_root.FullName, "logs")));
     }
