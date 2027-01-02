@@ -679,10 +679,10 @@ public sealed class PluginDetailViewModel : PluginMenuViewModel, IDisposable
         Form = next;
     }
 
-    // 插件沒有說哪些欄位是連線用的。最後一個網址、帳號或密碼，和前面的每一項都算
+    // 插件沒有說哪些欄位是連線用的。最後一個網址、主機、帳號或密碼，和前面的每一項都算
     private static Func<SettingField, string> SectionsOf(IReadOnlyList<SettingField> fields)
     {
-        var connection = fields.Reverse().SkipWhile(f => !(f.IsIdentity || f.Kind is FieldKind.Url or FieldKind.Secret)).Select(f => f.Key).ToHashSet();
+        var connection = fields.Reverse().SkipWhile(f => !(f.IsIdentity || f.IsHost || f.Kind is FieldKind.Url or FieldKind.Secret)).Select(f => f.Key).ToHashSet();
         return field => connection.Contains(field.Key) ? Connection : "通知";
     }
 

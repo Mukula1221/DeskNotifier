@@ -6,7 +6,7 @@
 
 **做法：** 匯入沿用現有的插件下載（`PluginUpdates`）和重新啟動，重新啟動前把匯入檔存下來，載入插件後接著匯入。移除程式是主程式的啟動檔改名，先複製到暫存資料夾再執行，用假的位置測每一步。
 
-**用到的：** .NET 10、Avalonia、Velopack 1.2.161、xUnit。DeskKit 維持 0.14.0，不用改。
+**用到的：** .NET 10、Avalonia、Velopack 1.2.161、xUnit。DeskKit 0.15.0。
 
 **設計：** [匯入](../specs/2027-01-02-import-plugins-design.md)、[移除](../specs/2027-01-02-uninstall-design.md)。分支 `feature/transfer-and-uninstall`。
 

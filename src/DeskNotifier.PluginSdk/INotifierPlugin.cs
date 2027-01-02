@@ -43,12 +43,11 @@ public interface INotifierPlugin
     /// 帳號要標 <see cref="SettingField.IsIdentity"/>：換了帳號，主程式才會忘掉舊密碼，匯出設定時也才拿得掉。
     /// </para>
     /// <para>
-    /// <b>收到密碼或 token 的每一台伺服器，都要是 <see cref="FieldKind.Url"/> 欄位，不能用文字欄位。</b>
-    /// 主程式把密碼綁在看得到的網址欄位（主機和 port）和帳號欄位上，其中一個變了就不會再拿出舊密碼。
-    /// 用文字欄位填主機的話，別人改過的設定檔可以換掉主機，使用者匯入之後，舊密碼就會送到別人的伺服器。
-    /// 不是 HTTP 的服務也一樣，請使用者填 <c>https://mail.example.com</c> 或 <c>https://imap.example.com:993</c>，
-    /// 插件只用 <see cref="FieldValues.Url"/> 的 <see cref="Uri.Host"/> 和 <see cref="Uri.Port"/>。
-    /// 使用者沒有寫 port 的時候 <see cref="Uri.IsDefaultPort"/> 是 true，要改用服務自己的 port，例如 IMAP 的 993。
+    /// <b>收到密碼或 token 的每一台伺服器，都要是 <see cref="FieldKind.Url"/> 欄位，或標了 <see cref="SettingField.IsHost"/> 的文字欄位。</b>
+    /// 主程式把密碼綁在看得到的網址、主機和帳號欄位上，其中一個變了就不會再拿出舊密碼。匯入設定前，也會列出每個網址和主機給使用者確認。
+    /// 用沒有標的文字欄位填主機的話，別人改過的設定檔可以換掉主機，使用者匯入之後，舊密碼就會送到別人的伺服器。
+    /// 不是 HTTP 的服務用 <see cref="SettingField.IsHost"/>，請使用者填 <c>imap.example.com</c> 或 <c>imap.example.com:1993</c>，用 <see cref="FieldValues.Host"/> 讀。
+    /// 使用者沒有寫 port 的時候是 null，要用服務自己的 port，例如 IMAP 的 993。
     /// 位址固定寫在程式裡的服務，不需要這種欄位。
     /// </para>
     /// </remarks>

@@ -62,6 +62,8 @@ public static class PluginContractChecks
         {
             if (field.VisibleWhen is { } condition && FindConditionProblem(condition, fields) is { } reason)
                 problems.Add($"欄位「{OneLine(field.Key)}」的 VisibleWhen {OneLine(reason)}。");
+            if (field is { IsHost: true, Kind: not FieldKind.Text })
+                problems.Add($"欄位「{OneLine(field.Key)}」的 IsHost 只有文字欄位有用。填網址的話用 FieldKind.Url，不用標 IsHost。");
             if (field.SignIn is { } signIn)
                 problems.AddRange(FindSignInProblems(field, signIn, fields).Select(problem => $"欄位「{OneLine(field.Key)}」的 SignIn {OneLine(problem)}。"));
         }

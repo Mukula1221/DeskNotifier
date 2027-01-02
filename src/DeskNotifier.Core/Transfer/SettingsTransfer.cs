@@ -11,7 +11,7 @@ namespace DeskNotifier.Core.Transfer;
 /// </summary>
 /// <remarks>
 /// <para>
-/// 匯入檔可能被人改過，例如把網址換成假的主機來騙密碼。所以匯入前先用 <see cref="Preview"/> 列出每個網址給使用者確認，
+/// 匯入檔可能被人改過，例如把網址換成假的主機來騙密碼。所以匯入前先用 <see cref="Preview"/> 列出每個網址和主機給使用者確認，
 /// 伺服器、帳號或插件換掉的連線，舊的密碼會刪掉。整份檔案檢查過才會改設定，有一個地方不對就整份拒絕。
 /// </para>
 /// <para>
@@ -173,20 +173,28 @@ public sealed class SettingsTransfer
         return known;
     }
 
-    // 網址欄位都要是 https，不能有帳號。回傳的網址用 IdnHost，西里爾字母的 е 冒充 e 的主機會變成 xn-- 開頭
+    // 插件說會連過去的欄位：網址，和標了 IsHost 的主機
+    private static IEnumerable<SettingField> AddressFields(PluginEntry plugin, IReadOnlyDictionary<string, string> values) =>
+        plugin.PluginFields.Where(f => f is { Kind: FieldKind.Url } or { Kind: FieldKind.Text, IsHost: true } && !string.IsNullOrWhiteSpace(values[f.Key]));
+
+    // 網址欄位都要是 https，不能有帳號。回傳的主機用 IdnHost，西里爾字母的 е 冒充 e 的主機會變成 xn-- 開頭
     private static List<string> Addresses(PluginEntry plugin, IReadOnlyDictionary<string, string> values)
     {
         var addresses = new List<string>();
-        foreach (var field in plugin.PluginFields.Where(f => f.Kind == FieldKind.Url && !string.IsNullOrWhiteSpace(values[f.Key])))
+        foreach (var field in AddressFields(plugin, values))
         {
             // 看不到的欄位 FormRules 不檢查，但是一樣不能放 http 的網址
             if (FormRules.Check([field with { IsRequired = false, VisibleWhen = null }], values, _ => true) is [var problem, ..])
             {
+                // 看不到又讀不出來的主機連不出去，以後要用時存檔會檢查。以前的插件不檢查，使用者可能留著打錯的，不能因此整份不收
+                if (field.Kind != FieldKind.Url && !field.IsVisible(values)) continue;
+
                 var label = plugin.Fields.Single(f => f.Key == field.Key).Label;
                 throw new ImportException($"{plugin.DisplayName}的「{label}」：{problem.Message}，檔案可能被改過");
             }
 
-            addresses.Add(Shown(new FieldValues(values, _ => null).Url(field.Key)));
+            var read = new FieldValues(values, _ => null);
+            addresses.Add(field.Kind == FieldKind.Url ? Shown(read.Url(field.Key)) : Shown(read.Host(field.Key)));
         }
 
         return addresses;
@@ -215,19 +223,22 @@ public sealed class SettingsTransfer
     // 現在存的網址不一定檢查過，設定檔可能被改過，所以不能丟例外。看不懂的照原樣比
     private static List<string> CurrentAddresses(PluginEntry plugin, IReadOnlyDictionary<string, string> values) =>
     [
-        .. plugin.PluginFields.Where(f => f.Kind == FieldKind.Url && !string.IsNullOrWhiteSpace(values[f.Key])).Select(f =>
+        .. AddressFields(plugin, values).Select(f =>
         {
             try
             {
+                if (f.Kind != FieldKind.Url) return Shown(new FieldValues(values, _ => null).Host(f.Key));
                 return Uri.TryCreate(values[f.Key], UriKind.Absolute, out var uri) ? Shown(uri) : values[f.Key];
             }
             // .NET 的 Uri 讀某些文字的時候，丟的是 IndexOutOfRangeException，例如 // 後面接一個改變文字方向的字元
-            catch (Exception ex) when (ex is UriFormatException or IndexOutOfRangeException)
+            catch (Exception ex) when (ex is FormatException or IndexOutOfRangeException)
             {
                 return values[f.Key];
             }
         }),
     ];
+
+    private static string Shown((string Name, int? Port) host) => DisplayText.Clean(host.Port is null ? host.Name : $"{host.Name}:{host.Port}", MaxAddressLength);
 
     private static string Shown(Uri uri) => DisplayText.Clean(new UriBuilder(uri) { Host = uri.IdnHost }.Uri.AbsoluteUri, MaxAddressLength);
 

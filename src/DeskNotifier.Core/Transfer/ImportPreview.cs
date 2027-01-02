@@ -13,8 +13,9 @@ namespace DeskNotifier.Core.Transfer;
 /// <param name="NeedsSignIn">匯入之後要重新輸入密碼，例如換了伺服器或帳號，或這台電腦還沒存過密碼。</param>
 /// <param name="ChangesAddress">會蓋掉現有的設定，而且網址和現在的不一樣。還沒有設定過的連線是 false。</param>
 /// <param name="Addresses">
-/// 這組連線會連到的網址，整理過，主機名稱用實際連線的寫法，看起來像別的字母的主機也分得出來。
-/// 沒有安裝的插件看不出哪個欄位是網址，所以是每個欄位裡能匯入的網址，可能比實際會連的多，不會比較少。
+/// 這組連線會連到的網址和主機，整理過，主機名稱用實際連線的寫法，看起來像別的字母的主機也分得出來。
+/// 沒有安裝的插件看不出哪個欄位是網址，所以是每個欄位裡能匯入的網址，可能比實際會連的多。
+/// 只寫主機的（標了 <see cref="DeskKit.Forms.SettingField.IsHost"/>）要裝好插件才知道，到時候由 <see cref="ImportPreview.AddressesNotIn"/> 找出來再問一次。
 /// </param>
 public sealed record ImportedPlugin(
     string ConnectionId, string PluginId, string Name, bool IsInstalled, bool ReplacesSettings, bool NeedsSignIn, bool ChangesAddress, IReadOnlyList<string> Addresses);

@@ -46,7 +46,7 @@ public static class SecretNames
     /// 找不到的時候請使用者重新輸入，不要改用別的名稱找。
     /// </para>
     /// <para>
-    /// 綁定包含看得到的 <see cref="FieldKind.Url"/> 欄位（主機和 port），以及看得到的 <see cref="SettingField.IsIdentity"/> 欄位（前後的空白不算）。
+    /// 綁定包含看得到的 <see cref="FieldKind.Url"/> 欄位（主機和 port），以及看得到的 <see cref="SettingField.IsIdentity"/> 和 <see cref="SettingField.IsHost"/> 欄位（前後的空白不算）。
     /// 網址欄位也是身分的話，再加上路徑和後面的部分，因為帳號在那裡。
     /// 沒有值的欄位用 <see cref="SettingField.Default"/>，空的不算在內。密碼欄位一律不算。欄位的順序不影響。
     /// </para>
@@ -84,7 +84,7 @@ public static class SecretNames
                 bound.AddRange([field.Key, host, port]);
             }
 
-            if (field.IsIdentity && value.Length > 0) bound.AddRange([field.Key, value]);
+            if ((field.IsIdentity || field is { Kind: FieldKind.Text, IsHost: true }) && value.Length > 0) bound.AddRange([field.Key, value]);
         }
 
         // 每一段前面寫長度，不然「x」「yz」和「xy」「z」接起來一樣

@@ -366,6 +366,17 @@ public sealed class AppSettingsTests : IDisposable
         Assert.Equal(names.Length, names.Distinct().Count());
     }
 
+    // 插件作者只標了 IsHost、忘了標身分，換了主機一樣不能拿到舊密碼。兩個都標的，名稱要和以前只標身分的一樣，不然存過的密碼會找不到
+    [Fact]
+    public void SecretName_ChangesWithTheHost()
+    {
+        var host = new SettingField("host", "收信主機", FieldKind.Text) { IsHost = true };
+        string? Name(SettingField field, string value) => SecretNames.ForConnection("mail", "password", [field], new Dictionary<string, string> { ["host"] = value });
+
+        Assert.NotEqual(Name(host, "imap.example.com"), Name(host, "imap.evil.example"));
+        Assert.Equal(Name(host with { IsHost = false, IsIdentity = true }, "imap.example.com"), Name(host with { IsIdentity = true }, "imap.example.com"));
+    }
+
     // 例如 https://dav.example.com/ming/，帳號在路徑裡
     [Fact]
     public void SecretName_ChangesWithThePath_OfAnIdentityAddress()

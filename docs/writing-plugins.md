@@ -15,7 +15,7 @@ Desk Notifier 每支援一個服務（信箱、團隊聊天、公告網站），
 | 問題 | 寫在哪裡 |
 |---|---|
 | 使用者要填什麼才連得上？ | `Fields` |
-| 密碼或 token 會送到哪幾台伺服器？ | 每一台都是 `Fields` 裡的 `Url` 欄位，看[欄位怎麼定義](#欄位怎麼定義) |
+| 密碼或 token 會送到哪幾台伺服器？ | 每一台都是 `Fields` 裡的 `Url` 欄位，或標了 `IsHost` 的 `Text` 欄位，看[欄位怎麼定義](#欄位怎麼定義) |
 | 服務會主動通知你，還是只能定時去問？ | 決定用哪一種寫法，看[定時查詢和即時連線](#定時查詢和即時連線) |
 | 怎麼問「上次之後有哪些新的」？ | `PollAsync` 或 `RunAsync` |
 | 用什麼記住看到哪裡？例如最後一則的編號 | checkpoint |
@@ -345,7 +345,7 @@ public sealed class MailPlugin(Func<IMailbox> createMailbox, TimeProvider time) 
 
     public override IReadOnlyList<SettingField> Fields { get; } =
     [
-        // IMAP 不是網址，還是要用 Url 欄位，換了主機才不會把舊密碼送過去
+        // IMAP 不是網址，用 Url 欄位或標 IsHost 都可以，換了主機才不會把舊密碼送過去
         new("server", "信箱主機", FieldKind.Url) { IsRequired = true, Help = "例如 https://mail.example.com" },
         new("account", "帳號", FieldKind.Text) { IsRequired = true, IsIdentity = true },
         new("password", "密碼", FieldKind.Secret) { IsRequired = true },
@@ -538,18 +538,18 @@ public abstract class ChatWithFiles : PollingNotifierPlugin
 
 | `FieldKind` | 畫面 | 怎麼讀 |
 |---|---|---|
-| `Text` | 輸入框 | `values.Text("key")` |
+| `Text` | 輸入框 | `values.Text("key")`，標了 `IsHost` 的用 `values.Host("key")` |
 | `Url` | 輸入框，只接受 `https` | `values.Url("key")` |
 | `Secret` | 密碼輸入框 | `values.Secret("key")` |
 | `Choice` | 下拉選單 | `values.Text("key")` |
 | `Toggle` | 開關 | `values.Toggle("key")` |
 | `MultiChoice` | 兩欄開關。有 `LoadsChoices` 或上下層的是清單，一行一個開關 | `values.List("key")` |
 
-欄位照順序分成兩張卡片：最後一個 `Url`、`Secret` 或設了 `IsIdentity` 的欄位，和在它前面的每一項放「連線」，後面的放「通知」。所以網址、帳號、密碼要排在最前面。
+欄位照順序分成兩張卡片：最後一個 `Url`、`Secret`、設了 `IsHost` 或 `IsIdentity` 的欄位，和在它前面的每一項放「連線」，後面的放「通知」。所以網址、主機、帳號、密碼要排在最前面。
 
-**收到密碼或 token 的每一台伺服器，都要是 `Url` 欄位，不能用 `Text`。** 主程式把密碼綁在 `Url` 欄位（主機和 port）和帳號上，其中一個變了，就不會拿出舊密碼。用 `Text` 填主機的話，主程式不知道那是伺服器。別人給你的設定檔把主機換成他的，你匯入之後，存過的密碼就會送到他那裡。
+**收到密碼或 token 的每一台伺服器，都要是 `Url` 欄位，或標了 `IsHost` 的 `Text` 欄位。** 主程式把密碼綁在網址、主機（都包含 port）和帳號上，其中一個變了，就不會拿出舊密碼。匯入設定前，也會列出每個網址和主機給使用者確認。用沒有標的 `Text` 填主機的話，主程式不知道那是伺服器。別人給你的設定檔把主機換成他的，你匯入之後，存過的密碼就會送到他那裡。
 
-不是 HTTP 的服務也一樣。請使用者填 `https://mail.example.com` 或 `https://imap.example.com:993`，插件只用裡面的 `Host` 和 `Port`，上面的 `MailPlugin` 就是這樣。位址固定寫在程式裡的服務，不需要這種欄位。
+不是 HTTP 的服務也一樣，有兩種寫法。一種是標 `IsHost`，請使用者填 `imap.example.com` 或 `imap.example.com:1993`，用 `values.Host("key")` 讀出名稱和 port，沒有寫 port 是 `null`。要主程式 1.13.0 以上。另一種是用 `Url` 欄位，請使用者填 `https://mail.example.com` 或 `https://imap.example.com:993`，插件只用裡面的 `Host` 和 `Port`，上面的 `MailPlugin` 就是這樣。位址固定寫在程式裡的服務，不需要這種欄位。
 
 可以加的設定：
 
@@ -560,6 +560,7 @@ public abstract class ChatWithFiles : PollingNotifierPlugin
 - `SignIn`：這個密碼要在瀏覽器登入才拿得到，寫法在[用瀏覽器登入](#用瀏覽器登入)。
 - `VisibleWhen`：別的欄位等於某個值才顯示。例如登入方式選「個人 token」，才顯示 token 欄位。要寫選項的 `Value`，不是畫面上的名稱。開關是 `"true"` 或 `"false"`。不能指到密碼欄位，因為密碼不放在欄位的值裡。
 - `IsIdentity`：帳號一定要設。換了帳號，主程式才會忘掉舊密碼。匯出設定時，使用者也才能選擇不包含帳號。
+- `IsHost`：這個 `Text` 欄位填的是伺服器的主機。匯入設定時會列出來，換了主機會請使用者重新輸入密碼。
 - `LoadsChoices`：選項要從服務取得，例如頻道。另外要寫 `LoadChoicesAsync`，使用者按「載入清單」時會呼叫。
 - `FieldChoice.Website`：選了這個選項時，清單上方的「打開網頁」打開哪裡。沒有的話，用第一個看得到的 `Url` 欄位。
 
@@ -603,7 +604,7 @@ public abstract class ChatWithFiles : PollingNotifierPlugin
 插件拿得到使用者的密碼，也會收到陌生人寫的內容。
 
 - **密碼和 token 只能用在連線。** 不要寫進 log、例外訊息、通知、checkpoint 或選項，這些都沒有加密。也不要放在網址的參數，網址會出現在很多地方的 log。
-- **密碼只送到 `Url` 欄位填的伺服器。** 原因在[欄位怎麼定義](#欄位怎麼定義)。
+- **密碼只送到 `Url` 欄位或標了 `IsHost` 的欄位填的伺服器。** 原因在[欄位怎麼定義](#欄位怎麼定義)。
 - **兩個帳號之間不能共用任何狀態，包含 `HttpClient` 裡的。** 同一個插件物件可能同時連兩個帳號，`HttpClient` 預設會記住 cookie，第二個帳號就會用到第一個帳號的登入狀態。設 `UseCookies = false`，也不要把 token 放進 `DefaultRequestHeaders`，每個要求自己帶。
 - **信件主旨和訊息內容不要寫進 log。** 使用者可能會把 log 傳給別人。
 - **只用加密的連線，不要關掉憑證檢查。** 沒有「忽略憑證錯誤」的選項，也不要自己做一個。

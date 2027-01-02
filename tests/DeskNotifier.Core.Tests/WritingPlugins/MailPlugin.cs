@@ -19,7 +19,7 @@ public sealed class MailPlugin(Func<IMailbox> createMailbox, TimeProvider time) 
 
     public override IReadOnlyList<SettingField> Fields { get; } =
     [
-        // IMAP 不是網址，還是要用 Url 欄位，換了主機才不會把舊密碼送過去
+        // IMAP 不是網址，用 Url 欄位或標 IsHost 都可以，換了主機才不會把舊密碼送過去
         new("server", "信箱主機", FieldKind.Url) { IsRequired = true, Help = "例如 https://mail.example.com" },
         new("account", "帳號", FieldKind.Text) { IsRequired = true, IsIdentity = true },
         new("password", "密碼", FieldKind.Secret) { IsRequired = true },

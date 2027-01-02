@@ -64,6 +64,13 @@ public sealed class PluginContractChecksTests : IDisposable
     [InlineData("顯示條件的值不是 true 或 false")]
     [InlineData("顯示條件指到密碼欄位")]
     [InlineData("顯示條件是密碼欄位沒有值")]
+    [InlineData("瀏覽器登入不是密碼欄位")]
+    [InlineData("瀏覽器登入的網址不是 https")]
+    [InlineData("瀏覽器登入沒有程式編號的欄位")]
+    [InlineData("瀏覽器登入的帳號欄位不存在")]
+    [InlineData("瀏覽器登入的程式編號不是身分")]
+    [InlineData("主機不是文字欄位")]
+    [InlineData("刪掉的 Id 有密碼")]
     [InlineData("建構式一定要參數")]
     [InlineData("代表色是名稱")]
     [InlineData("代表色只有 3 碼")]
@@ -474,6 +481,7 @@ public sealed class PluginContractChecksTests : IDisposable
         ["瀏覽器登入沒有程式編號的欄位"] = (Fields(new SettingField("signIn", "登入", FieldKind.Secret) { SignIn = Login() }), "「client」"),
         ["瀏覽器登入的帳號欄位不存在"] = (Fields(Client, new SettingField("signIn", "登入", FieldKind.Secret) { SignIn = Login() with { AccountKey = "who" } }), "「who」"),
         ["瀏覽器登入的程式編號不是身分"] = (Fields(Client with { IsIdentity = false }, new SettingField("signIn", "登入", FieldKind.Secret) { SignIn = Login() }), "IsIdentity"),
+        ["主機不是文字欄位"] = (Fields(new SettingField("server", "伺服器", FieldKind.Url) { IsHost = true }), "IsHost"),
         ["建構式一定要參數"] = (_ =>
         {
             PluginContractChecks.CheckDescription(new PluginWithAnOptionalArgument());
