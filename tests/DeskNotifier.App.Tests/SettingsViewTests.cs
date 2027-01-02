@@ -13,6 +13,7 @@ using DeskKit.Core.Secrets;
 using DeskKit.Core.Storage;
 using DeskKit.Forms;
 using DeskKit.UI;
+using DeskNotifier.App.ViewModels;
 using DeskNotifier.App.Views;
 using DeskNotifier.Core;
 using DeskNotifier.Core.Plugins;
@@ -537,13 +538,15 @@ public sealed partial class SettingsViewTests : IDisposable
         Click(window, ButtonWith(page, "匯入設定"));
         var dialog = await DialogAsync<ImportDialog>(window);
 
+        await HeadlessApp.Until(() => !Texts(dialog).Contains("讀取中…"), "一直在讀插件清單");
+
         var shown = string.Join('\n', Texts(dialog));
         Assert.Contains("示範插件", shown, StringComparison.Ordinal);
         Assert.Contains("會蓋掉現在的設定", shown, StringComparison.Ordinal);
         Assert.Contains("網址會改變", shown, StringComparison.Ordinal);
         Assert.Contains("https://other.example.com/", shown, StringComparison.Ordinal);
         Assert.Contains("信箱", shown, StringComparison.Ordinal);
-        Assert.Contains("沒有安裝，會略過", shown, StringComparison.Ordinal);
+        Assert.Contains("讀不到官方插件清單，會略過", shown, StringComparison.Ordinal);
 
         Assert.Same(settings, desk.Services.Settings.Current);
         Assert.Equal(saved, File.ReadAllText(SettingsFile));
@@ -628,13 +631,13 @@ public sealed partial class SettingsViewTests : IDisposable
         // 網址一樣，密碼留著，不用重新輸入
         desk.Files.ToRead = FileFrom(desk.Services, "https://demo.example.com");
         await ImportAsync(window, page);
-        Assert.DoesNotContain(Texts(page), t => t.Contains("重新輸入密碼", StringComparison.Ordinal));
+        Assert.DoesNotContain("還要輸入密碼：", Texts(page));
 
         desk.Files.ToRead = FileFrom(desk.Services, "https://other.example.com", withMail: true);
         await ImportAsync(window, page);
 
         var message = Texts(page).Single(t => t.StartsWith("已匯入", StringComparison.Ordinal));
-        Assert.Contains("請到插件畫面重新輸入密碼：示範插件", message, StringComparison.Ordinal);
+        Assert.Equal([new SignInLink("示範插件", "demo")], window.ViewModel.Settings.SignIns);
         Assert.Contains("沒有安裝，已略過：信箱", message, StringComparison.Ordinal);
         Assert.False(DemoOf(desk).HasSecret("password", DemoOf(desk).Values));
     });
@@ -738,7 +741,7 @@ public sealed partial class SettingsViewTests : IDisposable
 
         var message = Texts(page).Single(t => t.StartsWith("已匯入", StringComparison.Ordinal));
         Assert.Contains("已匯入，但是後面的步驟出錯，詳細內容在 log", message, StringComparison.Ordinal);
-        Assert.Contains("請到插件畫面重新輸入密碼：示範插件", message, StringComparison.Ordinal);
+        Assert.Equal([new SignInLink("示範插件", "demo")], window.ViewModel.Settings.SignIns);
         Assert.Equal("https://other.example.com", DemoOf(desk).Values["server"]);
         Assert.False(window.ViewModel.Plugins.IsBlocked);
         Assert.Contains(
@@ -866,6 +869,7 @@ public sealed partial class SettingsViewTests : IDisposable
     {
         Click(window, ButtonWith(page, "匯入設定"));
         var dialog = await DialogAsync<ImportDialog>(window);
+        await HeadlessApp.Until(() => ButtonWith(dialog, "匯入").IsEffectivelyEnabled, "一直在讀插件清單");
         Click(dialog, ButtonWith(dialog, "匯入"));
         await HeadlessApp.Until(
             () => window.OwnedWindows.Count == 0 && !window.ViewModel.Plugins.IsBlocked && Texts(page).Any(t => t.StartsWith("已匯入", StringComparison.Ordinal)),

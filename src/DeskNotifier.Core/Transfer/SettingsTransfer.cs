@@ -64,6 +64,10 @@ public sealed class SettingsTransfer
     /// <exception cref="ImportException">檔案不能用，例如壞掉、版本太新、網址不是 https 或同一組連線出現兩次。</exception>
     public ImportPreview Preview(string json) => new(Plan(json).Plugins);
 
+    /// <summary>這組連線少了必填的密碼，要到「插件」畫面輸入。沒有這組連線時是 false。</summary>
+    /// <param name="connectionId">連線的識別碼。</param>
+    public bool NeedsSignIn(string connectionId) => _plugins.Plugins.FirstOrDefault(p => p.ConnectionId == connectionId) is { } plugin && LacksSecret(plugin, plugin.Values);
+
     /// <summary>
     /// 套用匯入檔：先檢查整份檔案，存進設定，刪掉換了伺服器、帳號或插件的連線的舊密碼，最後照新的設定重新啟動插件。
     /// </summary>
@@ -127,6 +131,9 @@ public sealed class SettingsTransfer
 
         if (errors.Count > 0) throw new AggregateException("匯入的設定已經存好，但是後面的步驟有錯誤。", errors);
     }
+
+    private static bool LacksSecret(PluginEntry plugin, IReadOnlyDictionary<string, string> values) =>
+        plugin.PluginFields.Any(f => f.Kind == FieldKind.Secret && f.IsRequired && f.IsVisible(values) && !plugin.HasSecret(f.Key, values));
 
     // 檔案裡沒有列到的插件留在原本的群組，排在後面
     private AppSettings WithLayout(NavLayout? layout, AppSettings settings) =>
@@ -286,8 +293,7 @@ public sealed class SettingsTransfer
 
             if (stored is not null) oldSecrets.AddRange(OldSecrets(stored, installed, connection.PluginId, values));
 
-            var needsSignIn = (stored is not null && !isSamePlugin) || plugin.PluginFields.Any(
-                f => f.Kind == FieldKind.Secret && f.IsRequired && f.IsVisible(values) && !plugin.HasSecret(f.Key, values));
+            var needsSignIn = (stored is not null && !isSamePlugin) || LacksSecret(plugin, values);
             var changesAddress = stored is not null
                 && (!isSamePlugin || !CurrentAddresses(plugin, plugin.Complete(stored.Values)).SequenceEqual(addresses));
             // 讓使用者確認的是匯入之後會看到的名稱

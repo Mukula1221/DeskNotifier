@@ -49,6 +49,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Notifications = new NotificationsViewModel(services.Notifications, services.Plugins, services.Settings, time, services.OpenLink);
         Plugins = new PluginsViewModel(services, pluginFiles);
         Settings = new SettingsViewModel(services, Plugins, files);
+        Settings.ConnectionRequested += ShowConnection;
         DismissWelcomeCommand = new RelayCommand(DismissWelcome);
         DismissBrokenFilesCommand = new RelayCommand(() => BrokenFiles = null);
 

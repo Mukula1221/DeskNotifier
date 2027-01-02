@@ -224,7 +224,9 @@ internal sealed partial class App : Application
             startedAgain = _startedAgain;
         }
 
-        if (OpensWindow || startedAgain) ShowWindow();
+        // 匯入設定時裝了缺的插件，重新啟動之後接著匯入，結果要看得到
+        if (OpensWindow || startedAgain || services.PendingImport is not null) ShowWindow();
+        if (services.PendingImport is { } pending && _window is MainWindow main) main.ContinueImport(pending);
     }
 
     // 啟動時問使用者能不能跳通知。之後跳不出來，或使用者回到視窗時再看一次，他可能剛到系統設定改過

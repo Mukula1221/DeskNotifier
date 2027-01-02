@@ -21,13 +21,24 @@ internal sealed partial class SettingsView : UserControl
 
     private void Watch(SettingsViewModel? page)
     {
-        if (_page is not null) _page.HostUpdate.ShowRequested -= ShowVersion;
+        if (_page is not null)
+        {
+            _page.HostUpdate.ShowRequested -= ShowVersion;
+            _page.TransferShowRequested -= ShowTransfer;
+        }
+
         _page = page;
-        if (page is not null) page.HostUpdate.ShowRequested += ShowVersion;
+        if (page is null) return;
+        page.HostUpdate.ShowRequested += ShowVersion;
+        page.TransferShowRequested += ShowTransfer;
     }
 
     // 剛從別的畫面換過來時還沒排版，排好之後才捲得到
-    private void ShowVersion() => Dispatcher.UIThread.Post(() => VersionSection.BringIntoView(), DispatcherPriority.Loaded);
+    private static void Show(Control section) => Dispatcher.UIThread.Post(() => section.BringIntoView(), DispatcherPriority.Loaded);
+
+    private void ShowVersion() => Show(VersionSection);
+
+    private void ShowTransfer() => Show(TransferSection);
 
     private async void OnExportClick(object? sender, RoutedEventArgs e)
     {
@@ -37,7 +48,12 @@ internal sealed partial class SettingsView : UserControl
     private async void OnImportClick(object? sender, RoutedEventArgs e)
     {
         if (DataContext is not SettingsViewModel page || TopLevel.GetTopLevel(this) is not Window owner) return;
-        await page.ImportAsync(preview => new ImportDialog(preview, page.Appearance).ShowDialog<bool>(owner));
+        await page.ImportAsync(preview => new ImportDialog(preview, page.Appearance).ShowDialog<ImportAnswer>(owner));
+    }
+
+    private void OnSignInClick(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is SettingsViewModel page && sender is Button { DataContext: SignInLink link }) page.RequestConnection(link.ConnectionId);
     }
 
     private async void OnVersionButtonClick(object? sender, RoutedEventArgs e)

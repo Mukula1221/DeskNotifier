@@ -7,6 +7,7 @@ using DeskKit.UI;
 using DeskNotifier.Core;
 using DeskNotifier.Core.Notifications;
 using DeskNotifier.Core.Plugins;
+using DeskNotifier.Core.Plugins.Packages;
 using DeskNotifier.Core.Transfer;
 
 namespace DeskNotifier.App.ViewModels;
@@ -45,6 +46,11 @@ public sealed class SettingOption : ObservableObject
     internal void Refresh() => OnPropertyChanged(nameof(IsSelected));
 }
 
+/// <summary>匯入之後還沒有密碼的一組連線，點了到「插件」畫面輸入。</summary>
+/// <param name="Name">連線的名稱，整理過。</param>
+/// <param name="ConnectionId">連線的識別碼。</param>
+public sealed record SignInLink(string Name, string ConnectionId);
+
 /// <summary>
 /// 「設定」畫面：外觀、開機啟動、斷線提醒、通知不顯示內容、匯出和匯入設定、主程式的版本和更新，以及開發者選項。只能在畫面執行緒上使用。
 /// </summary>
@@ -69,6 +75,7 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
     private bool _includesMyAccount = true;
     private string? _message;
     private string? _transferMessage;
+    private IReadOnlyList<SignInLink> _signIns = [];
     private bool _transferMessageIsProblem;
     private bool _isTransferring;
     private bool _isDisposed;
@@ -218,6 +225,22 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         private set => SetProperty(ref _transferMessageIsProblem, value);
     }
 
+    /// <summary>匯入之後還要輸入密碼的連線。輸入過的會拿掉。</summary>
+    public IReadOnlyList<SignInLink> SignIns
+    {
+        get => _signIns;
+        private set => SetProperty(ref _signIns, value);
+    }
+
+    /// <summary>使用者點了 <see cref="SignIns"/> 的一個，要到「插件」畫面選那一組連線。</summary>
+    internal event Action<string>? ConnectionRequested;
+
+    /// <summary>重新啟動之後接著匯入，做完了，要把結果捲進畫面。</summary>
+    internal event Action? TransferShowRequested;
+
+    /// <summary>觸發 <see cref="ConnectionRequested"/>。</summary>
+    internal void RequestConnection(string connectionId) => ConnectionRequested?.Invoke(connectionId);
+
     /// <summary>不再跟著設定更新。</summary>
     public void Dispose()
     {
@@ -268,8 +291,8 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
     /// 請使用者選檔案，先用 <paramref name="confirm"/> 顯示預覽，確認了才套用。
     /// 「插件」畫面正在存檔的話先等它存好，匯入時擋住那一頁。
     /// </summary>
-    /// <param name="confirm">顯示預覽，使用者確認匯入時回傳 true。</param>
-    public async Task ImportAsync(Func<ImportViewModel, Task<bool>> confirm)
+    /// <param name="confirm">顯示預覽，回傳使用者的決定。</param>
+    public async Task ImportAsync(Func<ImportViewModel, Task<ImportAnswer>> confirm)
     {
         ArgumentNullException.ThrowIfNull(confirm);
         if (_isTransferring) return;
@@ -282,6 +305,29 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         finally
         {
             _isTransferring = false;
+        }
+    }
+
+    /// <summary>裝好缺的插件、重新啟動之後，接著匯入。網址和使用者看過的都一樣就直接匯入，有沒看過的再用 <paramref name="confirm"/> 問一次。</summary>
+    /// <param name="pending">重新啟動之前留下來的匯入檔。</param>
+    /// <param name="confirm">顯示預覽，回傳使用者的決定。</param>
+    internal async Task ContinueImportAsync(PendingImport pending, Func<ImportViewModel, Task<ImportAnswer>> confirm)
+    {
+        if (_isTransferring) return;
+        _isTransferring = true;
+        try
+        {
+            await ShowImportingAsync(() => PreviewAndApplyAsync(pending.Json, async preview =>
+            {
+                if (preview.AddressesNotIn(pending.SeenAddresses).Count == 0) return true;
+                using var model = new ImportViewModel(preview, missing: null);
+                return await confirm(model) == ImportAnswer.Import;
+            }));
+        }
+        finally
+        {
+            _isTransferring = false;
+            TransferShowRequested?.Invoke();
         }
     }
 
@@ -313,17 +359,14 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         if (_services.Settings.Current.StartWithSystem != isEnabled) Save(s => s with { StartWithSystem = isEnabled });
     }
 
-    private static string Done(ImportPreview preview, string first)
+    private void ShowDone(ImportPreview preview, string first, bool isProblem)
     {
-        var lines = new List<string> { first };
-        if (preview.Plugins.Where(p => p.IsInstalled && p.NeedsSignIn).Select(p => p.Name).ToList() is { Count: > 0 } signIn)
-            lines.Add($"請到插件畫面重新輸入密碼：{string.Join('、', signIn)}");
-        if (preview.Plugins.Where(p => !p.IsInstalled).Select(p => p.Name).ToList() is { Count: > 0 } skipped)
-            lines.Add($"沒有安裝，已略過：{string.Join('、', skipped)}");
-        return string.Join('\n', lines);
+        List<string> skipped = [.. preview.Plugins.Where(p => !p.IsInstalled).Select(p => p.Name).Distinct()];
+        ShowTransfer(skipped.Count == 0 ? first : $"{first}\n沒有安裝，已略過：{string.Join('、', skipped)}", isProblem);
+        SignIns = [.. preview.Plugins.Where(p => p.IsInstalled && p.NeedsSignIn).Select(p => new SignInLink(p.Name, p.ConnectionId))];
     }
 
-    private async Task ImportFileAsync(Func<ImportViewModel, Task<bool>> confirm)
+    private async Task ImportFileAsync(Func<ImportViewModel, Task<ImportAnswer>> confirm)
     {
         string? json;
         try
@@ -345,10 +388,15 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
 
         if (json is null) return;
 
+        await ShowImportingAsync(() => PreviewAndApplyAsync(json, preview => ConfirmAsync(json, preview, confirm)));
+    }
+
+    private async Task ShowImportingAsync(Func<Task> import)
+    {
         ShowTransfer(Importing, isProblem: false);
         try
         {
-            await PreviewAndApplyAsync(json, confirm);
+            await import();
         }
         finally
         {
@@ -357,7 +405,7 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         }
     }
 
-    private async Task PreviewAndApplyAsync(string json, Func<ImportViewModel, Task<bool>> confirm)
+    private async Task PreviewAndApplyAsync(string json, Func<ImportPreview, Task<bool>> confirm)
     {
         // 先等「插件」畫面存好、裝好再擋住，使用者確認的預覽和實際套用的才會是同一份設定
         await _plugins.WaitUntilIdleAsync();
@@ -376,12 +424,12 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
                 return;
             }
 
-            if (!await confirm(new ImportViewModel(preview))) return;
+            if (!await confirm(preview)) return;
 
             try
             {
                 await _services.Transfer.ApplyAsync(json);
-                ShowTransfer(Done(preview, "已匯入"), isProblem: false);
+                ShowDone(preview, "已匯入", isProblem: false);
             }
             catch (ImportException ex)
             {
@@ -399,7 +447,7 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
                 // 設定已經存好了。後面的錯誤可能來自插件，訊息裡可能有外面來的文字，所以不記訊息
                 foreach (var error in ex.InnerExceptions)
                     _services.Log.Write(LogSource, $"匯入的設定存好之後出錯。{ErrorText.WithoutMessages(error)}");
-                ShowTransfer(Done(preview, "已匯入，但是後面的步驟出錯，詳細內容在 log"), isProblem: true);
+                ShowDone(preview, "已匯入，但是後面的步驟出錯，詳細內容在 log", isProblem: true);
             }
         }
         finally
@@ -410,6 +458,38 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         // 只有檔案真的改了這個選項才動系統的設定。Set(true) 會解除使用者在工作管理員的停用
         var wanted = _services.Settings.Current.StartWithSystem;
         if (wanted != before.StartWithSystem) SetStartup(wanted);
+    }
+
+    // 可以馬上匯入時回傳 true。要先重新啟動的話，把匯入檔留下來，重新啟動之後由 ContinueImportAsync 接著做
+    private async Task<bool> ConfirmAsync(string json, ImportPreview preview, Func<ImportViewModel, Task<ImportAnswer>> confirm)
+    {
+        using var missing = _services.CreateMissingPlugins();
+        using var model = new ImportViewModel(preview, missing);
+        var answer = await confirm(model);
+        var restarts = answer == ImportAnswer.RestartThenImport;
+        try
+        {
+            // 使用者沒有要裝的，之後也不能自己裝起來
+            await missing.CancelAsync(keep: restarts ? model.Wanted : []);
+            if (!restarts) return answer == ImportAnswer.Import;
+
+            new PendingImportFile(_services.DataFolder).Save(new(json, preview.Plugins.ToDictionary(p => p.ConnectionId, p => p.Addresses)));
+        }
+        catch (PluginInstallException ex)
+        {
+            ShowTransfer(ex.Message, isProblem: true);
+            return false;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _services.Log.Write(LogSource, ex);
+            ShowTransfer(SettingsMessages.NotSavedSoNotImported, isProblem: true);
+            return false;
+        }
+
+        ShowTransfer("正在重新啟動…", isProblem: false);
+        _services.RequestRestart();
+        return false;
     }
 
     private void SetStartup(bool isEnabled)
@@ -513,11 +593,14 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
     {
         TransferMessageIsProblem = isProblem;
         TransferMessage = text;
+        SignIns = [];
     }
 
     // 可能在任何執行緒上觸發，例如匯入。用 Post 不用 Invoke，關閉時等插件停下來才不會互相等
     private void OnSettingsChanged() => Dispatcher.UIThread.Post(() =>
     {
-        if (!_isDisposed) Refresh();
+        if (_isDisposed) return;
+        Refresh();
+        if (SignIns.Count > 0) SignIns = [.. SignIns.Where(s => _services.Transfer.NeedsSignIn(s.ConnectionId))];
     });
 }

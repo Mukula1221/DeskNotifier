@@ -8,17 +8,19 @@
         Title="匯入設定" Width="480" SizeToContent="Height" MaxHeight="560"
         CanResize="False" ShowInTaskbar="False" WindowStartupLocation="CenterOwner">
 
-  <Window.Styles>
-  </Window.Styles>
-
   <DockPanel>
     <Border DockPanel.Dock="Bottom" Classes="dialogfooter">
       <!-- UniformGrid 讓兩格一樣寬。間距用兩邊各 4 的 Margin，按鈕才會一樣寬 -->
       <UniformGrid Rows="1" Columns="2" HorizontalAlignment="Right">
-        <Button Classes="primary" Content="匯入" Margin="0,0,4,0" Click="OnImportClick" />
+        <Button Classes="primary" Content="{Binding ButtonText}" Margin="0,0,4,0" Command="{Binding PressCommand}" IsEnabled="{Binding CanPress}" />
         <Button Content="取消" IsCancel="True" Margin="4,0,0,0" Click="OnCancelClick" />
       </UniformGrid>
     </Border>
+
+    <StackPanel DockPanel.Dock="Bottom" Margin="24,0,24,12" Spacing="8">
+      <Button Content="再試一次" Command="{Binding ReadAgainCommand}" IsVisible="{Binding CanReadAgain}" />
+      <TextBlock Text="裝好插件後會重新啟動一次" TextWrapping="Wrap" IsVisible="{Binding NeedsRestart}" />
+    </StackPanel>
 
     <DockPanel Margin="24,20,24,12">
       <ui:EvenTextBlock DockPanel.Dock="Top" Classes="heading" Text="要匯入這些設定嗎？" TextWrapping="Wrap" />
@@ -29,8 +31,17 @@
           <ItemsControl.ItemTemplate>
             <DataTemplate x:DataType="vm:ImportRow">
               <StackPanel Spacing="2" Margin="0,0,0,12">
-                <ui:EvenTextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                <TextBlock Classes="caption" Text="{Binding Status}" TextWrapping="Wrap" />
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                  <StackPanel Spacing="2">
+                    <ui:EvenTextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    <TextBlock Classes="caption" Classes.problem="{Binding StatusIsProblem}" Text="{Binding Status}" TextWrapping="Wrap" />
+                  </StackPanel>
+                  <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Top" IsVisible="{Binding HasSwitch}">
+                    <TextBlock Text="安裝" VerticalAlignment="Center" />
+                    <ToggleSwitch IsChecked="{Binding IsWanted}" IsEnabled="{Binding CanSwitch}" OnContent="開" OffContent="關"
+                                  AutomationProperties.Name="{Binding SwitchName}" />
+                  </StackPanel>
+                </Grid>
                 <TextBlock Classes="problem" Text="網址會改變" IsVisible="{Binding ChangesAddress}" />
                 <ItemsControl ItemsSource="{Binding Addresses}">
                   <ItemsControl.ItemTemplate>

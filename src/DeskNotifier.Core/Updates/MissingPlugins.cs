@@ -117,17 +117,19 @@ public sealed class MissingPlugins : IDisposable
     }
 
     /// <summary>停掉 <see cref="Install"/> 開始的下載，已經排好的也拿掉。之前就排好的不動。</summary>
+    /// <param name="keep">這些照樣裝。</param>
     /// <exception cref="PluginInstallException">已安裝的插件紀錄存不進去，還有插件會在重新啟動後裝好。</exception>
-    public async Task CancelAsync()
+    public async Task CancelAsync(IReadOnlyCollection<string>? keep = null)
     {
-        if (_started.Count == 0) return;
+        List<string> cancelled = [.. _started.Except(keep ?? [])];
+        if (cancelled.Count == 0) return;
         using (await _changeLock.EnterAsync().ConfigureAwait(true))
         {
-            foreach (var id in _started) _updates.Forget(id);
-            foreach (var staged in _installer.Pending.Where(p => p.IsNew && _started.Contains(p.Id))) _installer.MarkRemoved(staged.Folder);
+            foreach (var id in cancelled) _updates.Forget(id);
+            foreach (var staged in _installer.Pending.Where(p => p.IsNew && cancelled.Contains(p.Id))) _installer.MarkRemoved(staged.Folder);
         }
 
-        _started.Clear();
+        _started.ExceptWith(cancelled);
     }
 
     /// <summary>不再通知。下載照常做。</summary>

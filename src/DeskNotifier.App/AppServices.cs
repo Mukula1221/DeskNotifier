@@ -159,8 +159,14 @@ public sealed class AppServices : IAsyncDisposable
     /// <summary>匯出和匯入設定。</summary>
     public SettingsTransfer Transfer { get; }
 
+    /// <summary>上次匯入設定時裝了缺的插件，重新啟動之後要接著匯入的。<see cref="Start"/> 讀一次就刪掉檔案，沒有的話是 null。</summary>
+    public PendingImport? PendingImport { get; private set; }
+
     /// <summary>檢查插件有沒有新版，下載和安裝新版。</summary>
     public PluginUpdates Updates { get; }
+
+    /// <summary>資料資料夾，完整路徑。</summary>
+    internal string DataFolder => _folders.Data;
 
     /// <summary>檢查主程式有沒有新版，下載新版。這一份不更新主程式時是 null，看 <see cref="PlatformServices.HostInstaller"/>。</summary>
     public HostUpdates? HostUpdates { get; }
@@ -173,6 +179,9 @@ public sealed class AppServices : IAsyncDisposable
 
     /// <summary>開機啟動。使用者可以在程式外面改，要顯示時每次重新讀。</summary>
     public IStartupRegistration Startup => _platform.Startup;
+
+    /// <summary>匯入設定時安裝缺的插件，用完要 Dispose。</summary>
+    internal MissingPlugins CreateMissingPlugins() => new(Updates, Installer, ChangeLock);
 
     /// <summary>建立播一部影片的元件，用完要 Dispose。</summary>
     internal IVideoPlayer CreateVideoPlayer() => _platform.CreateVideoPlayer(Path.Combine(_folders.Data, DataFiles.VideoPlayer));
@@ -275,6 +284,7 @@ public sealed class AppServices : IAsyncDisposable
         // 移除的插件下次啟動就不在清單上，這時才刪掉它的沙箱
         _platform.PluginLauncher.ForgetExcept([.. results.Select(r => PluginManager.SandboxKey(r.Candidate))]);
         Updates.RecordLoadResults(results);
+        PendingImport = TakePendingImport();
         Updates.Start();
         HostUpdates?.Start();
 
@@ -400,6 +410,20 @@ public sealed class AppServices : IAsyncDisposable
         }
 
         Solve(Problem.BrowserFailed);
+    }
+
+    private PendingImport? TakePendingImport()
+    {
+        try
+        {
+            return new PendingImportFile(DataFolder).Take();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // 刪不掉就不匯入，不然每次啟動都會匯入一次。使用者可以自己再匯入
+            Log.Write(LogSource, ex);
+            return null;
+        }
     }
 
     /// <summary>設定檔的位置。沒有這個檔案代表這個資料夾從來沒有啟動過。</summary>

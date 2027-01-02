@@ -197,19 +197,37 @@
         </StackPanel>
       </Border>
 
-      <ui:EvenTextBlock Classes="subheading" Text="匯出和匯入設定" />
-      <Border Classes="settings">
-        <StackPanel Margin="16,12" Spacing="8">
-          <TextBlock Text="檔案裡有公司網址，不要放到公開的地方" TextWrapping="Wrap" />
-          <ContentControl Content="{Binding IncludeMyAccount}" ContentTemplate="{StaticResource Check}" />
-          <WrapPanel ItemSpacing="8">
-            <Button Content="匯出設定" Click="OnExportClick" />
-            <Button Content="匯入設定" Click="OnImportClick" />
-          </WrapPanel>
-          <TextBlock Text="{Binding TransferMessage}" Classes.problem="{Binding TransferMessageIsProblem}" TextWrapping="Wrap"
-                     IsVisible="{Binding TransferMessage, Converter={x:Static ObjectConverters.IsNotNull}}" />
-        </StackPanel>
-      </Border>
+      <!-- 重新啟動之後接著匯入，結果會自己捲進畫面 -->
+      <StackPanel x:Name="TransferSection" Spacing="8">
+        <ui:EvenTextBlock Classes="subheading" Text="匯出和匯入設定" />
+        <Border Classes="settings">
+          <StackPanel Margin="16,12" Spacing="8">
+            <TextBlock Text="檔案裡有公司網址，不要放到公開的地方" TextWrapping="Wrap" />
+            <ContentControl Content="{Binding IncludeMyAccount}" ContentTemplate="{StaticResource Check}" />
+            <WrapPanel ItemSpacing="8">
+              <Button Content="匯出設定" Click="OnExportClick" />
+              <Button Content="匯入設定" Click="OnImportClick" />
+            </WrapPanel>
+            <TextBlock Text="{Binding TransferMessage}" Classes.problem="{Binding TransferMessageIsProblem}" TextWrapping="Wrap"
+                       IsVisible="{Binding TransferMessage, Converter={x:Static ObjectConverters.IsNotNull}}" />
+            <WrapPanel IsVisible="{Binding SignIns.Count}">
+              <TextBlock Text="還要輸入密碼：" VerticalAlignment="Center" />
+              <ItemsControl ItemsSource="{Binding SignIns}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <WrapPanel />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:SignInLink">
+                    <Button Classes="flat accent" Content="{Binding Name}" Click="OnSignInClick" />
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </WrapPanel>
+          </StackPanel>
+        </Border>
+      </StackPanel>
 
       <!-- 「插件」畫面按了「更新主程式」時，標題和內容一起捲進畫面 -->
       <StackPanel x:Name="VersionSection" Spacing="8" DataContext="{Binding HostUpdate}" x:DataType="vm:HostUpdateViewModel">

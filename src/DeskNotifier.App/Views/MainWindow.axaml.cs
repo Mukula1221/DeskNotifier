@@ -8,6 +8,7 @@ using DeskKit.UI.Look;
 using DeskNotifier.App.ViewModels;
 using DeskNotifier.Core;
 using DeskNotifier.Core.Plugins.Packages;
+using DeskNotifier.Core.Transfer;
 
 namespace DeskNotifier.App.Views;
 
@@ -98,6 +99,14 @@ internal sealed partial class MainWindow : Window
     }
 
     public MainViewModel ViewModel { get; }
+
+    /// <summary>換到「設定」畫面，接著做重新啟動之前還沒做完的匯入。</summary>
+    /// <param name="pending">重新啟動之前留下來的匯入檔。</param>
+    internal async void ContinueImport(PendingImport pending)
+    {
+        ViewModel.ShowSettings();
+        await ViewModel.Settings.ContinueImportAsync(pending, preview => new ImportDialog(preview, ViewModel.Appearance).ShowDialog<ImportAnswer>(this));
+    }
 
     protected override void OnClosing(WindowClosingEventArgs e)
     {
