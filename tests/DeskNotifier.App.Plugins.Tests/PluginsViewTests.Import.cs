@@ -53,6 +53,20 @@ public sealed partial class PluginsViewTests
         Assert.False(HasButton(dialog, InstallAndImport));
     });
 
+    // 檔案可能被改過，寫著 Mail2000，裝起來的卻是別的插件
+    [Fact]
+    public Task Import_MissingPlugin_ShowsTheOfficialName() => HeadlessApp.RunAsync(async () =>
+    {
+        await using var desk = await OpenAsync(WithDemo());
+        _releases.Publish(6, Named("jira", "Jira"));
+        desk.SettingsFiles.ToRead = ImportFile(("jira", "jira", "Mail2000", "https://jira.example.com"));
+        var dialog = await OpenImportAsync(desk);
+
+        Assert.Equal("還沒安裝", StatusOf(dialog, "Jira"));
+        Assert.Equal(["安裝 Jira"], Switches(dialog).Select(AutomationProperties.GetName));
+        Assert.DoesNotContain("Mail2000", Texts(dialog));
+    });
+
     [Fact]
     public Task Import_WithoutTheOfficialList_CanTryAgain_OrImportTheRest() => HeadlessApp.RunAsync(async () =>
     {

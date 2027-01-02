@@ -25,8 +25,8 @@ public sealed class MissingPluginsTests : IDisposable
         _harness.Publish(5, _harness.Plugin(5, "jira", "1.0.0"), _harness.Plugin(5, "future", "1.0.0", minimumHostVersion: "9.0.0"), _harness.Plugin(5, "broken", "0.1.0"));
         var (_, missing) = await CheckedAsync();
 
-        Assert.Equal(new MissingPlugin("jira", MissingState.CanInstall, null, null), missing.Find("jira"));
-        Assert.Equal(MissingState.NotOfficial, missing.Find("mine").State);
+        Assert.Equal(new MissingPlugin("jira", "jira", MissingState.CanInstall, null, null), missing.Find("jira"));
+        Assert.Equal(new MissingPlugin("mine", null, MissingState.NotOfficial, null, null), missing.Find("mine"));
         Assert.Equal(MissingState.NeedsNewerHost, missing.Find("future").State);
 
         // 裝著卻沒有載入
@@ -132,7 +132,7 @@ public sealed class MissingPluginsTests : IDisposable
         updates.Download("jira");
         await Eventually.Done(updates.LastWork);
 
-        Assert.Equal(new MissingPlugin("jira", MissingState.CanInstall, null, null), missing.Find("jira"));
+        Assert.Equal(new MissingPlugin("jira", "jira", MissingState.CanInstall, null, null), missing.Find("jira"));
     }
 
     [Fact]

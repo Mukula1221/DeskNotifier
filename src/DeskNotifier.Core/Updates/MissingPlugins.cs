@@ -42,10 +42,11 @@ public enum MissingState
 
 /// <summary>一個缺的插件。</summary>
 /// <param name="Id">插件的識別碼。</param>
+/// <param name="Name">官方清單上的名稱，整理過。不是官方插件，或還沒讀到清單是 null。</param>
 /// <param name="State">現在的狀態。</param>
 /// <param name="Percent">下載中的百分比，不是下載中的話是 null。</param>
 /// <param name="Problem">失敗的原因，可以直接顯示。沒有失敗是 null。</param>
-public sealed record MissingPlugin(string Id, MissingState State, int? Percent, string? Problem);
+public sealed record MissingPlugin(string Id, string? Name, MissingState State, int? Percent, string? Problem);
 
 /// <summary>
 /// 匯入設定時，把這台電腦缺的官方插件裝起來。下載和安裝用 <see cref="PluginUpdates"/>，和「可安裝插件」小視窗一樣，這裡只多了一次裝好幾個、可以整批取消。
@@ -82,24 +83,24 @@ public sealed class MissingPlugins : IDisposable
     public MissingPlugin Find(string id)
     {
         ArgumentNullException.ThrowIfNull(id);
-        if (IsStaged(id)) return new(id, MissingState.Ready, null, null);
+        if (Staged(id) is { } staged) return new(id, staged.Name, MissingState.Ready, null, null);
         if (_updates.Index is not { } index)
         {
-            return _updates is { IsChecking: false, CheckProblem: { } problem } ? new(id, MissingState.Unreadable, null, problem) : new(id, MissingState.Reading, null, null);
+            return _updates is { IsChecking: false, CheckProblem: { } problem } ? new(id, null, MissingState.Unreadable, null, problem) : new(id, null, MissingState.Reading, null, null);
         }
 
-        if (index.Plugins.All(p => p.Id != id)) return new(id, MissingState.NotOfficial, null, null);
+        if (index.Plugins.FirstOrDefault(p => p.Id == id) is not { Name: var name }) return new(id, null, MissingState.NotOfficial, null, null);
 
         // 插件索引有、卻不是可以新裝的：這台電腦已經有這個插件了
-        if (_updates.Offers().FirstOrDefault(o => o.Latest.Id == id) is not { Kind: JobKind.Install } offer) return new(id, MissingState.Unusable, null, null);
+        if (_updates.Offers().FirstOrDefault(o => o.Latest.Id == id) is not { Kind: JobKind.Install } offer) return new(id, name, MissingState.Unusable, null, null);
         return offer.State switch
         {
-            OfferState.NeedsNewerHost => new(id, MissingState.NeedsNewerHost, null, null),
-            OfferState.Waiting => new(id, MissingState.Waiting, null, null),
-            OfferState.Downloading => new(id, MissingState.Downloading, offer.Percent, null),
-            OfferState.Installing => new(id, MissingState.Installing, null, null),
-            OfferState.Failed or OfferState.StoppedRetrying when _started.Contains(id) => new(id, MissingState.Failed, null, offer.Problem),
-            _ => new(id, MissingState.CanInstall, null, null),
+            OfferState.NeedsNewerHost => new(id, name, MissingState.NeedsNewerHost, null, null),
+            OfferState.Waiting => new(id, name, MissingState.Waiting, null, null),
+            OfferState.Downloading => new(id, name, MissingState.Downloading, offer.Percent, null),
+            OfferState.Installing => new(id, name, MissingState.Installing, null, null),
+            OfferState.Failed or OfferState.StoppedRetrying when _started.Contains(id) => new(id, name, MissingState.Failed, null, offer.Problem),
+            _ => new(id, name, MissingState.CanInstall, null, null),
         };
     }
 
@@ -111,7 +112,7 @@ public sealed class MissingPlugins : IDisposable
     public void Install(IReadOnlyCollection<string> ids)
     {
         ArgumentNullException.ThrowIfNull(ids);
-        List<string> wanted = [.. ids.Where(id => !IsStaged(id))];
+        List<string> wanted = [.. ids.Where(id => Staged(id) is null)];
         _started.UnionWith(wanted);
         foreach (var id in wanted) _updates.Download(id);
     }
@@ -135,7 +136,7 @@ public sealed class MissingPlugins : IDisposable
     /// <summary>不再通知。下載照常做。</summary>
     public void Dispose() => _updates.Changed -= RaiseChanged;
 
-    private bool IsStaged(string id) => _installer.Pending.Any(p => p.IsNew && p.Id == id);
+    private PendingInstall? Staged(string id) => _installer.Pending.FirstOrDefault(p => p.IsNew && p.Id == id);
 
     private void RaiseChanged() => Changed?.Invoke();
 }

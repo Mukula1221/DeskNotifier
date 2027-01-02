@@ -24,6 +24,7 @@ public enum ImportAnswer
 /// </summary>
 public sealed class ImportRow : ObservableObject
 {
+    private readonly string _nameInFile;
     private readonly int _connections;
     private MissingPlugin? _missing;
     private bool _isWanted = true;
@@ -32,7 +33,7 @@ public sealed class ImportRow : ObservableObject
 
     internal ImportRow(ImportedPlugin plugin)
     {
-        Name = plugin.Name;
+        _nameInFile = plugin.Name;
         Addresses = plugin.Addresses;
         ChangesAddress = plugin.ChangesAddress;
         Status = !plugin.IsInstalled ? "沒有安裝，會略過"
@@ -42,14 +43,14 @@ public sealed class ImportRow : ObservableObject
     internal ImportRow(IReadOnlyList<ImportedPlugin> connections, MissingPlugin missing)
     {
         _connections = connections.Count;
-        Name = connections[0].Name;
+        _nameInFile = connections[0].Name;
         Addresses = [.. connections.SelectMany(c => c.Addresses).Distinct()];
         Status = "";
         Show(missing, isBusy: false);
     }
 
-    /// <summary>插件的名稱，整理過。</summary>
-    public string Name { get; }
+    /// <summary>插件的名稱，整理過。要安裝的用官方清單上的，因為檔案可能被改過，寫的名稱和裝起來的不一樣。</summary>
+    public string Name => _missing?.Name ?? _nameInFile;
 
     /// <summary>會連到的網址，照預覽給的樣子顯示，看起來像別的字母的主機才分得出來。</summary>
     public IReadOnlyList<string> Addresses { get; }
