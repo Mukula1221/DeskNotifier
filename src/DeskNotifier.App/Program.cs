@@ -7,6 +7,7 @@ using DeskKit.Core.Storage;
 using DeskKit.Platform;
 using DeskKit.UI;
 using DeskKit.Updates;
+using DeskNotifier.App.Removal;
 using DeskNotifier.App.Updates;
 using DeskNotifier.Core;
 using DeskNotifier.Core.Plugins;
@@ -28,6 +29,9 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        // 移除程式就是這一支換了檔名。Velopack 不會用這個檔名或參數叫起來，所以在它前面分出去，不會碰到主程式的任何東西
+        if (RemovalProgram.IsRequested(Environment.ProcessPath, args)) return RemovalProgram.Run(args, () => Run(args, folders: null));
+
         // Velopack 規定放第一行。安裝、換版本、解除安裝時 Velopack 帶特殊參數叫起來，Run() 做完 hook 就結束程式，
         // 不會往下拿 SingleInstance、建立資料檔。換版本由下面自己決定時機，所以關掉 Velopack 的自動換
         var updateLog = new VelopackLog(DataFolderForLog(args), TimeProvider.System);

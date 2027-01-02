@@ -1,0 +1,81 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="using:DeskKit.UI"
+        xmlns:removal="using:DeskNotifier.App.Removal"
+        xmlns:vm="using:DeskNotifier.App.ViewModels"
+        x:Class="DeskNotifier.App.Views.RemovalWindow"
+        x:ClassModifier="internal"
+        x:DataType="vm:RemovalViewModel"
+        Title="移除 Desk Notifier" Width="520" SizeToContent="Height" MaxHeight="640"
+        CanResize="False" WindowStartupLocation="CenterScreen">
+
+  <DockPanel>
+    <Border DockPanel.Dock="Bottom" Classes="dialogfooter" IsVisible="{Binding !IsRemoving}">
+      <Panel>
+        <!-- UniformGrid 讓兩格一樣寬。間距用兩邊各 4 的 Margin，按鈕才會一樣寬 -->
+        <UniformGrid Rows="1" Columns="2" HorizontalAlignment="Right" IsVisible="{Binding IsChoosing}">
+          <!-- 不設 IsDefault：刪掉的東西救不回來，按 Enter 不能就這樣刪 -->
+          <Button Classes="primary" Content="移除" Margin="0,0,4,0" Click="OnRemoveClick" />
+          <Button Content="取消" IsCancel="True" Margin="4,0,0,0" Click="OnCloseClick" />
+        </UniformGrid>
+        <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" IsVisible="{Binding IsDone}">
+          <Button Classes="primary" Content="再試一次" Click="OnRetryClick" IsVisible="{Binding HasFailures}" />
+          <Button Content="關閉" Click="OnCloseClick" />
+        </StackPanel>
+      </Panel>
+    </Border>
+
+    <ScrollViewer>
+      <Panel Margin="24,20,24,24">
+        <StackPanel Spacing="16" IsVisible="{Binding IsChoosing}">
+          <RadioButton GroupName="removal" IsChecked="{Binding KeepsData}" AutomationProperties.Name="移除並保留設定">
+            <StackPanel Spacing="2">
+              <TextBlock Text="移除並保留設定" FontWeight="SemiBold" />
+              <TextBlock Text="設定、帳號、密碼和通知都留著，重新安裝後可以直接用。" TextWrapping="Wrap" />
+            </StackPanel>
+          </RadioButton>
+          <RadioButton GroupName="removal" IsChecked="{Binding RemovesAll}" AutomationProperties.Name="完整移除">
+            <StackPanel Spacing="2">
+              <TextBlock Text="完整移除" FontWeight="SemiBold" />
+              <TextBlock Text="設定、帳號、密碼、通知和插件全部刪除，刪除後救不回來。" TextWrapping="Wrap" />
+            </StackPanel>
+          </RadioButton>
+          <TextBlock Classes="problem" Text="{Binding Problem}" TextWrapping="Wrap" IsVisible="{Binding Problem, Converter={x:Static ObjectConverters.IsNotNull}}" />
+        </StackPanel>
+
+        <StackPanel Spacing="12" IsVisible="{Binding IsRemoving}">
+          <TextBlock Text="正在移除…" />
+          <ProgressBar IsIndeterminate="True" />
+        </StackPanel>
+
+        <StackPanel Spacing="12" IsVisible="{Binding IsDone}">
+          <ui:EvenTextBlock Classes="heading" Text="{Binding DoneTitle}" TextWrapping="Wrap" />
+          <ItemsControl ItemsSource="{Binding Failures}" IsVisible="{Binding HasFailures}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="x:String">
+                <SelectableTextBlock Text="{Binding}" TextWrapping="Wrap" Margin="0,0,0,4" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock Text="{Binding KeptFolder}" TextWrapping="Wrap" IsVisible="{Binding KeptFolder, Converter={x:Static ObjectConverters.IsNotNull}}" />
+          <StackPanel Spacing="12" IsVisible="{Binding ShowsSteps}">
+            <TextBlock Text="設定和密碼還留在這台電腦。之後想全部刪掉，照下面的步驟做。" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding StepsIntro}" TextWrapping="Wrap" />
+            <ItemsControl ItemsSource="{Binding Steps}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="removal:ManualStep">
+                  <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="4" Margin="0,0,0,12">
+                    <TextBlock Grid.ColumnSpan="2" Text="{Binding Text}" TextWrapping="Wrap" />
+                    <TextBox Grid.Row="1" Text="{Binding Command, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" AutomationProperties.Name="{Binding Text}" />
+                    <Button Grid.Row="1" Grid.Column="1" Content="複製" VerticalAlignment="Top" Click="OnCopyClick" />
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock Classes="caption" Text="{Binding StepsSavedText}" TextWrapping="Wrap" IsVisible="{Binding StepsSavedText, Converter={x:Static ObjectConverters.IsNotNull}}" />
+          </StackPanel>
+        </StackPanel>
+      </Panel>
+    </ScrollViewer>
+  </DockPanel>
+</Window>

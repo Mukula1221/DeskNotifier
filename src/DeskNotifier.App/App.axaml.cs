@@ -48,6 +48,9 @@ internal sealed partial class App : Application
     /// <summary>用 Velopack 更新主程式的元件，由 <see cref="Program"/> 在畫面準備好之前設定。這一份不更新主程式時是 null。</summary>
     internal static VelopackHost? Host { get; set; }
 
+    /// <summary>打開移除視窗，不啟動主程式。看 <see cref="RemovalProgram"/>。</summary>
+    internal static Func<Window>? Removal { get; set; }
+
     /// <summary>Velopack 的 log，由 <see cref="Program"/> 在畫面準備好之前設定。<see cref="AppServices"/> 建好後改用它的 log。</summary>
     internal static VelopackLog? UpdateLog { get; set; }
 
@@ -98,7 +101,9 @@ internal sealed partial class App : Application
         {
             Dispatcher.UIThread.UnhandledException += OnUnhandledException;
             if (OperatingSystem.IsMacOS()) FollowWindowsOnMac(desktop);
-            if (StartProblem is null && Folders is not null && (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()))
+            if (StartProblem is null && Removal is { } removal)
+                ShowOnly(desktop, removal());
+            else if (StartProblem is null && Folders is not null && (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()))
                 Start(desktop, Folders);
             else
                 ShowProblemAndExit(desktop, StartProblem ?? NotSupported);
@@ -366,12 +371,15 @@ internal sealed partial class App : Application
         BringToFront(_window);
     }
 
-    private void ShowProblemAndExit(IClassicDesktopStyleApplicationLifetime desktop, string problem)
+    private void ShowProblemAndExit(IClassicDesktopStyleApplicationLifetime desktop, string problem) => ShowOnly(desktop, CreateMessage(problem));
+
+    // 只有這一個視窗，關掉就結束
+    private void ShowOnly(IClassicDesktopStyleApplicationLifetime desktop, Window window)
     {
         desktop.ShutdownMode = ShutdownMode.OnMainWindowClose;
-        desktop.MainWindow = _window = CreateMessage(problem);
+        desktop.MainWindow = _window = window;
 
-        // 使用者再啟動一次時把說明叫到前面，不然只會看到程式打不開
+        // 使用者再啟動一次時叫到前面，不然只會看到程式打不開
         lock (StartGate) _running = this;
     }
 

@@ -28,7 +28,13 @@ internal static class UninstallHook
         internal static Places Windows { get; } = new(
             @"Software\Microsoft\Windows\CurrentVersion\Run",
             @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run",
-            @"Software\Classes");
+            @"Software\Classes")
+        {
+            UninstallKey = $@"Software\Microsoft\Windows\CurrentVersion\Uninstall\{Core.Updates.DeskNotifierReleases.PackageId}",
+        };
+
+        /// <summary>系統「安裝的應用程式」裡安裝版的那一筆。null 的話不看也不改。</summary>
+        internal string? UninstallKey { get; init; }
     }
 
     /// <summary>清掉平常那一份（預設資料資料夾）的登記。</summary>

@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Reflection.Emit;
+using DeskNotifier.App.Removal;
 using Velopack;
 
 namespace DeskNotifier.App.Tests;
@@ -12,6 +13,19 @@ public sealed class ProgramTests
         .ToDictionary(code => code.Value);
 
     // vpk pack 打包前會掃 Main，找不到直接呼叫 VelopackApp.Run() 就不打包。把 Run 當 delegate 傳出去也算找不到
+    [Theory]
+    [InlineData(@"C:\x\current\Uninstall.exe", false, true)]
+    [InlineData(@"C:\x\uninstall.EXE", false, true)]
+    [InlineData(@"C:\x\current\DeskNotifier.exe", false, false)]
+    [InlineData(null, false, false)]
+    [InlineData(@"C:\x\current\DeskNotifier.exe", true, true)]
+    public void Removal_IsChosenByTheFileName_OrTheArgument(string? path, bool withArgument, bool expected)
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "路徑是 Windows 的寫法");
+        Assert.Equal(expected, RemovalProgram.IsRequested(path, withArgument ? ["--data-folder", "x", "--remove"] : ["--background"]));
+        Assert.True(RemovalProgram.IsRequested(path, ["--remove-from", "x"]));
+    }
+
     [Fact]
     public void Main_CallsVelopackAppRunDirectly()
     {
