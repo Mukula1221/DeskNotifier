@@ -142,6 +142,18 @@ jobs:
           path: packed/DeskNotifierApp-win-Portable.zip
           archive: false
 
+      # 用安裝檔裝起來，照使用者會做的事移除。按按鈕用的 UIAutomation 只有 Windows PowerShell 有
+      - name: 裝起來再移除，每一步檢查並截圖
+        if: runner.os == 'Windows' && github.event_name != 'schedule'
+        timeout-minutes: 15
+        shell: powershell
+        run: ./packaging/windows/try-uninstall.ps1 -Packed packed -Screens screens -Install
+      - if: always() && runner.os == 'Windows' && github.event_name != 'schedule'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-screens
+          path: screens
+
       # 試用更新要連假的下載網站，所以程式先改成認得那個網站。這樣打包的收不到真的更新，不放上 Artifacts 給人裝
       - name: 打包 macOS 版
         if: runner.os == 'macOS' && github.event_name != 'schedule'
@@ -157,6 +169,10 @@ jobs:
         if: runner.os == 'macOS' && github.event_name != 'schedule'
         shell: bash
         run: bash packaging/macos/try-update.sh packed screens/update "$RUNNER_TEMP/release"
+      - name: 移除 macOS 版
+        if: runner.os == 'macOS' && github.event_name != 'schedule'
+        shell: bash
+        run: bash packaging/macos/try-uninstall.sh packed screens/uninstall
       - if: always() && runner.os == 'macOS' && github.event_name != 'schedule'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
