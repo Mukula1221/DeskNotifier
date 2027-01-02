@@ -1,0 +1,70 @@
+{
+  "format": 1,
+  "appearance": {
+    "style": "Compact",
+    "mode": "Dark",
+    "accent": "Purple"
+  },
+  "groupBySource": true,
+  "startWithSystem": false,
+  "alertWhenDisconnected": false,
+  "hideToastContent": true,
+  "toastRules": {
+    "quietOutsideWorkHours": true,
+    "workStartHour": 8,
+    "workEndHour": 17,
+    "onlyWithWords": [
+      "緊急"
+    ],
+    "mutedWords": [
+      "電子報",
+      "廣告"
+    ],
+    "alwaysFrom": [
+      "王小明"
+    ]
+  },
+  "connections": [
+    {
+      "id": "demo",
+      "plugin": "demo",
+      "name": "示範插件",
+      "displayName": "我的示範",
+      "isEnabled": true,
+      "muteToasts": true,
+      "values": {
+        "server": "https://demo.example.com",
+        "login": "password",
+        "account": "ming",
+        "direct": "true",
+        "channels": "[\u0022c2\u0022]",
+        "scenario": "normal"
+      },
+      "choices": {
+        "channels": [
+          {
+            "value": "c2",
+            "label": "公告"
+          }
+        ]
+      }
+    },
+    {
+      "id": "demo-2",
+      "plugin": "demo",
+      "name": "示範插件",
+      "displayName": "第二組",
+      "isEnabled": false,
+      "muteToasts": false,
+      "values": {
+        "server": "https://second.example.com",
+        "login": "password",
+        "account": "hua",
+        "direct": "true",
+        "channels": "",
+        "scenario": "burst"
+      },
+      "choices": {}
+    }
+  ]
+}

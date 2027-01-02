@@ -9,7 +9,7 @@ using Microsoft.Extensions.Time.Testing;
 
 namespace DeskNotifier.Core.Tests;
 
-public sealed class SettingsTransferTests : IAsyncDisposable
+public sealed partial class SettingsTransferTests : IAsyncDisposable
 {
     // 只有測試失敗時才會等這麼久
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
