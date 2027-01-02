@@ -47,20 +47,20 @@ internal static class QuitRequest
         if (OperatingSystem.IsWindows()) Set(ForInstance(instanceName));
     }
 
-    /// <summary>請這個資料夾裡的程式結束，等它們真的結束。時間到了還沒結束的就強制結束。</summary>
-    /// <param name="root">同 <see cref="Listen"/>。</param>
+    /// <summary>請這一份的程式結束，等它們真的結束。時間到了還沒結束的就強制結束。同一個資料夾裡別的程式不動。</summary>
+    /// <param name="place">要關掉的那一份。</param>
     /// <param name="longest">最久等多久才強制結束。</param>
     /// <returns>都結束了。還有關不掉的是 false，這時候不能刪檔案。</returns>
-    internal static bool CloseAll(string root, TimeSpan longest)
+    internal static bool CloseAll(RemovalPlace place, TimeSpan longest)
     {
-        var running = ProcessesIn(root);
+        var running = ProcessesOf(place);
         try
         {
             var watch = Stopwatch.StartNew();
             while (running.Exists(p => !HasExited(p)) && watch.Elapsed < longest)
             {
                 // 同一個資料夾可能開著好幾份（換過資料資料夾的），一次 Set 只叫得到一份，所以一直請到都結束
-                if (OperatingSystem.IsWindows()) Set(ForRoot(root));
+                if (OperatingSystem.IsWindows()) Set(ForRoot(place.Root));
                 else foreach (var process in running) _ = SendSignal(process.Id, Terminate);
                 running.Find(p => !HasExited(p))?.WaitForExit(AskEvery);
             }
@@ -73,22 +73,22 @@ internal static class QuitRequest
         }
 
         // 等的時候又有新的打開，例如插件執行程式重新啟動
-        var left = ProcessesIn(root);
+        var left = ProcessesOf(place);
         foreach (var process in left)
         {
             Kill(process);
             process.Dispose();
         }
 
-        return left.Count == 0 || ProcessesIn(root).Count == 0;
+        return left.Count == 0 || ProcessesOf(place).Count == 0;
     }
 
-    private static List<Process> ProcessesIn(string root)
+    private static List<Process> ProcessesOf(RemovalPlace place)
     {
         var found = new List<Process>();
         foreach (var process in Process.GetProcesses())
         {
-            if (process.Id != Environment.ProcessId && PathOf(process) is { } path && InstallPlace.IsInsideOrSame(path, root)) found.Add(process);
+            if (process.Id != Environment.ProcessId && PathOf(process) is { } path && place.Owns(path)) found.Add(process);
             else process.Dispose();
         }
 

@@ -39,7 +39,7 @@ internal static class UninstallEntry
     [SupportedOSPlatform("windows")]
     private static void ReplaceCommand(RemovalPlace place, UninstallHook.Places places)
     {
-        var program = Path.Combine(place.Root, "current", ProgramRemoval.UninstallerName);
+        var program = Path.Combine(place.Root, "current", RemovalPlace.UninstallerName);
         if (places.UninstallKey is null || !File.Exists(program)) return;
 
         // 沒有這一筆代表不是安裝工具裝的，不能自己加一筆
@@ -52,10 +52,10 @@ internal static class UninstallEntry
 
     private static void PutOutside(RemovalPlace place)
     {
-        var source = Path.Combine(place.Root, "current", "portable", ProgramRemoval.UninstallerName);
+        var source = Path.Combine(place.Root, "current", "portable", RemovalPlace.UninstallerName);
         if (!File.Exists(source)) return;
 
-        var outside = Path.Combine(place.Root, ProgramRemoval.UninstallerName);
+        var outside = Path.Combine(place.Root, RemovalPlace.UninstallerName);
         var content = File.ReadAllBytes(source);
         if (!File.Exists(outside) || !File.ReadAllBytes(outside).AsSpan().SequenceEqual(content)) AtomicFile.Write(outside, content);
     }

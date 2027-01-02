@@ -30,7 +30,7 @@ internal static class RemovalProgram
     /// <param name="processPath">執行檔的路徑。</param>
     /// <param name="args">啟動參數。</param>
     internal static bool IsRequested(string? processPath, string[] args) =>
-        string.Equals(Path.GetFileName(processPath), ProgramRemoval.UninstallerName, StringComparison.OrdinalIgnoreCase) || args.Contains(Argument) || args.Contains(FromArgument);
+        string.Equals(Path.GetFileName(processPath), RemovalPlace.UninstallerName, StringComparison.OrdinalIgnoreCase) || args.Contains(Argument) || args.Contains(FromArgument);
 
     /// <summary>從主程式打開移除視窗，例如「設定」畫面的按鈕。</summary>
     /// <param name="place">要移除的那一份，也就是現在這一份。</param>
@@ -38,7 +38,7 @@ internal static class RemovalProgram
     /// <exception cref="Win32Exception">打不開。</exception>
     internal static void Open(RemovalPlace place, AppFolders folders)
     {
-        var program = place.Kind == RemovalKind.Mac ? Environment.ProcessPath! : Path.Combine(place.Root, "current", ProgramRemoval.UninstallerName);
+        var program = place.Kind == RemovalKind.Mac ? Environment.ProcessPath! : Path.Combine(place.Root, "current", RemovalPlace.UninstallerName);
 
         // 開機啟動的參數裡有 --background，其他的是換過的資料夾和 Releases
         using var started = Process.Start(new ProcessStartInfo(program, [Argument, .. folders.StartupArgumentList.Where(a => a != "--background")]) { UseShellExecute = false, WorkingDirectory = Path.GetTempPath() });
@@ -145,7 +145,7 @@ internal static class RemovalProgram
     {
         foreach (var folder in Directory.EnumerateDirectories(programFolder, "*", SearchOption.AllDirectories)) Directory.CreateDirectory(Path.Combine(copy, Path.GetRelativePath(programFolder, folder)));
         foreach (var file in Directory.EnumerateFiles(programFolder, "*", SearchOption.AllDirectories)) File.Copy(file, Path.Combine(copy, Path.GetRelativePath(programFolder, file)));
-        return Path.Combine(copy, ProgramRemoval.UninstallerName);
+        return Path.Combine(copy, RemovalPlace.UninstallerName);
     }
 
     // .app 裡有連結和執行權限，.NET 的複製不會保留，所以用系統的 cp

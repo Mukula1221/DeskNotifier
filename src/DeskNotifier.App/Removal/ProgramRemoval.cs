@@ -36,19 +36,16 @@ internal sealed class ProgramRemoval(RemovalPlace place, AppFolders folders, Rem
     private const string RegistryPlace = "登錄檔";
 
     // 免安裝版解開的檔案，和程式自己放進去的。其他的是使用者的
-    private static readonly string[] PortableFiles = ["current", "packages", ".portable", "Desk Notifier.exe", "Update.exe", UninstallerName];
+    private static readonly string[] PortableFiles = ["current", "packages", ".portable", .. RemovalPlace.OutsidePrograms];
 
     private IDisposable? _instance;
     private bool? _dataIsOurs;
 
-    /// <summary>移除程式的檔名。</summary>
-    internal const string UninstallerName = "Uninstall.exe";
-
     /// <summary>移除時使用者又打開 Desk Notifier。不會真的啟動，要把移除的視窗叫到前面。在別的執行緒上觸發。</summary>
     internal event Action? StartedAgain;
 
-    /// <summary>關掉這個資料夾裡的程式，看 <see cref="QuitRequest.CloseAll"/>。</summary>
-    internal Func<string, TimeSpan, bool> CloseAll { get; init; } = QuitRequest.CloseAll;
+    /// <summary>關掉這一份的程式，看 <see cref="QuitRequest.CloseAll"/>。</summary>
+    internal Func<RemovalPlace, TimeSpan, bool> CloseAll { get; init; } = QuitRequest.CloseAll;
 
     /// <summary>還有別的資料夾的 Desk Notifier 開著，參數是這一份的資料夾。</summary>
     internal Func<string, bool> AnotherIsOpen { get; init; } = root => OtherCopy.AnyOutside(root, "DeskNotifier");
@@ -71,7 +68,7 @@ internal sealed class ProgramRemoval(RemovalPlace place, AppFolders folders, Rem
 
     private RemovalResult Run(bool keepData)
     {
-        if (!CloseAll(place.Root, targets.LongestClose) || !TakeInstance(mustHave: !keepData)) return new(false, [], null);
+        if (!CloseAll(place, targets.LongestClose) || !TakeInstance(mustHave: !keepData)) return new(false, [], null);
 
         var failures = new List<RemovalFailure>();
         var startsWithSystem = keepData && StartsWithSystem();
